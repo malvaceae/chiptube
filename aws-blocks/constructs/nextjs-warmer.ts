@@ -58,7 +58,7 @@ export class NextjsWarmer extends Function {
 
     // Next.jsのウォームアップLambda関数を作成
     super(scope, id, {
-      runtime: Runtime.NODEJS_24_X,
+      runtime: Runtime.NODEJS_26_X,
       code: Code.fromAsset(codeDir),
       handler: 'index.handler',
       timeout: Duration.seconds(10),
