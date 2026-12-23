@@ -1,0 +1,69 @@
+{
+  "name": "chiptube",
+  "version": "0.1.0",
+  "type": "module",
+  "blocksTemplate": "nextjs",
+  "blocksTemplateDescription": "Next.js 16 App Router with Server + Client Components calling CDK Blocks",
+  "engines": {
+    "node": ">=26.0.0"
+  },
+  "workspaces": [
+    "cdk-blocks"
+  ],
+  "scripts": {
+    "typecheck": "next typegen && tsc --noEmit",
+    "spec": "cdk-blocks generate spec",
+    "dev:server": "cdk-blocks dev",
+    "dev": "cdk-blocks dev",
+    "dev:stop": "cdk-blocks dev stop",
+    "sandbox": "cdk-blocks sandbox",
+    "sandbox:deploy": "cdk-blocks sandbox deploy",
+    "sandbox:preview": "cdk-blocks sandbox preview",
+    "sandbox:destroy": "cdk-blocks sandbox destroy",
+    "sandbox:console": "cdk-blocks sandbox console",
+    "cleanup": "cdk-blocks dev stop --all",
+    "prebuild": "cdk-blocks generate client",
+    "build": "next build",
+    "start": "next start",
+    "deploy": "cdk-blocks deploy",
+    "destroy": "cdk-blocks destroy",
+    "secret": "cdk-blocks secret",
+    "config": "cdk-blocks config",
+    "typegen": "cdk-blocks generate types",
+    "test:e2e": "tsx -C browser --test-force-exit test/e2e.test.ts",
+    "docs": "cdk-blocks docs",
+    "docs:search": "cdk-blocks docs --search",
+    "docs:api": "cdk-blocks docs --api",
+    "db": "cdk-blocks db",
+    "whoami": "cdk-blocks whoami",
+    "migrate": "cdk-blocks migrate",
+    "help": "cdk-blocks --help",
+    "generate-client": "cdk-blocks generate client",
+    "vendorize": "cdk-blocks vendorize"
+  },
+  "blocks": {
+    "dev": {
+      "frontendPort": 3100
+    }
+  },
+  "dependencies": {
+    "aws-cdk-blocks": "^1.0.1",
+    "@aws-cdk-blocks/hosting": "^1.0.0",
+    "next": "^16.5.3",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  },
+  "devDependencies": {
+    "@opennextjs/aws": "~4.1.16",
+    "@types/node": "^26.6.12",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "typescript": "^7.1.2",
+    "tsx": "^4.23.16",
+    "esbuild": "^0.28.2",
+    "aws-cdk": "^2.1152.0",
+    "aws-cdk-lib": "^2.279.0",
+    "constructs": "^10.8.1"
+  },
+  "blocksTemplateVersion": "0.1.0"
+}

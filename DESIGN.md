@@ -26,7 +26,7 @@ ChipTubeは、MIDIファイルの再生・投稿・共有を行うWebサービ�
 | **認証** | Auth | `@aws-cdk-blocks/bb-auth` 1.x | セッション・OIDC認証。Cognitoを使わない `store: 'builtin'` 構成でGoogleと直接連携し、ローカルとsandboxでは `stubIdp()` で動作する。 |
 | **データベース** | Database / Kysely | `@aws-cdk-blocks/bb-database` 1.x / `kysely` 0.29系 | Aurora DSQL (PostgreSQL互換) と型安全なクエリビルダー。 |
 | **ストレージ** | FileBucket | `@aws-cdk-blocks/bb-file-bucket` | S3ベースのMIDIファイル・関連アセット管理と署名付きURL発行。 |
-| **ホスティング** | Hosting / OpenNext | `@aws-cdk-blocks/hosting` 1.x / `@opennextjs/aws` 4.3系 | CloudFront + S3 + Lambda SSRによるNext.jsホスティング。 |
+| **ホスティング** | Hosting / OpenNext | `@aws-cdk-blocks/hosting` 1.x / `@opennextjs/aws` 4.1系 | CloudFront + S3 + Lambda SSRによるNext.jsホスティング。OpenNextは、Hostingが動作を検証している範囲 (`<4.2.0`) に合わせる。 |
 | **AWS CDK** | aws-cdk-lib / constructs | `2.279` 系 / `10.8` 系 | GA版CDK Blocksの動作要件を満たす安定版。 |
 | **Webフレームワーク** | Next.js | 16.5系 | App Router / Server Components / Deployment Adapters API対応。 |
 | **UIライブラリ** | React / React DOM | 19.3系 | `ViewTransitions` や `Fragment Refs` 等を含む安定版。 |
@@ -37,7 +37,8 @@ ChipTubeは、MIDIファイルの再生・投稿・共有を行うWebサービ�
 ### TypeScript 7 採用時の注意点
 
 - `aws-cdk-blocks` の `generateSpec` (`npm run spec`) はOpenRPC仕様ファイル (`blocks.spec.json`) を出力し、Swift・Kotlin・Dart等のネイティブクライアント向けSDK生成に使う機能であり、TypeScript 7環境では利用できない。
-- ChipTubeはNext.jsによるWebフロントエンド中心の構成であり、`cdk-blocks/index.ts` から型定義が直接透過するため `generateSpec` は不要。通常の型チェック (`tsc --noEmit`)、Next.jsビルド、`typegen` は問題なく利用できる。
+- ChipTubeはNext.jsによるWebフロントエンド中心の構成であり、`cdk-blocks/index.ts` から型定義が直接透過するため `generateSpec` は不要。通常の型チェック (`tsc --noEmit`) とNext.jsビルドは問題なく利用できる。
+- `typegen` (`npm run typegen`) も、TypeScript 7に従来のコンパイラAPIがないため利用できない。Hostingの `getSecret` / `getConfig` のキー名は型で検査されないため、キー名の誤りに注意する。
 
 ---
 
