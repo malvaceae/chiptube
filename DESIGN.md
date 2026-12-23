@@ -11,7 +11,7 @@ ChipTubeは、MIDIファイルの再生・投稿・共有を行うWebサービ�
 
 - **サービスの核**: MIDIの再生・投稿・共有というサービス前提は維持しつつ、画面構造・データモデル・MIDI再生基盤をゼロから再設計する。
 - **創作機能の統合**: 再生・共有だけでなく、Web MIDI APIに対応したDAW的な制作画面 (`studio`) を新たに加え、制作から公開までをブラウザ上で完結できるようにする。
-- **既存資産の扱い**: Google OAuthのコールバックURLは既存設定を維持する。既存S3バケット上のMIDIファイル、データ、投稿者情報は引き継げるものを移行対象とするが、旧システムのデータ構造や動画ID (チューンID) の体系には縛られない。
+- **既存資産の扱い**: 既存S3バケット上のMIDIファイル、データ、投稿者情報は引き継げるものを移行対象とするが、旧システムのデータ構造や動画ID (チューンID) の体系には縛られない。
 
 ---
 
@@ -23,7 +23,7 @@ ChipTubeは、MIDIファイルの再生・投稿・共有を行うWebサービ�
 | --- | --- | --- | --- |
 | **ランタイム** | Node.js | 26 LTS | Active LTS。CI、ローカル開発、Lambdaランタイム (`NODEJS_26_X`) を26系で統一する。 |
 | **バックエンド基盤** | AWS CDK Blocks | `aws-cdk-blocks` 1.x | ローカルモックとAWS本番環境を同一コードで扱う。GA版 (`cdk-blocks/`) 構成で新規構築する。 |
-| **認証** | Auth | `@aws-cdk-blocks/bb-auth` 1.x | Cognitoベースのセッション・OIDC認証。ローカルおよび検証時は `stubIdp()` で動作する。 |
+| **認証** | Auth | `@aws-cdk-blocks/bb-auth` 1.x | セッション・OIDC認証。Cognitoを使わない `store: 'builtin'` 構成でGoogleと直接連携し、ローカルとsandboxでは `stubIdp()` で動作する。 |
 | **データベース** | Database / Kysely | `@aws-cdk-blocks/bb-database` 1.x / `kysely` 0.29系 | Aurora DSQL (PostgreSQL互換) と型安全なクエリビルダー。 |
 | **ストレージ** | FileBucket | `@aws-cdk-blocks/bb-file-bucket` | S3ベースのMIDIファイル・関連アセット管理と署名付きURL発行。 |
 | **ホスティング** | Hosting / OpenNext | `@aws-cdk-blocks/hosting` 1.x / `@opennextjs/aws` 4.3系 | CloudFront + S3 + Lambda SSRによるNext.jsホスティング。 |
@@ -54,7 +54,7 @@ ChipTubeは、MIDIファイルの再生・投稿・共有を行うWebサービ�
   ├─ Static Assets (S3)
   ├─ Next.js SSR Lambda (Node.js 26)
   └─ API / Auth Routes (AWS CDK Blocks)
-        ├─ Auth (@aws-cdk-blocks/bb-auth) ── Google OAuth (/aws-blocks/auth/callback)
+        ├─ Auth (@aws-cdk-blocks/bb-auth) ── Google OAuth (/cdk-blocks/auth/callback)
         ├─ Database (@aws-cdk-blocks/bb-database) ── Aurora DSQL
         ├─ FileBucket (@aws-cdk-blocks/bb-file-bucket) ── S3 (MIDIファイル)
         └─ Secret ── AWS Secrets Manager (OAuth Client ID / Secret等)
@@ -62,14 +62,15 @@ ChipTubeは、MIDIファイルの再生・投稿・共有を行うWebサービ�
 
 ---
 
-## 4. 認証と既存設定の維持
+## 4. 認証
 
-- **OAuthコールバックURL**: Google Cloud側の既存登録URIを変更しないため、`Auth` の設定で `redirects.callbackPath` に `/aws-blocks/auth/callback` を指定する。
+- **認証方式**: `Auth` を `store: 'builtin'` で構成し、本番のGoogleログインは `type: 'oidc'` のプロバイダー (issuer: `https://accounts.google.com`) として直接連携する。Cognito経由 (既定の `store`) では `stubIdp()` を利用できないため採用しない。
+- **OAuthコールバックURL**: `Auth` の既定値 `/cdk-blocks/auth/callback` を使う。DNS切り替え前に、Google Cloudの承認済みリダイレクトURIへ `https://chiptu.be/cdk-blocks/auth/callback` を追加する。稼働中の環境が使う登録済みURIは、切り替えが完了するまで削除しない。
 - **資格情報管理**: Google OAuthのClient ID / Client Secretは `Secret` (AWS Secrets Manager) で管理し、ローカル開発時は環境変数またはCDK Blocksのローカル設定で代替する。
 - **ユーザー識別と既存ユーザー紐付け**:
   - 通常はOIDCのユーザー識別子 (`oidcUserId`) を基準にユーザーアカウントを一意に紐付ける。
-  - 新しいCognito User Poolへの刷新に伴い `sub` (`oidcUserId`) が変わる既存ユーザーについては、Googleログイン時に `email_verified === true` であることを検証したうえで `email` をキーに既存ユーザーレコードへ自動紐付けし、`oidcUserId` を更新する。
-- **検証環境の認証**: ローカル開発およびDNS切り替え前の検証環境では `stubIdp()` を利用して認証フローを確認し、本番ドメイン切り替え後にGoogle OAuthで実接続を確認する。
+  - 旧環境のCognitoからGoogleとの直接連携へ移行するため、既存ユーザーの識別子は変わる。Googleログイン時に、IDトークンの `email_verified === true` を検証したうえで `email` をキーに既存ユーザーレコードへ自動紐付けし、`oidcUserId` を更新する。
+- **検証環境の認証**: `stubIdp()` はローカル開発とsandboxでのみ動作し、本番スタックに含めるとデプロイ前の合成 (synth) でエラーになる。`getDeploymentType()` でプロバイダーを切り替え、`'production'` ではGoogle、それ以外では `stubIdp()` を使う。sandboxの `stubIdp()` は資格情報なしでログインできるため、sandboxには実データを置かない。
 
 ---
 
@@ -202,7 +203,8 @@ ChipTubeは、MIDIファイルの再生・投稿・共有を行うWebサービ�
 
 1. **ローカル開発 (`npm run dev`)**: AWS認証情報なしでCDK Blocksのローカルモック環境 (ローカルDB、ローカルFileBucket、`stubIdp()`) を起動して開発する。
 2. **静的検証 (`npm run check`)**: TypeScript 7 (`tsc --noEmit`)、Oxlint (`oxlint`)、Oxfmt (`oxfmt --check`) を一括実行する。
-3. **検証環境 (`npm run sandbox`)**: 個人用AWSサンドボックス環境へデプロイし、`stubIdp()` を用いて実環境でのAurora DSQL、S3、SSR動作を確認する。
+3. **検証環境 (`npm run sandbox` / `npm run sandbox:preview`)**: 個人用AWSサンドボックス環境へデプロイし、`stubIdp()` を用いて、ログインを伴う操作を含む実環境での動作を確認する。`sandbox` はバックエンド (Aurora DSQL、S3等) のみをデプロイするため、SSRを含む確認には `sandbox:preview` を使う。
 4. **並行構築と本番切り替え (`npm run deploy` / GitHub Actions)**:
-   - 既存の稼働環境を残したまま新しい本番スタックを並行構築し、既存データの移行と `stubIdp()` 等での動作確認を完了させたうえで `chiptu.be` のDNSを新環境へ切り替える。
-   - DNS切り替え後、既存のGoogle OAuth (`/aws-blocks/auth/callback`) でのログイン疎通を確認し、以降は `main` ブランチへのpushでチェックと本番環境への自動デプロイを実行する。
+   - 既存の稼働環境を残したまま新しい本番スタックを並行構築して既存データを移行し、一時URLで閲覧・再生と移行データを確認したうえで `chiptu.be` のDNSを新環境へ切り替える。
+   - 切り替え前の本番スタックでは、`stubIdp()` を使えず、一時URLもGoogleに登録しないためログインできない。ログインを伴う操作は、切り替え前にsandboxで確認を終えておく。
+   - DNS切り替え後、Google OAuthでのログイン疎通と既存ユーザーの紐付けを確認し、以降は `main` ブランチへのpushでチェックと本番環境への自動デプロイを実行する。
