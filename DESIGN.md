@@ -171,8 +171,8 @@ ChipTubeは、MIDIファイルの再生・投稿・共有を行うWebサービ�
   - アーキテクチャはWeb Audio API / `AudioWorklet` およびStudio連携に合わせてTypeScriptでクリーンに構築する (MIDI IR層、チャンネル・シーケンサー層、シンセ・ボイス層の分離)。
   - SoundFont仕様書の解釈が割れやすい数式・挙動 (Modulator計算、cent/timecent/centibel変換、Exclusive Class、Sustain中のNote Off、Keynumスケーリング等) は [FluidSynth](https://github.com/fluidsynth/fluidsynth) を挙動リファレンスとして参照する。
 - **SoundFont資産の再利用**:
-  - `main` の `public/samples/` にあるパブリックドメインの分割済みSF2ファイル (`0000.sf2` ~ `007f.sf2`、およびドラム用の `8000.sf2`) をそのまま引き継ぎ、使用される音色プリセットのみをオンデマンドで読み込む。
-  - パブリックドメインの出典記録は新リポジトリのドキュメントまたは `NOTICE` に明記し、読み込み・解析・再生処理は新設計に合わせて書き直す。
+  - `main` の `public/samples/` にあるパブリックドメインの分割済みSF2ファイル (`0000.sf2` ~ `007f.sf2`、およびドラム用の `8000.sf2`) をそのまま `public/soundfonts/` に引き継ぎ、使用される音色プリセットのみをオンデマンドで読み込む。
+  - パブリックドメインの出典記録は `public/soundfonts/NOTICE.md` に残し、読み込み・解析・再生処理は新設計に合わせて書き直す。
 - **再生コア**: Web Audio API + `AudioWorklet` による低遅延・高精度なタイミングスケジューリング (メインスレッド負荷による音ズレ防止)。同時発音数 (ポリフォニー) に上限とボイススチールを設け、ペダル多用や和音連打時のCPU過負荷・音切れを防ぐ。
 - **音源拡張性**: SF2サンプラー再生を基本としつつ、ChipTubeの世界観に合うチップチューン向けシンセサイザー (PSG/FM波形等) も扱える構成にする。
 - **SMFパーサー / エンコーダー**: 再生ページの読み込み、Studio画面の編集・Web MIDI入力、SMF書き出しで共通の型安全なMIDIデータ構造 (IR) を用いる。
