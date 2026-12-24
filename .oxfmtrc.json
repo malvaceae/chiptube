@@ -1,4 +1,7 @@
 {
   "$schema": "./node_modules/oxfmt/configuration_schema.json",
-  "ignorePatterns": [".cdk-blocks/", "cdk.context.json"]
+  "ignorePatterns": [".cdk-blocks/", "cdk.context.json"],
+  "sortTailwindcss": {
+    "stylesheet": "./app/globals.css"
+  }
 }

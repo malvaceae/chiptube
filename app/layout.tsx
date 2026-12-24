@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from "next";
 import { THEME_CSS, THEME_STYLE_ID } from "aws-cdk-blocks/theme";
+import "./globals.css";
 
 export const metadata: Metadata = {
   title: "AWS CDK Blocks + Next.js",

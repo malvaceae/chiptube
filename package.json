@@ -50,6 +50,7 @@
   },
   "devDependencies": {
     "@opennextjs/aws": "~4.1.16",
+    "@tailwindcss/postcss": "^4.3.5",
     "@types/node": "^26.6.12",
     "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",
@@ -59,6 +60,7 @@
     "esbuild": "^0.28.2",
     "oxfmt": "^0.84.0",
     "oxlint": "^1.99.0",
+    "tailwindcss": "^4.3.5",
     "tsx": "^4.23.16",
     "typescript": "^7.1.2"
   },
