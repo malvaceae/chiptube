@@ -1,17 +1,17 @@
 {
   "name": "chiptube",
   "version": "0.1.0",
-  "type": "module",
-  "blocksTemplate": "nextjs",
-  "blocksTemplateDescription": "Next.js 16 App Router with Server + Client Components calling CDK Blocks",
-  "engines": {
-    "node": ">=26.0.0"
-  },
   "workspaces": [
     "cdk-blocks"
   ],
+  "type": "module",
   "scripts": {
+    "check": "npm run typecheck && npm run lint && npm run fmt:check",
     "typecheck": "next typegen && tsc --noEmit",
+    "lint": "oxlint",
+    "lint:fix": "oxlint --fix",
+    "fmt": "oxfmt",
+    "fmt:check": "oxfmt --check",
     "spec": "cdk-blocks generate spec",
     "dev:server": "cdk-blocks dev",
     "dev": "cdk-blocks dev",
@@ -41,14 +41,9 @@
     "generate-client": "cdk-blocks generate client",
     "vendorize": "cdk-blocks vendorize"
   },
-  "blocks": {
-    "dev": {
-      "frontendPort": 3100
-    }
-  },
   "dependencies": {
-    "aws-cdk-blocks": "^1.0.1",
     "@aws-cdk-blocks/hosting": "^1.0.0",
+    "aws-cdk-blocks": "^1.0.1",
     "next": "^16.5.3",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"
@@ -58,12 +53,24 @@
     "@types/node": "^26.6.12",
     "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",
-    "typescript": "^7.1.2",
-    "tsx": "^4.23.16",
-    "esbuild": "^0.28.2",
     "aws-cdk": "^2.1152.0",
     "aws-cdk-lib": "^2.279.0",
-    "constructs": "^10.8.1"
+    "constructs": "^10.8.1",
+    "esbuild": "^0.28.2",
+    "oxfmt": "^0.84.0",
+    "oxlint": "^1.99.0",
+    "tsx": "^4.23.16",
+    "typescript": "^7.1.2"
   },
+  "engines": {
+    "node": ">=26.0.0"
+  },
+  "blocks": {
+    "dev": {
+      "frontendPort": 3100
+    }
+  },
+  "blocksTemplate": "nextjs",
+  "blocksTemplateDescription": "Next.js 16 App Router with Server + Client Components calling CDK Blocks",
   "blocksTemplateVersion": "0.1.0"
 }

@@ -1,9 +1,7 @@
 {
   "app": "npx tsx -C cdk cdk-blocks/index.cdk.ts",
   "watch": {
-    "include": [
-      "**"
-    ],
+    "include": ["**"],
     "exclude": [
       "README.md",
       "cdk*.json",

@@ -19,20 +19,20 @@ ChipTubeは、MIDIファイルの再生・投稿・共有を行うWebサービ�
 
 フレームワークやUIライブラリの初期セットアップ (`init` やコンポーネント追加) で自動導入される周辺パッケージは除外し、設計の軸となる主要技術のみを記載する。バージョンは2026年12月時点の確認系列であり、実装開始時の最新安定パッチを採用する。
 
-| カテゴリ | 採用技術 | バージョン | 選定理由・役割 |
-| --- | --- | --- | --- |
-| **ランタイム** | Node.js | 26 LTS | Active LTS。CI、ローカル開発、Lambdaランタイム (`NODEJS_26_X`) を26系で統一する。 |
-| **バックエンド基盤** | AWS CDK Blocks | `aws-cdk-blocks` 1.x | ローカルモックとAWS本番環境を同一コードで扱う。GA版 (`cdk-blocks/`) 構成で新規構築する。 |
-| **認証** | Auth | `@aws-cdk-blocks/bb-auth` 1.x | セッション・OIDC認証。Cognitoを使わない `store: 'builtin'` 構成でGoogleと直接連携し、ローカルとsandboxでは `stubIdp()` で動作する。 |
-| **データベース** | Database / Kysely | `@aws-cdk-blocks/bb-database` 1.x / `kysely` 0.29系 | Aurora DSQL (PostgreSQL互換) と型安全なクエリビルダー。 |
-| **ストレージ** | FileBucket | `@aws-cdk-blocks/bb-file-bucket` | S3ベースのMIDIファイル・関連アセット管理と署名付きURL発行。 |
-| **ホスティング** | Hosting / OpenNext | `@aws-cdk-blocks/hosting` 1.x / `@opennextjs/aws` 4.1系 | CloudFront + S3 + Lambda SSRによるNext.jsホスティング。OpenNextは、Hostingが動作を検証している範囲 (`<4.2.0`) に合わせる。 |
-| **AWS CDK** | aws-cdk-lib / constructs | `2.279` 系 / `10.8` 系 | GA版CDK Blocksの動作要件を満たす安定版。 |
-| **Webフレームワーク** | Next.js | 16.5系 | App Router / Server Components / Deployment Adapters API対応。 |
-| **UIライブラリ** | React / React DOM | 19.3系 | `ViewTransitions` や `Fragment Refs` 等を含む安定版。 |
-| **言語** | TypeScript | 7.1系 | Go製ネイティブコンパイラ (`tsgo`)。Next.js 16.3+で公式サポート済み。 |
-| **CSS** | Tailwind CSS | 4.3系 | ユーティリティファーストのスタイリング基盤。 |
-| **Lint / Format** | Oxlint / Oxfmt | `1.98` 系 / `0.83` 系 | 高速な静的解析とフォーマット。 |
+| カテゴリ              | 採用技術                 | バージョン                                              | 選定理由・役割                                                                                                                      |
+| --------------------- | ------------------------ | ------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| **ランタイム**        | Node.js                  | 26 LTS                                                  | Active LTS。CI、ローカル開発、Lambdaランタイム (`NODEJS_26_X`) を26系で統一する。                                                   |
+| **バックエンド基盤**  | AWS CDK Blocks           | `aws-cdk-blocks` 1.x                                    | ローカルモックとAWS本番環境を同一コードで扱う。GA版 (`cdk-blocks/`) 構成で新規構築する。                                            |
+| **認証**              | Auth                     | `@aws-cdk-blocks/bb-auth` 1.x                           | セッション・OIDC認証。Cognitoを使わない `store: 'builtin'` 構成でGoogleと直接連携し、ローカルとsandboxでは `stubIdp()` で動作する。 |
+| **データベース**      | Database / Kysely        | `@aws-cdk-blocks/bb-database` 1.x / `kysely` 0.29系     | Aurora DSQL (PostgreSQL互換) と型安全なクエリビルダー。                                                                             |
+| **ストレージ**        | FileBucket               | `@aws-cdk-blocks/bb-file-bucket`                        | S3ベースのMIDIファイル・関連アセット管理と署名付きURL発行。                                                                         |
+| **ホスティング**      | Hosting / OpenNext       | `@aws-cdk-blocks/hosting` 1.x / `@opennextjs/aws` 4.1系 | CloudFront + S3 + Lambda SSRによるNext.jsホスティング。OpenNextは、Hostingが動作を検証している範囲 (`<4.2.0`) に合わせる。          |
+| **AWS CDK**           | aws-cdk-lib / constructs | `2.279` 系 / `10.8` 系                                  | GA版CDK Blocksの動作要件を満たす安定版。                                                                                            |
+| **Webフレームワーク** | Next.js                  | 16.5系                                                  | App Router / Server Components / Deployment Adapters API対応。                                                                      |
+| **UIライブラリ**      | React / React DOM        | 19.3系                                                  | `ViewTransitions` や `Fragment Refs` 等を含む安定版。                                                                               |
+| **言語**              | TypeScript               | 7.1系                                                   | Go製ネイティブコンパイラ (`tsgo`)。Next.js 16.3+で公式サポート済み。                                                                |
+| **CSS**               | Tailwind CSS             | 4.3系                                                   | ユーティリティファーストのスタイリング基盤。                                                                                        |
+| **Lint / Format**     | Oxlint / Oxfmt           | `1.99` 系 / `0.84` 系                                   | 高速な静的解析とフォーマット。                                                                                                      |
 
 ### TypeScript 7 採用時の注意点
 

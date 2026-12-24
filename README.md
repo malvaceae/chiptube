@@ -16,15 +16,15 @@ Open http://localhost:3000 after `npm run dev`.
 
 ## Project Structure
 
-| Path | Purpose |
-|------|---------|
-| `cdk-blocks/index.ts` | Backend: the `api` namespace (`greet`, `getServerTime`) |
-| `app/page.tsx` | Server Component — fetches on the server |
-| `app/client.tsx` | Client Component — calls the API from the browser |
-| `app/layout.tsx` | Root layout |
-| `app/error.tsx` | Route-level error boundary (catches what a section boundary doesn't) |
-| `app/section-boundary.tsx` | Per-section error boundary, so one failing section doesn't take down the page |
-| `test/e2e.test.ts` | Boots the dev server and checks the home page, CDK Blocks config, and sample API |
+| Path                       | Purpose                                                                          |
+| -------------------------- | -------------------------------------------------------------------------------- |
+| `cdk-blocks/index.ts`      | Backend: the `api` namespace (`greet`, `getServerTime`)                          |
+| `app/page.tsx`             | Server Component — fetches on the server                                         |
+| `app/client.tsx`           | Client Component — calls the API from the browser                                |
+| `app/layout.tsx`           | Root layout                                                                      |
+| `app/error.tsx`            | Route-level error boundary (catches what a section boundary doesn't)             |
+| `app/section-boundary.tsx` | Per-section error boundary, so one failing section doesn't take down the page    |
+| `test/e2e.test.ts`         | Boots the dev server and checks the home page, CDK Blocks config, and sample API |
 
 ## What's Included
 
@@ -42,9 +42,9 @@ Open http://localhost:3000 after `npm run dev`.
 
 `npm run help` lists every command. `AGENTS.md` covers the development, test and deploy commands. Specific to this app:
 
-| Command | Description |
-|---------|-------------|
-| `npm run build` | `next build` (standalone output) |
+| Command         | Description                        |
+| --------------- | ---------------------------------- |
+| `npm run build` | `next build` (standalone output)   |
 | `npm run start` | Serve the production build locally |
 
 `npm run typegen` regenerates the secret and config key types; run it once and commit `.cdk-blocks/hosting-values.d.ts` before gating CI on `npm run typegen -- --check`.

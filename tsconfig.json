@@ -1,11 +1,7 @@
 {
   "compilerOptions": {
     "target": "ES2022",
-    "lib": [
-      "dom",
-      "dom.iterable",
-      "ESNext"
-    ],
+    "lib": ["dom", "dom.iterable", "ESNext"],
     "allowJs": true,
     "skipLibCheck": true,
     "strict": true,
@@ -23,9 +19,7 @@
       }
     ],
     "paths": {
-      "@/*": [
-        "./*"
-      ]
+      "@/*": ["./*"]
     }
   },
   "include": [
@@ -36,9 +30,5 @@
     ".next/dev/types/**/*.ts",
     ".cdk-blocks/**/*.d.ts"
   ],
-  "exclude": [
-    "node_modules",
-    "cdk-blocks/index.cdk.ts",
-    "cdk-blocks/deploy.ts"
-  ]
+  "exclude": ["node_modules", "cdk-blocks/index.cdk.ts", "cdk-blocks/deploy.ts"]
 }
