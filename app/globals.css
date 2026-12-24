@@ -1,1 +1,85 @@
 @import "tailwindcss";
+
+:root {
+  color-scheme: dark;
+  --canvas: #0b0d12;
+  --surface: #131620;
+  --elevated: #1b202e;
+  --border: #262c3d;
+  --text: #f1f5f9;
+  --text-muted: #94a3b8;
+  --accent: #22d3ee;
+  --accent-foreground: #0b0d12;
+  --danger: #f43f5e;
+  --danger-foreground: #ffffff;
+}
+
+[data-theme="light"] {
+  color-scheme: light;
+  --canvas: #f5f5f0;
+  --surface: #ffffff;
+  --elevated: #ecece6;
+  --border: #e2e2da;
+  --text: #18181b;
+  --text-muted: #52525b;
+  /* 白背景上で十分なコントラストを保つためライト時は暗めのシアン・ローズを使う */
+  --accent: #0891b2;
+  --accent-foreground: #ffffff;
+  --danger: #e11d48;
+  --danger-foreground: #ffffff;
+}
+
+@theme inline {
+  --color-canvas: var(--canvas);
+  --color-surface: var(--surface);
+  --color-elevated: var(--elevated);
+  --color-border: var(--border);
+  --color-text: var(--text);
+  --color-text-muted: var(--text-muted);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-danger: var(--danger);
+  --color-danger-foreground: var(--danger-foreground);
+
+  --color-track-1: #22d3ee;
+  --color-track-2: #f59e0b;
+  --color-track-3: #fb7185;
+  --color-track-4: #a78bfa;
+  --color-track-5: #34d399;
+  --color-track-6: #60a5fa;
+  --color-track-7: #fb923c;
+  --color-track-8: #a3e635;
+
+  --radius-control: 4px;
+  --radius-panel: 6px;
+
+  --font-sans: var(--font-inter), var(--font-ibm-plex-sans-jp), system-ui, sans-serif;
+  --font-mono: var(--font-jetbrains-mono), ui-monospace, monospace;
+  --font-accent: var(--font-silkscreen), var(--font-jetbrains-mono), monospace;
+}
+
+@layer base {
+  html {
+    background-color: var(--canvas);
+    color: var(--text);
+  }
+
+  body {
+    min-height: 100dvh;
+    background-color: var(--canvas);
+    color: var(--text);
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+  }
+
+  :where(a, button, input, textarea, select, [tabindex]):focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
+}
+
+@layer utilities {
+  .font-mono {
+    font-variant-numeric: tabular-nums;
+  }
+}
