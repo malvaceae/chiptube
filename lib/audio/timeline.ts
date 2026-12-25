@@ -1,0 +1,199 @@
+import { GM_DRUM_CHANNEL, SF2_DRUM_BANK, resolveSoundFontFile, type MidiSong } from "@/lib/midi";
+import { findPreset, resolveVoiceParams, type ResolvedVoiceParams, type Sf2Bank } from "@/lib/sf2";
+import type { PsgWaveform, TimelineEvent, WorkletVoiceSpec } from "./protocol";
+
+export function toWorkletVoiceSpec(bankKey: string, params: ResolvedVoiceParams): WorkletVoiceSpec {
+  return {
+    source: "sample",
+    bankKey,
+    sampleRate: params.sampleRate,
+    start: params.start,
+    end: params.end,
+    loopStart: params.loopStart,
+    loopEnd: params.loopEnd,
+    sampleMode: params.sampleMode,
+    keynum: params.keynum,
+    velocity: params.velocity,
+    rootKey: params.rootKey,
+    scaleTuning: params.scaleTuning,
+    coarseTune: params.coarseTune,
+    fineTuneCents: params.fineTuneCents,
+    initialAttenuationCb: params.initialAttenuationCb,
+    pan: params.pan,
+    volEnvDelay: params.volEnvDelay,
+    volEnvAttack: params.volEnvAttack,
+    volEnvHold: params.volEnvHold,
+    volEnvDecay: params.volEnvDecay,
+    volEnvSustainGain: params.volEnvSustainGain,
+    volEnvRelease: params.volEnvRelease,
+    initialFilterFcCents: params.initialFilterFcCents,
+    initialFilterQDb: params.initialFilterQDb,
+    vibLfoDelay: params.vibLfoDelay,
+    vibLfoFreqHz: params.vibLfoFreqHz,
+    vibLfoToPitchCents: params.vibLfoToPitchCents,
+    exclusiveClass: params.exclusiveClass,
+  };
+}
+
+export function createPsgVoiceSpec(params: {
+  waveform: PsgWaveform;
+  pitch: number;
+  velocity: number;
+  pan?: number;
+  attack?: number;
+  decay?: number;
+  sustainGain?: number;
+  release?: number;
+}): WorkletVoiceSpec {
+  return {
+    source: "psg",
+    waveform: params.waveform,
+    keynum: params.pitch,
+    velocity: params.velocity,
+    scaleTuning: 100,
+    coarseTune: 0,
+    fineTuneCents: 0,
+    initialAttenuationCb: 0,
+    pan: params.pan ?? 0,
+    volEnvDelay: 0,
+    volEnvAttack: params.attack ?? 0.005,
+    volEnvHold: 0,
+    volEnvDecay: params.decay ?? 0.12,
+    volEnvSustainGain: params.sustainGain ?? 0.7,
+    volEnvRelease: params.release ?? 0.06,
+    exclusiveClass: 0,
+  };
+}
+
+interface OrderedTimelineItem {
+  time: number;
+  order: number;
+  event: TimelineEvent;
+}
+
+interface ProgramTimelineEntry {
+  time: number;
+  program: number;
+}
+
+function resolveProgramAt(entries: ProgramTimelineEntry[], time: number): number {
+  let program = 0;
+  for (const entry of entries) {
+    if (entry.time <= time) {
+      program = entry.program;
+    } else {
+      break;
+    }
+  }
+  return program;
+}
+
+/**
+ * MidiSong とロード済み SF2 バンクから、AudioWorklet へ渡す時間順タイムラインを生成する。
+ * SF2 ゾーン解決をメインスレッド側で前計算することで、音声スレッドの処理負荷を一定に保つ。
+ */
+export function compileSongTimeline(
+  song: MidiSong,
+  banks: ReadonlyMap<string, Sf2Bank>,
+): TimelineEvent[] {
+  const programByChannel: ProgramTimelineEntry[][] = Array.from({ length: 16 }, () => []);
+
+  for (const track of song.tracks) {
+    for (const pc of track.programChanges) {
+      programByChannel[pc.channel & 0x0f].push({ time: pc.time, program: pc.program & 0x7f });
+    }
+  }
+  for (const list of programByChannel) {
+    list.sort((a, b) => a.time - b.time);
+  }
+
+  const items: OrderedTimelineItem[] = [];
+
+  for (const track of song.tracks) {
+    for (const cc of track.controlChanges) {
+      items.push({
+        time: cc.time,
+        order: 10,
+        event: {
+          time: cc.time,
+          type: "cc",
+          channel: cc.channel,
+          controller: cc.controller,
+          value: cc.value,
+        },
+      });
+    }
+
+    for (const pb of track.pitchBends) {
+      items.push({
+        time: pb.time,
+        order: 20,
+        event: {
+          time: pb.time,
+          type: "pitchBend",
+          channel: pb.channel,
+          value: pb.value,
+        },
+      });
+    }
+
+    for (const note of track.notes) {
+      const ch = note.channel & 0x0f;
+      const isDrum = ch === GM_DRUM_CHANNEL;
+      const bankNum = isDrum ? SF2_DRUM_BANK : 0;
+      const program = isDrum ? 0 : resolveProgramAt(programByChannel[ch], note.startTime);
+      const bankKey = resolveSoundFontFile(bankNum, program);
+      const bank = banks.get(bankKey);
+
+      let voices: WorkletVoiceSpec[] = [];
+      if (bank) {
+        const preset = findPreset(bank, bankNum, program);
+        if (preset) {
+          voices = resolveVoiceParams(bank, preset, note.pitch, note.velocity).map((v) =>
+            toWorkletVoiceSpec(bankKey, v),
+          );
+        }
+      }
+
+      // 対象SF2が未ロードでも無音にならないよう PSG 矩形波へフォールバックする
+      if (voices.length === 0) {
+        voices = [
+          createPsgVoiceSpec({
+            waveform: isDrum ? "noise" : "pulse50",
+            pitch: note.pitch,
+            velocity: note.velocity,
+          }),
+        ];
+      }
+
+      const endTime = note.startTime + Math.max(0.005, note.duration);
+
+      items.push({
+        time: note.startTime,
+        order: 40,
+        event: {
+          time: note.startTime,
+          type: "noteOn",
+          channel: ch,
+          pitch: note.pitch,
+          velocity: note.velocity,
+          voices,
+        },
+      });
+
+      items.push({
+        time: endTime,
+        order: 30,
+        event: {
+          time: endTime,
+          type: "noteOff",
+          channel: ch,
+          pitch: note.pitch,
+        },
+      });
+    }
+  }
+
+  items.sort((a, b) => a.time - b.time || a.order - b.order);
+  return items.map((item) => item.event);
+}

@@ -1,0 +1,97 @@
+import type { Sf2SampleMode } from "@/lib/sf2";
+
+export type PsgWaveform = "pulse50" | "pulse25" | "pulse125" | "triangle" | "noise";
+
+export interface WorkletVoiceSpec {
+  source: "sample" | "psg";
+  waveform?: PsgWaveform;
+  bankKey?: string;
+  sampleRate?: number;
+  start?: number;
+  end?: number;
+  loopStart?: number;
+  loopEnd?: number;
+  sampleMode?: Sf2SampleMode;
+  keynum: number;
+  velocity: number;
+  rootKey?: number;
+  scaleTuning?: number;
+  coarseTune?: number;
+  fineTuneCents?: number;
+  initialAttenuationCb?: number;
+  pan?: number;
+  volEnvDelay?: number;
+  volEnvAttack?: number;
+  volEnvHold?: number;
+  volEnvDecay?: number;
+  volEnvSustainGain?: number;
+  volEnvRelease?: number;
+  initialFilterFcCents?: number;
+  initialFilterQDb?: number;
+  vibLfoDelay?: number;
+  vibLfoFreqHz?: number;
+  vibLfoToPitchCents?: number;
+  exclusiveClass: number;
+}
+
+export type TimelineEvent =
+  | {
+      time: number;
+      type: "noteOn";
+      channel: number;
+      pitch: number;
+      velocity: number;
+      voices: WorkletVoiceSpec[];
+    }
+  | {
+      time: number;
+      type: "noteOff";
+      channel: number;
+      pitch: number;
+    }
+  | {
+      time: number;
+      type: "cc";
+      channel: number;
+      controller: number;
+      value: number;
+    }
+  | {
+      time: number;
+      type: "pitchBend";
+      channel: number;
+      value: number;
+    };
+
+export type WorkletInboundMessage =
+  | { type: "loadSampleBank"; bankKey: string; sampleData: Float32Array }
+  | { type: "clearSampleBanks" }
+  | { type: "loadTimeline"; events: TimelineEvent[]; durationSeconds: number }
+  | { type: "play" }
+  | { type: "pause" }
+  | { type: "seek"; time: number }
+  | { type: "setLoop"; loop: boolean }
+  | { type: "setTempoScale"; tempoScale: number }
+  | { type: "setMasterGain"; gain: number }
+  | { type: "setChannelMuted"; channel: number; muted: boolean }
+  | {
+      type: "noteOn";
+      channel: number;
+      pitch: number;
+      velocity: number;
+      voices: WorkletVoiceSpec[];
+    }
+  | { type: "noteOff"; channel: number; pitch: number }
+  | { type: "cc"; channel: number; controller: number; value: number }
+  | { type: "pitchBend"; channel: number; value: number }
+  | { type: "panic" };
+
+export interface PlaybackStatus {
+  currentTime: number;
+  durationSeconds: number;
+  playing: boolean;
+  ended: boolean;
+  activeVoices: number;
+}
+
+export type WorkletOutboundMessage = { type: "status" } & PlaybackStatus;
