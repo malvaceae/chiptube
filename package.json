@@ -30,6 +30,7 @@
     "secret": "cdk-blocks secret",
     "config": "cdk-blocks config",
     "typegen": "cdk-blocks generate types",
+    "test": "tsx --test \"lib/**/*.test.ts\"",
     "test:e2e": "tsx -C browser --test-force-exit test/e2e.test.ts",
     "docs": "cdk-blocks docs",
     "docs:search": "cdk-blocks docs --search",
