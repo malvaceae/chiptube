@@ -4,15 +4,11 @@ import { spawn, spawnSync, type ChildProcess } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { setTimeout as sleep } from "node:timers/promises";
 import { ApiNamespaceClient } from "aws-cdk-blocks/client";
-import type { api as apiType } from "../cdk-blocks/index.js";
+import type { tunes as tunesType, users as usersType } from "../cdk-blocks/index.js";
 
 // npm is npm.cmd on Windows, which spawn won't resolve without a shell.
 const isWin = process.platform === "win32";
 
-// Basic e2e test for the Next.js template
-// Run with: npm run test:e2e
-
-// The dev server's port: package.json "blocks.dev.port", which `npm run dev` also uses.
 const serverPort: number =
   JSON.parse(readFileSync("package.json", "utf-8")).blocks?.dev?.port ?? 3000;
 const baseUrl = process.env.TEST_URL || `http://localhost:${serverPort}`;
@@ -52,7 +48,6 @@ test.before(async () => {
   await waitForServer();
 });
 
-// Signal the dev server's process group; signal 0 only reports whether any of it is still alive.
 function signalServer(pid: number, signal: NodeJS.Signals | 0) {
   try {
     process.kill(-pid, signal);
@@ -69,8 +64,6 @@ async function waitForServerExit(pid: number, ms: number) {
   return true;
 }
 
-// The dev server shuts down gracefully, so wait for it to exit: it can still be
-// writing to the app's directory when this file ends and the caller removes it.
 test.after(async () => {
   if (!server?.pid) return;
   if (isWin) {
@@ -82,20 +75,7 @@ test.after(async () => {
   await waitForServerExit(server.pid, 2_000);
 });
 
-test("home page loads", async () => {
-  const res = await fetch(baseUrl);
-  assert.strictEqual(res.status, 200, "Home page should return 200");
-});
-
-test("app: server serves its AWS CDK Blocks config", async () => {
-  const configUrl = `${baseUrl.replace(/\/$/, "")}/.blocks-sandbox/config.json`;
-  const response = await fetch(configUrl);
-  assert.ok(response.ok, `expected ${configUrl} to respond ok`);
-});
-
-// Validate the sample API in a freshly scaffolded app. When you replace it,
-// update or delete this test to exercise your own methods instead.
-test("greet returns message and timestamp", async () => {
+async function getApiUrl(): Promise<string> {
   const configUrl = `${baseUrl.replace(/\/$/, "")}/.blocks-sandbox/config.json`;
   const response = await fetch(configUrl);
   assert.ok(response.ok, `expected ${configUrl} to respond ok`);
@@ -105,10 +85,39 @@ test("greet returns message and timestamp", async () => {
     "string",
     "AWS CDK Blocks config should contain an API URL",
   );
-  const api = ApiNamespaceClient<typeof apiType>("api", {
-    url: new URL(config.apiUrl, baseUrl).href,
-  });
-  const result = await api.greet("World");
-  assert.strictEqual(result.message, "Hello, World!");
-  assert.strictEqual(typeof result.timestamp, "number");
+  return new URL(config.apiUrl, baseUrl).href;
+}
+
+test("home page loads", async () => {
+  const res = await fetch(baseUrl);
+  assert.strictEqual(res.status, 200, "Home page should return 200");
+});
+
+test("app: server serves its AWS CDK Blocks config", async () => {
+  await getApiUrl();
+});
+
+test("tunes.list returns public list and users.me returns null when signed out", async () => {
+  const apiUrl = await getApiUrl();
+  const tunes = ApiNamespaceClient<typeof tunesType>("tunes", { url: apiUrl });
+  const users = ApiNamespaceClient<typeof usersType>("users", { url: apiUrl });
+
+  const listResult = await tunes.list({ limit: 10 });
+  assert.ok(Array.isArray(listResult.items));
+  assert.strictEqual(typeof listResult.hasMore, "boolean");
+
+  const me = await users.me();
+  assert.strictEqual(me, null);
+});
+
+test("tunes.requestUpload rejects unauthenticated callers with 401", async () => {
+  const apiUrl = await getApiUrl();
+  const tunes = ApiNamespaceClient<typeof tunesType>("tunes", { url: apiUrl });
+
+  await assert.rejects(
+    () => tunes.requestUpload({ fileSize: 256, contentType: "audio/midi" }),
+    (err: unknown) => {
+      return typeof err === "object" && err !== null && "status" in err && err.status === 401;
+    },
+  );
 });

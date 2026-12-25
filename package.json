@@ -45,9 +45,11 @@
   "dependencies": {
     "@aws-cdk-blocks/hosting": "^1.0.0",
     "aws-cdk-blocks": "^1.0.1",
+    "kysely": "^0.29.10",
     "next": "^16.5.3",
     "react": "^19.3.1",
-    "react-dom": "^19.3.1"
+    "react-dom": "^19.3.1",
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@opennextjs/aws": "~4.1.16",
