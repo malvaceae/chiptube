@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { tunes } from "cdk-blocks";
-import { TuneCard } from "@/components/tune-card";
+import { RelatedTuneList } from "@/components/related-tune-list";
 import { TuneComments } from "@/components/tune-comments";
 import { TunePlayer } from "@/components/tune-player";
 import { formatDurationMs } from "@/lib/format";
@@ -38,41 +38,26 @@ export default async function TuneDetailPage({ params }: { params: Promise<{ id:
   const [detail, comments, related] = await Promise.all([
     tunes.get(id),
     tunes.listComments(id),
-    tunes.listRelated(id, 4),
+    tunes.listRelated(id, 8),
   ]);
 
   return (
-    <div className="space-y-6">
-      <TunePlayer tuneId={id} initialTune={detail?.tune ?? null} />
+    <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
+      <div className="space-y-6 lg:col-span-2">
+        <TunePlayer tuneId={id} initialTune={detail?.tune ?? null} />
 
-      {detail && (
-        <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
-          <div className="lg:col-span-2">
-            <TuneComments
-              tuneId={detail.tune.id}
-              tuneOwnerId={detail.tune.author.id}
-              initialComments={comments}
-            />
-          </div>
+        {detail && (
+          <TuneComments
+            tuneId={detail.tune.id}
+            tuneOwnerId={detail.tune.author.id}
+            initialComments={comments}
+          />
+        )}
+      </div>
 
-          <aside aria-labelledby="related-heading" className="space-y-3">
-            <h2 id="related-heading" className="text-sm font-semibold text-text">
-              Related Tunes
-            </h2>
-            {related.length === 0 ? (
-              <div className="rounded-panel border border-border bg-surface p-4 text-xs text-text-muted">
-                No related tunes yet.
-              </div>
-            ) : (
-              <div className="space-y-3">
-                {related.map((item) => (
-                  <TuneCard key={item.id} tune={item} />
-                ))}
-              </div>
-            )}
-          </aside>
-        </div>
-      )}
+      <div className="lg:col-span-1">
+        <RelatedTuneList items={related} />
+      </div>
     </div>
   );
 }

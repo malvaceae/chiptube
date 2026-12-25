@@ -1,3 +1,4 @@
+export { getGmInstrumentName } from "./gm-instruments";
 export { encodeSmf, encodeVlq } from "./smf-encoder";
 export { isSmfHeader, parseSmf, resolveSoundFontFile, summarizeSong } from "./smf-parser";
 export { bpmToMicroseconds, microsecondsToBpm, TempoMap, type RawTempoChange } from "./tempo";
