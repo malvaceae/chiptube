@@ -254,7 +254,12 @@ export function TunePlayer({ tuneId, initialTune }: TunePlayerProps) {
               )}
             </div>
             <div className="flex flex-wrap items-center gap-3 text-xs text-text-muted">
-              <span>{tune.author.displayName}</span>
+              <Link
+                href={`/users/${encodeURIComponent(tune.author.username)}`}
+                className="font-medium text-text hover:text-accent"
+              >
+                {tune.author.displayName}
+              </Link>
               <span className="font-mono">
                 {formatRelativeDate(tune.publishedAt ?? tune.createdAt)}
               </span>

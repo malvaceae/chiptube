@@ -18,9 +18,14 @@ export function TuneCard({ tune }: { tune: TuneListItem }) {
               {formatDurationMs(tune.durationMs)}
             </span>
           </div>
-
-          <p className="text-xs text-text-muted">{tune.author.displayName}</p>
         </div>
+      </Link>
+
+      <Link
+        href={`/users/${encodeURIComponent(tune.author.username)}`}
+        className="mt-1 w-fit text-xs text-text-muted transition-colors hover:text-text"
+      >
+        {tune.author.displayName}
       </Link>
 
       <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-border pt-2.5 font-mono text-[11px] text-text-muted">

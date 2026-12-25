@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, type FormEvent } from "react";
+import Link from "next/link";
 import { tunes, type TuneCommentItem } from "cdk-blocks";
 import { useCurrentUser } from "@/components/use-auth";
 import { formatRelativeDate } from "@/lib/format";
@@ -107,7 +108,12 @@ export function TuneComments({ tuneId, tuneOwnerId, initialComments }: TuneComme
               <li key={comment.id} className="space-y-1 py-3 first:pt-1 last:pb-0">
                 <div className="flex items-center justify-between gap-2 text-xs">
                   <div className="flex items-center gap-2">
-                    <span className="font-medium text-text">{comment.author.displayName}</span>
+                    <Link
+                      href={`/users/${encodeURIComponent(comment.author.username)}`}
+                      className="font-medium text-text hover:text-accent"
+                    >
+                      {comment.author.displayName}
+                    </Link>
                     <span className="font-mono text-[11px] text-text-muted">
                       {formatRelativeDate(comment.createdAt)}
                     </span>

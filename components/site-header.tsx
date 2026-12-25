@@ -63,10 +63,19 @@ export function SiteHeader() {
             <span className="h-8 w-20 rounded-control border border-border bg-elevated" />
           ) : authState?.state === "signedIn" ? (
             <div className="flex items-center gap-2">
-              <span className="hidden items-center gap-1.5 rounded-control border border-border bg-canvas px-2.5 py-1 text-xs text-text sm:inline-flex">
+              <Link
+                href="/settings"
+                className="hidden items-center gap-1.5 rounded-control border border-border bg-canvas px-2.5 py-1 text-xs text-text transition-colors hover:border-accent/60 sm:inline-flex"
+              >
                 <span className="size-1.5 rounded-full bg-track-5" aria-hidden="true" />
-                {user?.displayName ?? authState.user?.username ?? "Account"}
-              </span>
+                {user?.displayName ?? authState.user?.username ?? "Settings"}
+              </Link>
+              <Link
+                href="/settings"
+                className="rounded-control border border-border bg-elevated px-2.5 py-1.5 text-xs font-medium text-text sm:hidden"
+              >
+                Settings
+              </Link>
               <button
                 type="button"
                 onClick={() => void signOut()}
