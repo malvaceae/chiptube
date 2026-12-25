@@ -127,7 +127,7 @@ export function TuneComments({ tuneId, tuneOwnerId, initialComments }: TuneComme
                       onClick={() => void handleDelete(comment.id)}
                       className="cursor-pointer text-[11px] text-text-muted hover:text-danger"
                     >
-                      Delete
+                      {t(locale, "delete")}
                     </button>
                   )}
                 </div>

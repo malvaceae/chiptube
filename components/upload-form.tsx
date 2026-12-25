@@ -1,12 +1,21 @@
 "use client";
 
-import { useState, type ChangeEvent, type FormEvent } from "react";
+import {
+  useEffect,
+  useRef,
+  useState,
+  type ChangeEvent,
+  type DragEvent,
+  type FormEvent,
+} from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { tunes } from "cdk-blocks";
+import { TuneThumbnail } from "@/components/tune-thumbnail";
 import { useCurrentUser } from "@/components/use-auth";
 import { useLocale } from "@/components/use-preferences";
-import { TuneThumbnail } from "@/components/tune-thumbnail";
-import { formatDurationMs } from "@/lib/format";
+import { MidiPlayer, type PlaybackStatus } from "@/lib/audio";
+import { formatDurationMs, formatSeconds } from "@/lib/format";
 import { t } from "@/lib/i18n";
 import {
   DEFAULT_SMF_LIMITS,
@@ -14,6 +23,7 @@ import {
   extractPianoRollThumbnail,
   parseSmf,
   summarizeSong,
+  type MidiSong,
   type MidiSongSummary,
   type PianoRollNotePreview,
 } from "@/lib/midi";
@@ -26,6 +36,7 @@ import {
 
 interface ParsedPreview {
   file: File;
+  song: MidiSong;
   summary: MidiSongSummary;
   thumbnail: PianoRollNotePreview[];
 }
@@ -34,9 +45,21 @@ export function UploadForm() {
   const router = useRouter();
   const { authState, loading, signIn } = useCurrentUser();
   const locale = useLocale();
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const playerRef = useRef<MidiPlayer | null>(null);
 
   const [preview, setPreview] = useState<ParsedPreview | null>(null);
+  const [dragging, setDragging] = useState(false);
   const [parseError, setParseError] = useState<string | null>(null);
+  const [previewReady, setPreviewReady] = useState(false);
+  const [previewStatus, setPreviewStatus] = useState<PlaybackStatus>({
+    currentTime: 0,
+    durationSeconds: 0,
+    playing: false,
+    ended: false,
+    activeVoices: 0,
+  });
+
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
   const [tagsInput, setTagsInput] = useState("");
@@ -44,10 +67,20 @@ export function UploadForm() {
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
 
-  const handleFileChange = async (e: ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
+  useEffect(() => {
+    return () => {
+      if (playerRef.current) {
+        void playerRef.current.dispose();
+        playerRef.current = null;
+      }
+    };
+  }, []);
+
+  const loadFile = async (file: File | undefined) => {
     setParseError(null);
     setSubmitError(null);
+    setPreviewReady(false);
+    playerRef.current?.pause();
 
     if (!file) {
       setPreview(null);
@@ -67,11 +100,27 @@ export function UploadForm() {
       const song = parseSmf(buffer);
       const summary = summarizeSong(song);
       const thumbnail = extractPianoRollThumbnail(song);
-      setPreview({ file, summary, thumbnail });
+      setPreview({ file, song, summary, thumbnail });
+      setPreviewStatus({
+        currentTime: 0,
+        durationSeconds: song.durationSeconds,
+        playing: false,
+        ended: false,
+        activeVoices: 0,
+      });
+
       if (!title.trim()) {
         const cleanName = file.name.replace(/\.(mid|midi)$/i, "").slice(0, MAX_TITLE_LENGTH);
         setTitle(cleanName);
       }
+
+      if (!playerRef.current) {
+        const player = new MidiPlayer();
+        player.subscribe((next) => setPreviewStatus(next));
+        playerRef.current = player;
+      }
+      await playerRef.current.loadSong(song);
+      setPreviewReady(true);
     } catch (err: unknown) {
       setPreview(null);
       setParseError(
@@ -82,6 +131,29 @@ export function UploadForm() {
     }
   };
 
+  const handleFileChange = (e: ChangeEvent<HTMLInputElement>) => {
+    void loadFile(e.target.files?.[0]);
+  };
+
+  const handleDrop = (e: DragEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    setDragging(false);
+    const file = e.dataTransfer.files?.[0];
+    if (file) {
+      void loadFile(file);
+    }
+  };
+
+  const handleTogglePreviewPlay = async () => {
+    const player = playerRef.current;
+    if (!player || !previewReady) return;
+    if (previewStatus.playing) {
+      player.pause();
+    } else {
+      await player.play();
+    }
+  };
+
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
     if (!preview) {
@@ -89,13 +161,14 @@ export function UploadForm() {
       return;
     }
 
+    playerRef.current?.pause();
     setSubmitting(true);
     setSubmitError(null);
 
     try {
       const tags = tagsInput
         .split(",")
-        .map((t) => t.trim())
+        .map((item) => item.trim())
         .filter(Boolean)
         .slice(0, MAX_TAGS_PER_TUNE);
 
@@ -124,7 +197,7 @@ export function UploadForm() {
   if (loading) {
     return (
       <div className="rounded-panel border border-border bg-surface p-6 text-sm text-text-muted">
-        Checking session...
+        {t(locale, "loading")}
       </div>
     );
   }
@@ -134,16 +207,30 @@ export function UploadForm() {
       <div className="rounded-panel border border-border bg-surface p-8 text-center">
         <p className="font-accent text-xs tracking-wider text-accent">SIGN IN REQUIRED</p>
         <p className="mt-2 text-sm text-text">{t(locale, "signInToUpload")}</p>
-        <button
-          type="button"
-          onClick={signIn}
-          className="mt-5 cursor-pointer rounded-control bg-accent px-4 py-2 text-xs font-semibold text-accent-foreground transition-opacity hover:opacity-90"
-        >
-          {t(locale, "signIn")}
-        </button>
+        <div className="mt-5 flex flex-wrap justify-center gap-2">
+          <button
+            type="button"
+            onClick={signIn}
+            className="cursor-pointer rounded-control bg-accent px-4 py-2 text-xs font-semibold text-accent-foreground transition-opacity hover:opacity-90"
+          >
+            {t(locale, "signIn")}
+          </button>
+          <Link
+            href="/studio"
+            className="rounded-control border border-border bg-elevated px-4 py-2 text-xs font-medium text-text hover:border-accent/60"
+          >
+            {t(locale, "openStudioCta")}
+          </Link>
+        </div>
       </div>
     );
   }
+
+  const previewDuration = Math.max(0.01, previewStatus.durationSeconds);
+  const progressRatio =
+    preview && previewDuration > 0 && (previewStatus.playing || previewStatus.currentTime > 0)
+      ? previewStatus.currentTime / previewDuration
+      : null;
 
   return (
     <form onSubmit={(e) => void handleSubmit(e)} className="space-y-6">
@@ -152,16 +239,44 @@ export function UploadForm() {
           MIDI File (.mid / .midi)
         </label>
         <p className="mt-1 text-xs text-text-muted">
-          Standard MIDI File up to 2 MB. Parsed locally before upload and verified on the server.
+          Standard MIDI File up to 2 MB. Drop a file to preview audio locally before publishing.
         </p>
 
-        <input
-          id="midi-file"
-          type="file"
-          accept=".mid,.midi,audio/midi,audio/x-midi"
-          onChange={(e) => void handleFileChange(e)}
-          className="mt-3 block w-full cursor-pointer rounded-control border border-border bg-elevated px-3 py-2 text-xs text-text file:mr-3 file:cursor-pointer file:rounded-control file:border-0 file:bg-accent file:px-3 file:py-1 file:text-xs file:font-semibold file:text-accent-foreground"
-        />
+        {/* ドラッグ＆ドロップゾーン */}
+        <div
+          onDragOver={(e) => {
+            e.preventDefault();
+            setDragging(true);
+          }}
+          onDragLeave={() => setDragging(false)}
+          onDrop={handleDrop}
+          className={`mt-3 rounded-control border border-dashed p-5 text-center transition-colors ${
+            dragging
+              ? "border-accent bg-elevated"
+              : "border-border bg-canvas hover:border-accent/60"
+          }`}
+        >
+          <input
+            ref={fileInputRef}
+            id="midi-file"
+            type="file"
+            accept=".mid,.midi,audio/midi,audio/x-midi"
+            onChange={handleFileChange}
+            className="sr-only"
+          />
+          <p className="text-xs text-text">
+            {preview
+              ? `${preview.file.name} (${(preview.file.size / 1024).toFixed(1)} KB)`
+              : "Drag and drop a .mid file here, or choose from your device"}
+          </p>
+          <button
+            type="button"
+            onClick={() => fileInputRef.current?.click()}
+            className="mt-3 cursor-pointer rounded-control border border-border bg-elevated px-3.5 py-1.5 text-xs font-medium text-text transition-colors hover:border-accent/60"
+          >
+            {preview ? "Change MIDI File" : "Choose MIDI File"}
+          </button>
+        </div>
 
         {parseError && (
           <p role="alert" className="mt-3 text-xs text-danger">
@@ -171,7 +286,42 @@ export function UploadForm() {
 
         {preview && (
           <div className="mt-4 space-y-3 border-t border-border pt-4">
-            <TuneThumbnail notes={preview.thumbnail} className="h-28 w-full" />
+            <TuneThumbnail
+              notes={preview.thumbnail}
+              progressRatio={progressRatio}
+              className="h-32 w-full"
+            />
+
+            {/* アップロード前の簡易試聴プレイヤー */}
+            <div className="flex items-center gap-3 rounded-control border border-border bg-canvas px-3 py-2">
+              <button
+                type="button"
+                disabled={!previewReady}
+                onClick={() => void handleTogglePreviewPlay()}
+                className="inline-flex min-w-20 shrink-0 cursor-pointer items-center justify-center gap-1.5 rounded-control bg-accent px-3 py-1 text-xs font-semibold text-accent-foreground transition-opacity hover:opacity-90 disabled:opacity-40"
+              >
+                <span aria-hidden="true">{previewStatus.playing ? "❚❚" : "▶"}</span>
+                {previewStatus.playing ? t(locale, "pause") : t(locale, "play")}
+              </button>
+              <span className="w-10 shrink-0 text-right font-mono text-[11px] text-text-muted">
+                {formatSeconds(previewStatus.currentTime)}
+              </span>
+              <input
+                type="range"
+                min={0}
+                max={previewDuration}
+                step={0.05}
+                value={Math.min(previewStatus.currentTime, previewDuration)}
+                disabled={!previewReady}
+                onChange={(e) => playerRef.current?.seek(Number(e.target.value))}
+                aria-label="Preview seek"
+                className="h-1 flex-1 cursor-pointer accent-accent"
+              />
+              <span className="w-10 shrink-0 font-mono text-[11px] text-text-muted">
+                {formatSeconds(previewDuration)}
+              </span>
+            </div>
+
             <div className="grid grid-cols-2 gap-2 font-mono text-xs sm:grid-cols-4">
               <div className="rounded-control border border-border bg-canvas px-3 py-2">
                 <div className="text-[10px] text-text-muted">DURATION</div>
