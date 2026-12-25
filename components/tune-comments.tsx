@@ -51,11 +51,8 @@ export function TuneComments({ tuneId, tuneOwnerId, initialComments }: TuneComme
   };
 
   return (
-    <section
-      aria-labelledby="comments-heading"
-      className="space-y-4 rounded-panel border border-border bg-surface p-4 sm:p-5"
-    >
-      <div className="flex items-center justify-between">
+    <section aria-labelledby="comments-heading" className="space-y-4 border-t border-border pt-5">
+      <div className="flex items-center gap-2">
         <h2 id="comments-heading" className="text-sm font-semibold text-text">
           {t(locale, "comments")}
         </h2>

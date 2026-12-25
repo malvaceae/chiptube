@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState, type MouseEvent } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useResolvedTheme } from "@/components/use-preferences";
 import { getTrackColor } from "@/lib/format";
 import { GM_DRUM_CHANNEL, type MidiNote, type MidiSong } from "@/lib/midi";
@@ -9,20 +9,50 @@ interface PianoRollCanvasProps {
   song: MidiSong | null;
   currentTime: number;
   mutedChannels: ReadonlySet<number>;
-  onSeek?: (seconds: number) => void;
   className?: string;
 }
 
-const WINDOW_SECONDS = 8;
-const PLAYHEAD_RATIO = 0.24;
-const KEY_STRIP_WIDTH = 28;
+const LOOKAHEAD_SECONDS = 3.2;
+const FIRST_MIDI_KEY = 21; // A0
+const LAST_MIDI_KEY = 108; // C8
+const WHITE_KEY_COUNT = 52;
+
+interface KeyLayout {
+  pitch: number;
+  isBlack: boolean;
+  /** 白鍵単位での左端位置 (0..52) */
+  whitePos: number;
+}
+
+const PIANO_KEYS: readonly KeyLayout[] = (() => {
+  const list: KeyLayout[] = [];
+  let whiteIndex = 0;
+  for (let pitch = FIRST_MIDI_KEY; pitch <= LAST_MIDI_KEY; pitch++) {
+    const n = pitch % 12;
+    const isBlack = n === 1 || n === 3 || n === 6 || n === 8 || n === 10;
+    if (isBlack) {
+      // 黒鍵は直前の白鍵と次の白鍵の境界に配置する
+      list.push({ pitch, isBlack: true, whitePos: whiteIndex - 0.32 });
+    } else {
+      list.push({ pitch, isBlack: false, whitePos: whiteIndex });
+      whiteIndex += 1;
+    }
+  }
+  return list;
+})();
+
+const WHITE_KEYS = PIANO_KEYS.filter((k) => !k.isBlack);
+const BLACK_KEYS = PIANO_KEYS.filter((k) => k.isBlack);
+const KEY_BY_PITCH = new Map<number, KeyLayout>(PIANO_KEYS.map((k) => [k.pitch, k]));
+const OCTAVE_GUIDE_POSITIONS = WHITE_KEYS.filter(
+  (k) => k.pitch % 12 === 0 || k.pitch % 12 === 5,
+).map((k) => k.whitePos);
 
 export function PianoRollCanvas({
   song,
   currentTime,
   mutedChannels,
-  onSeek,
-  className = "aspect-video w-full",
+  className = "h-full w-full",
 }: PianoRollCanvasProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const resolvedTheme = useResolvedTheme();
@@ -36,25 +66,37 @@ export function PianoRollCanvas({
     return () => observer.disconnect();
   }, []);
 
-  const { allNotes, minPitch, maxPitch } = useMemo(() => {
-    if (!song) return { allNotes: [] as MidiNote[], minPitch: 48, maxPitch: 84 };
+  const allNotes = useMemo<MidiNote[]>(() => {
+    if (!song) return [];
     const flat: MidiNote[] = [];
-    let lo = 127;
-    let hi = 0;
     for (const track of song.tracks) {
       for (const note of track.notes) {
         flat.push(note);
-        if (note.pitch < lo) lo = note.pitch;
-        if (note.pitch > hi) hi = note.pitch;
       }
     }
-    if (flat.length === 0) return { allNotes: flat, minPitch: 48, maxPitch: 84 };
-    return {
-      allNotes: flat,
-      minPitch: Math.max(0, lo - 3),
-      maxPitch: Math.min(127, Math.max(lo + 16, hi + 3)),
-    };
+    return flat;
   }, [song]);
+
+  // 現在時刻におけるテンポと拍子を解決する (鍵盤左上の BPM / BEAT 表示用)
+  const hudInfo = useMemo(() => {
+    if (!song) return null;
+    let bpm = song.tempos[0]?.bpm ?? 120;
+    for (const tempo of song.tempos) {
+      if (tempo.time <= currentTime) bpm = tempo.bpm;
+      else break;
+    }
+    let num = song.timeSignatures[0]?.numerator ?? 4;
+    let den = song.timeSignatures[0]?.denominator ?? 4;
+    for (const ts of song.timeSignatures) {
+      if (ts.time <= currentTime) {
+        num = ts.numerator;
+        den = ts.denominator;
+      } else {
+        break;
+      }
+    }
+    return { bpm: Math.round(bpm), beat: `${num}/${den}` };
+  }, [currentTime, song]);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -63,7 +105,7 @@ export function PianoRollCanvas({
     if (!ctx) return;
 
     const rect = canvas.getBoundingClientRect();
-    const width = Math.max(300, Math.floor(rect.width));
+    const width = Math.max(320, Math.floor(rect.width));
     const height = Math.max(180, Math.floor(rect.height));
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
 
@@ -75,170 +117,146 @@ export function PianoRollCanvas({
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
     const isLight = resolvedTheme === "light";
-    const bgCanvas = isLight ? "#F5F5F0" : "#0B0D12";
-    const blackRowFill = isLight ? "rgba(226, 226, 218, 0.55)" : "rgba(19, 22, 32, 0.72)";
-    const octaveLine = isLight ? "rgba(180, 180, 170, 0.85)" : "rgba(38, 44, 61, 0.78)";
-    const gridLine = isLight ? "rgba(200, 200, 190, 0.55)" : "rgba(38, 44, 61, 0.45)";
-    const keyWhite = isLight ? "#FFFFFF" : "#181D2B";
-    const keyBlack = isLight ? "#D8D8CE" : "#0E1119";
-    const keyText = isLight ? "#52525B" : "#94A3B8";
-    const activeStroke = isLight ? "#18181B" : "#F1F5F9";
-    const playheadColor = isLight ? "#0891B2" : "#22D3EE";
+    const bgCanvas = isLight ? "#F2F2EC" : "#0B0D12";
+    const vGuideColor = isLight ? "rgba(180, 180, 170, 0.55)" : "rgba(38, 44, 61, 0.55)";
+    const hGuideColor = isLight ? "rgba(195, 195, 185, 0.45)" : "rgba(38, 44, 61, 0.38)";
+    const whiteKeyFill = isLight ? "#FFFFFF" : "#F1F5F9";
+    const whiteKeyStroke = isLight ? "#CFCFC4" : "#1B202E";
+    const blackKeyFill = isLight ? "#27272A" : "#0B0D12";
+    const blackKeyStroke = isLight ? "#18181B" : "#262C3D";
 
-    const rollWidth = Math.max(120, width - KEY_STRIP_WIDTH);
+    const whiteKeyW = width / WHITE_KEY_COUNT;
+    const keyboardH = Math.max(38, Math.min(height * 0.24, whiteKeyW * 5.6));
+    const blackKeyW = whiteKeyW * 0.64;
+    const blackKeyH = keyboardH * 0.63;
+    const rollH = Math.max(80, height - keyboardH);
+    const pxPerSec = rollH / LOOKAHEAD_SECONDS;
 
-    // 1. 背景とピッチグリッド
+    // 1. 背景
     ctx.fillStyle = bgCanvas;
     ctx.fillRect(0, 0, width, height);
 
-    const pitchSpan = Math.max(1, maxPitch - minPitch + 1);
-    const rowHeight = height / pitchSpan;
-
-    for (let p = minPitch; p <= maxPitch; p++) {
-      const y = height - (p - minPitch + 1) * rowHeight;
-      const noteInOctave = p % 12;
-      const isBlackKey =
-        noteInOctave === 1 ||
-        noteInOctave === 3 ||
-        noteInOctave === 6 ||
-        noteInOctave === 8 ||
-        noteInOctave === 10;
-
-      if (isBlackKey) {
-        ctx.fillStyle = blackRowFill;
-        ctx.fillRect(KEY_STRIP_WIDTH, y, rollWidth, rowHeight);
-      }
-
-      if (noteInOctave === 0) {
-        ctx.strokeStyle = octaveLine;
-        ctx.lineWidth = 1;
-        ctx.beginPath();
-        ctx.moveTo(KEY_STRIP_WIDTH, y + rowHeight);
-        ctx.lineTo(width, y + rowHeight);
-        ctx.stroke();
-      }
-    }
-
-    const windowStart = currentTime - WINDOW_SECONDS * PLAYHEAD_RATIO;
-    const windowEnd = windowStart + WINDOW_SECONDS;
-    const pxPerSec = rollWidth / WINDOW_SECONDS;
-
-    // 2. 1秒ごとの縦グリッド
-    const firstSec = Math.max(0, Math.floor(windowStart));
-    ctx.strokeStyle = gridLine;
+    // 2. 縦のオクターブ / C-F 境界ガイド線
+    ctx.strokeStyle = vGuideColor;
     ctx.lineWidth = 1;
-    for (let s = firstSec; s <= Math.ceil(windowEnd); s++) {
-      const x = KEY_STRIP_WIDTH + (s - windowStart) * pxPerSec;
+    for (const pos of OCTAVE_GUIDE_POSITIONS) {
+      const x = Math.round(pos * whiteKeyW) + 0.5;
       ctx.beginPath();
       ctx.moveTo(x, 0);
-      ctx.lineTo(x, height);
+      ctx.lineTo(x, rollH);
       ctx.stroke();
     }
 
-    // 3. ノート描画 ＋ 発音中ピッチ記録 (左端ミニ鍵盤のリアルタイム発光用)
-    const activePitchColors = new Map<number, string>();
-    const noteHeight = Math.max(2, rowHeight - 1);
+    // 3. 上から下へ流れる拍ガイド線
+    const secPerBeat = hudInfo ? 60 / Math.max(40, hudInfo.bpm) : 0.5;
+    const firstBeat = Math.floor(currentTime / secPerBeat);
+    const lastBeat = Math.ceil((currentTime + LOOKAHEAD_SECONDS) / secPerBeat);
+    ctx.strokeStyle = hGuideColor;
+    ctx.lineWidth = 1;
+    for (let b = firstBeat; b <= lastBeat; b++) {
+      const beatTime = b * secPerBeat;
+      const y = rollH - (beatTime - currentTime) * pxPerSec;
+      if (y < 0 || y > rollH) continue;
+      ctx.beginPath();
+      ctx.moveTo(0, Math.round(y) + 0.5);
+      ctx.lineTo(width, Math.round(y) + 0.5);
+      ctx.stroke();
+    }
+
+    // 4. 縦落ちノート描画 ＋ 現在発音中ピッチの記録
+    const activeKeyColors = new Map<number, string>();
+    const windowEnd = currentTime + LOOKAHEAD_SECONDS;
 
     ctx.save();
     ctx.beginPath();
-    ctx.rect(KEY_STRIP_WIDTH, 0, rollWidth, height);
+    ctx.rect(0, 0, width, rollH);
     ctx.clip();
 
     for (const note of allNotes) {
-      const noteEnd = note.startTime + Math.max(0.03, note.duration);
-      if (noteEnd < windowStart || note.startTime > windowEnd) continue;
+      const noteEnd = note.startTime + Math.max(0.05, note.duration);
+      if (noteEnd < currentTime || note.startTime > windowEnd) continue;
 
-      const x = KEY_STRIP_WIDTH + (note.startTime - windowStart) * pxPerSec;
-      const w = Math.max(3, (noteEnd - note.startTime) * pxPerSec);
-      const y = height - (note.pitch - minPitch + 1) * rowHeight + 0.5;
+      const key = KEY_BY_PITCH.get(note.pitch);
+      if (!key) continue;
+
       const isMuted = mutedChannels.has(note.channel);
+      const isDrum = note.channel === GM_DRUM_CHANNEL;
+      const color = getTrackColor(isDrum ? 2 : note.channel % 8);
       const isActive = !isMuted && currentTime >= note.startTime && currentTime <= noteEnd;
-      const colorIndex = note.channel === GM_DRUM_CHANNEL ? 2 : note.channel % 8;
-      const color = getTrackColor(colorIndex);
 
-      if (isActive) {
-        activePitchColors.set(note.pitch, color);
+      if (isActive && !isDrum) {
+        activeKeyColors.set(note.pitch, color);
       }
+
+      const x = key.whitePos * whiteKeyW + 0.5;
+      const w = Math.max(2, (key.isBlack ? blackKeyW : whiteKeyW) - 1);
+      const yBottom = rollH - (note.startTime - currentTime) * pxPerSec;
+      const yTop = rollH - (noteEnd - currentTime) * pxPerSec;
+      const rectH = Math.max(isDrum ? 5 : 4, yBottom - yTop);
+      const drawY = yBottom - rectH;
 
       ctx.fillStyle = color;
-      ctx.globalAlpha = isMuted ? 0.16 : isActive ? 1.0 : 0.76;
-      ctx.fillRect(x, y, w, noteHeight);
-
-      if (isActive) {
-        ctx.strokeStyle = activeStroke;
-        ctx.lineWidth = 1;
-        ctx.strokeRect(x, y, w, noteHeight);
-      }
+      ctx.globalAlpha = isMuted ? 0.14 : isActive ? 1.0 : key.isBlack ? 0.88 : 0.82;
+      ctx.beginPath();
+      ctx.roundRect(x, drawY, w, rectH, 2);
+      ctx.fill();
     }
     ctx.restore();
     ctx.globalAlpha = 1;
 
-    // 4. プレイヘッド
-    const playheadX = KEY_STRIP_WIDTH + rollWidth * PLAYHEAD_RATIO;
-    ctx.strokeStyle = playheadColor;
-    ctx.lineWidth = 1.5;
-    ctx.beginPath();
-    ctx.moveTo(playheadX, 0);
-    ctx.lineTo(playheadX, height);
-    ctx.stroke();
+    // 5. 鍵盤上端のアクセント境界線
+    ctx.fillStyle = isLight ? "#D4D4C8" : "#262C3D";
+    ctx.fillRect(0, rollH - 1, width, 1.5);
 
-    // 5. 左端ミニ鍵盤ストリップ
-    ctx.fillStyle = bgCanvas;
-    ctx.fillRect(0, 0, KEY_STRIP_WIDTH, height);
-
-    ctx.font = "9px ui-monospace, monospace";
-    ctx.textBaseline = "middle";
-
-    for (let p = minPitch; p <= maxPitch; p++) {
-      const y = height - (p - minPitch + 1) * rowHeight;
-      const noteInOctave = p % 12;
-      const isBlackKey =
-        noteInOctave === 1 ||
-        noteInOctave === 3 ||
-        noteInOctave === 6 ||
-        noteInOctave === 8 ||
-        noteInOctave === 10;
-      const litColor = activePitchColors.get(p);
-
-      ctx.fillStyle = litColor ?? (isBlackKey ? keyBlack : keyWhite);
-      ctx.fillRect(0, y, KEY_STRIP_WIDTH - 1, Math.max(1, rowHeight - 0.5));
-
-      if (noteInOctave === 0 && rowHeight >= 6) {
-        ctx.fillStyle = litColor ? "#0B0D12" : keyText;
-        ctx.fillText(`C${Math.floor(p / 12) - 1}`, 3, y + rowHeight / 2);
-      }
+    // 6. 88鍵盤: 白鍵 → 黒鍵の順に描画
+    for (const key of WHITE_KEYS) {
+      const x = key.whitePos * whiteKeyW;
+      const litColor = activeKeyColors.get(key.pitch);
+      ctx.fillStyle = litColor ?? whiteKeyFill;
+      ctx.fillRect(x, rollH, whiteKeyW, keyboardH);
+      ctx.strokeStyle = whiteKeyStroke;
+      ctx.lineWidth = 0.8;
+      ctx.strokeRect(x, rollH, whiteKeyW, keyboardH);
     }
 
-    ctx.strokeStyle = octaveLine;
-    ctx.lineWidth = 1;
-    ctx.beginPath();
-    ctx.moveTo(KEY_STRIP_WIDTH - 0.5, 0);
-    ctx.lineTo(KEY_STRIP_WIDTH - 0.5, height);
-    ctx.stroke();
-  }, [allNotes, currentTime, maxPitch, minPitch, mutedChannels, resolvedTheme, sizeTick]);
+    for (const key of BLACK_KEYS) {
+      const x = key.whitePos * whiteKeyW;
+      const litColor = activeKeyColors.get(key.pitch);
+      ctx.fillStyle = litColor ?? blackKeyFill;
+      ctx.fillRect(x, rollH, blackKeyW, blackKeyH);
+      ctx.strokeStyle = blackKeyStroke;
+      ctx.lineWidth = 0.8;
+      ctx.strokeRect(x, rollH, blackKeyW, blackKeyH);
+    }
 
-  const handleClick = (e: MouseEvent<HTMLCanvasElement>) => {
-    if (!song || !onSeek || song.durationSeconds <= 0) return;
-    const rect = e.currentTarget.getBoundingClientRect();
-    const localX = e.clientX - rect.left - KEY_STRIP_WIDTH;
-    const rollWidth = Math.max(1, rect.width - KEY_STRIP_WIDTH);
-    if (localX < 0) return;
-    const ratio = localX / rollWidth;
-    const windowStart = currentTime - WINDOW_SECONDS * PLAYHEAD_RATIO;
-    const clickedTime = Math.max(
-      0,
-      Math.min(song.durationSeconds, windowStart + ratio * WINDOW_SECONDS),
-    );
-    onSeek(clickedTime);
-  };
+    // 7. 鍵盤すぐ左上の BPM / BEAT HUD (従来 ChipTube の演出)
+    if (hudInfo) {
+      const text = `BPM:${hudInfo.bpm}  BEAT:${hudInfo.beat}`;
+      ctx.font = "600 11px ui-monospace, SFMono-Regular, monospace";
+      const metrics = ctx.measureText(text);
+      const padX = 7;
+      const boxW = metrics.width + padX * 2;
+      const boxH = 20;
+      const boxX = 8;
+      const boxY = rollH - boxH - 8;
+
+      ctx.fillStyle = isLight ? "rgba(255, 255, 255, 0.85)" : "rgba(11, 13, 18, 0.78)";
+      ctx.beginPath();
+      ctx.roundRect(boxX, boxY, boxW, boxH, 3);
+      ctx.fill();
+
+      ctx.fillStyle = isLight ? "#18181B" : "#F1F5F9";
+      ctx.textBaseline = "middle";
+      ctx.fillText(text, boxX + padX, boxY + boxH / 2 + 0.5);
+    }
+  }, [allNotes, currentTime, hudInfo, mutedChannels, resolvedTheme, sizeTick]);
 
   return (
     <div className={`relative overflow-hidden bg-canvas ${className}`}>
       <canvas
         ref={canvasRef}
-        onClick={handleClick}
-        aria-label="MIDI piano roll visualizer"
-        className="block h-full w-full cursor-pointer"
+        aria-label="MIDI falling-notes 88-key visualizer"
+        className="block h-full w-full"
       />
       {!song && (
         <div className="pointer-events-none absolute inset-0 flex items-center justify-center font-mono text-xs text-text-muted">

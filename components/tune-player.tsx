@@ -48,6 +48,7 @@ export function TunePlayer({ tuneId, initialTune }: TunePlayerProps) {
   const [isOwner, setIsOwner] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [ready, setReady] = useState(false);
+  const [hasStarted, setHasStarted] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(false);
 
   const [status, setStatus] = useState<PlaybackStatus>({
@@ -184,6 +185,7 @@ export function TunePlayer({ tuneId, initialTune }: TunePlayerProps) {
       return;
     }
 
+    setHasStarted(true);
     await player.play();
     if (!playRecordedRef.current && tune && tune.status === "published") {
       playRecordedRef.current = true;
@@ -269,9 +271,11 @@ export function TunePlayer({ tuneId, initialTune }: TunePlayerProps) {
     playerRef.current?.setLoop(next);
   };
 
-  const handleTempoChange = (nextScale: number) => {
-    setTempoScale(nextScale);
-    playerRef.current?.setTempoScale(nextScale);
+  const handleCycleTempo = () => {
+    const idx = TEMPO_SCALES.indexOf(tempoScale as (typeof TEMPO_SCALES)[number]);
+    const next = TEMPO_SCALES[(idx + 1) % TEMPO_SCALES.length];
+    setTempoScale(next);
+    playerRef.current?.setTempoScale(next);
   };
 
   const handleVolumeChange = (nextVolume: number) => {
@@ -377,7 +381,7 @@ export function TunePlayer({ tuneId, initialTune }: TunePlayerProps) {
 
   if (notFoundState) {
     return (
-      <div className="rounded-panel border border-border bg-surface p-8 text-center">
+      <div className="py-12 text-center">
         <p className="font-accent text-xs tracking-wider text-text-muted">404</p>
         <p className="mt-2 text-sm text-text">Tune not found or private.</p>
         <Link
@@ -392,7 +396,7 @@ export function TunePlayer({ tuneId, initialTune }: TunePlayerProps) {
 
   if (!tune) {
     return (
-      <div className="rounded-panel border border-border bg-surface p-8 text-center font-mono text-xs text-text-muted">
+      <div className="flex aspect-video w-full items-center justify-center rounded-panel border border-border bg-surface font-mono text-xs text-text-muted">
         LOADING TUNE...
       </div>
     );
@@ -402,44 +406,46 @@ export function TunePlayer({ tuneId, initialTune }: TunePlayerProps) {
 
   return (
     <div className="space-y-4">
-      {/* 1. 最上段: 16:9 再生ステージ (フルスクリーン対応) */}
+      {/* 1. 16:9 縦落ち88鍵プレイヤー ＋ YouTube風オーバーレイ操作バー */}
       <div
         ref={stageRef}
-        className={`overflow-hidden border border-border bg-surface ${
-          isFullscreen ? "flex h-full flex-col rounded-none" : "rounded-panel"
+        className={`group/player relative overflow-hidden border border-border bg-canvas ${
+          isFullscreen ? "h-full w-full rounded-none border-0" : "aspect-video w-full rounded-panel"
         }`}
       >
-        <div className={`relative ${isFullscreen ? "flex-1" : ""}`}>
-          <PianoRollCanvas
-            song={song}
-            currentTime={status.currentTime}
-            mutedChannels={effectiveMutedChannels}
-            onSeek={handleSeek}
-            className={isFullscreen ? "h-full w-full" : "aspect-video w-full"}
-          />
-          <div className="pointer-events-none absolute top-2.5 right-3 hidden items-center gap-2 rounded-control border border-border bg-surface/85 px-2 py-0.5 font-mono text-[10px] text-text-muted sm:flex">
-            <span>VOICES {status.activeVoices}</span>
-            <span>·</span>
-            <span>SPACE / ← → / F</span>
-          </div>
-        </div>
+        <PianoRollCanvas
+          song={song}
+          currentTime={status.currentTime}
+          mutedChannels={effectiveMutedChannels}
+          className="h-full w-full"
+        />
 
-        {/* 一体型トランスポートバー */}
-        <div className="space-y-2.5 border-t border-border bg-surface px-3.5 py-3">
-          <div className="flex items-center gap-3">
-            <button
-              type="button"
-              disabled={!ready}
-              onClick={() => void handleTogglePlay()}
-              className="inline-flex min-w-22 shrink-0 cursor-pointer items-center justify-center gap-1.5 rounded-control bg-accent px-3.5 py-1.5 text-xs font-semibold text-accent-foreground transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40"
-            >
-              <span aria-hidden="true">{status.playing ? "❚❚" : "▶"}</span>
-              {status.playing ? t(locale, "pause") : t(locale, "play")}
-            </button>
-
-            <span className="w-10 shrink-0 text-right font-mono text-xs text-text">
-              {formatSeconds(status.currentTime)}
+        {/* クリックで再生 / 一時停止トグルする全面オーバーレイ */}
+        <button
+          type="button"
+          disabled={!ready}
+          onClick={() => void handleTogglePlay()}
+          aria-label={status.playing ? t(locale, "pause") : t(locale, "play")}
+          className={`absolute inset-0 z-10 flex cursor-pointer items-center justify-center transition-colors disabled:cursor-wait ${
+            !hasStarted && !status.playing ? "bg-black/30 hover:bg-black/20" : "bg-transparent"
+          }`}
+        >
+          {!hasStarted && !status.playing && ready && (
+            <span className="inline-flex h-14 w-20 items-center justify-center rounded-panel border border-white/20 bg-black/70 text-xl text-accent backdrop-blur-xs transition-transform group-hover/player:scale-105">
+              ▶
             </span>
+          )}
+        </button>
+
+        {/* 再生中・ホバー時・一時停止時の下部オーバーレイ操作バー */}
+        {hasStarted && (
+          <div
+            className={`absolute inset-x-0 bottom-0 z-20 bg-gradient-to-t from-black/85 via-black/55 to-transparent px-3 pt-8 pb-2.5 text-white transition-opacity duration-200 ${
+              status.playing
+                ? "opacity-0 group-hover/player:opacity-100 focus-within:opacity-100"
+                : "opacity-100"
+            }`}
+          >
             <input
               type="range"
               aria-label="Seek position"
@@ -449,151 +455,85 @@ export function TunePlayer({ tuneId, initialTune }: TunePlayerProps) {
               value={Math.min(duration, status.currentTime)}
               disabled={!ready}
               onChange={(e) => handleSeek(Number(e.target.value))}
-              className="h-1.5 w-full cursor-pointer accent-accent"
+              className="mb-2 block h-1 w-full cursor-pointer accent-accent"
             />
-            <span className="w-10 shrink-0 font-mono text-xs text-text-muted">
-              {formatSeconds(duration)}
-            </span>
-          </div>
 
-          <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-            <div className="flex flex-wrap items-center gap-2">
-              <button
-                type="button"
-                onClick={handleLoopToggle}
-                className={`inline-flex cursor-pointer items-center gap-1.5 rounded-control border px-2.5 py-1 font-mono text-[11px] transition-colors ${
-                  loop
-                    ? "border-accent bg-elevated text-accent"
-                    : "border-border bg-canvas text-text-muted hover:text-text"
-                }`}
-              >
-                <span
-                  className={`size-1.5 rounded-full ${loop ? "bg-accent" : "bg-border"}`}
-                  aria-hidden="true"
-                />
-                LOOP
-              </button>
-
-              <div className="flex items-center gap-0.5 rounded-control border border-border bg-canvas p-0.5">
-                {TEMPO_SCALES.map((scale) => (
-                  <button
-                    key={scale}
-                    type="button"
-                    onClick={() => handleTempoChange(scale)}
-                    className={`cursor-pointer rounded-[3px] px-2 py-0.5 font-mono text-[11px] ${
-                      tempoScale === scale
-                        ? "bg-elevated text-accent"
-                        : "text-text-muted hover:text-text"
-                    }`}
-                  >
-                    {scale}x
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            <div className="flex items-center gap-2.5">
-              <button
-                type="button"
-                onClick={handleToggleMasterMute}
-                aria-label={masterMuted ? "Unmute" : "Mute"}
-                className={`cursor-pointer rounded-control border px-2 py-1 font-mono text-[11px] ${
-                  masterMuted
-                    ? "border-danger bg-elevated text-danger"
-                    : "border-border bg-canvas text-text-muted hover:text-text"
-                }`}
-              >
-                {masterMuted ? "MUTE" : "VOL"}
-              </button>
-              <input
-                type="range"
-                aria-label="Master volume"
-                min={0}
-                max={1.2}
-                step={0.05}
-                value={masterMuted ? 0 : volume}
-                onChange={(e) => handleVolumeChange(Number(e.target.value))}
-                className="h-1.5 w-20 cursor-pointer accent-accent"
-              />
-              <button
-                type="button"
-                onClick={() => void handleToggleFullscreen()}
-                aria-label={isFullscreen ? t(locale, "exitFullscreen") : t(locale, "fullscreen")}
-                title={isFullscreen ? t(locale, "exitFullscreen") : t(locale, "fullscreen")}
-                className="cursor-pointer rounded-control border border-border bg-canvas px-2.5 py-1 font-mono text-[11px] text-text-muted transition-colors hover:border-accent/60 hover:text-text"
-              >
-                {isFullscreen ? "⤡" : "⤢"}
-              </button>
-            </div>
-          </div>
-        </div>
-
-        {/* チャンネルミキサー (GM音色名 ＋ M/S) */}
-        {channelMetas.length > 0 && (
-          <div className="border-t border-border bg-canvas px-3.5 py-2.5">
-            <div className="flex flex-wrap items-center gap-1.5">
-              {channelMetas.map((meta) => {
-                const color = getTrackColor(meta.isDrum ? 2 : meta.channel % 8);
-                const isMuted = effectiveMutedChannels.has(meta.channel);
-                const isSolo = soloChannel === meta.channel;
-
-                return (
-                  <div
-                    key={meta.channel}
-                    className="flex items-center gap-1.5 rounded-control border border-border bg-surface px-2 py-1"
-                  >
-                    <span
-                      className="size-2 shrink-0 rounded-full"
-                      style={{ backgroundColor: color, opacity: isMuted ? 0.25 : 1 }}
-                      aria-hidden="true"
-                    />
-                    <span className="font-mono text-[10px] text-text-muted">
-                      {meta.isDrum ? "DRUM" : `CH${meta.channel + 1}`}
-                    </span>
-                    <span
-                      className={`max-w-32 truncate text-[11px] ${
-                        isMuted ? "text-text-muted line-through" : "text-text"
-                      }`}
-                    >
-                      {meta.instrumentName}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => handleToggleMute(meta.channel)}
-                      aria-label={`Mute channel ${meta.channel + 1}`}
-                      className={`cursor-pointer rounded-[3px] border px-1.5 py-0.5 font-mono text-[10px] ${
-                        mutedChannels.has(meta.channel)
-                          ? "border-danger bg-elevated text-danger"
-                          : "border-border bg-canvas text-text-muted hover:text-text"
-                      }`}
-                    >
-                      M
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => handleToggleSolo(meta.channel)}
-                      aria-label={`Solo channel ${meta.channel + 1}`}
-                      className={`cursor-pointer rounded-[3px] border px-1.5 py-0.5 font-mono text-[10px] ${
-                        isSolo
-                          ? "border-track-2 bg-elevated text-track-2"
-                          : "border-border bg-canvas text-text-muted hover:text-text"
-                      }`}
-                    >
-                      S
-                    </button>
-                  </div>
-                );
-              })}
-
-              {soloChannel !== null && (
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+              <div className="flex items-center gap-2.5">
                 <button
                   type="button"
-                  onClick={() => setSoloChannel(null)}
-                  className="ml-auto cursor-pointer font-mono text-[11px] text-accent hover:underline"
+                  disabled={!ready}
+                  onClick={() => void handleTogglePlay()}
+                  aria-label={status.playing ? t(locale, "pause") : t(locale, "play")}
+                  className="inline-flex size-7 cursor-pointer items-center justify-center rounded-control bg-white/10 text-xs text-white transition-colors hover:bg-white/20"
                 >
-                  CLEAR SOLO
+                  {status.playing ? "❚❚" : "▶"}
                 </button>
-              )}
+
+                <button
+                  type="button"
+                  onClick={handleToggleMasterMute}
+                  aria-label={masterMuted ? "Unmute" : "Mute"}
+                  className={`cursor-pointer rounded-control px-1.5 py-0.5 font-mono text-[11px] transition-colors ${
+                    masterMuted ? "bg-danger/80 text-white" : "text-white/85 hover:text-white"
+                  }`}
+                >
+                  {masterMuted ? "MUTE" : "VOL"}
+                </button>
+
+                <input
+                  type="range"
+                  aria-label="Master volume"
+                  min={0}
+                  max={1.2}
+                  step={0.05}
+                  value={masterMuted ? 0 : volume}
+                  onChange={(e) => handleVolumeChange(Number(e.target.value))}
+                  className="hidden h-1 w-16 cursor-pointer accent-accent sm:block"
+                />
+
+                <span className="font-mono text-[11px] text-white/90">
+                  {formatSeconds(status.currentTime)} / {formatSeconds(duration)}
+                </span>
+              </div>
+
+              <div className="flex items-center gap-2">
+                <span className="hidden font-mono text-[10px] text-white/70 md:inline">
+                  VOICES {status.activeVoices}
+                </span>
+
+                <button
+                  type="button"
+                  onClick={handleLoopToggle}
+                  className={`cursor-pointer rounded-control border px-2 py-0.5 font-mono text-[11px] transition-colors ${
+                    loop
+                      ? "border-accent bg-accent/20 text-accent"
+                      : "border-white/20 bg-black/30 text-white/80 hover:text-white"
+                  }`}
+                >
+                  LOOP
+                </button>
+
+                <button
+                  type="button"
+                  onClick={handleCycleTempo}
+                  aria-label="Playback speed"
+                  title="Playback speed"
+                  className="cursor-pointer rounded-control border border-white/20 bg-black/30 px-2 py-0.5 font-mono text-[11px] text-white/90 transition-colors hover:border-accent/70 hover:text-white"
+                >
+                  {tempoScale}x
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => void handleToggleFullscreen()}
+                  aria-label={isFullscreen ? t(locale, "exitFullscreen") : t(locale, "fullscreen")}
+                  title={isFullscreen ? t(locale, "exitFullscreen") : t(locale, "fullscreen")}
+                  className="cursor-pointer rounded-control border border-white/20 bg-black/30 px-2 py-0.5 font-mono text-[11px] text-white/90 transition-colors hover:border-accent/70 hover:text-white"
+                >
+                  {isFullscreen ? "⤡" : "⤢"}
+                </button>
+              </div>
             </div>
           </div>
         )}
@@ -605,36 +545,104 @@ export function TunePlayer({ tuneId, initialTune }: TunePlayerProps) {
         </p>
       )}
 
-      {/* 2. タイトル・投稿者・アクションバー */}
-      <section className="space-y-3 rounded-panel border border-border bg-surface p-4 sm:p-5">
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <div className="space-y-1">
-            <div className="flex flex-wrap items-center gap-2">
-              <h1 className="text-lg font-semibold tracking-tight text-text sm:text-xl">
-                {tune.title}
-              </h1>
-              {tune.status === "draft" && (
-                <span className="rounded-control border border-track-2/50 bg-elevated px-2 py-0.5 font-accent text-[10px] tracking-wider text-track-2">
-                  DRAFT
-                </span>
-              )}
-            </div>
-            <div className="flex flex-wrap items-center gap-2.5 text-xs text-text-muted">
-              <Link
-                href={`/users/${encodeURIComponent(tune.author.username)}`}
-                className="font-medium text-text hover:text-accent"
+      {/* 2. チャンネルミキサー (細い1行ストリップ) */}
+      {channelMetas.length > 0 && (
+        <div className="flex flex-wrap items-center gap-1.5 border-b border-border pb-3">
+          {channelMetas.map((meta) => {
+            const color = getTrackColor(meta.isDrum ? 2 : meta.channel % 8);
+            const isMuted = effectiveMutedChannels.has(meta.channel);
+            const isSolo = soloChannel === meta.channel;
+
+            return (
+              <div
+                key={meta.channel}
+                className="flex items-center gap-1.5 rounded-control border border-border bg-surface px-2 py-1"
               >
-                {tune.author.displayName}
-              </Link>
-              <span>·</span>
-              <span className="font-mono">{tune.playCount} PLAYS</span>
-              <span>·</span>
-              <span className="font-mono">{tune.bpm} BPM</span>
-              <span>·</span>
-              <span className="font-mono">
-                {formatRelativeDate(tune.publishedAt ?? tune.createdAt)}
+                <span
+                  className="size-2 shrink-0 rounded-full"
+                  style={{ backgroundColor: color, opacity: isMuted ? 0.25 : 1 }}
+                  aria-hidden="true"
+                />
+                <span className="font-mono text-[10px] text-text-muted">
+                  {meta.isDrum ? "DRUM" : `CH${meta.channel + 1}`}
+                </span>
+                <span
+                  className={`max-w-32 truncate text-[11px] ${
+                    isMuted ? "text-text-muted line-through" : "text-text"
+                  }`}
+                >
+                  {meta.instrumentName}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => handleToggleMute(meta.channel)}
+                  aria-label={`Mute channel ${meta.channel + 1}`}
+                  className={`cursor-pointer rounded-[3px] border px-1.5 py-0.5 font-mono text-[10px] ${
+                    mutedChannels.has(meta.channel)
+                      ? "border-danger bg-elevated text-danger"
+                      : "border-border bg-canvas text-text-muted hover:text-text"
+                  }`}
+                >
+                  M
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleToggleSolo(meta.channel)}
+                  aria-label={`Solo channel ${meta.channel + 1}`}
+                  className={`cursor-pointer rounded-[3px] border px-1.5 py-0.5 font-mono text-[10px] ${
+                    isSolo
+                      ? "border-track-2 bg-elevated text-track-2"
+                      : "border-border bg-canvas text-text-muted hover:text-text"
+                  }`}
+                >
+                  S
+                </button>
+              </div>
+            );
+          })}
+
+          {soloChannel !== null && (
+            <button
+              type="button"
+              onClick={() => setSoloChannel(null)}
+              className="ml-auto cursor-pointer font-mono text-[11px] text-accent hover:underline"
+            >
+              CLEAR SOLO
+            </button>
+          )}
+        </div>
+      )}
+
+      {/* 3. YouTube風フラットなタイトル・メタ・アクション行 */}
+      <section className="space-y-3">
+        <div className="flex flex-wrap items-center gap-2">
+          <h1 className="text-xl font-semibold tracking-tight text-text">{tune.title}</h1>
+          {tune.status === "draft" && (
+            <span className="rounded-control border border-track-2/50 bg-elevated px-2 py-0.5 font-accent text-[10px] tracking-wider text-track-2">
+              DRAFT
+            </span>
+          )}
+        </div>
+
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border pb-3">
+          <div className="flex flex-wrap items-center gap-2.5 text-xs text-text-muted">
+            <Link
+              href={`/users/${encodeURIComponent(tune.author.username)}`}
+              className="inline-flex items-center gap-2 font-semibold text-text hover:text-accent"
+            >
+              <span className="inline-flex size-7 items-center justify-center rounded-control border border-border bg-surface font-mono text-xs text-accent">
+                {tune.author.displayName.trim().charAt(0).toUpperCase() || "C"}
               </span>
-            </div>
+              {tune.author.displayName}
+            </Link>
+            <span>·</span>
+            <span className="font-mono">{tune.playCount} PLAYS</span>
+            <span>·</span>
+            <span className="font-mono">{tune.bpm} BPM</span>
+            <span>·</span>
+            <span className="font-mono">
+              {formatRelativeDate(tune.publishedAt ?? tune.createdAt)}
+            </span>
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
@@ -644,8 +652,8 @@ export function TunePlayer({ tuneId, initialTune }: TunePlayerProps) {
               onClick={() => void handleToggleLike()}
               className={`inline-flex cursor-pointer items-center gap-1.5 rounded-control border px-3 py-1.5 font-mono text-xs transition-colors disabled:opacity-40 ${
                 likedByMe
-                  ? "border-danger bg-elevated text-danger"
-                  : "border-border bg-elevated text-text-muted hover:text-text"
+                  ? "border-danger bg-surface text-danger"
+                  : "border-border bg-surface text-text-muted hover:text-text"
               }`}
             >
               <span
@@ -657,7 +665,7 @@ export function TunePlayer({ tuneId, initialTune }: TunePlayerProps) {
 
             <Link
               href={`/studio?tune=${encodeURIComponent(tune.id)}`}
-              className="rounded-control border border-track-4/60 bg-elevated px-3 py-1.5 text-xs font-medium text-track-4 transition-colors hover:border-track-4"
+              className="rounded-control border border-track-4/60 bg-surface px-3 py-1.5 text-xs font-medium text-track-4 transition-colors hover:border-track-4"
             >
               {t(locale, "openInStudio")}
             </Link>
@@ -665,7 +673,7 @@ export function TunePlayer({ tuneId, initialTune }: TunePlayerProps) {
             <button
               type="button"
               onClick={() => void handleShare()}
-              className="cursor-pointer rounded-control border border-border bg-elevated px-3 py-1.5 text-xs font-medium text-text-muted transition-colors hover:text-text"
+              className="cursor-pointer rounded-control border border-border bg-surface px-3 py-1.5 text-xs font-medium text-text-muted transition-colors hover:text-text"
             >
               {copied ? t(locale, "copiedUrl") : t(locale, "share")}
             </button>
@@ -674,7 +682,7 @@ export function TunePlayer({ tuneId, initialTune }: TunePlayerProps) {
               <a
                 href={downloadUrl}
                 download={`${tune.title}.mid`}
-                className="rounded-control border border-border bg-elevated px-3 py-1.5 font-mono text-xs text-text-muted transition-colors hover:text-text"
+                className="rounded-control border border-border bg-surface px-3 py-1.5 font-mono text-xs text-text-muted transition-colors hover:text-text"
               >
                 .MID
               </a>
@@ -685,7 +693,7 @@ export function TunePlayer({ tuneId, initialTune }: TunePlayerProps) {
                 <button
                   type="button"
                   onClick={openEditForm}
-                  className="cursor-pointer rounded-control border border-border bg-elevated px-3 py-1.5 text-xs font-medium text-text transition-colors hover:border-accent/60"
+                  className="cursor-pointer rounded-control border border-border bg-surface px-3 py-1.5 text-xs font-medium text-text transition-colors hover:border-accent/60"
                 >
                   {t(locale, "edit")}
                 </button>
@@ -693,7 +701,7 @@ export function TunePlayer({ tuneId, initialTune }: TunePlayerProps) {
                   type="button"
                   disabled={deleting}
                   onClick={() => void handleDelete()}
-                  className="cursor-pointer rounded-control border border-danger/50 bg-elevated px-3 py-1.5 text-xs font-medium text-danger transition-colors hover:bg-danger hover:text-danger-foreground disabled:opacity-40"
+                  className="cursor-pointer rounded-control border border-danger/50 bg-surface px-3 py-1.5 text-xs font-medium text-danger transition-colors hover:bg-danger hover:text-danger-foreground disabled:opacity-40"
                 >
                   {deleting ? "..." : t(locale, "delete")}
                 </button>
@@ -706,7 +714,7 @@ export function TunePlayer({ tuneId, initialTune }: TunePlayerProps) {
         {editing && (
           <form
             onSubmit={(e) => void handleSaveEdit(e)}
-            className="space-y-3 rounded-control border border-accent/60 bg-canvas p-4"
+            className="space-y-3 rounded-panel border border-accent/60 bg-surface p-4"
           >
             <div className="flex items-center justify-between">
               <h2 className="text-xs font-semibold text-text">Edit Tune</h2>
@@ -767,7 +775,7 @@ export function TunePlayer({ tuneId, initialTune }: TunePlayerProps) {
                     className={`cursor-pointer rounded-control border px-3 py-1 text-xs ${
                       editStatus === st
                         ? "border-accent bg-elevated text-accent"
-                        : "border-border bg-surface text-text-muted"
+                        : "border-border bg-canvas text-text-muted"
                     }`}
                   >
                     {st === "published" ? "Public" : "Draft"}
@@ -790,8 +798,9 @@ export function TunePlayer({ tuneId, initialTune }: TunePlayerProps) {
           </form>
         )}
 
+        {/* 説明文・タグ */}
         {(tune.description || tune.tags.length > 0) && (
-          <div className="space-y-2.5 border-t border-border pt-3">
+          <div className="space-y-2.5 rounded-panel bg-surface/70 px-4 py-3">
             {tune.description && (
               <p className="text-sm leading-relaxed whitespace-pre-wrap text-text-muted">
                 {tune.description}
@@ -803,7 +812,7 @@ export function TunePlayer({ tuneId, initialTune }: TunePlayerProps) {
                   <Link
                     key={tag.slug}
                     href={`/?tag=${encodeURIComponent(tag.slug)}`}
-                    className="rounded-control border border-border bg-elevated px-2 py-0.5 text-xs text-text-muted transition-colors hover:border-accent/50 hover:text-text"
+                    className="rounded-control bg-elevated px-2 py-0.5 text-xs text-text-muted transition-colors hover:text-accent"
                   >
                     #{tag.name}
                   </Link>
