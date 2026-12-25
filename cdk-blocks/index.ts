@@ -82,6 +82,7 @@ const uploadOrigins = isProduction
   : [
       "http://localhost:3000",
       "http://127.0.0.1:3000",
+      "https://*.execute-api.ap-northeast-1.amazonaws.com",
       ...(process.env.ALLOWED_UPLOAD_ORIGIN ? [process.env.ALLOWED_UPLOAD_ORIGIN] : []),
     ];
 

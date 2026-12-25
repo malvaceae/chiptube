@@ -15,10 +15,23 @@ const previewMode = app.node.tryGetContext("previewMode") === "true";
 const projectRoot = app.node.tryGetContext("projectRoot") || process.cwd();
 
 const stackName = getStackName({ sandbox: sandboxMode, projectRoot });
+const defaults = sandboxMode
+  ? previewMode
+    ? {
+        ...BlocksPresets.sandbox,
+        // preview環境ではstubIdp画面がバックエンドAPI GatewayのオリジンからPOSTするため許可する
+        allowedOrigins: [
+          ...BlocksPresets.sandbox.allowedOrigins,
+          "https://[a-z0-9]+\\.execute-api\\.[a-z0-9-]+\\.amazonaws\\.com",
+        ],
+      }
+    : BlocksPresets.sandbox
+  : BlocksPresets.production;
+
 export const blocksStack = await BlocksStack.create(app, stackName, {
   backendHandlerPath: join(__dirname, "index.handler.ts"),
   backendCDKPath: join(__dirname, "index.ts"),
-  defaults: sandboxMode ? BlocksPresets.sandbox : BlocksPresets.production,
+  defaults,
 });
 
 // Add Next.js SSR hosting when deploying, and to a preview sandbox in preview
