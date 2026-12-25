@@ -1,0 +1,98 @@
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+import {
+  applyKeynumToTimecents,
+  centibelsToGain,
+  centsToHertz,
+  computeConstantPowerPan,
+  computePlaybackRate,
+  initialAttenuationToGain,
+  timecentsToSeconds,
+  velocityToGain,
+} from "./math";
+
+describe("SF2 unit conversion math (FluidSynth reference)", () => {
+  it("converts timecents to seconds", () => {
+    assert.equal(timecentsToSeconds(-32768), 0);
+    assert.ok(Math.abs(timecentsToSeconds(0) - 1.0) < 1e-9);
+    assert.ok(Math.abs(timecentsToSeconds(1200) - 2.0) < 1e-9);
+    assert.ok(Math.abs(timecentsToSeconds(-1200) - 0.5) < 1e-9);
+    assert.equal(timecentsToSeconds(100_000), 100);
+  });
+
+  it("converts absolute cents to hertz", () => {
+    assert.ok(Math.abs(centsToHertz(0) - 8.176) < 1e-6);
+    // A4 (MIDI 69 = 6900 cents above C-1) is ~440 Hz
+    assert.ok(Math.abs(centsToHertz(6900) - 440) < 0.1);
+  });
+
+  it("converts centibels and FluidSynth initialAttenuation to linear gain", () => {
+    assert.equal(centibelsToGain(0), 1);
+    assert.ok(Math.abs(centibelsToGain(200) - 0.1) < 1e-9);
+    assert.equal(centibelsToGain(1440), 0);
+
+    // FluidSynth applies 0.4x factor to initialAttenuation: 500 cB -> 200 cB -> 0.1
+    assert.ok(Math.abs(initialAttenuationToGain(500) - 0.1) < 1e-9);
+  });
+
+  it("computes concave velocity gain curve", () => {
+    assert.equal(velocityToGain(0), 0);
+    assert.equal(velocityToGain(127), 1);
+    assert.ok(Math.abs(velocityToGain(64) - (64 / 127) ** 2) < 1e-9);
+  });
+
+  it("applies keynumToEnv scaling around middle C (key 60)", () => {
+    assert.equal(applyKeynumToTimecents(0, 60, 100), 0);
+    assert.equal(applyKeynumToTimecents(0, 72, 100), -1200);
+    assert.equal(applyKeynumToTimecents(0, 48, 100), 1200);
+  });
+
+  it("computes playback rate with sample rate ratio, octave transposition, and scaleTuning", () => {
+    const unison = computePlaybackRate({
+      sampleRate: 44100,
+      outputSampleRate: 44100,
+      keynum: 60,
+      rootKey: 60,
+      scaleTuning: 100,
+      coarseTune: 0,
+      fineTuneCents: 0,
+    });
+    assert.ok(Math.abs(unison - 1.0) < 1e-9);
+
+    const octaveUp = computePlaybackRate({
+      sampleRate: 22050,
+      outputSampleRate: 44100,
+      keynum: 72,
+      rootKey: 60,
+      scaleTuning: 100,
+      coarseTune: 0,
+      fineTuneCents: 0,
+    });
+    assert.ok(Math.abs(octaveUp - 1.0) < 1e-9);
+
+    const unpitchedDrum = computePlaybackRate({
+      sampleRate: 44100,
+      outputSampleRate: 44100,
+      keynum: 42,
+      rootKey: 60,
+      scaleTuning: 0,
+      coarseTune: 0,
+      fineTuneCents: 0,
+    });
+    assert.ok(Math.abs(unpitchedDrum - 1.0) < 1e-9);
+  });
+
+  it("computes constant-power stereo panning", () => {
+    const center = computeConstantPowerPan(0);
+    assert.ok(Math.abs(center.left - Math.SQRT1_2) < 1e-9);
+    assert.ok(Math.abs(center.right - Math.SQRT1_2) < 1e-9);
+
+    const left = computeConstantPowerPan(-0.5);
+    assert.ok(Math.abs(left.left - 1) < 1e-9);
+    assert.ok(Math.abs(left.right) < 1e-9);
+
+    const right = computeConstantPowerPan(0.5);
+    assert.ok(Math.abs(right.left) < 1e-9);
+    assert.ok(Math.abs(right.right - 1) < 1e-9);
+  });
+});
