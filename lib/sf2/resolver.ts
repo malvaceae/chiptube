@@ -1,4 +1,5 @@
 import { applyKeynumToTimecents, centibelsToGain, centsToHertz, timecentsToSeconds } from "./math";
+import { evaluateNoteOnModulators, mergeModulators } from "./modulator";
 import {
   INSTRUMENT_ONLY_GENERATORS,
   Sf2Generator,
@@ -154,6 +155,23 @@ export function resolveVoiceParams(
       const rawVelocity = gen[Sf2Generator.Velocity];
       const velocity = rawVelocity >= 0 && rawVelocity <= 127 ? rawVelocity : midiVelocity;
 
+      // SF2 §8.4: 既定モジュレーター + pmod/imod の Note-On 評価を適用
+      const modulators = mergeModulators(
+        instrument.globalZone?.modulators ?? [],
+        iZone.modulators,
+        preset.globalZone?.modulators ?? [],
+        pZone.modulators,
+      );
+      const modOffsets = evaluateNoteOnModulators(modulators, keynum, velocity);
+      // InitialAttenuation だけはジェネレーター値に FLUID_ATTEN_FACTOR (0.4) を掛け、
+      // モジュレーター値には掛けない (FluidSynth fluid_voice.c 準拠)
+      const modAttenuationCb = Math.max(0, modOffsets[Sf2Generator.InitialAttenuation] ?? 0);
+      for (const [genIdStr, delta] of Object.entries(modOffsets)) {
+        const genId = Number(genIdStr);
+        if (genId === Sf2Generator.InitialAttenuation) continue;
+        gen[genId] = (gen[genId] ?? 0) + delta;
+      }
+
       const start = Math.max(
         0,
         Math.min(
@@ -227,8 +245,10 @@ export function resolveVoiceParams(
         gen[Sf2Generator.KeynumToModEnvDecay],
       );
 
-      const sustainVolCb = Math.max(0, Math.min(1440, gen[Sf2Generator.SustainVolEnv]));
-      const volEnvSustainGain = sustainVolCb >= 1000 ? 0 : centibelsToGain(sustainVolCb);
+      // FluidSynth fluid_voice.c 準拠: volEnvSustain は 0..1000 cB で、エンベロープ空間では 1 - cB/1000
+      const sustainVolRawCb = Math.max(0, Math.min(1000, gen[Sf2Generator.SustainVolEnv]));
+      const volEnvSustainGain = sustainVolRawCb >= 1000 ? 0 : centibelsToGain(sustainVolRawCb);
+      const sustainVolCb = Math.min(960, sustainVolRawCb);
       const modEnvSustain = Math.max(0, Math.min(1, 1 - gen[Sf2Generator.SustainModEnv] / 1000));
 
       voices.push({
@@ -246,12 +266,16 @@ export function resolveVoiceParams(
         coarseTune: gen[Sf2Generator.CoarseTune],
         fineTuneCents: gen[Sf2Generator.FineTune] + sample.pitchCorrection,
         initialAttenuationCb: Math.max(0, gen[Sf2Generator.InitialAttenuation]),
+        modAttenuationCb,
         pan: Math.max(-0.5, Math.min(0.5, gen[Sf2Generator.Pan] / 1000)),
+        reverbSend: Math.max(0, Math.min(1, gen[Sf2Generator.ReverbEffectsSend] / 1000)),
+        chorusSend: Math.max(0, Math.min(1, gen[Sf2Generator.ChorusEffectsSend] / 1000)),
         volEnvDelay: timecentsToSeconds(gen[Sf2Generator.DelayVolEnv]),
         volEnvAttack: timecentsToSeconds(gen[Sf2Generator.AttackVolEnv]),
         volEnvHold: timecentsToSeconds(volHoldTc),
         volEnvDecay: timecentsToSeconds(volDecayTc),
         volEnvSustainGain,
+        volEnvSustainCb: sustainVolCb,
         volEnvRelease: Math.max(0.002, timecentsToSeconds(gen[Sf2Generator.ReleaseVolEnv])),
         modEnvDelay: timecentsToSeconds(gen[Sf2Generator.DelayModEnv]),
         modEnvAttack: timecentsToSeconds(gen[Sf2Generator.AttackModEnv]),

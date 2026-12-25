@@ -9,6 +9,24 @@ export {
   timecentsToSeconds,
   velocityToGain,
 } from "./math";
+export {
+  SF2_DEFAULT_NOTE_ON_MODULATORS,
+  SF2_MOD_FLAG_BIPOLAR,
+  SF2_MOD_FLAG_CC,
+  SF2_MOD_FLAG_NEGATIVE,
+  SF2_MOD_TRANSFORM_ABSOLUTE,
+  SF2_MOD_TRANSFORM_LINEAR,
+  SF2_MOD_TYPE_CONCAVE,
+  SF2_MOD_TYPE_CONVEX,
+  SF2_MOD_TYPE_LINEAR,
+  SF2_MOD_TYPE_SWITCH,
+  Sf2GeneralController,
+  evaluateNoteOnModulators,
+  mapModulatorSource,
+  mergeModulators,
+  sf2Concave,
+  sf2Convex,
+} from "./modulator";
 export { findPreset, resolveVoiceParams } from "./resolver";
 export { parseSf2 } from "./sf2-parser";
 export {
@@ -19,6 +37,7 @@ export {
   type Sf2Bank,
   type Sf2GeneratorId,
   type Sf2Instrument,
+  type Sf2Modulator,
   type Sf2ParseErrorCode,
   type Sf2Preset,
   type Sf2Range,

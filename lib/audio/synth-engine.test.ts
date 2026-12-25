@@ -167,10 +167,134 @@ describe("SynthEngine (AudioWorklet DSP core)", () => {
     assert.equal(engine.playing, true);
     assert.ok(engine.currentTime < 0.1);
 
-    // Mute channel 0 -> silence
+    // Mute channel 0 -> silence (allow reverb tail to decay after kill)
     engine.setChannelMuted(0, true);
+    engine.reverb.clear();
     engine.render(left, right);
     engine.render(left, right);
     assert.ok(measureRms(left) < 1e-3);
+  });
+
+  it("transitions smoothly from mid-attack into FluidSynth logarithmic release without clipping", () => {
+    const engine = new SynthEngine(44100);
+    engine.controlChange(0, 91, 0); // dry only
+    const sample = makeSineSample(4410, 440, 44100);
+    engine.registerSampleBank("0000.sf2", sample);
+
+    engine.noteOn(0, 69, 110, [
+      {
+        source: "sample",
+        bankKey: "0000.sf2",
+        sampleRate: 44100,
+        start: 0,
+        end: sample.length,
+        loopStart: 0,
+        loopEnd: sample.length,
+        sampleMode: "loop-continuous",
+        keynum: 69,
+        velocity: 110,
+        rootKey: 69,
+        volEnvAttack: 0.2,
+        volEnvDecay: 0.2,
+        volEnvSustainLevel: 0.8,
+        volEnvRelease: 0.1,
+        exclusiveClass: 0,
+      },
+    ]);
+
+    const left = new Float32Array(2048);
+    const right = new Float32Array(2048);
+    engine.render(left, right); // ~46ms into 200ms attack
+    const ampBeforeRelease = engine.voices[0].volAmp;
+    assert.ok(ampBeforeRelease > 0.1 && ampBeforeRelease < 0.5);
+
+    engine.noteOff(0, 69);
+    const leftAfter = new Float32Array(256);
+    const rightAfter = new Float32Array(256);
+    engine.render(leftAfter, rightAfter);
+    const ampAfterRelease = engine.voices[0]?.volAmp ?? 0;
+
+    // 音量がアタック途中から跳ね上がらず滑らかに減衰していること
+    assert.ok(ampAfterRelease <= ampBeforeRelease + 0.05);
+    for (let i = 0; i < leftAfter.length; i++) {
+      assert.ok(Number.isFinite(leftAfter[i]) && Math.abs(leftAfter[i]) <= 1.0);
+    }
+  });
+
+  it("applies ModEnv dynamic lowpass filter, Freeverb reverb tail, and stereo chorus", () => {
+    const engine = new SynthEngine(44100);
+    engine.controlChange(0, 91, 127); // max reverb send
+    engine.controlChange(0, 93, 127); // max chorus send
+    const sample = makeSineSample(4410, 880, 44100);
+    engine.registerSampleBank("0000.sf2", sample);
+
+    engine.noteOn(0, 81, 120, [
+      {
+        source: "sample",
+        bankKey: "0000.sf2",
+        sampleRate: 44100,
+        start: 0,
+        end: sample.length,
+        loopStart: 0,
+        loopEnd: sample.length,
+        sampleMode: "loop-continuous",
+        keynum: 81,
+        velocity: 120,
+        rootKey: 81,
+        reverbSend: 0.5,
+        chorusSend: 0.5,
+        volEnvAttack: 0.002,
+        volEnvRelease: 0.01,
+        initialFilterFcCents: 6000,
+        initialFilterQDb: 4,
+        modEnvAttack: 0.01,
+        modEnvDecay: 0.1,
+        modEnvSustain: 0.2,
+        modEnvToFilterFcCents: 3600,
+        modLfoFreqHz: 6,
+        modLfoToVolumeCb: 20,
+        exclusiveClass: 0,
+      },
+    ]);
+
+    const left = new Float32Array(2048);
+    const right = new Float32Array(2048);
+    engine.render(left, right);
+    assert.ok(measureRms(left) > 0.02);
+
+    // Note off and let dry voice finish; Freeverb tail should remain audible and stereo
+    engine.noteOff(0, 81);
+    for (let i = 0; i < 4; i++) {
+      engine.render(left, right);
+    }
+    assert.equal(engine.voices.length, 0);
+    assert.ok(measureRms(left) > 0.0005, "reverb tail should still resonate after dry voice ends");
+    assert.ok(measureRms(right) > 0.0005);
+  });
+
+  it("holds only pre-existing notes under Sostenuto pedal (CC66)", () => {
+    const engine = new SynthEngine(44100);
+    engine.noteOn(0, 60, 100, [
+      createPsgVoiceSpec({ waveform: "pulse50", pitch: 60, velocity: 100, release: 0.01 }),
+    ]);
+    engine.controlChange(0, 66, 127); // sostenuto down -> captures C4
+    engine.noteOn(0, 64, 100, [
+      createPsgVoiceSpec({ waveform: "pulse50", pitch: 64, velocity: 100, release: 0.01 }),
+    ]);
+
+    engine.noteOff(0, 60);
+    engine.noteOff(0, 64);
+
+    const left = new Float32Array(1024);
+    const right = new Float32Array(1024);
+    engine.render(left, right);
+
+    // E4 (64) finished releasing, while C4 (60) is still held by Sostenuto
+    assert.equal(engine.voices.length, 1);
+    assert.equal(engine.voices[0].midiPitch, 60);
+
+    engine.controlChange(0, 66, 0); // sostenuto up -> releases C4
+    engine.render(left, right);
+    assert.equal(engine.voices.length, 0);
   });
 });

@@ -19,18 +19,35 @@ export function toWorkletVoiceSpec(bankKey: string, params: ResolvedVoiceParams)
     coarseTune: params.coarseTune,
     fineTuneCents: params.fineTuneCents,
     initialAttenuationCb: params.initialAttenuationCb,
+    modAttenuationCb: params.modAttenuationCb,
     pan: params.pan,
+    reverbSend: params.reverbSend,
+    chorusSend: params.chorusSend,
     volEnvDelay: params.volEnvDelay,
     volEnvAttack: params.volEnvAttack,
     volEnvHold: params.volEnvHold,
     volEnvDecay: params.volEnvDecay,
     volEnvSustainGain: params.volEnvSustainGain,
+    volEnvSustainLevel: Math.max(0, Math.min(1, 1 - params.volEnvSustainCb / 960)),
     volEnvRelease: params.volEnvRelease,
+    modEnvDelay: params.modEnvDelay,
+    modEnvAttack: params.modEnvAttack,
+    modEnvHold: params.modEnvHold,
+    modEnvDecay: params.modEnvDecay,
+    modEnvSustain: params.modEnvSustain,
+    modEnvRelease: params.modEnvRelease,
+    modEnvToPitchCents: params.modEnvToPitchCents,
+    modEnvToFilterFcCents: params.modEnvToFilterFcCents,
     initialFilterFcCents: params.initialFilterFcCents,
     initialFilterQDb: params.initialFilterQDb,
     vibLfoDelay: params.vibLfoDelay,
     vibLfoFreqHz: params.vibLfoFreqHz,
     vibLfoToPitchCents: params.vibLfoToPitchCents,
+    modLfoDelay: params.modLfoDelay,
+    modLfoFreqHz: params.modLfoFreqHz,
+    modLfoToPitchCents: params.modLfoToPitchCents,
+    modLfoToFilterFcCents: params.modLfoToFilterFcCents,
+    modLfoToVolumeCb: params.modLfoToVolumeCb,
     exclusiveClass: params.exclusiveClass,
   };
 }
@@ -45,6 +62,9 @@ export function createPsgVoiceSpec(params: {
   sustainGain?: number;
   release?: number;
 }): WorkletVoiceSpec {
+  const sustainGain = params.sustainGain ?? 0.7;
+  const sustainLevel =
+    sustainGain <= 0 ? 0 : Math.max(0, Math.min(1, 1 + (200 * Math.log10(sustainGain)) / 960));
   return {
     source: "psg",
     waveform: params.waveform,
@@ -55,11 +75,14 @@ export function createPsgVoiceSpec(params: {
     fineTuneCents: 0,
     initialAttenuationCb: 0,
     pan: params.pan ?? 0,
+    reverbSend: 0.08,
+    chorusSend: 0,
     volEnvDelay: 0,
     volEnvAttack: params.attack ?? 0.005,
     volEnvHold: 0,
     volEnvDecay: params.decay ?? 0.12,
-    volEnvSustainGain: params.sustainGain ?? 0.7,
+    volEnvSustainGain: sustainGain,
+    volEnvSustainLevel: sustainLevel,
     volEnvRelease: params.release ?? 0.06,
     exclusiveClass: 0,
   };
@@ -134,6 +157,19 @@ export function compileSongTimeline(
           type: "pitchBend",
           channel: pb.channel,
           value: pb.value,
+        },
+      });
+    }
+
+    for (const cp of track.channelPressures) {
+      items.push({
+        time: cp.time,
+        order: 25,
+        event: {
+          time: cp.time,
+          type: "channelPressure",
+          channel: cp.channel,
+          value: cp.pressure,
         },
       });
     }

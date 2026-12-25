@@ -78,10 +78,25 @@ export interface Sf2Range {
   hi: number;
 }
 
+/** SF2 2.04 §7.4 / §7.8 モジュレーターエントリ (sfModList) */
+export interface Sf2Modulator {
+  /** ソース1演算子 (index, CC flag, direction, polarity, curve type) */
+  srcOper: number;
+  /** 変調先のジェネレーターID */
+  destOper: number;
+  /** 変調スケール量 */
+  amount: number;
+  /** ソース2演算子 (0 = 常に1.0) */
+  amtSrcOper: number;
+  /** 変換種別 (0 = Linear, 2 = Absolute) */
+  transOper: number;
+}
+
 export interface Sf2Zone {
   keyRange: Sf2Range;
   velRange: Sf2Range;
   generators: Record<number, number>;
+  modulators: Sf2Modulator[];
   /** プリセットゾーンでは instrumentIndex、インストゥルメントゾーンでは sampleIndex */
   targetIndex: number | null;
 }
@@ -139,16 +154,22 @@ export interface ResolvedVoiceParams {
   scaleTuning: number;
   coarseTune: number;
   fineTuneCents: number;
-  /** ゲインと定位 */
+  /** ジェネレーター由来の減衰量 (cB、FluidSynth の 0.4 補正前) */
   initialAttenuationCb: number;
+  /** Note-On モジュレーター由来の減衰量 (cB、0.4 補正は掛けない) */
+  modAttenuationCb: number;
   /** -0.5 (左端) ~ +0.5 (右端) */
   pan: number;
-  /** ボリュームエンベロープ (秒 / リニアサステイン 0..1) */
+  /** センドエフェクト量 (0..1) */
+  reverbSend: number;
+  chorusSend: number;
+  /** ボリュームエンベロープ (秒 / リニアサステイン 0..1 / cBサステイン 0..960) */
   volEnvDelay: number;
   volEnvAttack: number;
   volEnvHold: number;
   volEnvDecay: number;
   volEnvSustainGain: number;
+  volEnvSustainCb: number;
   volEnvRelease: number;
   /** モジュレーションエンベロープ */
   modEnvDelay: number;

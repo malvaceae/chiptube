@@ -18,19 +18,39 @@ export interface WorkletVoiceSpec {
   scaleTuning?: number;
   coarseTune?: number;
   fineTuneCents?: number;
+  /** ジェネレーター由来の減衰量 (cB、FluidSynth の 0.4 補正前) */
   initialAttenuationCb?: number;
+  /** Note-On モジュレーター由来の減衰量 (cB、0.4 補正は掛けない) */
+  modAttenuationCb?: number;
   pan?: number;
+  reverbSend?: number;
+  chorusSend?: number;
   volEnvDelay?: number;
   volEnvAttack?: number;
   volEnvHold?: number;
   volEnvDecay?: number;
   volEnvSustainGain?: number;
+  /** FluidSynth エンベロープ空間のサステインレベル (0..1、1 - sustainVolEnv / 1000) */
+  volEnvSustainLevel?: number;
   volEnvRelease?: number;
+  modEnvDelay?: number;
+  modEnvAttack?: number;
+  modEnvHold?: number;
+  modEnvDecay?: number;
+  modEnvSustain?: number;
+  modEnvRelease?: number;
+  modEnvToPitchCents?: number;
+  modEnvToFilterFcCents?: number;
   initialFilterFcCents?: number;
   initialFilterQDb?: number;
   vibLfoDelay?: number;
   vibLfoFreqHz?: number;
   vibLfoToPitchCents?: number;
+  modLfoDelay?: number;
+  modLfoFreqHz?: number;
+  modLfoToPitchCents?: number;
+  modLfoToFilterFcCents?: number;
+  modLfoToVolumeCb?: number;
   exclusiveClass: number;
 }
 
@@ -61,6 +81,12 @@ export type TimelineEvent =
       type: "pitchBend";
       channel: number;
       value: number;
+    }
+  | {
+      time: number;
+      type: "channelPressure";
+      channel: number;
+      value: number;
     };
 
 export type WorkletInboundMessage =
@@ -84,6 +110,7 @@ export type WorkletInboundMessage =
   | { type: "noteOff"; channel: number; pitch: number }
   | { type: "cc"; channel: number; controller: number; value: number }
   | { type: "pitchBend"; channel: number; value: number }
+  | { type: "channelPressure"; channel: number; value: number }
   | { type: "panic" };
 
 export interface PlaybackStatus {

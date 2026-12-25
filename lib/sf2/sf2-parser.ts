@@ -3,6 +3,7 @@ import {
   Sf2ParseError,
   type Sf2Bank,
   type Sf2Instrument,
+  type Sf2Modulator,
   type Sf2Preset,
   type Sf2Range,
   type Sf2SampleHeader,
@@ -71,44 +72,64 @@ function decodeRange(raw: number): Sf2Range {
 }
 
 function buildZones(
-  bagStarts: Uint16Array,
+  bagGenStarts: Uint16Array,
+  bagModStarts: Uint16Array,
   bagStartIdx: number,
   bagEndIdx: number,
-  genView: DataView,
+  view: DataView,
   genBaseOffset: number,
   genCount: number,
+  modBaseOffset: number,
+  modCount: number,
   targetGenId: number,
 ): { globalZone: Sf2Zone | null; zones: Sf2Zone[] } {
   let globalZone: Sf2Zone | null = null;
   const zones: Sf2Zone[] = [];
 
   for (let b = bagStartIdx; b < bagEndIdx; b++) {
-    const genStart = bagStarts[b];
-    const genEnd = bagStarts[b + 1];
+    const genStart = bagGenStarts[b];
+    const genEnd = bagGenStarts[b + 1];
     if (genStart > genEnd || genEnd > genCount) {
       throw new Sf2ParseError("MALFORMED_CHUNK", "Invalid generator index range in bag chunk");
     }
+
+    const modStart = bagModStarts[b];
+    const modEnd = bagModStarts[b + 1];
 
     let keyRange: Sf2Range = { lo: 0, hi: 127 };
     let velRange: Sf2Range = { lo: 0, hi: 127 };
     let targetIndex: number | null = null;
     const generators: Record<number, number> = {};
+    const modulators: Sf2Modulator[] = [];
 
     for (let g = genStart; g < genEnd; g++) {
       const off = genBaseOffset + g * 4;
-      const oper = genView.getUint16(off, true);
+      const oper = view.getUint16(off, true);
       if (oper === Sf2Generator.KeyRange) {
-        keyRange = decodeRange(genView.getUint16(off + 2, true));
+        keyRange = decodeRange(view.getUint16(off + 2, true));
       } else if (oper === Sf2Generator.VelRange) {
-        velRange = decodeRange(genView.getUint16(off + 2, true));
+        velRange = decodeRange(view.getUint16(off + 2, true));
       } else if (oper === targetGenId) {
-        targetIndex = genView.getUint16(off + 2, true);
+        targetIndex = view.getUint16(off + 2, true);
       } else {
-        generators[oper] = genView.getInt16(off + 2, true);
+        generators[oper] = view.getInt16(off + 2, true);
       }
     }
 
-    const zone: Sf2Zone = { keyRange, velRange, generators, targetIndex };
+    if (modCount > 0 && modStart <= modEnd && modEnd <= modCount) {
+      for (let m = modStart; m < modEnd; m++) {
+        const off = modBaseOffset + m * 10;
+        modulators.push({
+          srcOper: view.getUint16(off, true),
+          destOper: view.getUint16(off + 2, true),
+          amount: view.getInt16(off + 4, true),
+          amtSrcOper: view.getUint16(off + 6, true),
+          transOper: view.getUint16(off + 8, true),
+        });
+      }
+    }
+
+    const zone: Sf2Zone = { keyRange, velRange, generators, modulators, targetIndex };
     // SF2 §7.3: 先頭ゾーンのみ target (instrument / sampleID) を持たない場合にグローバルゾーンとなる
     if (b === bagStartIdx && targetIndex === null) {
       globalZone = zone;
@@ -203,18 +224,23 @@ export function parseSf2(input: Uint8Array | ArrayBuffer): Sf2Bank {
 
   const phdr = pdtaChunks.get("phdr")!;
   const pbag = pdtaChunks.get("pbag")!;
+  const pmod = pdtaChunks.get("pmod");
   const pgen = pdtaChunks.get("pgen")!;
   const inst = pdtaChunks.get("inst")!;
   const ibag = pdtaChunks.get("ibag")!;
+  const imod = pdtaChunks.get("imod");
   const igen = pdtaChunks.get("igen")!;
   const shdr = pdtaChunks.get("shdr")!;
 
-  const pbagCount = (pbag.end - pbag.start) / 4;
-  const pbagGenStarts = new Uint16Array(Math.floor(pbagCount));
-  for (let i = 0; i < pbagGenStarts.length; i++) {
+  const pbagCount = Math.floor((pbag.end - pbag.start) / 4);
+  const pbagGenStarts = new Uint16Array(pbagCount);
+  const pbagModStarts = new Uint16Array(pbagCount);
+  for (let i = 0; i < pbagCount; i++) {
     pbagGenStarts[i] = view.getUint16(pbag.start + i * 4, true);
+    pbagModStarts[i] = view.getUint16(pbag.start + i * 4 + 2, true);
   }
   const pgenCount = Math.floor((pgen.end - pgen.start) / 4);
+  const pmodCount = pmod ? Math.floor((pmod.end - pmod.start) / 10) : 0;
 
   const phdrCount = Math.floor((phdr.end - phdr.start) / 38);
   if (phdrCount < 2) {
@@ -237,11 +263,14 @@ export function parseSf2(input: Uint8Array | ArrayBuffer): Sf2Bank {
 
     const { globalZone, zones } = buildZones(
       pbagGenStarts,
+      pbagModStarts,
       bagStartIdx,
       bagEndIdx,
       view,
       pgen.start,
       pgenCount,
+      pmod ? pmod.start : 0,
+      pmodCount,
       Sf2Generator.Instrument,
     );
 
@@ -254,12 +283,15 @@ export function parseSf2(input: Uint8Array | ArrayBuffer): Sf2Bank {
     });
   }
 
-  const ibagCount = (ibag.end - ibag.start) / 4;
-  const ibagGenStarts = new Uint16Array(Math.floor(ibagCount));
-  for (let i = 0; i < ibagGenStarts.length; i++) {
+  const ibagCount = Math.floor((ibag.end - ibag.start) / 4);
+  const ibagGenStarts = new Uint16Array(ibagCount);
+  const ibagModStarts = new Uint16Array(ibagCount);
+  for (let i = 0; i < ibagCount; i++) {
     ibagGenStarts[i] = view.getUint16(ibag.start + i * 4, true);
+    ibagModStarts[i] = view.getUint16(ibag.start + i * 4 + 2, true);
   }
   const igenCount = Math.floor((igen.end - igen.start) / 4);
+  const imodCount = imod ? Math.floor((imod.end - imod.start) / 10) : 0;
 
   const instCount = Math.floor((inst.end - inst.start) / 22);
   if (instCount < 2) {
@@ -286,11 +318,14 @@ export function parseSf2(input: Uint8Array | ArrayBuffer): Sf2Bank {
 
     const { globalZone, zones } = buildZones(
       ibagGenStarts,
+      ibagModStarts,
       bagStartIdx,
       bagEndIdx,
       view,
       igen.start,
       igenCount,
+      imod ? imod.start : 0,
+      imodCount,
       Sf2Generator.SampleID,
     );
 
