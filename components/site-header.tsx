@@ -10,6 +10,7 @@ export function SiteHeader() {
   const { authState, user, loading, signIn, signOut } = useCurrentUser();
 
   const isHome = pathname === "/";
+  const isStudio = pathname === "/studio";
   const isUpload = pathname === "/upload";
 
   return (
@@ -39,6 +40,21 @@ export function SiteHeader() {
                 aria-hidden="true"
               />
               Home
+            </Link>
+            <Link
+              href="/studio"
+              aria-current={isStudio ? "page" : undefined}
+              className={`flex items-center gap-2 rounded-control border px-3 py-1.5 text-sm font-medium transition-colors ${
+                isStudio
+                  ? "border-border bg-elevated text-text"
+                  : "border-transparent text-text-muted hover:border-border hover:bg-elevated hover:text-text"
+              }`}
+            >
+              <span
+                className={`size-1.5 rounded-full ${isStudio ? "bg-track-4" : "bg-border"}`}
+                aria-hidden="true"
+              />
+              Studio
             </Link>
             <Link
               href="/upload"

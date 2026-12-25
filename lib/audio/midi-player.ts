@@ -110,14 +110,17 @@ export class MidiPlayer {
     }
   }
 
-  async loadSong(song: MidiSong): Promise<void> {
+  async loadSong(
+    song: MidiSong,
+    options?: { psgByChannel?: ReadonlyMap<number, PsgWaveform> },
+  ): Promise<void> {
     await this.ensureInitialized();
     const summary = summarizeSong(song);
     const files = summary.usedPresets.map((p) => p.soundFontFile);
     const banks = await this.loader.loadMany(files);
     this.syncBanksToWorklet(banks);
 
-    const events = compileSongTimeline(song, banks);
+    const events = compileSongTimeline(song, banks, options);
     this.post({
       type: "loadTimeline",
       events,

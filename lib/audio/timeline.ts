@@ -95,6 +95,7 @@ function resolveProgramAt(entries: ProgramTimelineEntry[], time: number): number
 export function compileSongTimeline(
   song: MidiSong,
   banks: ReadonlyMap<string, Sf2Bank>,
+  options?: { psgByChannel?: ReadonlyMap<number, PsgWaveform> },
 ): TimelineEvent[] {
   const programByChannel: ProgramTimelineEntry[][] = Array.from({ length: 16 }, () => []);
 
@@ -145,8 +146,17 @@ export function compileSongTimeline(
       const bankKey = resolveSoundFontFile(bankNum, program);
       const bank = banks.get(bankKey);
 
+      const psgOverride = options?.psgByChannel?.get(ch);
       let voices: WorkletVoiceSpec[] = [];
-      if (bank) {
+      if (psgOverride) {
+        voices = [
+          createPsgVoiceSpec({
+            waveform: psgOverride,
+            pitch: note.pitch,
+            velocity: note.velocity,
+          }),
+        ];
+      } else if (bank) {
         const preset = findPreset(bank, bankNum, program);
         if (preset) {
           voices = resolveVoiceParams(bank, preset, note.pitch, note.velocity).map((v) =>
