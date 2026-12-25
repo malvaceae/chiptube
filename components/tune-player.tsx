@@ -6,8 +6,10 @@ import { useRouter } from "next/navigation";
 import { tunes, type TuneListItem } from "cdk-blocks";
 import { PianoRollCanvas } from "@/components/piano-roll-canvas";
 import { useCurrentUser } from "@/components/use-auth";
+import { useLocale } from "@/components/use-preferences";
 import { MidiPlayer, type PlaybackStatus } from "@/lib/audio";
 import { formatRelativeDate, formatSeconds, getTrackColor } from "@/lib/format";
+import { t } from "@/lib/i18n";
 import { GM_DRUM_CHANNEL, parseSmf, type MidiSong } from "@/lib/midi";
 
 const TEMPO_SCALES = [0.5, 0.75, 1, 1.25, 1.5] as const;
@@ -20,6 +22,7 @@ interface TunePlayerProps {
 export function TunePlayer({ tuneId, initialTune }: TunePlayerProps) {
   const router = useRouter();
   const { authState, signIn } = useCurrentUser();
+  const locale = useLocale();
 
   const playerRef = useRef<MidiPlayer | null>(null);
   const playRecordedRef = useRef(false);
@@ -291,7 +294,7 @@ export function TunePlayer({ tuneId, initialTune }: TunePlayerProps) {
               onClick={() => void handleShare()}
               className="cursor-pointer rounded-control border border-border bg-elevated px-3 py-1.5 text-xs font-medium text-text-muted transition-colors hover:text-text"
             >
-              {copied ? "Copied URL" : "Share"}
+              {copied ? t(locale, "copiedUrl") : t(locale, "share")}
             </button>
 
             {downloadUrl && (
@@ -343,7 +346,7 @@ export function TunePlayer({ tuneId, initialTune }: TunePlayerProps) {
                 className={`size-2 rounded-full ${status.playing ? "bg-canvas" : "bg-accent-foreground/60"}`}
                 aria-hidden="true"
               />
-              {status.playing ? "Pause" : "Play"}
+              {status.playing ? t(locale, "pause") : t(locale, "play")}
             </button>
 
             <div className="flex min-w-44 flex-1 items-center gap-3">

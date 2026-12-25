@@ -4,7 +4,9 @@ import { useState, type FormEvent } from "react";
 import Link from "next/link";
 import { tunes, type TuneCommentItem } from "cdk-blocks";
 import { useCurrentUser } from "@/components/use-auth";
+import { useLocale } from "@/components/use-preferences";
 import { formatRelativeDate } from "@/lib/format";
+import { t } from "@/lib/i18n";
 import { MAX_COMMENT_LENGTH } from "@/lib/validation/schemas";
 
 interface TuneCommentsProps {
@@ -15,6 +17,7 @@ interface TuneCommentsProps {
 
 export function TuneComments({ tuneId, tuneOwnerId, initialComments }: TuneCommentsProps) {
   const { authState, user, signIn } = useCurrentUser();
+  const locale = useLocale();
   const [comments, setComments] = useState<TuneCommentItem[]>(initialComments);
   const [body, setBody] = useState("");
   const [submitting, setSubmitting] = useState(false);
@@ -54,7 +57,7 @@ export function TuneComments({ tuneId, tuneOwnerId, initialComments }: TuneComme
     >
       <div className="flex items-center justify-between">
         <h2 id="comments-heading" className="text-sm font-semibold text-text">
-          Comments
+          {t(locale, "comments")}
         </h2>
         <span className="font-mono text-xs text-text-muted">{comments.length}</span>
       </div>
@@ -66,8 +69,8 @@ export function TuneComments({ tuneId, tuneOwnerId, initialComments }: TuneComme
             maxLength={MAX_COMMENT_LENGTH}
             value={body}
             onChange={(e) => setBody(e.target.value)}
-            placeholder="Write a comment..."
-            aria-label="Write a comment"
+            placeholder={t(locale, "writeComment")}
+            aria-label={t(locale, "writeComment")}
             className="w-full rounded-control border border-border bg-elevated px-3 py-2 text-sm text-text placeholder:text-text-muted"
           />
           {error && (
@@ -81,25 +84,25 @@ export function TuneComments({ tuneId, tuneOwnerId, initialComments }: TuneComme
               disabled={!body.trim() || submitting}
               className="cursor-pointer rounded-control bg-accent px-3.5 py-1.5 text-xs font-semibold text-accent-foreground transition-opacity hover:opacity-90 disabled:opacity-40"
             >
-              {submitting ? "Posting..." : "Post Comment"}
+              {submitting ? t(locale, "loading") : t(locale, "postComment")}
             </button>
           </div>
         </form>
       ) : (
         <div className="flex items-center justify-between rounded-control border border-border bg-canvas px-3 py-2.5 text-xs text-text-muted">
-          <span>Sign in to leave a comment.</span>
+          <span>{t(locale, "signInToComment")}</span>
           <button
             type="button"
             onClick={signIn}
             className="cursor-pointer rounded-control border border-border bg-elevated px-3 py-1 text-xs font-medium text-text hover:border-accent/60"
           >
-            Sign in
+            {t(locale, "signIn")}
           </button>
         </div>
       )}
 
       {comments.length === 0 ? (
-        <p className="py-4 text-center text-xs text-text-muted">No comments yet.</p>
+        <p className="py-4 text-center text-xs text-text-muted">{t(locale, "noComments")}</p>
       ) : (
         <ul className="divide-y divide-border">
           {comments.map((comment) => {

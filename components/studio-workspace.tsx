@@ -1,19 +1,30 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ChangeEvent,
+  type FormEvent,
+} from "react";
 import { useRouter } from "next/navigation";
 import { tunes } from "cdk-blocks";
 import { StudioPianoRoll } from "@/components/studio-piano-roll";
 import { useCurrentUser } from "@/components/use-auth";
+import { useLocale } from "@/components/use-preferences";
 import { MidiPlayer, type PlaybackStatus, type PsgWaveform } from "@/lib/audio";
 import { formatSeconds, getTrackColor } from "@/lib/format";
-import { GM_DRUM_CHANNEL, encodeSmf, resolveSoundFontFile } from "@/lib/midi";
+import { t } from "@/lib/i18n";
+import { GM_DRUM_CHANNEL, encodeSmf, parseSmf, resolveSoundFontFile } from "@/lib/midi";
 import {
   STUDIO_PRESET_OPTIONS,
   createDefaultStudioProject,
   createStudioId,
   getStepTicks,
   getTotalTicks,
+  midiSongToStudioProject,
   quantizeTick,
   studioProjectToMidiSong,
   type StudioGridDivision,
@@ -39,6 +50,8 @@ const NOTE_LENGTH_STEPS = [
 export function StudioWorkspace() {
   const router = useRouter();
   const { authState, signIn } = useCurrentUser();
+  const locale = useLocale();
+  const importInputRef = useRef<HTMLInputElement | null>(null);
 
   const playerRef = useRef<MidiPlayer | null>(null);
   const [project, setProject] = useState<StudioProject>(() => createDefaultStudioProject());
@@ -197,30 +210,7 @@ export function StudioWorkspace() {
     },
   });
 
-  // Backspace / Delete で選択中のノートを削除
-  useEffect(() => {
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (!selectedNoteId) return;
-      if (e.key !== "Delete" && e.key !== "Backspace") return;
-      const target = e.target as HTMLElement | null;
-      if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA")) return;
-
-      e.preventDefault();
-      setProject((prev) => ({
-        ...prev,
-        tracks: prev.tracks.map((t) =>
-          t.id === activeTrack.id
-            ? { ...t, notes: t.notes.filter((n) => n.id !== selectedNoteId) }
-            : t,
-        ),
-      }));
-      setSelectedNoteId(null);
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [activeTrack.id, selectedNoteId]);
-
-  const handleTogglePlay = async () => {
+  const handleTogglePlay = useCallback(async () => {
     const player = playerRef.current;
     if (!player) return;
 
@@ -232,7 +222,42 @@ export function StudioWorkspace() {
     await player.loadSong(compiledSong, { psgByChannel });
     player.setLoop(loop);
     await player.play();
-  };
+  }, [compiledSong, loop, psgByChannel, status.playing]);
+
+  // Space キーで再生/停止、Backspace / Delete で選択中のノートを削除
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.tagName === "SELECT")
+      ) {
+        return;
+      }
+
+      if (e.code === "Space") {
+        e.preventDefault();
+        void handleTogglePlay();
+        return;
+      }
+
+      if (!selectedNoteId) return;
+      if (e.key !== "Delete" && e.key !== "Backspace") return;
+
+      e.preventDefault();
+      setProject((prev) => ({
+        ...prev,
+        tracks: prev.tracks.map((tr) =>
+          tr.id === activeTrack.id
+            ? { ...tr, notes: tr.notes.filter((n) => n.id !== selectedNoteId) }
+            : tr,
+        ),
+      }));
+      setSelectedNoteId(null);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [activeTrack.id, handleTogglePlay, selectedNoteId]);
 
   const handleAddNote = (pitch: number, startTick: number) => {
     const newId = createStudioId("n");
@@ -313,6 +338,37 @@ export function StudioWorkspace() {
       return { ...prev, tracks: remaining };
     });
     setSelectedNoteId(null);
+  };
+
+  const handleImportSmf = async (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+    try {
+      const song = parseSmf(await file.arrayBuffer());
+      const imported = midiSongToStudioProject(song, file.name.replace(/\.(mid|midi)$/i, ""));
+      playerRef.current?.pause();
+      setProject(imported);
+      setActiveTrackId(imported.tracks[0].id);
+      setSelectedNoteId(null);
+    } catch (err: unknown) {
+      window.alert(err instanceof Error ? err.message : "Failed to import MIDI file.");
+    }
+  };
+
+  const handleUpdateSelectedNote = (patch: { durationTicks?: number; velocity?: number }) => {
+    if (!selectedNoteId) return;
+    setProject((prev) => ({
+      ...prev,
+      tracks: prev.tracks.map((tr) =>
+        tr.id === activeTrack.id
+          ? {
+              ...tr,
+              notes: tr.notes.map((n) => (n.id === selectedNoteId ? { ...n, ...patch } : n)),
+            }
+          : tr,
+      ),
+    }));
   };
 
   const handleExportSmf = () => {
@@ -402,19 +458,33 @@ export function StudioWorkspace() {
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
+            <input
+              ref={importInputRef}
+              type="file"
+              accept=".mid,.midi,audio/midi,audio/x-midi"
+              onChange={(e) => void handleImportSmf(e)}
+              className="hidden"
+            />
+            <button
+              type="button"
+              onClick={() => importInputRef.current?.click()}
+              className="cursor-pointer rounded-control border border-border bg-elevated px-3 py-1.5 font-mono text-xs text-text transition-colors hover:border-accent/60"
+            >
+              {t(locale, "importMid")}
+            </button>
             <button
               type="button"
               onClick={handleExportSmf}
               className="cursor-pointer rounded-control border border-border bg-elevated px-3 py-1.5 font-mono text-xs text-text transition-colors hover:border-accent/60"
             >
-              Export .MID
+              {t(locale, "exportMid")}
             </button>
             <button
               type="button"
               onClick={() => setPublishOpen(true)}
               className="cursor-pointer rounded-control bg-accent px-3.5 py-1.5 text-xs font-semibold text-accent-foreground transition-opacity hover:opacity-90"
             >
-              Publish to ChipTube
+              {t(locale, "publishToChipTube")}
             </button>
           </div>
         </div>
@@ -430,7 +500,7 @@ export function StudioWorkspace() {
                 className={`size-1.5 rounded-full ${status.playing ? "bg-canvas" : "bg-accent-foreground/60"}`}
                 aria-hidden="true"
               />
-              {status.playing ? "Stop" : "Play"}
+              {status.playing ? t(locale, "stop") : t(locale, "play")}
             </button>
 
             <button
@@ -580,7 +650,7 @@ export function StudioWorkspace() {
                     }`}
                     aria-hidden="true"
                   />
-                  {webMidi.connected ? "MIDI Connected" : "Connect Web MIDI"}
+                  {webMidi.connected ? t(locale, "midiConnected") : t(locale, "connectWebMidi")}
                 </button>
                 {webMidi.connected && (
                   <span className="font-mono text-[11px] text-text-muted">
@@ -593,8 +663,7 @@ export function StudioWorkspace() {
               </>
             ) : (
               <span className="font-mono text-[11px] text-text-muted">
-                Web MIDI API is not supported in this browser — piano roll editing and playback
-                remain fully available.
+                {t(locale, "webMidiUnsupported")}
               </span>
             )}
           </div>
@@ -604,7 +673,7 @@ export function StudioWorkspace() {
             onClick={handleResetProject}
             className="cursor-pointer font-mono text-[11px] text-text-muted hover:text-text"
           >
-            Reset Sketch
+            {t(locale, "resetSketch")}
           </button>
         </div>
       </section>
@@ -760,19 +829,53 @@ export function StudioWorkspace() {
               />
               <span className="font-semibold text-text">{activeTrack.name}</span>
               <span className="font-mono text-[11px] text-text-muted">
-                Click grid to add · Double-click or right-click note to remove
+                {t(locale, "studioHint")}
               </span>
             </div>
 
             {selectedNote && (
-              <div className="flex items-center gap-2 font-mono text-[11px]">
-                <span className="text-text-muted">VEL {selectedNote.velocity}</span>
+              <div className="flex flex-wrap items-center gap-2 font-mono text-[11px]">
+                <button
+                  type="button"
+                  onClick={() =>
+                    handleUpdateSelectedNote({
+                      durationTicks: Math.max(60, selectedNote.durationTicks - 120),
+                    })
+                  }
+                  className="cursor-pointer rounded-control border border-border bg-elevated px-1.5 py-0.5 text-text"
+                >
+                  LEN -
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    handleUpdateSelectedNote({
+                      durationTicks: Math.min(1920, selectedNote.durationTicks + 120),
+                    })
+                  }
+                  className="cursor-pointer rounded-control border border-border bg-elevated px-1.5 py-0.5 text-text"
+                >
+                  LEN +
+                </button>
+                <label className="flex items-center gap-1 text-text-muted">
+                  VEL
+                  <input
+                    type="range"
+                    aria-label="Selected note velocity"
+                    min={1}
+                    max={127}
+                    value={selectedNote.velocity}
+                    onChange={(e) => handleUpdateSelectedNote({ velocity: Number(e.target.value) })}
+                    className="h-1 w-16 cursor-pointer accent-accent"
+                  />
+                  <span>{selectedNote.velocity}</span>
+                </label>
                 <button
                   type="button"
                   onClick={() => handleRemoveNote(selectedNote.id)}
                   className="cursor-pointer rounded-control border border-danger/50 bg-elevated px-2 py-0.5 text-danger"
                 >
-                  Delete Note
+                  {t(locale, "delete")}
                 </button>
               </div>
             )}

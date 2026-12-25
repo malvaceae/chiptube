@@ -4,8 +4,10 @@ import { useState, type ChangeEvent, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import { tunes } from "cdk-blocks";
 import { useCurrentUser } from "@/components/use-auth";
+import { useLocale } from "@/components/use-preferences";
 import { WaveformThumbnail } from "@/components/waveform-thumbnail";
 import { formatDurationMs } from "@/lib/format";
+import { t } from "@/lib/i18n";
 import {
   DEFAULT_SMF_LIMITS,
   SmfParseError,
@@ -31,6 +33,7 @@ interface ParsedPreview {
 export function UploadForm() {
   const router = useRouter();
   const { authState, loading, signIn } = useCurrentUser();
+  const locale = useLocale();
 
   const [preview, setPreview] = useState<ParsedPreview | null>(null);
   const [parseError, setParseError] = useState<string | null>(null);
@@ -130,13 +133,13 @@ export function UploadForm() {
     return (
       <div className="rounded-panel border border-border bg-surface p-8 text-center">
         <p className="font-accent text-xs tracking-wider text-accent">SIGN IN REQUIRED</p>
-        <p className="mt-2 text-sm text-text">Sign in to upload and publish MIDI tunes.</p>
+        <p className="mt-2 text-sm text-text">{t(locale, "signInToUpload")}</p>
         <button
           type="button"
           onClick={signIn}
           className="mt-5 cursor-pointer rounded-control bg-accent px-4 py-2 text-xs font-semibold text-accent-foreground transition-opacity hover:opacity-90"
         >
-          Sign in
+          {t(locale, "signIn")}
         </button>
       </div>
     );
@@ -277,7 +280,11 @@ export function UploadForm() {
           disabled={!preview || !title.trim() || submitting}
           className="cursor-pointer rounded-control bg-accent px-5 py-2 text-sm font-semibold text-accent-foreground transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40"
         >
-          {submitting ? "Uploading..." : status === "published" ? "Publish Tune" : "Save Draft"}
+          {submitting
+            ? t(locale, "uploading")
+            : status === "published"
+              ? t(locale, "publishTune")
+              : t(locale, "saveDraft")}
         </button>
       </div>
     </form>

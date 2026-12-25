@@ -5,6 +5,8 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { tunes, type TuneListItem } from "cdk-blocks";
 import { TuneCard } from "@/components/tune-card";
+import { useLocale } from "@/components/use-preferences";
+import { t } from "@/lib/i18n";
 import type { TuneSort } from "@/lib/validation/schemas";
 
 interface HomeFeedProps {
@@ -23,6 +25,7 @@ export function HomeFeed({
   initialTag,
 }: HomeFeedProps) {
   const router = useRouter();
+  const locale = useLocale();
   const [items, setItems] = useState<TuneListItem[]>(initialItems);
   const [hasMore, setHasMore] = useState(initialHasMore);
   const [searchText, setSearchText] = useState(initialQuery);
@@ -73,15 +76,15 @@ export function HomeFeed({
               type="search"
               value={searchText}
               onChange={(e) => setSearchText(e.target.value)}
-              placeholder="Search tunes by title or description..."
-              aria-label="Search tunes"
+              placeholder={t(locale, "searchPlaceholder")}
+              aria-label={t(locale, "searchButton")}
               className="w-full rounded-control border border-border bg-elevated px-3 py-2 text-sm text-text placeholder:text-text-muted"
             />
             <button
               type="submit"
               className="shrink-0 cursor-pointer rounded-control border border-border bg-elevated px-3.5 py-2 text-xs font-medium text-text transition-colors hover:border-accent/60"
             >
-              Search
+              {t(locale, "searchButton")}
             </button>
           </form>
 
@@ -96,11 +99,11 @@ export function HomeFeed({
                   key={mode}
                   type="button"
                   onClick={() => navigateWith({ sort: mode })}
-                  className={`cursor-pointer rounded-[3px] px-3 py-1.5 text-xs font-medium capitalize transition-colors ${
+                  className={`cursor-pointer rounded-[3px] px-3 py-1.5 text-xs font-medium transition-colors ${
                     active ? "bg-elevated text-accent" : "text-text-muted hover:text-text"
                   }`}
                 >
-                  {mode}
+                  {mode === "latest" ? t(locale, "sortLatest") : t(locale, "sortPopular")}
                 </button>
               );
             })}
@@ -135,7 +138,7 @@ export function HomeFeed({
       <section aria-labelledby="tunes-heading" className="space-y-3">
         <div className="flex items-center justify-between">
           <h2 id="tunes-heading" className="text-sm font-semibold tracking-wide text-text">
-            {initialSort === "popular" ? "Popular Tunes" : "Latest Tunes"}
+            {initialSort === "popular" ? t(locale, "popularTunes") : t(locale, "latestTunes")}
           </h2>
           <span className="font-mono text-xs text-text-muted">
             {items.length} {items.length === 1 ? "TUNE" : "TUNES"}
@@ -147,8 +150,8 @@ export function HomeFeed({
             <p className="font-accent text-xs tracking-wider text-text-muted">NO TUNES FOUND</p>
             <p className="mt-2 text-sm text-text">
               {initialQuery || initialTag
-                ? "No tunes match the current filter."
-                : "No published tunes yet."}
+                ? t(locale, "noTunesFiltered")
+                : t(locale, "noTunesFound")}
             </p>
             <div className="mt-4 flex justify-center gap-2">
               {(initialQuery || initialTag) && (
@@ -157,14 +160,14 @@ export function HomeFeed({
                   onClick={() => navigateWith({ q: "", tag: "" })}
                   className="cursor-pointer rounded-control border border-border bg-elevated px-3.5 py-1.5 text-xs font-medium text-text"
                 >
-                  Clear filters
+                  {t(locale, "clearFilters")}
                 </button>
               )}
               <Link
                 href="/upload"
                 className="rounded-control bg-accent px-3.5 py-1.5 text-xs font-semibold text-accent-foreground transition-opacity hover:opacity-90"
               >
-                Upload a MIDI file
+                {t(locale, "uploadMidiCta")}
               </Link>
             </div>
           </div>
@@ -184,7 +187,7 @@ export function HomeFeed({
                   onClick={() => void handleLoadMore()}
                   className="cursor-pointer rounded-control border border-border bg-surface px-5 py-2 text-xs font-medium text-text transition-colors hover:border-accent/60 disabled:opacity-50"
                 >
-                  {loadingMore ? "Loading..." : "Load more"}
+                  {loadingMore ? t(locale, "loading") : t(locale, "loadMore")}
                 </button>
               </div>
             )}

@@ -4,6 +4,7 @@ import { encodeSmf, parseSmf } from "@/lib/midi";
 import {
   createDefaultStudioProject,
   getStepTicks,
+  midiSongToStudioProject,
   quantizeTick,
   studioProjectToMidiSong,
 } from "./project";
@@ -43,5 +44,16 @@ describe("StudioProject conversion & quantization", () => {
     assert.equal(sixteenth, 120);
     assert.equal(quantizeTick(175, sixteenth), 120);
     assert.equal(quantizeTick(185, sixteenth), 240);
+  });
+
+  it("imports a parsed MidiSong back into an editable StudioProject", () => {
+    const original = createDefaultStudioProject();
+    const smf = encodeSmf(studioProjectToMidiSong(original));
+    const imported = midiSongToStudioProject(parseSmf(smf), "Imported Sketch");
+
+    assert.equal(imported.title, "Imported Sketch");
+    assert.equal(imported.bpm, 128);
+    assert.equal(imported.tracks.length, 3);
+    assert.equal(imported.tracks[0].notes.length, 6);
   });
 });

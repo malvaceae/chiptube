@@ -272,3 +272,79 @@ export function studioProjectToMidiSong(project: StudioProject): MidiSong {
     durationSeconds: tempoMap.tickToSeconds(totalTicks),
   };
 }
+
+export function midiSongToStudioProject(song: MidiSong, title = "Imported MIDI"): StudioProject {
+  const ppq = DEFAULT_PPQ;
+  const tickScale = song.ppq > 0 ? ppq / song.ppq : 1;
+  const bpm = Math.max(40, Math.min(240, Math.round(song.tempos[0]?.bpm ?? 120)));
+  const beatsPerBar: 3 | 4 = song.timeSignatures[0]?.numerator === 3 ? 3 : 4;
+
+  const groupedByChannel = new Map<
+    number,
+    { name: string; program: number; volume: number; pan: number; notes: StudioNote[] }
+  >();
+
+  for (const track of song.tracks) {
+    for (const note of track.notes) {
+      const ch = note.channel & 0x0f;
+      let entry = groupedByChannel.get(ch);
+      if (!entry) {
+        const pc = track.programChanges.find((p) => p.channel === ch);
+        const vol = track.controlChanges.find((c) => c.channel === ch && c.controller === 7);
+        const pan = track.controlChanges.find((c) => c.channel === ch && c.controller === 10);
+        entry = {
+          name: track.name || (ch === GM_DRUM_CHANNEL ? "GM Drums" : `Channel ${ch + 1}`),
+          program: pc ? pc.program : 0,
+          volume: vol ? vol.value : 100,
+          pan: pan ? pan.value : 64,
+          notes: [],
+        };
+        groupedByChannel.set(ch, entry);
+      }
+
+      entry.notes.push({
+        id: createStudioId("n"),
+        pitch: note.pitch,
+        startTick: Math.max(0, Math.round(note.startTick * tickScale)),
+        durationTicks: Math.max(30, Math.round(note.durationTicks * tickScale)),
+        velocity: note.velocity,
+      });
+    }
+  }
+
+  const tracks: StudioTrack[] = [...groupedByChannel.entries()]
+    .slice(0, 8)
+    .map(([channel, entry], idx) => ({
+      id: createStudioId("trk"),
+      name: entry.name.slice(0, 32),
+      channel,
+      synthMode: "sf2",
+      program: entry.program,
+      psgWaveform: channel === GM_DRUM_CHANNEL ? "noise" : "pulse50",
+      volume: entry.volume,
+      pan: entry.pan,
+      muted: false,
+      solo: false,
+      colorIndex: channel === GM_DRUM_CHANNEL ? 2 : idx % 8,
+      notes: entry.notes,
+    }));
+
+  const maxEndTick = tracks.reduce(
+    (max, t) => t.notes.reduce((m, n) => Math.max(m, n.startTick + n.durationTicks), max),
+    ppq * beatsPerBar * 2,
+  );
+  const rawBars = Math.ceil(maxEndTick / (ppq * beatsPerBar));
+  const bars = Math.max(2, Math.min(32, rawBars));
+
+  return {
+    id: createStudioId("proj"),
+    title: title.slice(0, 100),
+    bpm,
+    beatsPerBar,
+    bars,
+    ppq,
+    gridDivision: 8,
+    tracks: tracks.length > 0 ? tracks : createDefaultStudioProject().tracks,
+    updatedAt: Date.now(),
+  };
+}
