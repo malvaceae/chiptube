@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { extractWaveformBars, type MidiSong } from "@/lib/midi";
+import { extractPianoRollThumbnail, type MidiSong } from "@/lib/midi";
 import {
   createTuneInputSchema,
   listTunesInputSchema,
@@ -10,7 +10,7 @@ import {
   updateProfileInputSchema,
 } from "./schemas";
 
-describe("validation schemas and waveform extraction", () => {
+describe("validation schemas and thumbnail extraction", () => {
   it("normalizes tag slugs and usernames safely", () => {
     assert.equal(normalizeTagSlug("  8-Bit Chiptune!  "), "8-bit-chiptune");
     assert.equal(normalizeTagSlug("チップチューン 8bit"), "チップチューン-8bit");
@@ -76,7 +76,7 @@ describe("validation schemas and waveform extraction", () => {
     );
   });
 
-  it("extracts normalized waveform bars with track color indices", () => {
+  it("extracts normalized piano-roll thumbnail notes with track color indices", () => {
     const song: MidiSong = {
       format: 1,
       ppq: 480,
@@ -118,10 +118,13 @@ describe("validation schemas and waveform extraction", () => {
       ],
     };
 
-    const bars = extractWaveformBars(song, 16);
-    assert.equal(bars.length, 16);
-    assert.equal(bars[0].level, 1);
-    assert.equal(bars[0].colorIndex, 0);
-    assert.equal(bars[15].colorIndex, 2); // drum channel maps to coral (index 2)
+    const preview = extractPianoRollThumbnail(song, 32);
+    assert.equal(preview.length, 2);
+    assert.equal(preview[0].x, 0);
+    assert.equal(preview[0].w, 0.5);
+    assert.equal(preview[0].c, 0);
+    assert.ok(preview[0].y >= 0.2);
+    assert.equal(preview[1].c, 2); // drum channel maps to coral (index 2)
+    assert.ok(preview[1].y < 0.2); // drums stay in lower band
   });
 });

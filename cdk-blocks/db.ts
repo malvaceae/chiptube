@@ -34,7 +34,7 @@ export interface DatabaseTables {
     play_count: Generated<number>;
     like_count: Generated<number>;
     comment_count: Generated<number>;
-    waveform_json: Generated<string>;
+    thumbnail_json: Generated<string>;
     published_at: NullableTimestampColumn;
     created_at: TimestampColumn;
     updated_at: TimestampColumn;

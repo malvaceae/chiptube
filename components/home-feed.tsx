@@ -1,9 +1,9 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { tunes, type TuneListItem } from "cdk-blocks";
+import { tunes, type PopularTagItem, type TuneListItem } from "cdk-blocks";
 import { TuneCard } from "@/components/tune-card";
 import { useLocale } from "@/components/use-preferences";
 import { t } from "@/lib/i18n";
@@ -12,6 +12,7 @@ import type { TuneSort } from "@/lib/validation/schemas";
 interface HomeFeedProps {
   initialItems: TuneListItem[];
   initialHasMore: boolean;
+  popularTags: PopularTagItem[];
   initialSort: TuneSort;
   initialQuery: string;
   initialTag: string;
@@ -20,6 +21,7 @@ interface HomeFeedProps {
 export function HomeFeed({
   initialItems,
   initialHasMore,
+  popularTags,
   initialSort,
   initialQuery,
   initialTag,
@@ -28,7 +30,6 @@ export function HomeFeed({
   const locale = useLocale();
   const [items, setItems] = useState<TuneListItem[]>(initialItems);
   const [hasMore, setHasMore] = useState(initialHasMore);
-  const [searchText, setSearchText] = useState(initialQuery);
   const [loadingMore, setLoadingMore] = useState(false);
 
   const navigateWith = (next: { sort?: TuneSort; q?: string; tag?: string }) => {
@@ -43,11 +44,6 @@ export function HomeFeed({
 
     const qs = params.toString();
     router.push(qs ? `/?${qs}` : "/");
-  };
-
-  const handleSearch = (e: FormEvent) => {
-    e.preventDefault();
-    navigateWith({ q: searchText });
   };
 
   const handleLoadMore = async () => {
@@ -68,92 +64,101 @@ export function HomeFeed({
   };
 
   return (
-    <div className="space-y-6">
-      <section className="rounded-panel border border-border bg-surface p-4 sm:p-5">
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-          <form onSubmit={handleSearch} className="flex flex-1 gap-2">
-            <input
-              type="search"
-              value={searchText}
-              onChange={(e) => setSearchText(e.target.value)}
-              placeholder={t(locale, "searchPlaceholder")}
-              aria-label={t(locale, "searchButton")}
-              className="w-full rounded-control border border-border bg-elevated px-3 py-2 text-sm text-text placeholder:text-text-muted"
-            />
-            <button
-              type="submit"
-              className="shrink-0 cursor-pointer rounded-control border border-border bg-elevated px-3.5 py-2 text-xs font-medium text-text transition-colors hover:border-accent/60"
-            >
-              {t(locale, "searchButton")}
-            </button>
-          </form>
-
-          <fieldset
-            aria-label="Sort order"
-            className="flex shrink-0 items-center rounded-control border border-border bg-canvas p-0.5"
+    <div className="space-y-5">
+      {/* YouTube風の1行カテゴリ(タグ)チップ ＋ 並び替えバー */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex min-w-0 flex-1 items-center gap-1.5 overflow-x-auto pb-1">
+          <button
+            type="button"
+            onClick={() => navigateWith({ tag: "" })}
+            className={`shrink-0 cursor-pointer rounded-control border px-3 py-1 text-xs font-medium transition-colors ${
+              !initialTag
+                ? "border-accent bg-elevated text-accent"
+                : "border-border bg-surface text-text-muted hover:border-border hover:text-text"
+            }`}
           >
-            {(["latest", "popular"] as const).map((mode) => {
-              const active = initialSort === mode;
-              return (
-                <button
-                  key={mode}
-                  type="button"
-                  onClick={() => navigateWith({ sort: mode })}
-                  className={`cursor-pointer rounded-[3px] px-3 py-1.5 text-xs font-medium transition-colors ${
-                    active ? "bg-elevated text-accent" : "text-text-muted hover:text-text"
-                  }`}
-                >
-                  {mode === "latest" ? t(locale, "sortLatest") : t(locale, "sortPopular")}
-                </button>
-              );
-            })}
-          </fieldset>
+            {t(locale, "allTags")}
+          </button>
+
+          {popularTags.map((tag) => {
+            const active = initialTag.toLowerCase() === tag.slug.toLowerCase();
+            return (
+              <button
+                key={tag.slug}
+                type="button"
+                onClick={() => navigateWith({ tag: active ? "" : tag.slug })}
+                className={`shrink-0 cursor-pointer rounded-control border px-2.5 py-1 text-xs transition-colors ${
+                  active
+                    ? "border-accent bg-elevated font-medium text-accent"
+                    : "border-border bg-surface text-text-muted hover:text-text"
+                }`}
+              >
+                #{tag.name}
+              </button>
+            );
+          })}
         </div>
 
-        {(initialQuery || initialTag) && (
-          <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-border pt-3 text-xs">
-            <span className="font-mono text-text-muted">FILTER:</span>
-            {initialQuery && (
+        <fieldset
+          aria-label="Sort order"
+          className="flex shrink-0 items-center rounded-control border border-border bg-surface p-0.5"
+        >
+          {(["latest", "popular"] as const).map((mode) => {
+            const active = initialSort === mode;
+            return (
               <button
+                key={mode}
                 type="button"
-                onClick={() => navigateWith({ q: "" })}
-                className="cursor-pointer rounded-control border border-border bg-elevated px-2 py-0.5 text-text hover:border-danger/60"
+                onClick={() => navigateWith({ sort: mode })}
+                className={`cursor-pointer rounded-[3px] px-3 py-1 text-xs font-medium transition-colors ${
+                  active ? "bg-elevated text-accent" : "text-text-muted hover:text-text"
+                }`}
               >
-                &ldquo;{initialQuery}&rdquo; ×
+                {mode === "latest" ? t(locale, "sortLatest") : t(locale, "sortPopular")}
               </button>
-            )}
-            {initialTag && (
-              <button
-                type="button"
-                onClick={() => navigateWith({ tag: "" })}
-                className="cursor-pointer rounded-control border border-accent/50 bg-elevated px-2 py-0.5 text-accent hover:border-danger/60"
-              >
-                #{initialTag} ×
-              </button>
-            )}
-          </div>
-        )}
-      </section>
+            );
+          })}
+        </fieldset>
+      </div>
 
-      <section aria-labelledby="tunes-heading" className="space-y-3">
-        <div className="flex items-center justify-between">
-          <h2 id="tunes-heading" className="text-sm font-semibold tracking-wide text-text">
-            {initialSort === "popular" ? t(locale, "popularTunes") : t(locale, "latestTunes")}
-          </h2>
-          <span className="font-mono text-xs text-text-muted">
-            {items.length} {items.length === 1 ? "TUNE" : "TUNES"}
-          </span>
+      {(initialQuery || initialTag) && (
+        <div className="flex flex-wrap items-center gap-2 text-xs">
+          <span className="font-mono text-text-muted">FILTER:</span>
+          {initialQuery && (
+            <button
+              type="button"
+              onClick={() => navigateWith({ q: "" })}
+              className="cursor-pointer rounded-control border border-border bg-surface px-2 py-0.5 text-text hover:border-danger/60"
+            >
+              &ldquo;{initialQuery}&rdquo; ×
+            </button>
+          )}
+          {initialTag && (
+            <button
+              type="button"
+              onClick={() => navigateWith({ tag: "" })}
+              className="cursor-pointer rounded-control border border-accent/50 bg-surface px-2 py-0.5 text-accent hover:border-danger/60"
+            >
+              #{initialTag} ×
+            </button>
+          )}
         </div>
+      )}
 
+      <section
+        aria-label={
+          initialSort === "popular" ? t(locale, "popularTunes") : t(locale, "latestTunes")
+        }
+      >
         {items.length === 0 ? (
-          <div className="rounded-panel border border-border bg-surface px-6 py-12 text-center">
-            <p className="font-accent text-xs tracking-wider text-text-muted">NO TUNES FOUND</p>
+          <div className="rounded-panel border border-border bg-surface px-6 py-14 text-center">
+            <p className="font-accent text-xs tracking-wider text-text-muted">NO TUNES</p>
             <p className="mt-2 text-sm text-text">
               {initialQuery || initialTag
                 ? t(locale, "noTunesFiltered")
                 : t(locale, "noTunesFound")}
             </p>
-            <div className="mt-4 flex justify-center gap-2">
+            <div className="mt-5 flex flex-wrap justify-center gap-2">
               {(initialQuery || initialTag) && (
                 <button
                   type="button"
@@ -169,10 +174,16 @@ export function HomeFeed({
               >
                 {t(locale, "uploadMidiCta")}
               </Link>
+              <Link
+                href="/studio"
+                className="rounded-control border border-border bg-elevated px-3.5 py-1.5 text-xs font-medium text-text transition-colors hover:border-accent/60"
+              >
+                {t(locale, "openStudioCta")}
+              </Link>
             </div>
           </div>
         ) : (
-          <>
+          <div className="space-y-6">
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
               {items.map((tune) => (
                 <TuneCard key={tune.id} tune={tune} />
@@ -180,7 +191,7 @@ export function HomeFeed({
             </div>
 
             {hasMore && (
-              <div className="flex justify-center pt-2">
+              <div className="flex justify-center pt-1">
                 <button
                   type="button"
                   disabled={loadingMore}
@@ -191,7 +202,7 @@ export function HomeFeed({
                 </button>
               </div>
             )}
-          </>
+          </div>
         )}
       </section>
     </div>

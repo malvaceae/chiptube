@@ -1,5 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import { IBM_Plex_Sans_JP, Inter, JetBrains_Mono, Silkscreen } from "next/font/google";
+import { AppShell } from "@/components/app-shell";
+import { MiniPlayerProvider } from "@/components/mini-player";
 import { SiteHeader } from "@/components/site-header";
 import "./globals.css";
 
@@ -51,8 +53,10 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
       className={`${inter.variable} ${ibmPlexSansJp.variable} ${jetBrainsMono.variable} ${silkscreen.variable}`}
     >
       <body className="flex min-h-dvh flex-col bg-canvas text-text">
-        <SiteHeader />
-        <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-8 sm:px-6">{children}</main>
+        <MiniPlayerProvider>
+          <SiteHeader />
+          <AppShell>{children}</AppShell>
+        </MiniPlayerProvider>
       </body>
     </html>
   );

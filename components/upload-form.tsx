@@ -5,17 +5,17 @@ import { useRouter } from "next/navigation";
 import { tunes } from "cdk-blocks";
 import { useCurrentUser } from "@/components/use-auth";
 import { useLocale } from "@/components/use-preferences";
-import { WaveformThumbnail } from "@/components/waveform-thumbnail";
+import { TuneThumbnail } from "@/components/tune-thumbnail";
 import { formatDurationMs } from "@/lib/format";
 import { t } from "@/lib/i18n";
 import {
   DEFAULT_SMF_LIMITS,
   SmfParseError,
-  extractWaveformBars,
+  extractPianoRollThumbnail,
   parseSmf,
   summarizeSong,
   type MidiSongSummary,
-  type WaveformBar,
+  type PianoRollNotePreview,
 } from "@/lib/midi";
 import {
   MAX_DESCRIPTION_LENGTH,
@@ -27,7 +27,7 @@ import {
 interface ParsedPreview {
   file: File;
   summary: MidiSongSummary;
-  waveform: WaveformBar[];
+  thumbnail: PianoRollNotePreview[];
 }
 
 export function UploadForm() {
@@ -66,8 +66,8 @@ export function UploadForm() {
       const buffer = await file.arrayBuffer();
       const song = parseSmf(buffer);
       const summary = summarizeSong(song);
-      const waveform = extractWaveformBars(song);
-      setPreview({ file, summary, waveform });
+      const thumbnail = extractPianoRollThumbnail(song);
+      setPreview({ file, summary, thumbnail });
       if (!title.trim()) {
         const cleanName = file.name.replace(/\.(mid|midi)$/i, "").slice(0, MAX_TITLE_LENGTH);
         setTitle(cleanName);
@@ -171,7 +171,7 @@ export function UploadForm() {
 
         {preview && (
           <div className="mt-4 space-y-3 border-t border-border pt-4">
-            <WaveformThumbnail waveform={preview.waveform} className="h-24 w-full" />
+            <TuneThumbnail notes={preview.thumbnail} className="h-28 w-full" />
             <div className="grid grid-cols-2 gap-2 font-mono text-xs sm:grid-cols-4">
               <div className="rounded-control border border-border bg-canvas px-3 py-2">
                 <div className="text-[10px] text-text-muted">DURATION</div>

@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useSyncExternalStore } from "react";
-import type { Locale, ThemeMode } from "@/lib/i18n";
+import type { Locale, ResolvedTheme, ThemeMode } from "@/lib/i18n";
 
 const LOCALE_KEY = "chiptube:locale";
 const THEME_KEY = "chiptube:theme";
@@ -10,11 +10,14 @@ const PREF_EVENT = "chiptube:preferences";
 function subscribePreferences(cb: () => void): () => void {
   if (typeof window === "undefined") return () => {};
   const handler = () => cb();
+  const mq = window.matchMedia("(prefers-color-scheme: light)");
   window.addEventListener("storage", handler);
   window.addEventListener(PREF_EVENT, handler);
+  mq.addEventListener("change", handler);
   return () => {
     window.removeEventListener("storage", handler);
     window.removeEventListener(PREF_EVENT, handler);
+    mq.removeEventListener("change", handler);
   };
 }
 
@@ -30,9 +33,33 @@ function readLocale(): Locale {
 function readTheme(): ThemeMode {
   if (typeof window === "undefined") return "dark";
   try {
-    return window.localStorage.getItem(THEME_KEY) === "light" ? "light" : "dark";
+    const raw = window.localStorage.getItem(THEME_KEY);
+    if (raw === "light" || raw === "dark" || raw === "system") return raw;
+    return "dark";
   } catch {
     return "dark";
+  }
+}
+
+function resolveThemeValue(mode: ThemeMode): ResolvedTheme {
+  if (mode === "light") return "light";
+  if (mode === "dark") return "dark";
+  if (typeof window !== "undefined" && window.matchMedia("(prefers-color-scheme: light)").matches) {
+    return "light";
+  }
+  return "dark";
+}
+
+function readResolvedTheme(): ResolvedTheme {
+  return resolveThemeValue(readTheme());
+}
+
+function applyResolvedTheme(resolved: ResolvedTheme): void {
+  if (typeof document === "undefined") return;
+  if (resolved === "light") {
+    document.documentElement.dataset.theme = "light";
+  } else {
+    delete document.documentElement.dataset.theme;
   }
 }
 
@@ -54,11 +81,7 @@ export function setThemePreference(next: ThemeMode): void {
   } catch {
     // storage unavailable
   }
-  if (next === "light") {
-    document.documentElement.dataset.theme = "light";
-  } else {
-    delete document.documentElement.dataset.theme;
-  }
+  applyResolvedTheme(resolveThemeValue(next));
   window.dispatchEvent(new Event(PREF_EVENT));
 }
 
@@ -74,14 +97,19 @@ export function useLocale(): Locale {
 
 export function useTheme(): ThemeMode {
   const theme = useSyncExternalStore<ThemeMode>(subscribePreferences, readTheme, () => "dark");
+  const resolved = useSyncExternalStore<ResolvedTheme>(
+    subscribePreferences,
+    readResolvedTheme,
+    () => "dark",
+  );
 
   useEffect(() => {
-    if (theme === "light") {
-      document.documentElement.dataset.theme = "light";
-    } else {
-      delete document.documentElement.dataset.theme;
-    }
-  }, [theme]);
+    applyResolvedTheme(resolved);
+  }, [resolved]);
 
   return theme;
+}
+
+export function useResolvedTheme(): ResolvedTheme {
+  return useSyncExternalStore<ResolvedTheme>(subscribePreferences, readResolvedTheme, () => "dark");
 }

@@ -18,10 +18,10 @@ import {
 import {
   DEFAULT_SMF_LIMITS,
   SmfParseError,
-  extractWaveformBars,
+  extractPianoRollThumbnail,
   parseSmf,
   summarizeSong,
-  type WaveformBar,
+  type PianoRollNotePreview,
 } from "../lib/midi";
 import {
   ALLOWED_MIDI_CONTENT_TYPES,
@@ -122,10 +122,10 @@ function parseOrThrow<T>(
   return result.data;
 }
 
-function safeParseWaveform(raw: string): WaveformBar[] {
+function safeParseThumbnail(raw: string): PianoRollNotePreview[] {
   try {
     const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? (parsed as WaveformBar[]) : [];
+    return Array.isArray(parsed) ? (parsed as PianoRollNotePreview[]) : [];
   } catch {
     return [];
   }
@@ -155,6 +155,10 @@ export interface TuneTagItem {
   name: string;
 }
 
+export interface PopularTagItem extends TuneTagItem {
+  count: number;
+}
+
 export interface TuneListItem {
   id: string;
   title: string;
@@ -167,7 +171,7 @@ export interface TuneListItem {
   playCount: number;
   likeCount: number;
   commentCount: number;
-  waveform: WaveformBar[];
+  thumbnail: PianoRollNotePreview[];
   tags: TuneTagItem[];
   author: TuneAuthor;
   publishedAt: string | null;
@@ -384,7 +388,7 @@ async function hydrateTunes(
     play_count: number;
     like_count: number;
     comment_count: number;
-    waveform_json: string;
+    thumbnail_json: string;
     published_at: Date | string | null;
     created_at: Date | string;
     author_id: string;
@@ -406,7 +410,7 @@ async function hydrateTunes(
     playCount: Number(row.play_count),
     likeCount: Number(row.like_count),
     commentCount: Number(row.comment_count),
-    waveform: safeParseWaveform(row.waveform_json),
+    thumbnail: safeParseThumbnail(row.thumbnail_json),
     tags: tagMap.get(row.id) ?? [],
     author: {
       id: row.author_id,
@@ -453,7 +457,7 @@ export const users = new ApiNamespace(scope, "users", (context) => ({
         "tunes.play_count",
         "tunes.like_count",
         "tunes.comment_count",
-        "tunes.waveform_json",
+        "tunes.thumbnail_json",
         "tunes.published_at",
         "tunes.created_at",
         "users.id as author_id",
@@ -529,7 +533,7 @@ export const users = new ApiNamespace(scope, "users", (context) => ({
         "tunes.play_count",
         "tunes.like_count",
         "tunes.comment_count",
-        "tunes.waveform_json",
+        "tunes.thumbnail_json",
         "tunes.published_at",
         "tunes.created_at",
         "users.id as author_id",
@@ -562,7 +566,7 @@ export const users = new ApiNamespace(scope, "users", (context) => ({
         "tunes.play_count",
         "tunes.like_count",
         "tunes.comment_count",
-        "tunes.waveform_json",
+        "tunes.thumbnail_json",
         "tunes.published_at",
         "tunes.created_at",
         "users.id as author_id",
@@ -654,7 +658,7 @@ export const tunes = new ApiNamespace(scope, "tunes", (context) => ({
         "tunes.play_count",
         "tunes.like_count",
         "tunes.comment_count",
-        "tunes.waveform_json",
+        "tunes.thumbnail_json",
         "tunes.published_at",
         "tunes.created_at",
         "users.id as author_id",
@@ -713,7 +717,7 @@ export const tunes = new ApiNamespace(scope, "tunes", (context) => ({
         "tunes.play_count",
         "tunes.like_count",
         "tunes.comment_count",
-        "tunes.waveform_json",
+        "tunes.thumbnail_json",
         "tunes.published_at",
         "tunes.created_at",
         "users.id as author_id",
@@ -803,7 +807,7 @@ export const tunes = new ApiNamespace(scope, "tunes", (context) => ({
               "tunes.play_count",
               "tunes.like_count",
               "tunes.comment_count",
-              "tunes.waveform_json",
+              "tunes.thumbnail_json",
               "tunes.published_at",
               "tunes.created_at",
               "users.id as author_id",
@@ -834,7 +838,7 @@ export const tunes = new ApiNamespace(scope, "tunes", (context) => ({
           "tunes.play_count",
           "tunes.like_count",
           "tunes.comment_count",
-          "tunes.waveform_json",
+          "tunes.thumbnail_json",
           "tunes.published_at",
           "tunes.created_at",
           "users.id as author_id",
@@ -895,11 +899,11 @@ export const tunes = new ApiNamespace(scope, "tunes", (context) => ({
     }
 
     let summary;
-    let waveform: WaveformBar[];
+    let thumbnail: PianoRollNotePreview[];
     try {
       const song = parseSmf(uploaded.body);
       summary = summarizeSong(song);
-      waveform = extractWaveformBars(song);
+      thumbnail = extractPianoRollThumbnail(song);
     } catch (err: unknown) {
       await midiFiles.delete(tempKey);
       if (err instanceof SmfParseError) {
@@ -935,7 +939,7 @@ export const tunes = new ApiNamespace(scope, "tunes", (context) => ({
           play_count: 0,
           like_count: 0,
           comment_count: 0,
-          waveform_json: JSON.stringify(waveform),
+          thumbnail_json: JSON.stringify(thumbnail),
           published_at: publishedAt,
           created_at: now,
           updated_at: now,
@@ -963,7 +967,7 @@ export const tunes = new ApiNamespace(scope, "tunes", (context) => ({
       playCount: 0,
       likeCount: 0,
       commentCount: 0,
-      waveform,
+      thumbnail,
       tags: tagMap.get(tuneId) ?? [],
       author: {
         id: me.id,
@@ -1187,5 +1191,24 @@ export const tunes = new ApiNamespace(scope, "tunes", (context) => ({
     );
 
     return { ok: true };
+  },
+
+  async listPopularTags(limit = 12): Promise<PopularTagItem[]> {
+    const safeLimit = Math.min(Math.max(1, Math.floor(limit)), 24);
+    const rows = await db.query<{ slug: string; name: string; tune_count: number | string }>(
+      sql`SELECT tags.slug, tags.name, COUNT(tune_tags.tune_id) AS tune_count
+          FROM tune_tags
+          INNER JOIN tags ON tags.id = tune_tags.tag_id
+          INNER JOIN tunes ON tunes.id = tune_tags.tune_id
+          WHERE tunes.status = 'published'
+          GROUP BY tags.id, tags.slug, tags.name
+          ORDER BY tune_count DESC, tags.name ASC
+          LIMIT ${safeLimit}`,
+    );
+    return rows.map((row) => ({
+      slug: row.slug,
+      name: row.name,
+      count: Number(row.tune_count),
+    }));
   },
 }));

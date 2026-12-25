@@ -1,7 +1,7 @@
 export { encodeSmf, encodeVlq } from "./smf-encoder";
 export { isSmfHeader, parseSmf, resolveSoundFontFile, summarizeSong } from "./smf-parser";
 export { bpmToMicroseconds, microsecondsToBpm, TempoMap, type RawTempoChange } from "./tempo";
-export { extractWaveformBars, type WaveformBar } from "./waveform";
+export { extractPianoRollThumbnail, type PianoRollNotePreview } from "./thumbnail";
 export {
   DEFAULT_MICROSECONDS_PER_QUARTER,
   DEFAULT_SMF_LIMITS,

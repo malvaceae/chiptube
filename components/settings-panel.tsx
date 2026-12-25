@@ -27,11 +27,11 @@ interface EditingTune {
   status: TuneStatus;
 }
 
-export function SettingsPanel() {
+export function SettingsPanel({ initialTab = "tunes" }: { initialTab?: SettingsTab }) {
   const router = useRouter();
   const { authState, user, loading, signIn, signOut } = useCurrentUser();
 
-  const [tab, setTab] = useState<SettingsTab>("tunes");
+  const [tab, setTab] = useState<SettingsTab>(initialTab);
   const [myTunes, setMyTunes] = useState<TuneListItem[]>([]);
   const [myLikes, setMyLikes] = useState<TuneListItem[]>([]);
   const [loadedForUserId, setLoadedForUserId] = useState<string | null>(null);
