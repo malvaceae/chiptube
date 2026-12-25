@@ -47,20 +47,32 @@ const NOTE_LENGTH_STEPS = [
   { label: "1/2", ticks: 960 },
 ] as const;
 
-export function StudioWorkspace() {
+const MAX_HISTORY = 40;
+
+interface StudioWorkspaceProps {
+  initialTuneId?: string | null;
+}
+
+export function StudioWorkspace({ initialTuneId = null }: StudioWorkspaceProps) {
   const router = useRouter();
   const { authState, signIn } = useCurrentUser();
   const locale = useLocale();
   const importInputRef = useRef<HTMLInputElement | null>(null);
-
   const playerRef = useRef<MidiPlayer | null>(null);
+
   const [project, setProject] = useState<StudioProject>(() => createDefaultStudioProject());
-  const [hydratedFromDb, setHydratedFromDb] = useState(false);
+  const [past, setPast] = useState<StudioProject[]>([]);
+  const [future, setFuture] = useState<StudioProject[]>([]);
+  const [hydrated, setHydrated] = useState(false);
+  const [loadedFromTitle, setLoadedFromTitle] = useState<string | null>(null);
+  const [loadNoticeError, setLoadNoticeError] = useState<string | null>(null);
   const [saveState, setSaveState] = useState<"saved" | "saving">("saved");
   const [activeTrackId, setActiveTrackId] = useState<string>("trk_lead");
   const [selectedNoteId, setSelectedNoteId] = useState<string | null>(null);
   const [noteDurationTicks, setNoteDurationTicks] = useState<number>(240);
   const [noteVelocity, setNoteVelocity] = useState<number>(105);
+  const [octaveOffset, setOctaveOffset] = useState<number>(0);
+  const [showGhostNotes, setShowGhostNotes] = useState<boolean>(true);
   const [loop, setLoop] = useState(true);
   const [recording, setRecording] = useState(false);
 
@@ -81,7 +93,7 @@ export function StudioWorkspace() {
   const [publishError, setPublishError] = useState<string | null>(null);
 
   const activeTrack: StudioTrack = useMemo(
-    () => project.tracks.find((t) => t.id === activeTrackId) ?? project.tracks[0],
+    () => project.tracks.find((tr) => tr.id === activeTrackId) ?? project.tracks[0],
     [activeTrackId, project.tracks],
   );
 
@@ -97,26 +109,91 @@ export function StudioWorkspace() {
     return map;
   }, [project.tracks]);
 
-  // IndexedDB からの復元
+  // 履歴付きでプロジェクトを更新するヘルパー
+  const commitProject = useCallback((updater: (prev: StudioProject) => StudioProject) => {
+    setProject((prev) => {
+      const next = updater(prev);
+      if (next === prev) return prev;
+      setPast((history) => [...history.slice(-(MAX_HISTORY - 1)), prev]);
+      setFuture([]);
+      return next;
+    });
+  }, []);
+
+  const handleUndo = useCallback(() => {
+    setPast((prevPast) => {
+      if (prevPast.length === 0) return prevPast;
+      const previous = prevPast[prevPast.length - 1];
+      setProject((current) => {
+        setFuture((prevFuture) => [current, ...prevFuture.slice(0, MAX_HISTORY - 1)]);
+        return previous;
+      });
+      setSelectedNoteId(null);
+      return prevPast.slice(0, -1);
+    });
+  }, []);
+
+  const handleRedo = useCallback(() => {
+    setFuture((prevFuture) => {
+      if (prevFuture.length === 0) return prevFuture;
+      const next = prevFuture[0];
+      setProject((current) => {
+        setPast((prevPast) => [...prevPast.slice(-(MAX_HISTORY - 1)), current]);
+        return next;
+      });
+      setSelectedNoteId(null);
+      return prevFuture.slice(1);
+    });
+  }, []);
+
+  // 初期ロード: ?tune=<id> 指定時はその曲のMIDIをインポート、なければIndexedDBから復元
   useEffect(() => {
     let cancelled = false;
-    loadStudioProjectFromDb().then((saved) => {
+    (async () => {
+      if (initialTuneId) {
+        try {
+          const detail = await tunes.get(initialTuneId);
+          if (cancelled) return;
+          if (!detail) {
+            setLoadNoticeError("Tune could not be loaded into Studio.");
+          } else {
+            const blob = await detail.midiFileHandle.download();
+            if (cancelled) return;
+            const song = parseSmf(await blob.arrayBuffer());
+            const imported = midiSongToStudioProject(song, `${detail.tune.title} (Remix)`);
+            setProject(imported);
+            setActiveTrackId(imported.tracks[0].id);
+            setLoadedFromTitle(detail.tune.title);
+            setHydrated(true);
+            return;
+          }
+        } catch (err: unknown) {
+          if (!cancelled) {
+            setLoadNoticeError(
+              err instanceof Error ? err.message : "Failed to load tune into Studio.",
+            );
+          }
+        }
+      }
+
+      const saved = await loadStudioProjectFromDb();
       if (!cancelled) {
         if (saved && saved.tracks.length > 0) {
           setProject(saved);
           setActiveTrackId(saved.tracks[0].id);
         }
-        setHydratedFromDb(true);
+        setHydrated(true);
       }
-    });
+    })();
+
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [initialTuneId]);
 
   // IndexedDB への自動保存 (デバウンス 400ms)
   useEffect(() => {
-    if (!hydratedFromDb) return;
+    if (!hydrated) return;
     const timer = setTimeout(() => {
       setSaveState("saving");
       void saveStudioProjectToDb({ ...project, updatedAt: Date.now() }).then(() => {
@@ -124,9 +201,8 @@ export function StudioWorkspace() {
       });
     }, 400);
     return () => clearTimeout(timer);
-  }, [hydratedFromDb, project]);
+  }, [hydrated, project]);
 
-  // MidiPlayer ライフサイクル
   useEffect(() => {
     const player = new MidiPlayer();
     playerRef.current = player;
@@ -139,7 +215,7 @@ export function StudioWorkspace() {
   }, []);
 
   const auditionNote = useCallback(
-    async (track: StudioTrack, pitch: number, velocity: number, durationMs = 220) => {
+    async (track: StudioTrack, pitch: number, velocity: number, durationMs = 200) => {
       const player = playerRef.current;
       if (!player) return;
       const isDrum = track.channel === GM_DRUM_CHANNEL;
@@ -159,7 +235,6 @@ export function StudioWorkspace() {
     [],
   );
 
-  // Web MIDI API 入力 (リアルタイム発音 + 録音アーム時のクオンタイズ入力)
   const webMidi = useWebMidi({
     onNoteOn: (pitch, velocity) => {
       const player = playerRef.current;
@@ -183,14 +258,14 @@ export function StudioWorkspace() {
         const currentTick = quantizeTick(status.currentTime * ticksPerSecond, stepTicks);
         const wrappedTick = currentTick % totalTicks;
 
-        setProject((prev) => ({
+        commitProject((prev) => ({
           ...prev,
-          tracks: prev.tracks.map((t) =>
-            t.id === activeTrack.id
+          tracks: prev.tracks.map((tr) =>
+            tr.id === activeTrack.id
               ? {
-                  ...t,
+                  ...tr,
                   notes: [
-                    ...t.notes,
+                    ...tr.notes,
                     {
                       id: createStudioId("n"),
                       pitch,
@@ -200,7 +275,7 @@ export function StudioWorkspace() {
                     },
                   ],
                 }
-              : t,
+              : tr,
           ),
         }));
       }
@@ -224,14 +299,29 @@ export function StudioWorkspace() {
     await player.play();
   }, [compiledSong, loop, psgByChannel, status.playing]);
 
-  // Space キーで再生/停止、Backspace / Delete で選択中のノートを削除
+  // キーボードショートカット: Space (再生/停止), Ctrl+Z (Undo), Ctrl+Shift+Z / Ctrl+Y (Redo), Del/Backspace (選択ノート削除)
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
       if (
         target &&
-        (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.tagName === "SELECT")
+        (target.tagName === "INPUT" ||
+          target.tagName === "TEXTAREA" ||
+          target.tagName === "SELECT" ||
+          target.isContentEditable)
       ) {
+        return;
+      }
+
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z") {
+        e.preventDefault();
+        if (e.shiftKey) handleRedo();
+        else handleUndo();
+        return;
+      }
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "y") {
+        e.preventDefault();
+        handleRedo();
         return;
       }
 
@@ -245,7 +335,7 @@ export function StudioWorkspace() {
       if (e.key !== "Delete" && e.key !== "Backspace") return;
 
       e.preventDefault();
-      setProject((prev) => ({
+      commitProject((prev) => ({
         ...prev,
         tracks: prev.tracks.map((tr) =>
           tr.id === activeTrack.id
@@ -257,18 +347,18 @@ export function StudioWorkspace() {
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [activeTrack.id, handleTogglePlay, selectedNoteId]);
+  }, [activeTrack.id, commitProject, handleRedo, handleTogglePlay, handleUndo, selectedNoteId]);
 
   const handleAddNote = (pitch: number, startTick: number) => {
     const newId = createStudioId("n");
-    setProject((prev) => ({
+    commitProject((prev) => ({
       ...prev,
-      tracks: prev.tracks.map((t) =>
-        t.id === activeTrack.id
+      tracks: prev.tracks.map((tr) =>
+        tr.id === activeTrack.id
           ? {
-              ...t,
+              ...tr,
               notes: [
-                ...t.notes,
+                ...tr.notes,
                 {
                   id: newId,
                   pitch,
@@ -278,7 +368,7 @@ export function StudioWorkspace() {
                 },
               ],
             }
-          : t,
+          : tr,
       ),
     }));
     setSelectedNoteId(newId);
@@ -286,18 +376,35 @@ export function StudioWorkspace() {
   };
 
   const handleRemoveNote = (noteId: string) => {
-    setProject((prev) => ({
+    commitProject((prev) => ({
       ...prev,
-      tracks: prev.tracks.map((t) =>
-        t.id === activeTrack.id ? { ...t, notes: t.notes.filter((n) => n.id !== noteId) } : t,
+      tracks: prev.tracks.map((tr) =>
+        tr.id === activeTrack.id ? { ...tr, notes: tr.notes.filter((n) => n.id !== noteId) } : tr,
       ),
     }));
     if (selectedNoteId === noteId) setSelectedNoteId(null);
   };
 
+  const handleMoveOrResizeNote = useCallback(
+    (noteId: string, patch: { pitch: number; startTick: number; durationTicks: number }) => {
+      commitProject((prev) => ({
+        ...prev,
+        tracks: prev.tracks.map((tr) =>
+          tr.id === activeTrack.id
+            ? {
+                ...tr,
+                notes: tr.notes.map((n) => (n.id === noteId ? { ...n, ...patch } : n)),
+              }
+            : tr,
+        ),
+      }));
+    },
+    [activeTrack.id, commitProject],
+  );
+
   const handleAddTrack = () => {
     if (project.tracks.length >= 8) return;
-    const usedChannels = new Set(project.tracks.map((t) => t.channel));
+    const usedChannels = new Set(project.tracks.map((tr) => tr.channel));
     let nextChannel = 0;
     while (nextChannel < 16 && (usedChannels.has(nextChannel) || nextChannel === GM_DRUM_CHANNEL)) {
       nextChannel++;
@@ -316,22 +423,22 @@ export function StudioWorkspace() {
       colorIndex: project.tracks.length % 8,
       notes: [],
     };
-    setProject((prev) => ({ ...prev, tracks: [...prev.tracks, newTrack] }));
+    commitProject((prev) => ({ ...prev, tracks: [...prev.tracks, newTrack] }));
     setActiveTrackId(newTrack.id);
     setSelectedNoteId(null);
   };
 
   const handleUpdateTrack = (trackId: string, patch: Partial<StudioTrack>) => {
-    setProject((prev) => ({
+    commitProject((prev) => ({
       ...prev,
-      tracks: prev.tracks.map((t) => (t.id === trackId ? { ...t, ...patch } : t)),
+      tracks: prev.tracks.map((tr) => (tr.id === trackId ? { ...tr, ...patch } : tr)),
     }));
   };
 
   const handleDeleteTrack = (trackId: string) => {
     if (project.tracks.length <= 1) return;
-    setProject((prev) => {
-      const remaining = prev.tracks.filter((t) => t.id !== trackId);
+    commitProject((prev) => {
+      const remaining = prev.tracks.filter((tr) => tr.id !== trackId);
       if (activeTrackId === trackId && remaining[0]) {
         setActiveTrackId(remaining[0].id);
       }
@@ -348,9 +455,10 @@ export function StudioWorkspace() {
       const song = parseSmf(await file.arrayBuffer());
       const imported = midiSongToStudioProject(song, file.name.replace(/\.(mid|midi)$/i, ""));
       playerRef.current?.pause();
-      setProject(imported);
+      commitProject(() => imported);
       setActiveTrackId(imported.tracks[0].id);
       setSelectedNoteId(null);
+      setLoadedFromTitle(null);
     } catch (err: unknown) {
       window.alert(err instanceof Error ? err.message : "Failed to import MIDI file.");
     }
@@ -358,7 +466,7 @@ export function StudioWorkspace() {
 
   const handleUpdateSelectedNote = (patch: { durationTicks?: number; velocity?: number }) => {
     if (!selectedNoteId) return;
-    setProject((prev) => ({
+    commitProject((prev) => ({
       ...prev,
       tracks: prev.tracks.map((tr) =>
         tr.id === activeTrack.id
@@ -385,9 +493,10 @@ export function StudioWorkspace() {
   const handleResetProject = () => {
     if (!window.confirm("Reset Studio project to the default starter template?")) return;
     const fresh = createDefaultStudioProject();
-    setProject(fresh);
+    commitProject(() => fresh);
     setActiveTrackId(fresh.tracks[0].id);
     setSelectedNoteId(null);
+    setLoadedFromTitle(null);
   };
 
   const handlePublish = async (e: FormEvent) => {
@@ -414,7 +523,7 @@ export function StudioWorkspace() {
 
       const tags = publishTags
         .split(",")
-        .map((t) => t.trim())
+        .map((item) => item.trim())
         .filter(Boolean)
         .slice(0, MAX_TAGS_PER_TUNE);
 
@@ -434,14 +543,15 @@ export function StudioWorkspace() {
   };
 
   const selectedNote = activeTrack.notes.find((n) => n.id === selectedNoteId) ?? null;
+  const isDrumActive = activeTrack.channel === GM_DRUM_CHANNEL;
 
   return (
-    <div className="space-y-4">
-      {/* トランスポート & プロジェクトツールバー */}
-      <section className="space-y-3 rounded-panel border border-border bg-surface p-4">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex min-w-52 flex-1 items-center gap-3">
-            <span className="rounded-control border border-border bg-elevated px-2 py-0.5 font-accent text-[11px] tracking-wider text-accent">
+    <div className="flex flex-1 flex-col bg-canvas lg:h-[calc(100dvh-3.5rem)] lg:overflow-hidden">
+      {/* 上部DAWトランスポートバー */}
+      <div className="shrink-0 border-b border-border bg-surface px-3 py-2 sm:px-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex min-w-44 items-center gap-2">
+            <span className="rounded-control border border-border bg-elevated px-2 py-0.5 font-accent text-[10px] tracking-wider text-track-4">
               STUDIO
             </span>
             <input
@@ -450,14 +560,169 @@ export function StudioWorkspace() {
               maxLength={MAX_TITLE_LENGTH}
               aria-label="Project title"
               onChange={(e) => setProject((prev) => ({ ...prev, title: e.target.value }))}
-              className="w-full max-w-xs rounded-control border border-border bg-elevated px-2.5 py-1 text-sm font-medium text-text"
+              className="w-44 rounded-control border border-border bg-canvas px-2.5 py-1 text-xs font-medium text-text sm:w-56"
             />
-            <span className="hidden font-mono text-[11px] text-text-muted sm:inline">
-              {saveState === "saving" ? "SAVING..." : "AUTO-SAVED"}
+            <span className="hidden font-mono text-[10px] text-track-5 xl:inline">
+              {saveState === "saving" ? "SAVING..." : "● SAVED"}
             </span>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
+          {/* 中央トランスポート & タイミング設定 */}
+          <div className="flex flex-wrap items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => void handleTogglePlay()}
+              className="inline-flex min-w-18 cursor-pointer items-center justify-center gap-1.5 rounded-control bg-accent px-3 py-1 text-xs font-semibold text-accent-foreground transition-opacity hover:opacity-90"
+            >
+              <span aria-hidden="true">{status.playing ? "■" : "▶"}</span>
+              {status.playing ? t(locale, "stop") : t(locale, "play")}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setRecording((r) => !r)}
+              className={`inline-flex cursor-pointer items-center gap-1 rounded-control border px-2 py-1 font-mono text-[11px] ${
+                recording
+                  ? "border-danger bg-elevated text-danger"
+                  : "border-border bg-canvas text-text-muted hover:text-text"
+              }`}
+            >
+              <span
+                className={`size-1.5 rounded-full ${recording ? "bg-danger" : "bg-border"}`}
+                aria-hidden="true"
+              />
+              REC
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                const next = !loop;
+                setLoop(next);
+                playerRef.current?.setLoop(next);
+              }}
+              className={`inline-flex cursor-pointer items-center gap-1 rounded-control border px-2 py-1 font-mono text-[11px] ${
+                loop
+                  ? "border-accent bg-elevated text-accent"
+                  : "border-border bg-canvas text-text-muted hover:text-text"
+              }`}
+            >
+              LOOP
+            </button>
+
+            <span className="rounded-control border border-border bg-canvas px-2 py-1 font-mono text-[11px] text-text">
+              {formatSeconds(status.currentTime)} / {formatSeconds(compiledSong.durationSeconds)}
+            </span>
+
+            <label className="flex items-center gap-1 rounded-control border border-border bg-canvas px-1.5 py-0.5 font-mono text-[11px] text-text-muted">
+              BPM
+              <input
+                type="number"
+                min={40}
+                max={240}
+                value={project.bpm}
+                onChange={(e) =>
+                  commitProject((prev) => ({
+                    ...prev,
+                    bpm: Math.max(40, Math.min(240, Number(e.target.value) || 120)),
+                  }))
+                }
+                className="w-11 bg-transparent text-right text-text focus:outline-none"
+              />
+            </label>
+
+            <label className="flex items-center gap-1 rounded-control border border-border bg-canvas px-1.5 py-0.5 font-mono text-[11px] text-text-muted">
+              BARS
+              <select
+                value={project.bars}
+                onChange={(e) =>
+                  commitProject((prev) => ({ ...prev, bars: Number(e.target.value) || 4 }))
+                }
+                className="bg-transparent text-text focus:outline-none"
+              >
+                {[2, 4, 8, 16].map((bars) => (
+                  <option key={bars} value={bars} className="bg-surface text-text">
+                    {bars}
+                  </option>
+                ))}
+              </select>
+            </label>
+
+            <label className="flex items-center gap-1 rounded-control border border-border bg-canvas px-1.5 py-0.5 font-mono text-[11px] text-text-muted">
+              GRID
+              <select
+                value={project.gridDivision}
+                onChange={(e) =>
+                  commitProject((prev) => ({
+                    ...prev,
+                    gridDivision: Number(e.target.value) as StudioGridDivision,
+                  }))
+                }
+                className="bg-transparent text-text focus:outline-none"
+              >
+                <option value={4} className="bg-surface text-text">
+                  1/4
+                </option>
+                <option value={8} className="bg-surface text-text">
+                  1/8
+                </option>
+                <option value={16} className="bg-surface text-text">
+                  1/16
+                </option>
+              </select>
+            </label>
+
+            <label className="hidden items-center gap-1 rounded-control border border-border bg-canvas px-1.5 py-0.5 font-mono text-[11px] text-text-muted sm:flex">
+              LEN
+              <select
+                value={noteDurationTicks}
+                onChange={(e) => setNoteDurationTicks(Number(e.target.value))}
+                className="bg-transparent text-text focus:outline-none"
+              >
+                {NOTE_LENGTH_STEPS.map((opt) => (
+                  <option key={opt.label} value={opt.ticks} className="bg-surface text-text">
+                    {opt.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+
+            <label className="hidden items-center gap-1 rounded-control border border-border bg-canvas px-1.5 py-0.5 font-mono text-[11px] text-text-muted sm:flex">
+              VEL
+              <input
+                type="number"
+                min={1}
+                max={127}
+                value={noteVelocity}
+                onChange={(e) =>
+                  setNoteVelocity(Math.max(1, Math.min(127, Number(e.target.value) || 100)))
+                }
+                className="w-10 bg-transparent text-right text-text focus:outline-none"
+              />
+            </label>
+          </div>
+
+          {/* 右側アクション */}
+          <div className="flex flex-wrap items-center gap-1.5">
+            <button
+              type="button"
+              disabled={past.length === 0}
+              onClick={handleUndo}
+              title="Undo (Ctrl+Z)"
+              className="cursor-pointer rounded-control border border-border bg-canvas px-2 py-1 font-mono text-[11px] text-text-muted hover:text-text disabled:opacity-35"
+            >
+              ↶
+            </button>
+            <button
+              type="button"
+              disabled={future.length === 0}
+              onClick={handleRedo}
+              title="Redo (Ctrl+Shift+Z)"
+              className="cursor-pointer rounded-control border border-border bg-canvas px-2 py-1 font-mono text-[11px] text-text-muted hover:text-text disabled:opacity-35"
+            >
+              ↷
+            </button>
+
             <input
               ref={importInputRef}
               type="file"
@@ -468,234 +733,56 @@ export function StudioWorkspace() {
             <button
               type="button"
               onClick={() => importInputRef.current?.click()}
-              className="cursor-pointer rounded-control border border-border bg-elevated px-3 py-1.5 font-mono text-xs text-text transition-colors hover:border-accent/60"
+              className="cursor-pointer rounded-control border border-border bg-elevated px-2.5 py-1 font-mono text-[11px] text-text transition-colors hover:border-accent/60"
             >
               {t(locale, "importMid")}
             </button>
             <button
               type="button"
               onClick={handleExportSmf}
-              className="cursor-pointer rounded-control border border-border bg-elevated px-3 py-1.5 font-mono text-xs text-text transition-colors hover:border-accent/60"
+              className="cursor-pointer rounded-control border border-border bg-elevated px-2.5 py-1 font-mono text-[11px] text-text transition-colors hover:border-accent/60"
             >
               {t(locale, "exportMid")}
             </button>
             <button
               type="button"
               onClick={() => setPublishOpen(true)}
-              className="cursor-pointer rounded-control bg-accent px-3.5 py-1.5 text-xs font-semibold text-accent-foreground transition-opacity hover:opacity-90"
+              className="cursor-pointer rounded-control bg-accent px-3 py-1 text-xs font-semibold text-accent-foreground transition-opacity hover:opacity-90"
             >
               {t(locale, "publishToChipTube")}
             </button>
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border pt-3">
-          <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              onClick={() => void handleTogglePlay()}
-              className="inline-flex min-w-20 cursor-pointer items-center justify-center gap-1.5 rounded-control bg-accent px-3.5 py-1.5 text-xs font-semibold text-accent-foreground transition-opacity hover:opacity-90"
-            >
-              <span
-                className={`size-1.5 rounded-full ${status.playing ? "bg-canvas" : "bg-accent-foreground/60"}`}
-                aria-hidden="true"
-              />
-              {status.playing ? t(locale, "stop") : t(locale, "play")}
-            </button>
-
-            <button
-              type="button"
-              onClick={() => {
-                const next = !loop;
-                setLoop(next);
-                playerRef.current?.setLoop(next);
-              }}
-              className={`inline-flex cursor-pointer items-center gap-1.5 rounded-control border px-2.5 py-1.5 font-mono text-[11px] ${
-                loop
-                  ? "border-accent bg-elevated text-accent"
-                  : "border-border bg-canvas text-text-muted"
-              }`}
-            >
-              <span
-                className={`size-1.5 rounded-full ${loop ? "bg-accent" : "bg-border"}`}
-                aria-hidden="true"
-              />
-              LOOP
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setRecording((r) => !r)}
-              className={`inline-flex cursor-pointer items-center gap-1.5 rounded-control border px-2.5 py-1.5 font-mono text-[11px] ${
-                recording
-                  ? "border-danger bg-elevated text-danger"
-                  : "border-border bg-canvas text-text-muted"
-              }`}
-            >
-              <span
-                className={`size-1.5 rounded-full ${recording ? "bg-danger" : "bg-border"}`}
-                aria-hidden="true"
-              />
-              REC
-            </button>
-
-            <span className="rounded-control border border-border bg-canvas px-2.5 py-1.5 font-mono text-xs text-text">
-              {formatSeconds(status.currentTime)} / {formatSeconds(compiledSong.durationSeconds)}
-            </span>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-3 font-mono text-xs">
-            <label className="flex items-center gap-1.5 text-text-muted">
-              BPM
-              <input
-                type="number"
-                min={40}
-                max={240}
-                value={project.bpm}
-                onChange={(e) =>
-                  setProject((prev) => ({
-                    ...prev,
-                    bpm: Math.max(40, Math.min(240, Number(e.target.value) || 120)),
-                  }))
-                }
-                className="w-16 rounded-control border border-border bg-elevated px-2 py-1 text-text"
-              />
-            </label>
-
-            <label className="flex items-center gap-1.5 text-text-muted">
-              BARS
-              <select
-                value={project.bars}
-                onChange={(e) =>
-                  setProject((prev) => ({ ...prev, bars: Number(e.target.value) || 4 }))
-                }
-                className="rounded-control border border-border bg-elevated px-2 py-1 text-text"
-              >
-                {[2, 4, 8, 16].map((bars) => (
-                  <option key={bars} value={bars}>
-                    {bars}
-                  </option>
-                ))}
-              </select>
-            </label>
-
-            <label className="flex items-center gap-1.5 text-text-muted">
-              GRID
-              <select
-                value={project.gridDivision}
-                onChange={(e) =>
-                  setProject((prev) => ({
-                    ...prev,
-                    gridDivision: Number(e.target.value) as StudioGridDivision,
-                  }))
-                }
-                className="rounded-control border border-border bg-elevated px-2 py-1 text-text"
-              >
-                <option value={4}>1/4</option>
-                <option value={8}>1/8</option>
-                <option value={16}>1/16</option>
-              </select>
-            </label>
-
-            <label className="flex items-center gap-1.5 text-text-muted">
-              LEN
-              <select
-                value={noteDurationTicks}
-                onChange={(e) => setNoteDurationTicks(Number(e.target.value))}
-                className="rounded-control border border-border bg-elevated px-2 py-1 text-text"
-              >
-                {NOTE_LENGTH_STEPS.map((opt) => (
-                  <option key={opt.label} value={opt.ticks}>
-                    {opt.label}
-                  </option>
-                ))}
-              </select>
-            </label>
-
-            <label className="flex items-center gap-1.5 text-text-muted">
-              VEL
-              <input
-                type="number"
-                min={1}
-                max={127}
-                value={noteVelocity}
-                onChange={(e) =>
-                  setNoteVelocity(Math.max(1, Math.min(127, Number(e.target.value) || 100)))
-                }
-                className="w-14 rounded-control border border-border bg-elevated px-2 py-1 text-text"
-              />
-            </label>
-          </div>
-        </div>
-
-        {/* Web MIDI API ステータスバー (非対応環境への縮退動作) */}
-        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border pt-2.5 text-xs">
-          <div className="flex flex-wrap items-center gap-2">
-            {webMidi.supported === null ? (
-              <span className="font-mono text-[11px] text-text-muted">Checking Web MIDI...</span>
-            ) : webMidi.supported ? (
-              <>
-                <button
-                  type="button"
-                  onClick={() => void webMidi.connect()}
-                  className="inline-flex cursor-pointer items-center gap-1.5 rounded-control border border-border bg-canvas px-2.5 py-1 font-mono text-[11px] text-text transition-colors hover:border-accent/60"
-                >
-                  <span
-                    className={`size-1.5 rounded-full ${
-                      webMidi.connected && webMidi.devices.length > 0
-                        ? "bg-track-5"
-                        : webMidi.connected
-                          ? "bg-track-2"
-                          : "bg-border"
-                    }`}
-                    aria-hidden="true"
-                  />
-                  {webMidi.connected ? t(locale, "midiConnected") : t(locale, "connectWebMidi")}
-                </button>
-                {webMidi.connected && (
-                  <span className="font-mono text-[11px] text-text-muted">
-                    {webMidi.devices.length > 0
-                      ? webMidi.devices.map((d) => d.name).join(", ")
-                      : "No external MIDI controller detected"}
-                  </span>
-                )}
-                {webMidi.error && <span className="text-danger">{webMidi.error}</span>}
-              </>
-            ) : (
-              <span className="font-mono text-[11px] text-text-muted">
-                {t(locale, "webMidiUnsupported")}
-              </span>
+        {(loadedFromTitle || loadNoticeError) && (
+          <div className="mt-2 flex items-center justify-between border-t border-border pt-1.5 text-[11px]">
+            {loadedFromTitle && (
+              <span className="font-mono text-track-4">LOADED FROM: {loadedFromTitle}</span>
             )}
+            {loadNoticeError && <span className="text-danger">{loadNoticeError}</span>}
           </div>
+        )}
+      </div>
 
-          <button
-            type="button"
-            onClick={handleResetProject}
-            className="cursor-pointer font-mono text-[11px] text-text-muted hover:text-text"
-          >
-            {t(locale, "resetSketch")}
-          </button>
-        </div>
-      </section>
-
-      {/* トラック一覧 + ピアノロール本体 */}
-      <div className="grid grid-cols-1 gap-4 lg:grid-cols-4">
-        <aside className="space-y-2 rounded-panel border border-border bg-surface p-3">
-          <div className="flex items-center justify-between pb-1">
-            <h2 className="font-mono text-xs font-semibold text-text">
-              TRACKS ({project.tracks.length})
+      {/* メイン2ペイン: 左トラックラック ＋ 右全面ピアノロール */}
+      <div className="flex min-h-0 flex-1 flex-col lg:flex-row">
+        {/* 左トラックラック */}
+        <aside className="flex w-full shrink-0 flex-col border-b border-border bg-surface lg:w-72 lg:border-r lg:border-b-0">
+          <div className="flex items-center justify-between border-b border-border px-3 py-2">
+            <h2 className="font-mono text-[11px] font-semibold text-text-muted">
+              TRACKS ({project.tracks.length}/8)
             </h2>
             <button
               type="button"
               disabled={project.tracks.length >= 8}
               onClick={handleAddTrack}
-              className="cursor-pointer rounded-control border border-border bg-elevated px-2 py-0.5 font-mono text-[11px] text-text hover:border-accent/60 disabled:opacity-40"
+              className="cursor-pointer rounded-control border border-border bg-elevated px-2 py-0.5 font-mono text-[10px] text-text hover:border-accent/60 disabled:opacity-40"
             >
               + Track
             </button>
           </div>
 
-          <div className="space-y-2">
+          <div className="max-h-60 divide-y divide-border overflow-y-auto lg:max-h-none lg:flex-1">
             {project.tracks.map((track) => {
               const isActive = track.id === activeTrack.id;
               const color = getTrackColor(track.colorIndex);
@@ -711,8 +798,9 @@ export function StudioWorkspace() {
               return (
                 <div
                   key={track.id}
-                  className={`space-y-2 rounded-control border p-2.5 transition-colors ${
-                    isActive ? "border-accent bg-elevated" : "border-border bg-canvas"
+                  style={isActive ? { boxShadow: `inset 3px 0 0 ${color}` } : undefined}
+                  className={`space-y-2 p-2.5 transition-colors ${
+                    isActive ? "bg-elevated" : "bg-surface hover:bg-canvas/50"
                   }`}
                 >
                   <div className="flex items-center justify-between gap-2">
@@ -725,8 +813,8 @@ export function StudioWorkspace() {
                       className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 text-left"
                     >
                       <span
-                        className="h-3.5 w-1.5 shrink-0 rounded-[1px]"
-                        style={{ backgroundColor: color }}
+                        className="size-2 shrink-0 rounded-full"
+                        style={{ backgroundColor: color, opacity: track.muted ? 0.25 : 1 }}
                         aria-hidden="true"
                       />
                       <span className="truncate text-xs font-semibold text-text">{track.name}</span>
@@ -738,8 +826,8 @@ export function StudioWorkspace() {
                         onClick={() => handleUpdateTrack(track.id, { muted: !track.muted })}
                         className={`cursor-pointer rounded-[3px] border px-1.5 py-0.5 font-mono text-[10px] ${
                           track.muted
-                            ? "border-danger bg-surface text-danger"
-                            : "border-border bg-surface text-text-muted"
+                            ? "border-danger bg-canvas text-danger"
+                            : "border-border bg-canvas text-text-muted hover:text-text"
                         }`}
                       >
                         M
@@ -749,8 +837,8 @@ export function StudioWorkspace() {
                         onClick={() => handleUpdateTrack(track.id, { solo: !track.solo })}
                         className={`cursor-pointer rounded-[3px] border px-1.5 py-0.5 font-mono text-[10px] ${
                           track.solo
-                            ? "border-track-2 bg-surface text-track-2"
-                            : "border-border bg-surface text-text-muted"
+                            ? "border-track-2 bg-canvas text-track-2"
+                            : "border-border bg-canvas text-text-muted hover:text-text"
                         }`}
                       >
                         S
@@ -785,7 +873,7 @@ export function StudioWorkspace() {
                             : track.channel,
                       });
                     }}
-                    className="w-full rounded-control border border-border bg-surface px-2 py-1 text-[11px] text-text"
+                    className="w-full rounded-control border border-border bg-canvas px-2 py-1 text-[11px] text-text"
                   >
                     {STUDIO_PRESET_OPTIONS.map((opt, idx) => (
                       <option key={opt.label} value={idx}>
@@ -801,36 +889,131 @@ export function StudioWorkspace() {
                         : `CH${String(track.channel + 1).padStart(2, "0")}`}{" "}
                       · {track.notes.length}N
                     </span>
-                    <input
-                      type="range"
-                      aria-label={`${track.name} volume`}
-                      min={0}
-                      max={127}
-                      value={track.volume}
-                      onChange={(e) =>
-                        handleUpdateTrack(track.id, { volume: Number(e.target.value) })
-                      }
-                      className="h-1 w-20 cursor-pointer accent-accent"
-                    />
+                    <div className="flex items-center gap-2">
+                      <label className="flex items-center gap-1">
+                        V
+                        <input
+                          type="range"
+                          aria-label={`${track.name} volume`}
+                          min={0}
+                          max={127}
+                          value={track.volume}
+                          onChange={(e) =>
+                            handleUpdateTrack(track.id, { volume: Number(e.target.value) })
+                          }
+                          className="h-1 w-14 cursor-pointer accent-accent"
+                        />
+                      </label>
+                      <label className="flex items-center gap-1">
+                        P
+                        <input
+                          type="range"
+                          aria-label={`${track.name} pan`}
+                          min={0}
+                          max={127}
+                          value={track.pan}
+                          onChange={(e) =>
+                            handleUpdateTrack(track.id, { pan: Number(e.target.value) })
+                          }
+                          className="h-1 w-10 cursor-pointer accent-accent"
+                        />
+                      </label>
+                    </div>
                   </div>
                 </div>
               );
             })}
           </div>
+
+          {/* Web MIDI 接続パネル (サイドバー下部) */}
+          <div className="border-t border-border bg-canvas px-3 py-2 text-[11px]">
+            {webMidi.supported === null ? (
+              <span className="font-mono text-text-muted">Checking Web MIDI...</span>
+            ) : webMidi.supported ? (
+              <div className="space-y-1">
+                <button
+                  type="button"
+                  onClick={() => void webMidi.connect()}
+                  className="inline-flex w-full cursor-pointer items-center justify-center gap-1.5 rounded-control border border-border bg-surface px-2.5 py-1 font-mono text-[11px] text-text transition-colors hover:border-accent/60"
+                >
+                  <span
+                    className={`size-1.5 rounded-full ${
+                      webMidi.connected && webMidi.devices.length > 0
+                        ? "bg-track-5"
+                        : webMidi.connected
+                          ? "bg-track-2"
+                          : "bg-border"
+                    }`}
+                    aria-hidden="true"
+                  />
+                  {webMidi.connected ? t(locale, "midiConnected") : t(locale, "connectWebMidi")}
+                </button>
+                {webMidi.connected && (
+                  <p className="truncate font-mono text-[10px] text-text-muted">
+                    {webMidi.devices.length > 0
+                      ? webMidi.devices.map((d) => d.name).join(", ")
+                      : "No MIDI device detected"}
+                  </p>
+                )}
+                {webMidi.error && <p className="text-[10px] text-danger">{webMidi.error}</p>}
+              </div>
+            ) : (
+              <p className="text-[10px] leading-relaxed text-text-muted">
+                {t(locale, "webMidiUnsupported")}
+              </p>
+            )}
+          </div>
         </aside>
 
-        <div className="space-y-2 lg:col-span-3">
-          <div className="flex flex-wrap items-center justify-between gap-2 rounded-control border border-border bg-surface px-3 py-2 text-xs">
-            <div className="flex items-center gap-2">
+        {/* 右側メイン: ピアノロール + ツールバー + ステータスバー */}
+        <div className="flex min-h-[420px] min-w-0 flex-1 flex-col">
+          {/* ピアノロール上部ミニバー */}
+          <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-border bg-surface px-3 py-1.5 text-xs">
+            <div className="flex flex-wrap items-center gap-2">
               <span
                 className="size-2 rounded-full"
                 style={{ backgroundColor: getTrackColor(activeTrack.colorIndex) }}
                 aria-hidden="true"
               />
               <span className="font-semibold text-text">{activeTrack.name}</span>
-              <span className="font-mono text-[11px] text-text-muted">
-                {t(locale, "studioHint")}
-              </span>
+
+              {!isDrumActive && (
+                <div className="flex items-center gap-1 rounded-control border border-border bg-canvas px-1 py-0.5 font-mono text-[10px]">
+                  <button
+                    type="button"
+                    disabled={octaveOffset <= -2}
+                    onClick={() => setOctaveOffset((o) => Math.max(-2, o - 1))}
+                    className="cursor-pointer px-1 text-text-muted hover:text-text disabled:opacity-30"
+                  >
+                    OCT-
+                  </button>
+                  <span className="px-1 text-text">
+                    {octaveOffset >= 0 ? `+${octaveOffset}` : octaveOffset}
+                  </span>
+                  <button
+                    type="button"
+                    disabled={octaveOffset >= 2}
+                    onClick={() => setOctaveOffset((o) => Math.min(2, o + 1))}
+                    className="cursor-pointer px-1 text-text-muted hover:text-text disabled:opacity-30"
+                  >
+                    OCT+
+                  </button>
+                </div>
+              )}
+
+              {!isDrumActive && (
+                <button
+                  type="button"
+                  onClick={() => setShowGhostNotes((v) => !v)}
+                  className={`cursor-pointer rounded-control border px-2 py-0.5 font-mono text-[10px] ${
+                    showGhostNotes
+                      ? "border-accent/60 bg-elevated text-accent"
+                      : "border-border bg-canvas text-text-muted hover:text-text"
+                  }`}
+                >
+                  GHOST {showGhostNotes ? "ON" : "OFF"}
+                </button>
+              )}
             </div>
 
             {selectedNote && (
@@ -887,11 +1070,29 @@ export function StudioWorkspace() {
             selectedNoteId={selectedNoteId}
             playheadTimeSeconds={status.currentTime}
             durationSeconds={compiledSong.durationSeconds}
+            octaveOffset={octaveOffset}
+            showGhostNotes={showGhostNotes}
             onSelectNote={setSelectedNoteId}
             onAddNote={handleAddNote}
             onRemoveNote={handleRemoveNote}
+            onMoveOrResizeNote={handleMoveOrResizeNote}
             onPreviewPitch={(pitch) => void auditionNote(activeTrack, pitch, noteVelocity)}
           />
+
+          {/* 下部DAWステータスバー */}
+          <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-t border-border bg-surface px-3 py-1.5 font-mono text-[10px] text-text-muted">
+            <span>{t(locale, "studioHint")}</span>
+            <div className="flex items-center gap-3">
+              <span>VOICES {status.activeVoices}</span>
+              <button
+                type="button"
+                onClick={handleResetProject}
+                className="cursor-pointer hover:text-text"
+              >
+                {t(locale, "resetSketch")}
+              </button>
+            </div>
+          </div>
         </div>
       </div>
 
@@ -905,7 +1106,7 @@ export function StudioWorkspace() {
           >
             <div className="flex items-center justify-between">
               <h2 id="studio-publish-title" className="text-base font-semibold text-text">
-                Publish to ChipTube
+                {t(locale, "publishToChipTube")}
               </h2>
               <button
                 type="button"
@@ -927,7 +1128,7 @@ export function StudioWorkspace() {
                   onClick={signIn}
                   className="cursor-pointer rounded-control bg-accent px-4 py-2 text-xs font-semibold text-accent-foreground"
                 >
-                  Sign in to Publish
+                  {t(locale, "signIn")}
                 </button>
               </div>
             ) : (
@@ -1011,7 +1212,7 @@ export function StudioWorkspace() {
                     disabled={publishing}
                     className="cursor-pointer rounded-control bg-accent px-4 py-1.5 text-xs font-semibold text-accent-foreground disabled:opacity-40"
                   >
-                    {publishing ? "Publishing..." : "Publish"}
+                    {publishing ? t(locale, "uploading") : t(locale, "publishTune")}
                   </button>
                 </div>
               </form>
