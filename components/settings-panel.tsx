@@ -6,7 +6,9 @@ import { useRouter } from "next/navigation";
 import { tunes, users, type TuneListItem } from "cdk-blocks";
 import { TuneCard } from "@/components/tune-card";
 import { useCurrentUser } from "@/components/use-auth";
+import { useLocale } from "@/components/use-preferences";
 import { formatDurationMs, formatRelativeDate } from "@/lib/format";
+import { t } from "@/lib/i18n";
 import {
   MAX_BIO_LENGTH,
   MAX_DESCRIPTION_LENGTH,
@@ -30,6 +32,7 @@ interface EditingTune {
 export function SettingsPanel({ initialTab = "tunes" }: { initialTab?: SettingsTab }) {
   const router = useRouter();
   const { authState, user, loading, signIn, signOut } = useCurrentUser();
+  const locale = useLocale();
 
   const [tab, setTab] = useState<SettingsTab>(initialTab);
   const [myTunes, setMyTunes] = useState<TuneListItem[]>([]);
@@ -82,7 +85,7 @@ export function SettingsPanel({ initialTab = "tunes" }: { initialTab?: SettingsT
     try {
       const tags = editing.tagsInput
         .split(",")
-        .map((t) => t.trim())
+        .map((item) => item.trim())
         .filter(Boolean)
         .slice(0, MAX_TAGS_PER_TUNE);
 
@@ -97,7 +100,7 @@ export function SettingsPanel({ initialTab = "tunes" }: { initialTab?: SettingsT
       const refreshed = await users.listMyTunes();
       setMyTunes(refreshed);
       setEditing(null);
-      setTuneFeedback("Tune updated.");
+      setTuneFeedback(t(locale, "tuneUpdated"));
     } catch (err: unknown) {
       setTuneFeedback(err instanceof Error ? err.message : "Failed to update tune.");
     } finally {
@@ -106,11 +109,11 @@ export function SettingsPanel({ initialTab = "tunes" }: { initialTab?: SettingsT
   };
 
   const handleDeleteTune = async (tuneId: string) => {
-    if (!window.confirm("Delete this tune and its MIDI file permanently?")) return;
+    if (!window.confirm(t(locale, "confirmDeleteTune"))) return;
     setTuneFeedback(null);
     try {
       await tunes.remove(tuneId);
-      setMyTunes((prev) => prev.filter((t) => t.id !== tuneId));
+      setMyTunes((prev) => prev.filter((item) => item.id !== tuneId));
       if (editing?.id === tuneId) setEditing(null);
     } catch (err: unknown) {
       setTuneFeedback(err instanceof Error ? err.message : "Failed to delete tune.");
@@ -131,7 +134,7 @@ export function SettingsPanel({ initialTab = "tunes" }: { initialTab?: SettingsT
       setUsername(updated.username);
       setDisplayName(updated.displayName);
       setBio(updated.bio);
-      setProfileMessage("Profile saved.");
+      setProfileMessage(t(locale, "profileSaved"));
       router.refresh();
     } catch (err: unknown) {
       setProfileError(err instanceof Error ? err.message : "Failed to save profile.");
@@ -141,11 +144,7 @@ export function SettingsPanel({ initialTab = "tunes" }: { initialTab?: SettingsT
   };
 
   const handleDeleteAccount = async () => {
-    if (
-      !window.confirm(
-        "Delete your account, all published/draft tunes, MIDI files, likes, and comments permanently?",
-      )
-    ) {
+    if (!window.confirm(t(locale, "confirmDeleteAccount"))) {
       return;
     }
     setDeletingAccount(true);
@@ -159,41 +158,58 @@ export function SettingsPanel({ initialTab = "tunes" }: { initialTab?: SettingsT
     }
   };
 
+  const headerBlock = (
+    <div className="space-y-1">
+      <p className="font-accent text-xs tracking-wider text-accent">SETTINGS</p>
+      <h1 className="text-xl font-semibold tracking-tight text-text">
+        {t(locale, "settingsHeading")}
+      </h1>
+    </div>
+  );
+
   if (loading) {
     return (
-      <div className="rounded-panel border border-border bg-surface p-6 text-sm text-text-muted">
-        Loading account...
+      <div className="space-y-6">
+        {headerBlock}
+        <div className="rounded-panel border border-border bg-surface p-6 text-sm text-text-muted">
+          {t(locale, "loading")}
+        </div>
       </div>
     );
   }
 
   if (authState?.state !== "signedIn" || !user) {
     return (
-      <div className="rounded-panel border border-border bg-surface p-8 text-center">
-        <p className="font-accent text-xs tracking-wider text-accent">SIGN IN REQUIRED</p>
-        <p className="mt-2 text-sm text-text">
-          Sign in to manage your profile, tunes, and liked tracks.
-        </p>
-        <button
-          type="button"
-          onClick={signIn}
-          className="mt-5 cursor-pointer rounded-control bg-accent px-4 py-2 text-xs font-semibold text-accent-foreground transition-opacity hover:opacity-90"
-        >
-          Sign in
-        </button>
+      <div className="space-y-6">
+        {headerBlock}
+        <div className="rounded-panel border border-border bg-surface p-8 text-center">
+          <p className="font-accent text-xs tracking-wider text-accent">
+            {t(locale, "signInRequired")}
+          </p>
+          <p className="mt-2 text-sm text-text">{t(locale, "signInToSettings")}</p>
+          <button
+            type="button"
+            onClick={signIn}
+            className="mt-5 cursor-pointer rounded-control bg-accent px-4 py-2 text-xs font-semibold text-accent-foreground transition-opacity hover:opacity-90"
+          >
+            {t(locale, "signIn")}
+          </button>
+        </div>
       </div>
     );
   }
 
   return (
     <div className="space-y-6">
+      {headerBlock}
+
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-1 rounded-control border border-border bg-surface p-1">
           {(
             [
-              { id: "tunes", label: `My Tunes (${myTunes.length})` },
-              { id: "likes", label: `Likes (${myLikes.length})` },
-              { id: "profile", label: "Profile & Account" },
+              { id: "tunes", label: `${t(locale, "tabMyTunes")} (${myTunes.length})` },
+              { id: "likes", label: `${t(locale, "tabLikes")} (${myLikes.length})` },
+              { id: "profile", label: t(locale, "tabProfile") },
             ] as const
           ).map((item) => (
             <button
@@ -231,19 +247,19 @@ export function SettingsPanel({ initialTab = "tunes" }: { initialTab?: SettingsT
               className="space-y-3 rounded-panel border border-accent/60 bg-surface p-4 sm:p-5"
             >
               <div className="flex items-center justify-between">
-                <h2 className="text-sm font-semibold text-text">Edit Tune</h2>
+                <h2 className="text-sm font-semibold text-text">{t(locale, "editTuneHeading")}</h2>
                 <button
                   type="button"
                   onClick={() => setEditing(null)}
                   className="cursor-pointer text-xs text-text-muted hover:text-text"
                 >
-                  Cancel
+                  {t(locale, "cancel")}
                 </button>
               </div>
 
               <div>
                 <label htmlFor="edit-title" className="block text-xs font-medium text-text">
-                  Title
+                  {t(locale, "fieldTitle")}
                 </label>
                 <input
                   id="edit-title"
@@ -258,7 +274,7 @@ export function SettingsPanel({ initialTab = "tunes" }: { initialTab?: SettingsT
 
               <div>
                 <label htmlFor="edit-desc" className="block text-xs font-medium text-text">
-                  Description
+                  {t(locale, "fieldDescription")}
                 </label>
                 <textarea
                   id="edit-desc"
@@ -273,7 +289,7 @@ export function SettingsPanel({ initialTab = "tunes" }: { initialTab?: SettingsT
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <div>
                   <label htmlFor="edit-tags" className="block text-xs font-medium text-text">
-                    Tags (comma separated)
+                    {t(locale, "fieldTags")}
                   </label>
                   <input
                     id="edit-tags"
@@ -285,7 +301,7 @@ export function SettingsPanel({ initialTab = "tunes" }: { initialTab?: SettingsT
                 </div>
                 <div>
                   <label htmlFor="edit-status" className="block text-xs font-medium text-text">
-                    Visibility
+                    {t(locale, "fieldVisibility")}
                   </label>
                   <select
                     id="edit-status"
@@ -298,8 +314,8 @@ export function SettingsPanel({ initialTab = "tunes" }: { initialTab?: SettingsT
                     }
                     className="mt-1 w-full rounded-control border border-border bg-elevated px-3 py-2 text-sm text-text"
                   >
-                    <option value="published">Public</option>
-                    <option value="draft">Draft</option>
+                    <option value="published">{t(locale, "visibilityPublic")}</option>
+                    <option value="draft">{t(locale, "visibilityDraftShort")}</option>
                   </select>
                 </div>
               </div>
@@ -310,7 +326,7 @@ export function SettingsPanel({ initialTab = "tunes" }: { initialTab?: SettingsT
                   disabled={tuneSaving}
                   className="cursor-pointer rounded-control bg-accent px-4 py-1.5 text-xs font-semibold text-accent-foreground disabled:opacity-40"
                 >
-                  {tuneSaving ? "Saving..." : "Save Changes"}
+                  {tuneSaving ? t(locale, "saving") : t(locale, "saveChanges")}
                 </button>
               </div>
             </form>
@@ -318,16 +334,16 @@ export function SettingsPanel({ initialTab = "tunes" }: { initialTab?: SettingsT
 
           {dataLoading ? (
             <div className="rounded-panel border border-border bg-surface p-6 text-xs text-text-muted">
-              Loading tunes...
+              {t(locale, "loadingTunes")}
             </div>
           ) : myTunes.length === 0 ? (
             <div className="rounded-panel border border-border bg-surface p-8 text-center">
-              <p className="text-sm text-text">You haven&apos;t uploaded any tunes yet.</p>
+              <p className="text-sm text-text">{t(locale, "noUploadedTunes")}</p>
               <Link
                 href="/upload"
                 className="mt-4 inline-flex rounded-control bg-accent px-4 py-2 text-xs font-semibold text-accent-foreground"
               >
-                Upload a MIDI file
+                {t(locale, "uploadMidiCta")}
               </Link>
             </div>
           ) : (
@@ -352,12 +368,15 @@ export function SettingsPanel({ initialTab = "tunes" }: { initialTab?: SettingsT
                             : "border-track-2/50 bg-canvas text-track-2"
                         }`}
                       >
-                        {tune.status}
+                        {tune.status === "published"
+                          ? t(locale, "visibilityPublic")
+                          : t(locale, "visibilityDraftShort")}
                       </span>
                     </div>
                     <p className="font-mono text-[11px] text-text-muted">
-                      {formatDurationMs(tune.durationMs)} · {tune.bpm} BPM · {tune.playCount} PLAY ·{" "}
-                      {tune.likeCount} LIKE · {formatRelativeDate(tune.createdAt)}
+                      {formatDurationMs(tune.durationMs)} · {tune.bpm} BPM · {tune.playCount}{" "}
+                      {t(locale, "playsUnit")} · {tune.likeCount} {t(locale, "likesUnit")} ·{" "}
+                      {formatRelativeDate(tune.createdAt)}
                     </p>
                   </div>
 
@@ -369,20 +388,20 @@ export function SettingsPanel({ initialTab = "tunes" }: { initialTab?: SettingsT
                           id: tune.id,
                           title: tune.title,
                           description: tune.description,
-                          tagsInput: tune.tags.map((t) => t.name).join(", "),
+                          tagsInput: tune.tags.map((tag) => tag.name).join(", "),
                           status: tune.status,
                         })
                       }
                       className="cursor-pointer rounded-control border border-border bg-elevated px-3 py-1 text-xs font-medium text-text hover:border-accent/60"
                     >
-                      Edit
+                      {t(locale, "edit")}
                     </button>
                     <button
                       type="button"
                       onClick={() => void handleDeleteTune(tune.id)}
                       className="cursor-pointer rounded-control border border-danger/40 bg-elevated px-3 py-1 text-xs font-medium text-danger hover:bg-danger hover:text-danger-foreground"
                     >
-                      Delete
+                      {t(locale, "delete")}
                     </button>
                   </div>
                 </div>
@@ -396,7 +415,7 @@ export function SettingsPanel({ initialTab = "tunes" }: { initialTab?: SettingsT
         <section>
           {myLikes.length === 0 ? (
             <div className="rounded-panel border border-border bg-surface p-8 text-center text-sm text-text-muted">
-              No liked tunes yet.
+              {t(locale, "noLikedTunes")}
             </div>
           ) : (
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
@@ -414,11 +433,11 @@ export function SettingsPanel({ initialTab = "tunes" }: { initialTab?: SettingsT
             onSubmit={(e) => void handleSaveProfile(e)}
             className="space-y-4 rounded-panel border border-border bg-surface p-5"
           >
-            <h2 className="text-sm font-semibold text-text">Public Profile</h2>
+            <h2 className="text-sm font-semibold text-text">{t(locale, "publicProfileHeading")}</h2>
 
             <div>
               <label htmlFor="profile-username" className="block text-xs font-semibold text-text">
-                Username
+                {t(locale, "fieldUsername")}
               </label>
               <input
                 id="profile-username"
@@ -429,9 +448,7 @@ export function SettingsPanel({ initialTab = "tunes" }: { initialTab?: SettingsT
                 onChange={(e) => setUsername(e.target.value)}
                 className="mt-1.5 w-full rounded-control border border-border bg-elevated px-3 py-2 font-mono text-sm text-text"
               />
-              <p className="mt-1 text-[11px] text-text-muted">
-                Lowercase letters, numbers, underscores, and hyphens (3 ~ 30 characters).
-              </p>
+              <p className="mt-1 text-[11px] text-text-muted">{t(locale, "usernameHelp")}</p>
             </div>
 
             <div>
@@ -439,7 +456,7 @@ export function SettingsPanel({ initialTab = "tunes" }: { initialTab?: SettingsT
                 htmlFor="profile-display-name"
                 className="block text-xs font-semibold text-text"
               >
-                Display Name
+                {t(locale, "fieldDisplayName")}
               </label>
               <input
                 id="profile-display-name"
@@ -454,7 +471,7 @@ export function SettingsPanel({ initialTab = "tunes" }: { initialTab?: SettingsT
 
             <div>
               <label htmlFor="profile-bio" className="block text-xs font-semibold text-text">
-                Bio
+                {t(locale, "fieldBio")}
               </label>
               <textarea
                 id="profile-bio"
@@ -462,7 +479,7 @@ export function SettingsPanel({ initialTab = "tunes" }: { initialTab?: SettingsT
                 maxLength={MAX_BIO_LENGTH}
                 value={bio}
                 onChange={(e) => setBio(e.target.value)}
-                placeholder="Tell listeners about your music and synth setup..."
+                placeholder={t(locale, "bioPlaceholder")}
                 className="mt-1.5 w-full rounded-control border border-border bg-elevated px-3 py-2 text-sm text-text placeholder:text-text-muted"
               />
             </div>
@@ -480,24 +497,21 @@ export function SettingsPanel({ initialTab = "tunes" }: { initialTab?: SettingsT
                 disabled={profileSaving}
                 className="cursor-pointer rounded-control bg-accent px-4 py-2 text-xs font-semibold text-accent-foreground disabled:opacity-40"
               >
-                {profileSaving ? "Saving..." : "Save Profile"}
+                {profileSaving ? t(locale, "saving") : t(locale, "saveProfile")}
               </button>
             </div>
           </form>
 
           <section className="rounded-panel border border-danger/40 bg-surface p-5">
-            <h2 className="text-sm font-semibold text-danger">Danger Zone</h2>
-            <p className="mt-1 text-xs text-text-muted">
-              Deleting your account permanently removes your profile, all uploaded tunes, MIDI files
-              in storage, likes, and comments.
-            </p>
+            <h2 className="text-sm font-semibold text-danger">{t(locale, "dangerZoneHeading")}</h2>
+            <p className="mt-1 text-xs text-text-muted">{t(locale, "dangerZoneDesc")}</p>
             <button
               type="button"
               disabled={deletingAccount}
               onClick={() => void handleDeleteAccount()}
               className="mt-4 cursor-pointer rounded-control border border-danger bg-elevated px-4 py-2 text-xs font-semibold text-danger transition-colors hover:bg-danger hover:text-danger-foreground disabled:opacity-40"
             >
-              {deletingAccount ? "Deleting Account..." : "Delete Account"}
+              {deletingAccount ? t(locale, "deletingAccount") : t(locale, "deleteAccount")}
             </button>
           </section>
         </div>

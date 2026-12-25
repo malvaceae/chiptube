@@ -491,7 +491,7 @@ export function StudioWorkspace({ initialTuneId = null }: StudioWorkspaceProps) 
   };
 
   const handleResetProject = () => {
-    if (!window.confirm("Reset Studio project to the default starter template?")) return;
+    if (!window.confirm(t(locale, "confirmResetStudio"))) return;
     const fresh = createDefaultStudioProject();
     commitProject(() => fresh);
     setActiveTrackId(fresh.tracks[0].id);
@@ -778,7 +778,7 @@ export function StudioWorkspace({ initialTuneId = null }: StudioWorkspaceProps) 
               onClick={handleAddTrack}
               className="cursor-pointer rounded-control border border-border bg-elevated px-2 py-0.5 font-mono text-[10px] text-text hover:border-accent/60 disabled:opacity-40"
             >
-              + Track
+              {t(locale, "addTrack")}
             </button>
           </div>
 
@@ -928,7 +928,7 @@ export function StudioWorkspace({ initialTuneId = null }: StudioWorkspaceProps) 
           {/* Web MIDI 接続パネル (サイドバー下部) */}
           <div className="border-t border-border bg-canvas px-3 py-2 text-[11px]">
             {webMidi.supported === null ? (
-              <span className="font-mono text-text-muted">Checking Web MIDI...</span>
+              <span className="font-mono text-text-muted">{t(locale, "checkingWebMidi")}</span>
             ) : webMidi.supported ? (
               <div className="space-y-1">
                 <button
@@ -952,7 +952,7 @@ export function StudioWorkspace({ initialTuneId = null }: StudioWorkspaceProps) 
                   <p className="truncate font-mono text-[10px] text-text-muted">
                     {webMidi.devices.length > 0
                       ? webMidi.devices.map((d) => d.name).join(", ")
-                      : "No MIDI device detected"}
+                      : t(locale, "noMidiDevice")}
                   </p>
                 )}
                 {webMidi.error && <p className="text-[10px] text-danger">{webMidi.error}</p>}
@@ -1113,16 +1113,13 @@ export function StudioWorkspace({ initialTuneId = null }: StudioWorkspaceProps) 
                 onClick={() => setPublishOpen(false)}
                 className="cursor-pointer text-xs text-text-muted hover:text-text"
               >
-                Close
+                {t(locale, "close")}
               </button>
             </div>
 
             {authState?.state !== "signedIn" ? (
               <div className="mt-4 space-y-4 text-center">
-                <p className="text-sm text-text-muted">
-                  Your Studio project is saved locally in this browser. Sign in to publish it to
-                  ChipTube.
-                </p>
+                <p className="text-sm text-text-muted">{t(locale, "studioSignInToPublish")}</p>
                 <button
                   type="button"
                   onClick={signIn}
@@ -1135,7 +1132,7 @@ export function StudioWorkspace({ initialTuneId = null }: StudioWorkspaceProps) 
               <form onSubmit={(e) => void handlePublish(e)} className="mt-4 space-y-3">
                 <div>
                   <label htmlFor="pub-title" className="block text-xs font-medium text-text">
-                    Title
+                    {t(locale, "fieldTitle")}
                   </label>
                   <input
                     id="pub-title"
@@ -1150,7 +1147,7 @@ export function StudioWorkspace({ initialTuneId = null }: StudioWorkspaceProps) 
 
                 <div>
                   <label htmlFor="pub-desc" className="block text-xs font-medium text-text">
-                    Description
+                    {t(locale, "fieldDescription")}
                   </label>
                   <textarea
                     id="pub-desc"
@@ -1158,14 +1155,14 @@ export function StudioWorkspace({ initialTuneId = null }: StudioWorkspaceProps) 
                     maxLength={MAX_DESCRIPTION_LENGTH}
                     value={publishDescription}
                     onChange={(e) => setPublishDescription(e.target.value)}
-                    placeholder="Created in ChipTube Studio..."
+                    placeholder={t(locale, "studioDescPlaceholder")}
                     className="mt-1 w-full rounded-control border border-border bg-elevated px-3 py-2 text-sm text-text placeholder:text-text-muted"
                   />
                 </div>
 
                 <div>
                   <label htmlFor="pub-tags" className="block text-xs font-medium text-text">
-                    Tags (comma separated)
+                    {t(locale, "fieldTags")}
                   </label>
                   <input
                     id="pub-tags"
@@ -1178,7 +1175,7 @@ export function StudioWorkspace({ initialTuneId = null }: StudioWorkspaceProps) 
 
                 <div>
                   <label htmlFor="pub-status" className="block text-xs font-medium text-text">
-                    Visibility
+                    {t(locale, "fieldVisibility")}
                   </label>
                   <select
                     id="pub-status"
@@ -1188,8 +1185,8 @@ export function StudioWorkspace({ initialTuneId = null }: StudioWorkspaceProps) 
                     }
                     className="mt-1 w-full rounded-control border border-border bg-elevated px-3 py-2 text-sm text-text"
                   >
-                    <option value="published">Public</option>
-                    <option value="draft">Draft (Only me)</option>
+                    <option value="published">{t(locale, "visibilityPublic")}</option>
+                    <option value="draft">{t(locale, "visibilityDraft")}</option>
                   </select>
                 </div>
 
@@ -1205,7 +1202,7 @@ export function StudioWorkspace({ initialTuneId = null }: StudioWorkspaceProps) 
                     onClick={() => setPublishOpen(false)}
                     className="cursor-pointer rounded-control border border-border bg-elevated px-3.5 py-1.5 text-xs font-medium text-text"
                   >
-                    Cancel
+                    {t(locale, "cancel")}
                   </button>
                   <button
                     type="submit"

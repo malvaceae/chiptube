@@ -108,7 +108,11 @@ export function SiteHeader() {
 
   return (
     <header className="sticky top-0 z-30 border-b border-border bg-surface">
-      <div className="mx-auto flex h-14 max-w-[1600px] items-center justify-between gap-3 px-4 sm:px-6">
+      <div
+        className={`flex h-14 items-center justify-between gap-3 ${
+          isStudio ? "w-full px-3 sm:px-4" : "mx-auto max-w-[1600px] px-4 sm:px-6"
+        }`}
+      >
         <div className="flex shrink-0 items-center gap-3 sm:gap-4">
           <Link
             href="/"

@@ -41,7 +41,7 @@ export function RelatedTuneList({ items }: { items: TuneListItem[] }) {
                   <p className="truncate text-[11px] text-text-muted">{item.author.displayName}</p>
                 </div>
                 <p className="font-mono text-[10px] text-text-muted">
-                  {item.playCount} plays · {item.bpm} BPM ·{" "}
+                  {item.playCount} {t(locale, "playsUnit")} · {item.bpm} BPM ·{" "}
                   {formatRelativeDate(item.publishedAt ?? item.createdAt)}
                 </p>
               </div>

@@ -69,7 +69,9 @@ export function TuneCard({ tune }: { tune: TuneListItem }) {
         </Link>
 
         <div className="flex flex-wrap items-center gap-x-1.5 font-mono text-[11px] text-text-muted">
-          <span>{tune.playCount} plays</span>
+          <span>
+            {tune.playCount} {t(locale, "playsUnit")}
+          </span>
           <span aria-hidden="true">·</span>
           <span>{tune.bpm} BPM</span>
           <span aria-hidden="true">·</span>

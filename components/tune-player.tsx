@@ -369,7 +369,7 @@ export function TunePlayer({ tuneId, initialTune }: TunePlayerProps) {
 
   const handleDelete = async () => {
     if (!tune) return;
-    if (!window.confirm("Delete this tune and its MIDI file permanently?")) return;
+    if (!window.confirm(t(locale, "confirmDeleteTune"))) return;
     setDeleting(true);
     try {
       await tunes.remove(tune.id);
@@ -383,12 +383,12 @@ export function TunePlayer({ tuneId, initialTune }: TunePlayerProps) {
     return (
       <div className="py-12 text-center">
         <p className="font-accent text-xs tracking-wider text-text-muted">404</p>
-        <p className="mt-2 text-sm text-text">Tune not found or private.</p>
+        <p className="mt-2 text-sm text-text">{t(locale, "tuneNotFound")}</p>
         <Link
           href="/"
           className="mt-4 inline-flex rounded-control border border-border bg-elevated px-3.5 py-1.5 text-xs font-medium text-text hover:border-accent/60"
         >
-          Back to Home
+          {t(locale, "backToHome")}
         </Link>
       </div>
     );
@@ -607,7 +607,7 @@ export function TunePlayer({ tuneId, initialTune }: TunePlayerProps) {
               onClick={() => setSoloChannel(null)}
               className="ml-auto cursor-pointer font-mono text-[11px] text-accent hover:underline"
             >
-              CLEAR SOLO
+              {t(locale, "clearSolo")}
             </button>
           )}
         </div>
@@ -636,7 +636,9 @@ export function TunePlayer({ tuneId, initialTune }: TunePlayerProps) {
               {tune.author.displayName}
             </Link>
             <span>·</span>
-            <span className="font-mono">{tune.playCount} PLAYS</span>
+            <span className="font-mono">
+              {tune.playCount} {t(locale, "playsUnit")}
+            </span>
             <span>·</span>
             <span className="font-mono">{tune.bpm} BPM</span>
             <span>·</span>
@@ -717,18 +719,18 @@ export function TunePlayer({ tuneId, initialTune }: TunePlayerProps) {
             className="space-y-3 rounded-panel border border-accent/60 bg-surface p-4"
           >
             <div className="flex items-center justify-between">
-              <h2 className="text-xs font-semibold text-text">Edit Tune</h2>
+              <h2 className="text-xs font-semibold text-text">{t(locale, "editTuneHeading")}</h2>
               <button
                 type="button"
                 onClick={() => setEditing(false)}
                 className="cursor-pointer text-xs text-text-muted hover:text-text"
               >
-                Cancel
+                {t(locale, "cancel")}
               </button>
             </div>
             <div>
               <label htmlFor="inline-edit-title" className="block text-xs text-text-muted">
-                Title
+                {t(locale, "fieldTitle")}
               </label>
               <input
                 id="inline-edit-title"
@@ -742,7 +744,7 @@ export function TunePlayer({ tuneId, initialTune }: TunePlayerProps) {
             </div>
             <div>
               <label htmlFor="inline-edit-desc" className="block text-xs text-text-muted">
-                Description
+                {t(locale, "fieldDescription")}
               </label>
               <textarea
                 id="inline-edit-desc"
@@ -755,7 +757,7 @@ export function TunePlayer({ tuneId, initialTune }: TunePlayerProps) {
             </div>
             <div>
               <label htmlFor="inline-edit-tags" className="block text-xs text-text-muted">
-                Tags (comma separated)
+                {t(locale, "fieldTags")}
               </label>
               <input
                 id="inline-edit-tags"
@@ -778,7 +780,9 @@ export function TunePlayer({ tuneId, initialTune }: TunePlayerProps) {
                         : "border-border bg-canvas text-text-muted"
                     }`}
                   >
-                    {st === "published" ? "Public" : "Draft"}
+                    {st === "published"
+                      ? t(locale, "visibilityPublic")
+                      : t(locale, "visibilityDraftShort")}
                   </button>
                 ))}
               </div>
@@ -787,7 +791,7 @@ export function TunePlayer({ tuneId, initialTune }: TunePlayerProps) {
                 disabled={savingEdit || !editTitle.trim()}
                 className="cursor-pointer rounded-control bg-accent px-4 py-1.5 text-xs font-semibold text-accent-foreground disabled:opacity-40"
               >
-                {savingEdit ? t(locale, "loading") : "Save"}
+                {savingEdit ? t(locale, "saving") : t(locale, "save")}
               </button>
             </div>
             {editError && (
