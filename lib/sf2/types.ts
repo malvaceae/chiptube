@@ -194,6 +194,8 @@ export interface ResolvedVoiceParams {
   modLfoToVolumeCb: number;
   /** 同時発音排他クラス (0 = なし) */
   exclusiveClass: number;
+  /** 再生中に CC / ChannelPressure / PitchWheel で動的評価するモジュレーター群 */
+  dynamicModulators: Sf2Modulator[];
 }
 
 export type Sf2ParseErrorCode =

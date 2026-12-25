@@ -49,6 +49,7 @@ export function toWorkletVoiceSpec(bankKey: string, params: ResolvedVoiceParams)
     modLfoToFilterFcCents: params.modLfoToFilterFcCents,
     modLfoToVolumeCb: params.modLfoToVolumeCb,
     exclusiveClass: params.exclusiveClass,
+    dynamicModulators: params.dynamicModulators,
   };
 }
 
@@ -99,6 +100,12 @@ interface ProgramTimelineEntry {
   program: number;
 }
 
+interface BankTimelineEntry {
+  time: number;
+  msb?: number;
+  lsb?: number;
+}
+
 function resolveProgramAt(entries: ProgramTimelineEntry[], time: number): number {
   let program = 0;
   for (const entry of entries) {
@@ -111,6 +118,18 @@ function resolveProgramAt(entries: ProgramTimelineEntry[], time: number): number
   return program;
 }
 
+function resolveBankAt(entries: BankTimelineEntry[], time: number): number {
+  let msb = 0;
+  for (const entry of entries) {
+    if (entry.time <= time) {
+      if (entry.msb !== undefined) msb = entry.msb;
+    } else {
+      break;
+    }
+  }
+  return msb;
+}
+
 /**
  * MidiSong とロード済み SF2 バンクから、AudioWorklet へ渡す時間順タイムラインを生成する。
  * SF2 ゾーン解決をメインスレッド側で前計算することで、音声スレッドの処理負荷を一定に保つ。
@@ -121,13 +140,24 @@ export function compileSongTimeline(
   options?: { psgByChannel?: ReadonlyMap<number, PsgWaveform> },
 ): TimelineEvent[] {
   const programByChannel: ProgramTimelineEntry[][] = Array.from({ length: 16 }, () => []);
+  const bankByChannel: BankTimelineEntry[][] = Array.from({ length: 16 }, () => []);
 
   for (const track of song.tracks) {
     for (const pc of track.programChanges) {
       programByChannel[pc.channel & 0x0f].push({ time: pc.time, program: pc.program & 0x7f });
     }
+    for (const cc of track.controlChanges) {
+      if (cc.controller === 0) {
+        bankByChannel[cc.channel & 0x0f].push({ time: cc.time, msb: cc.value & 0x7f });
+      } else if (cc.controller === 32) {
+        bankByChannel[cc.channel & 0x0f].push({ time: cc.time, lsb: cc.value & 0x7f });
+      }
+    }
   }
   for (const list of programByChannel) {
+    list.sort((a, b) => a.time - b.time);
+  }
+  for (const list of bankByChannel) {
     list.sort((a, b) => a.time - b.time);
   }
 
@@ -177,9 +207,14 @@ export function compileSongTimeline(
     for (const note of track.notes) {
       const ch = note.channel & 0x0f;
       const isDrum = ch === GM_DRUM_CHANNEL;
-      const bankNum = isDrum ? SF2_DRUM_BANK : 0;
+      const requestedBank = isDrum
+        ? SF2_DRUM_BANK
+        : resolveBankAt(bankByChannel[ch], note.startTime);
       const program = isDrum ? 0 : resolveProgramAt(programByChannel[ch], note.startTime);
-      const bankKey = resolveSoundFontFile(bankNum, program);
+      const requestedKey = resolveSoundFontFile(requestedBank, program);
+      const fallbackKey = resolveSoundFontFile(isDrum ? SF2_DRUM_BANK : 0, program);
+      const bankKey = banks.has(requestedKey) ? requestedKey : fallbackKey;
+      const bankNum = banks.has(requestedKey) ? requestedBank : isDrum ? SF2_DRUM_BANK : 0;
       const bank = banks.get(bankKey);
 
       const psgOverride = options?.psgByChannel?.get(ch);

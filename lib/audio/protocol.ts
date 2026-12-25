@@ -1,4 +1,4 @@
-import type { Sf2SampleMode } from "@/lib/sf2";
+import type { Sf2Modulator, Sf2SampleMode } from "@/lib/sf2";
 
 export type PsgWaveform = "pulse50" | "pulse25" | "pulse125" | "triangle" | "noise";
 
@@ -52,6 +52,7 @@ export interface WorkletVoiceSpec {
   modLfoToFilterFcCents?: number;
   modLfoToVolumeCb?: number;
   exclusiveClass: number;
+  dynamicModulators?: Sf2Modulator[];
 }
 
 export type TimelineEvent =

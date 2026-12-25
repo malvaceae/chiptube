@@ -1,15 +1,99 @@
 // SoundFont 2 サンプラー (FluidSynth 挙動リファレンス準拠) + PSG チップチューン波形 +
-// Freeverb リバーブ / ステレオコーラス + タイムライン再生を担う AudioWorklet コア。
+// 動的モジュレーター評価器 + FluidSynth 準拠 Freeverb / 3 ボイスコーラス + ポルタメントを担う AudioWorklet コア。
 // 外部依存ゼロの ES モジュールとして記述し、ブラウザの AudioWorklet と Node.js ユニットテストの両方で同一実装を使う。
 
 const TWO_PI = Math.PI * 2;
 const DEFAULT_MAX_VOICES = 64;
-const BLOCK_SIZE = 64; // FluidSynth FLUID_BUFSIZE = 64 に合わせた制御更新ブロックサイズ
+const BLOCK_SIZE = 64; // FluidSynth FLUID_BUFSIZE = 64
 const FLUID_PEAK_ATTENUATION = 960; // FluidSynth 96 dB (960 cB)
 const FLUID_ATTEN_FACTOR = 0.4;
 const KILL_RELEASE_SECONDS = 0.005;
 const SILENCE_THRESHOLD = 1e-4;
 const DEFAULT_PITCH_BEND_SEMITONES = 2;
+
+// SF2 ジェネレーター ID (動的モジュレーターの変調先)
+const GEN_MOD_LFO_TO_PITCH = 5;
+const GEN_VIB_LFO_TO_PITCH = 6;
+const GEN_MOD_ENV_TO_PITCH = 7;
+const GEN_INITIAL_FILTER_FC = 8;
+const GEN_INITIAL_FILTER_Q = 9;
+const GEN_MOD_LFO_TO_FILTER_FC = 10;
+const GEN_MOD_ENV_TO_FILTER_FC = 11;
+const GEN_MOD_LFO_TO_VOLUME = 13;
+const GEN_CHORUS_SEND = 15;
+const GEN_REVERB_SEND = 16;
+const GEN_PAN = 17;
+const GEN_INITIAL_ATTENUATION = 48;
+const GEN_COARSE_TUNE = 51;
+const GEN_FINE_TUNE = 52;
+
+// SF2 モジュレーター演算子フラグ
+const MOD_FLAG_CC = 1 << 7;
+const MOD_FLAG_NEGATIVE = 1 << 8;
+const MOD_FLAG_BIPOLAR = 1 << 9;
+const MOD_TYPE_LINEAR = 0 << 10;
+const MOD_TYPE_CONCAVE = 1 << 10;
+const MOD_TRANSFORM_ABSOLUTE = 2;
+
+// SF2 §8.4.3 ~ §8.4.10 / FluidSynth fluid_synth.c 既定の動的モジュレーター
+const DEFAULT_DYNAMIC_MODULATORS = [
+  {
+    srcOper: 13 | MOD_TYPE_LINEAR,
+    destOper: GEN_VIB_LFO_TO_PITCH,
+    amount: 50,
+    amtSrcOper: 0,
+    transOper: 0,
+  },
+  {
+    srcOper: 1 | MOD_FLAG_CC | MOD_TYPE_LINEAR,
+    destOper: GEN_VIB_LFO_TO_PITCH,
+    amount: 50,
+    amtSrcOper: 0,
+    transOper: 0,
+  },
+  {
+    srcOper: 7 | MOD_FLAG_CC | MOD_FLAG_NEGATIVE | MOD_TYPE_CONCAVE,
+    destOper: GEN_INITIAL_ATTENUATION,
+    amount: 960,
+    amtSrcOper: 0,
+    transOper: 0,
+  },
+  {
+    srcOper: 10 | MOD_FLAG_CC | MOD_FLAG_BIPOLAR | MOD_TYPE_LINEAR,
+    destOper: GEN_PAN,
+    amount: 500,
+    amtSrcOper: 0,
+    transOper: 0,
+  },
+  {
+    srcOper: 11 | MOD_FLAG_CC | MOD_FLAG_NEGATIVE | MOD_TYPE_CONCAVE,
+    destOper: GEN_INITIAL_ATTENUATION,
+    amount: 960,
+    amtSrcOper: 0,
+    transOper: 0,
+  },
+  {
+    srcOper: 91 | MOD_FLAG_CC | MOD_TYPE_LINEAR,
+    destOper: GEN_REVERB_SEND,
+    amount: 200,
+    amtSrcOper: 0,
+    transOper: 0,
+  },
+  {
+    srcOper: 93 | MOD_FLAG_CC | MOD_TYPE_LINEAR,
+    destOper: GEN_CHORUS_SEND,
+    amount: 200,
+    amtSrcOper: 0,
+    transOper: 0,
+  },
+  {
+    srcOper: 14 | MOD_FLAG_BIPOLAR | MOD_TYPE_LINEAR,
+    destOper: GEN_FINE_TUNE,
+    amount: 12700,
+    amtSrcOper: 16 | MOD_TYPE_LINEAR,
+    transOper: 0,
+  },
+];
 
 // SF2 §8.1.2 / FluidSynth fluid_act2hz
 function centsToHertz(cents) {
@@ -23,12 +107,76 @@ function cbToGain(centibels) {
   return Math.pow(10, -centibels / 200);
 }
 
-// SF2 §9.6 / FluidSynth fluid_concave: リニアゲインでは (v / 127)^2
+// SF2 §9.6 / FluidSynth fluid_concave (0..127 -> 0..1)
+function sf2Concave(x) {
+  const clamped = Math.max(0, Math.min(127, x));
+  if (clamped <= 0) return 0;
+  if (clamped >= 127) return 1;
+  const v = (-20 / 96) * Math.log10(((127 - clamped) / 127) ** 2);
+  return Math.max(0, Math.min(1, v));
+}
+
+function sf2Convex(x) {
+  const clamped = Math.max(0, Math.min(127, x));
+  if (clamped <= 0) return 0;
+  if (clamped >= 127) return 1;
+  return 1 - sf2Concave(127 - clamped);
+}
+
+// SF2 §9.6 リニアゲイン変換: (v / 127)^2
 function concaveGain(value) {
   const clamped = Math.max(0, Math.min(127, value));
   if (clamped === 0) return 0;
   const n = clamped / 127;
   return n * n;
+}
+
+function mapModSource(oper, rawValue, pitchWheelNormalized) {
+  const directionNeg = (oper & MOD_FLAG_NEGATIVE) !== 0;
+  const bipolar = (oper & MOD_FLAG_BIPOLAR) !== 0;
+  const curveType = (oper >>> 10) & 0x3f;
+
+  // PitchWheel (14-bit: -1..+1) は精度を落とさないよう専用パスで評価する
+  if (pitchWheelNormalized !== null && curveType === 0) {
+    const sign = directionNeg ? -1 : 1;
+    return bipolar
+      ? sign * pitchWheelNormalized
+      : directionNeg
+        ? 1 - (pitchWheelNormalized + 1) * 0.5
+        : (pitchWheelNormalized + 1) * 0.5;
+  }
+
+  const clamped = Math.max(0, Math.min(127, rawValue));
+  if (!bipolar) {
+    const v = directionNeg ? 127 - clamped : clamped;
+    if (curveType === 1) return sf2Concave(v);
+    if (curveType === 2) return sf2Convex(v);
+    if (curveType === 3) return v >= 64 ? 1 : 0;
+    return v / 127;
+  }
+
+  const centered = clamped - 64;
+  const sign = directionNeg ? -1 : 1;
+  const absNorm = Math.min(127, Math.abs(centered) * 2);
+  if (curveType === 1) return (centered >= 0 ? sign : -sign) * sf2Concave(absNorm);
+  if (curveType === 2) return (centered >= 0 ? sign : -sign) * sf2Convex(absNorm);
+  if (curveType === 3) return clamped >= 64 ? sign : -sign;
+  return sign * (centered / 64);
+}
+
+function readModSource(oper, ch, voice) {
+  const isCc = (oper & MOD_FLAG_CC) !== 0;
+  const idx = oper & 0x7f;
+  if (isCc) {
+    return mapModSource(oper, ch.cc[idx], null);
+  }
+  if (idx === 0) return 1; // NoController
+  if (idx === 2) return mapModSource(oper, voice.velocity, null);
+  if (idx === 3) return mapModSource(oper, voice.keynum, null);
+  if (idx === 13) return mapModSource(oper, ch.channelPressure, null);
+  if (idx === 14) return mapModSource(oper, (ch.pitchBend + 8192) / 128, ch.pitchBend / 8192);
+  if (idx === 16) return mapModSource(oper, ch.pitchBendRangeSemitones, null);
+  return 0;
 }
 
 function constantPowerPan(pan) {
@@ -59,20 +207,55 @@ function polyBlep(t, dt) {
   return 0;
 }
 
-// Jezar Freeverb 構成 (8 並列ローパスコム + 4 直列オールパス × ステレオ)
+// FluidSynth fluid_lfo.h 準拠の三角波 LFO 更新 (周期 4: 0 -> +1 -> 0 -> -1 -> 0)
+function advanceTriangleLfo(lfo, dtBlock) {
+  lfo.age += dtBlock;
+  if (lfo.age < lfo.delaySec) {
+    lfo.val = 0;
+    return 0;
+  }
+  const step = 4 * lfo.freqHz * dtBlock * lfo.dir;
+  lfo.val += step;
+  if (lfo.val > 1) {
+    lfo.dir = -lfo.dir;
+    lfo.val = 2 - lfo.val;
+  } else if (lfo.val < -1) {
+    lfo.dir = -lfo.dir;
+    lfo.val = -2 - lfo.val;
+  }
+  // 極端なステップ時の安全クランプ
+  if (lfo.val > 1) lfo.val = 1;
+  else if (lfo.val < -1) lfo.val = -1;
+  return lfo.val;
+}
+
+// FluidSynth fluid_rev_freeverb.cpp 準拠の定数・ステレオ幅ブレンド構成
 const COMB_TUNING_44K = [1116, 1188, 1277, 1356, 1422, 1491, 1557, 1617];
 const ALLPASS_TUNING_44K = [556, 441, 341, 225];
 const STEREO_SPREAD_44K = 23;
+const FREEVERB_FIXED_GAIN = 0.015;
+const FREEVERB_SCALE_WET = 3.0;
+const FREEVERB_SCALE_DAMP = 1.0;
+const FREEVERB_SCALE_ROOM = 0.28;
+const FREEVERB_OFFSET_ROOM = 0.7;
 
 class FreeverbUnit {
   constructor(sampleRate) {
     const scale = Math.max(0.5, sampleRate / 44100);
     const spread = Math.max(1, Math.round(STEREO_SPREAD_44K * scale));
 
-    this.roomFeedback = 0.78;
-    this.damp1 = 0.35;
+    // FluidSynth 既定パラメータ (roomsize=0.2, damp=0.0, width=0.5, level=0.9)
+    const roomSize = 0.2;
+    const damp = 0.0;
+    const width = 0.5;
+    const level = 0.9;
+
+    this.roomFeedback = roomSize * FREEVERB_SCALE_ROOM + FREEVERB_OFFSET_ROOM;
+    this.damp1 = damp * FREEVERB_SCALE_DAMP;
     this.damp2 = 1 - this.damp1;
-    this.wetGain = 0.24;
+    const wet = level * FREEVERB_SCALE_WET;
+    this.wet1 = wet * (width * 0.5 + 0.5);
+    this.wet2 = wet * ((1 - width) * 0.5);
 
     this.combsL = COMB_TUNING_44K.map((n) => ({
       buf: new Float32Array(Math.max(16, Math.round(n * scale))),
@@ -116,7 +299,7 @@ class FreeverbUnit {
   }
 
   processSample(inMono, outPair) {
-    const input = inMono * 0.015;
+    const input = inMono * FREEVERB_FIXED_GAIN;
     let outL = 0;
     let outR = 0;
 
@@ -152,31 +335,32 @@ class FreeverbUnit {
       outR = nextR;
     }
 
-    outPair[0] = outL * this.wetGain;
-    outPair[1] = outR * this.wetGain;
+    outPair[0] = outL * this.wet1 + outR * this.wet2;
+    outPair[1] = outR * this.wet1 + outL * this.wet2;
   }
 }
 
-// ステレオ 2 相 LFO 変調コーラスユニット
+// FluidSynth fluid_chorus.c 準拠: 既定 3 ボイス (nr=3, speed=0.3Hz, depth=8.0ms) 変調ディレイコーラス
 class StereoChorusUnit {
   constructor(sampleRate) {
     this.sampleRate = sampleRate;
-    const maxSamples = Math.max(256, Math.ceil(sampleRate * 0.04));
+    const maxSamples = Math.max(512, Math.ceil(sampleRate * 0.05));
     this.bufL = new Float32Array(maxSamples);
     this.bufR = new Float32Array(maxSamples);
     this.writeIdx = 0;
-    this.phase = 0;
-    this.lfoInc = (TWO_PI * 0.45) / sampleRate;
-    this.baseDelay = sampleRate * 0.012;
-    this.depthSamples = sampleRate * 0.0022;
-    this.wetGain = 0.35;
+    this.voiceCount = 3;
+    this.phases = [0, TWO_PI / 3, (TWO_PI * 2) / 3];
+    this.lfoInc = (TWO_PI * 0.3) / sampleRate;
+    this.modDepthSamples = sampleRate * 0.008; // 8.0 ms
+    this.baseDelaySamples = this.modDepthSamples + 4;
+    this.wetGain = 0.22;
   }
 
   clear() {
     this.bufL.fill(0);
     this.bufR.fill(0);
     this.writeIdx = 0;
-    this.phase = 0;
+    this.phases = [0, TWO_PI / 3, (TWO_PI * 2) / 3];
   }
 
   readInterpolated(buf, delaySamples) {
@@ -193,45 +377,53 @@ class StereoChorusUnit {
     this.bufL[this.writeIdx] = inL;
     this.bufR[this.writeIdx] = inR;
 
-    const lfoL = Math.sin(this.phase);
-    const lfoR = Math.cos(this.phase); // 90 度位相差で自然なステレオ広がり
-    this.phase += this.lfoInc;
-    if (this.phase >= TWO_PI) this.phase -= TWO_PI;
+    let sumL = 0;
+    let sumR = 0;
+    for (let v = 0; v < this.voiceCount; v++) {
+      const ph = this.phases[v];
+      const delayL = this.baseDelaySamples + Math.sin(ph) * (this.modDepthSamples * 0.5);
+      const delayR = this.baseDelaySamples + Math.cos(ph) * (this.modDepthSamples * 0.5);
+      sumL += this.readInterpolated(this.bufL, delayL);
+      sumR += this.readInterpolated(this.bufR, delayR);
 
-    const yL = this.readInterpolated(this.bufL, this.baseDelay + lfoL * this.depthSamples);
-    const yR = this.readInterpolated(this.bufR, this.baseDelay + lfoR * this.depthSamples);
+      let nextPh = ph + this.lfoInc;
+      if (nextPh >= TWO_PI) nextPh -= TWO_PI;
+      this.phases[v] = nextPh;
+    }
 
     if (++this.writeIdx >= this.bufL.length) this.writeIdx = 0;
 
-    outPair[0] = yL * this.wetGain;
-    outPair[1] = yR * this.wetGain;
+    const norm = this.wetGain / this.voiceCount;
+    outPair[0] = sumL * norm;
+    outPair[1] = sumR * norm;
   }
 }
 
 function createChannelState() {
-  const initialGain = concaveGain(100) * concaveGain(127);
+  const cc = new Uint8Array(128);
+  cc[5] = 0; // Portamento Time
+  cc[7] = 100; // Channel Volume
+  cc[10] = 64; // Pan (Center)
+  cc[11] = 127; // Expression
+  cc[71] = 64; // Filter Resonance (Center)
+  cc[74] = 64; // Filter Cutoff (Center)
+  cc[91] = 40; // GM / FluidSynth 標準の初期リバーブセンド
+  cc[93] = 0; // Chorus
+  cc[100] = 127; // RPN LSB
+  cc[101] = 127; // RPN MSB
+
   return {
-    volume: 100,
-    expression: 127,
-    pan: 64,
-    modulation: 0,
+    cc,
     channelPressure: 0,
-    reverb: 40, // GM / FluidSynth 標準の軽い初期リバーブセンド
-    chorus: 0,
-    filterCutoffCc: 64, // CC74 (64 = 0 オフセット)
-    filterResonanceCc: 64, // CC71 (64 = 0 オフセット)
     sustain: false,
     sostenuto: false,
     softPedal: false,
+    portamentoOn: false,
+    portamentoFromKey: -1,
+    lastNotePitch: -1,
     pitchBend: 0, // -8192..8191
     pitchBendRangeSemitones: DEFAULT_PITCH_BEND_SEMITONES,
-    rpnMsb: 127,
-    rpnLsb: 127,
     muted: false,
-    // クリックノイズを防ぐための平滑化済みチャンネル値
-    gainSmooth: initialGain,
-    panSmooth: 0,
-    bendSmooth: 0,
   };
 }
 
@@ -302,7 +494,6 @@ export class SynthEngine {
     this.currentTime = clamped;
     this.ended = false;
 
-    // シーク位置以前の CC / PitchBend / ChannelPressure のみ再適用してチャンネル状態を復元する
     let idx = 0;
     while (idx < this.timeline.length && this.timeline[idx].time < clamped) {
       const ev = this.timeline[idx];
@@ -315,17 +506,7 @@ export class SynthEngine {
       }
       idx++;
     }
-    this.snapChannelSmoothing();
     this.eventCursor = idx;
-  }
-
-  snapChannelSmoothing() {
-    for (const ch of this.channels) {
-      ch.gainSmooth =
-        concaveGain(ch.volume) * concaveGain(ch.expression) * (ch.softPedal ? 0.7 : 1);
-      ch.panSmooth = ((ch.pan - 64) / 64) * 0.5;
-      ch.bendSmooth = (ch.pitchBend / 8192) * ch.pitchBendRangeSemitones * 100;
-    }
   }
 
   setLoop(enabled) {
@@ -379,10 +560,112 @@ export class SynthEngine {
     }
   }
 
+  evaluateVoiceDynamicModulators(v, ch) {
+    let attenCb = 0;
+    let panOffset = 0;
+    let revOffset = 0;
+    let choOffset = 0;
+    let filterFcCents = 0;
+    let filterQDb = 0;
+    let vibToPitch = 0;
+    let modLfoToPitch = 0;
+    let modLfoToFc = 0;
+    let modLfoToVol = 0;
+    let modEnvToPitch = 0;
+    let modEnvToFc = 0;
+    let pitchCents = 0;
+
+    const mods = v.dynamicModulators;
+    for (let i = 0; i < mods.length; i++) {
+      const m = mods[i];
+      if (m.amount === 0) continue;
+      const s1 = readModSource(m.srcOper, ch, v);
+      if (s1 === 0) continue;
+      const s2 = m.amtSrcOper === 0 ? 1 : readModSource(m.amtSrcOper, ch, v);
+      if (s2 === 0) continue;
+
+      let delta = m.amount * s1 * s2;
+      if (m.transOper === MOD_TRANSFORM_ABSOLUTE) {
+        delta = Math.abs(delta);
+      }
+
+      switch (m.destOper) {
+        case GEN_INITIAL_ATTENUATION:
+          attenCb += delta;
+          break;
+        case GEN_PAN:
+          panOffset += delta / 1000;
+          break;
+        case GEN_REVERB_SEND:
+          revOffset += delta / 1000;
+          break;
+        case GEN_CHORUS_SEND:
+          choOffset += delta / 1000;
+          break;
+        case GEN_INITIAL_FILTER_FC:
+          filterFcCents += delta;
+          break;
+        case GEN_INITIAL_FILTER_Q:
+          filterQDb += delta / 10;
+          break;
+        case GEN_VIB_LFO_TO_PITCH:
+          vibToPitch += delta;
+          break;
+        case GEN_MOD_LFO_TO_PITCH:
+          modLfoToPitch += delta;
+          break;
+        case GEN_MOD_LFO_TO_FILTER_FC:
+          modLfoToFc += delta;
+          break;
+        case GEN_MOD_LFO_TO_VOLUME:
+          modLfoToVol += delta;
+          break;
+        case GEN_MOD_ENV_TO_PITCH:
+          modEnvToPitch += delta;
+          break;
+        case GEN_MOD_ENV_TO_FILTER_FC:
+          modEnvToFc += delta;
+          break;
+        case GEN_COARSE_TUNE:
+          pitchCents += delta * 100;
+          break;
+        case GEN_FINE_TUNE:
+          pitchCents += delta;
+          break;
+        default:
+          break;
+      }
+    }
+
+    const softGain = ch.softPedal ? 0.7 : 1;
+    v.targetDynGain = cbToGain(Math.max(0, attenCb)) * softGain;
+    v.targetPan = v.voicePan + panOffset;
+    v.targetPitchCents = pitchCents;
+    v.effReverbSend = Math.max(0, Math.min(1, v.reverbSend + revOffset));
+    v.effChorusSend = Math.max(0, Math.min(1, v.chorusSend + choOffset));
+    v.dynFilterFcCents = filterFcCents;
+    v.dynFilterQDb = filterQDb;
+    v.dynVibToPitch = vibToPitch;
+    v.dynModLfoToPitch = modLfoToPitch;
+    v.dynModLfoToFc = modLfoToFc;
+    v.dynModLfoToVol = modLfoToVol;
+    v.dynModEnvToPitch = modEnvToPitch;
+    v.dynModEnvToFc = modEnvToFc;
+  }
+
   noteOn(channel, pitch, velocity, voiceSpecs) {
     const chIndex = channel & 0x0f;
     const ch = this.channels[chIndex];
     if (!ch || ch.muted || velocity <= 0) return;
+
+    const portaStartKey =
+      ch.portamentoOn && ch.portamentoFromKey >= 0
+        ? ch.portamentoFromKey
+        : ch.portamentoOn && ch.lastNotePitch >= 0
+          ? ch.lastNotePitch
+          : -1;
+    ch.portamentoFromKey = -1;
+    ch.lastNotePitch = pitch;
 
     for (const spec of voiceSpecs) {
       if (spec.exclusiveClass > 0) {
@@ -406,8 +689,6 @@ export class SynthEngine {
       }
 
       const effectiveVelocity = spec.velocity ?? velocity;
-      // FluidSynth fluid_voice.c 準拠:
-      // ジェネレーター initialAttenuation には 0.4 倍補正、モジュレーター由来減衰にはそのまま cB 減衰を適用する
       let baseAttenuationCb;
       if (typeof spec.modAttenuationCb === "number") {
         baseAttenuationCb =
@@ -421,7 +702,6 @@ export class SynthEngine {
       }
       const baseGain = cbToGain(baseAttenuationCb);
 
-      // volEnvSustainLevel: 0..1 (FluidSynth エンベロープ空間)
       let volSustainLevel;
       if (typeof spec.volEnvSustainLevel === "number") {
         volSustainLevel = Math.max(0, Math.min(1, spec.volEnvSustainLevel));
@@ -444,10 +724,25 @@ export class SynthEngine {
         typeof spec.initialFilterFcCents === "number" ? spec.initialFilterFcCents : 13500;
       const initialFilterQDb = Math.max(0, Math.min(96, spec.initialFilterQDb ?? 0));
 
+      const keynum = spec.keynum ?? pitch;
+      const portaCents = portaStartKey >= 0 ? (portaStartKey - keynum) * 100 : 0;
+      const portaTimeSec = portaStartKey >= 0 ? 0.005 * Math.pow(300, (ch.cc[5] & 0x7f) / 127) : 0;
+
+      const resolvedDynamicMods = Array.isArray(spec.dynamicModulators)
+        ? spec.dynamicModulators
+        : DEFAULT_DYNAMIC_MODULATORS;
+      const hasCc74Mod = resolvedDynamicMods.some(
+        (m) => (m.srcOper & MOD_FLAG_CC) !== 0 && (m.srcOper & 0x7f) === 74,
+      );
+      const hasCc71Mod = resolvedDynamicMods.some(
+        (m) => (m.srcOper & MOD_FLAG_CC) !== 0 && (m.srcOper & 0x7f) === 71,
+      );
+
       const voice = {
         age: this.nextVoiceAge++,
         channel: chIndex,
         midiPitch: pitch,
+        velocity: effectiveVelocity,
         source: spec.source ?? "sample",
         waveform: spec.waveform ?? "pulse50",
         sampleData,
@@ -460,7 +755,7 @@ export class SynthEngine {
         sampleMode: spec.sampleMode ?? "no-loop",
         phase: 0,
         lfsr: 0x7fff,
-        keynum: spec.keynum ?? pitch,
+        keynum,
         rootKey: spec.rootKey ?? 60,
         scaleTuning: spec.scaleTuning ?? 100,
         coarseTune: spec.coarseTune ?? 0,
@@ -470,11 +765,18 @@ export class SynthEngine {
         reverbSend: Math.max(0, Math.min(1, spec.reverbSend ?? 0)),
         chorusSend: Math.max(0, Math.min(1, spec.chorusSend ?? 0)),
         exclusiveClass: spec.exclusiveClass ?? 0,
+        dynamicModulators: resolvedDynamicMods,
+        hasCc74Mod,
+        hasCc71Mod,
         sustained: false,
         sostenuto: false,
         released: false,
 
-        // Volume DAHDSR (FluidSynth 準拠: Attack はリニア、Decay/Release は 960 cB 対数減衰)
+        // ポルタメントグライド
+        portaCents,
+        portaTimeSec,
+
+        // Volume DAHDSR (FluidSynth 準拠)
         volStage: "delay",
         volTimer: 0,
         volVal: 0,
@@ -486,7 +788,7 @@ export class SynthEngine {
         volSustainLevel,
         volReleaseSec: Math.max(0.002, spec.volEnvRelease ?? 0.05),
 
-        // Modulation DAHDSR (0..1 リニア)
+        // Modulation DAHDSR
         modStage: "delay",
         modTimer: 0,
         modVal: 0,
@@ -499,23 +801,48 @@ export class SynthEngine {
         modEnvToPitchCents: spec.modEnvToPitchCents ?? 0,
         modEnvToFilterFcCents: spec.modEnvToFilterFcCents ?? 0,
 
-        // Vibrato LFO
-        vibAge: 0,
-        vibDelaySec: Math.max(0, spec.vibLfoDelay ?? 0),
-        vibFreqHz: Math.max(0.1, spec.vibLfoFreqHz ?? 5.0),
+        // FluidSynth 三角波 LFO (Vibrato / Modulation)
+        vibLfo: {
+          age: 0,
+          delaySec: Math.max(0, spec.vibLfoDelay ?? 0),
+          freqHz: Math.max(0.1, spec.vibLfoFreqHz ?? 5.0),
+          val: 0,
+          dir: 1,
+        },
         vibToPitchCents: spec.vibLfoToPitchCents ?? 0,
 
-        // Modulation LFO
-        modLfoAge: 0,
-        modLfoDelaySec: Math.max(0, spec.modLfoDelay ?? 0),
-        modLfoFreqHz: Math.max(0.1, spec.modLfoFreqHz ?? 5.0),
+        modLfo: {
+          age: 0,
+          delaySec: Math.max(0, spec.modLfoDelay ?? 0),
+          freqHz: Math.max(0.1, spec.modLfoFreqHz ?? 5.0),
+          val: 0,
+          dir: 1,
+        },
         modLfoToPitchCents: spec.modLfoToPitchCents ?? 0,
         modLfoToFilterFcCents: spec.modLfoToFilterFcCents ?? 0,
         modLfoToVolumeCb: spec.modLfoToVolumeCb ?? 0,
+
+        // 動的モジュレーター評価結果と平滑化状態
+        targetDynGain: 1,
+        dynGainSmooth: 1,
+        targetPan: spec.pan ?? 0,
+        panSmooth: spec.pan ?? 0,
+        targetPitchCents: 0,
+        pitchSmoothCents: 0,
+        effReverbSend: 0,
+        effChorusSend: 0,
+        dynFilterFcCents: 0,
+        dynFilterQDb: 0,
+        dynVibToPitch: 0,
+        dynModLfoToPitch: 0,
+        dynModLfoToFc: 0,
+        dynModLfoToVol: 0,
+        dynModEnvToPitch: 0,
+        dynModEnvToFc: 0,
         blockPitchModCents: 0,
         blockModLfoVolCb: 0,
 
-        // 2-pole ローパスフィルタ (FluidSynth fluid_iir_filter.c 準拠、ブロック更新)
+        // 2-pole ローパスフィルタ (FluidSynth fluid_iir_filter.c 準拠)
         baseFilterFcCents: initialFilterFcCents,
         baseFilterQDb: initialFilterQDb,
         filterActive: false,
@@ -526,17 +853,19 @@ export class SynthEngine {
         b2: 0,
         a1: 0,
         a2: 0,
-        z1: 0,
-        z2: 0,
+        fx1: 0,
+        fx2: 0,
+        fy1: 0,
+        fy2: 0,
       };
 
-      if (voice.volDelaySec <= 0) {
-        voice.volStage = "attack";
-      }
-      if (voice.modDelaySec <= 0) {
-        voice.modStage = "attack";
-      }
+      if (voice.volDelaySec <= 0) voice.volStage = "attack";
+      if (voice.modDelaySec <= 0) voice.modStage = "attack";
 
+      this.evaluateVoiceDynamicModulators(voice, ch);
+      voice.dynGainSmooth = voice.targetDynGain;
+      voice.panSmooth = voice.targetPan;
+      voice.pitchSmoothCents = voice.targetPitchCents;
       this.updateVoiceFilter(voice, ch, 0, 0);
       this.voices.push(voice);
     }
@@ -549,9 +878,7 @@ export class SynthEngine {
 
     for (const v of this.voices) {
       if (v.channel === chIndex && v.midiPitch === pitch && !v.released) {
-        if (v.sostenuto) {
-          v.sustained = true;
-        } else if (ch.sustain) {
+        if (v.sostenuto || ch.sustain) {
           v.sustained = true;
         } else {
           this.enterRelease(v);
@@ -564,26 +891,16 @@ export class SynthEngine {
     const chIndex = channel & 0x0f;
     const ch = this.channels[chIndex];
     if (!ch) return;
+    const ccNum = controller & 0x7f;
     const v = value & 0x7f;
+    ch.cc[ccNum] = v;
 
-    switch (controller) {
-      case 1:
-        ch.modulation = v;
-        break;
+    switch (ccNum) {
       case 6:
         // RPN 0,0 = Pitch Bend Sensitivity (半音単位)
-        if (ch.rpnMsb === 0 && ch.rpnLsb === 0) {
+        if (ch.cc[101] === 0 && ch.cc[100] === 0) {
           ch.pitchBendRangeSemitones = Math.max(0, Math.min(24, v));
         }
-        break;
-      case 7:
-        ch.volume = v;
-        break;
-      case 10:
-        ch.pan = v;
-        break;
-      case 11:
-        ch.expression = v;
         break;
       case 64: {
         const nextSustain = v >= 64;
@@ -598,8 +915,10 @@ export class SynthEngine {
         ch.sustain = nextSustain;
         break;
       }
+      case 65:
+        ch.portamentoOn = v >= 64;
+        break;
       case 66: {
-        // Sostenuto Pedal: 踏まれた瞬間に鳴っていたボイスのみ保持
         const nextSost = v >= 64;
         if (!ch.sostenuto && nextSost) {
           for (const voice of this.voices) {
@@ -624,23 +943,8 @@ export class SynthEngine {
       case 67:
         ch.softPedal = v >= 64;
         break;
-      case 71:
-        ch.filterResonanceCc = v;
-        break;
-      case 74:
-        ch.filterCutoffCc = v;
-        break;
-      case 91:
-        ch.reverb = v;
-        break;
-      case 93:
-        ch.chorus = v;
-        break;
-      case 100:
-        ch.rpnLsb = v;
-        break;
-      case 101:
-        ch.rpnMsb = v;
+      case 84:
+        ch.portamentoFromKey = v;
         break;
       case 120:
         for (let i = this.voices.length - 1; i >= 0; i--) {
@@ -683,8 +987,6 @@ export class SynthEngine {
 
   enterRelease(voice) {
     if (voice.released) return;
-    // FluidSynth fluid_rvoice.c 準拠:
-    // Attack 中の線形振幅値から Release 用の対数エンベロープ空間 (0..1) へ連続変換し、音飛びを防ぐ
     if (voice.volStage === "attack") {
       if (voice.volVal <= SILENCE_THRESHOLD) {
         voice.volVal = 0;
@@ -738,18 +1040,15 @@ export class SynthEngine {
     }
   }
 
-  /**
-   * FluidSynth fluid_iir_filter.c 準拠の 2-pole ローパスフィルタ係数更新:
-   * q_dB=0 が Butterworth (Q=0.707) となるよう q_dB から 3.01 dB を引いて線形 Q へ変換する。
-   */
   updateVoiceFilter(voice, ch, modEnvVal, modLfoVal) {
     if (voice.source === "psg") {
       voice.filterActive = false;
       return;
     }
 
-    const cc74OffsetCents = ((ch.filterCutoffCc - 64) / 64) * 3600;
-    const cc71OffsetDb = ((ch.filterResonanceCc - 64) / 64) * 12;
+    // SF2 側に CC74 / CC71 の専用モジュレーターがある場合は二重適用を避けてそちらを優先する
+    const cc74OffsetCents = voice.hasCc74Mod ? 0 : ((ch.cc[74] - 64) / 64) * 3600;
+    const cc71OffsetDb = voice.hasCc71Mod ? 0 : ((ch.cc[71] - 64) / 64) * 12;
     const softCutoffOffset = ch.softPedal ? -600 : 0;
 
     const fcCents = Math.max(
@@ -757,13 +1056,14 @@ export class SynthEngine {
       Math.min(
         13500,
         voice.baseFilterFcCents +
-          modEnvVal * voice.modEnvToFilterFcCents +
-          modLfoVal * voice.modLfoToFilterFcCents +
+          voice.dynFilterFcCents +
+          modEnvVal * (voice.modEnvToFilterFcCents + voice.dynModEnvToFc) +
+          modLfoVal * (voice.modLfoToFilterFcCents + voice.dynModLfoToFc) +
           cc74OffsetCents +
           softCutoffOffset,
       ),
     );
-    const qDb = Math.max(0, Math.min(96, voice.baseFilterQDb + cc71OffsetDb));
+    const qDb = Math.max(0, Math.min(96, voice.baseFilterQDb + voice.dynFilterQDb + cc71OffsetDb));
 
     if (fcCents >= 13400 && qDb <= 0.1) {
       voice.filterActive = false;
@@ -788,7 +1088,6 @@ export class SynthEngine {
     const alpha = Math.sin(w0) / (2 * qLin);
     const a0 = 1 + alpha;
 
-    // 共振ピークによる過度なゲイン上昇を抑えるため Q に応じて穏やかに補正する
     const gainComp = 1 / Math.sqrt(Math.max(1, qLin * 0.707));
     voice.b0 = (((1 - cosW0) * 0.5) / a0) * gainComp;
     voice.b1 = ((1 - cosW0) / a0) * gainComp;
@@ -819,7 +1118,7 @@ export class SynthEngine {
     }
   }
 
-  // 4 点 Catmull-Rom 3 次補間 (ループ境界の折り返しも考慮)
+  // 4 点 Catmull-Rom 3 次補間 (FluidSynth 既定の 4 点 3 次補間相当)
   sampleCubic(v, shouldLoop) {
     const data = v.sampleData;
     const idx0 = Math.floor(v.pos);
@@ -900,50 +1199,42 @@ export class SynthEngine {
       const blockLen = blockEnd - blockStart;
       const dtBlock = blockLen * dt;
 
-      // 1. ブロック先頭でチャンネルの平滑化パラメータを更新
-      for (let c = 0; c < 16; c++) {
-        const ch = this.channels[c];
-        const targetGain =
-          concaveGain(ch.volume) * concaveGain(ch.expression) * (ch.softPedal ? 0.7 : 1);
-        const targetPan = ((ch.pan - 64) / 64) * 0.5;
-        const targetBend = (ch.pitchBend / 8192) * ch.pitchBendRangeSemitones * 100;
-
-        ch.gainSmooth += (targetGain - ch.gainSmooth) * smoothCoeff;
-        ch.panSmooth += (targetPan - ch.panSmooth) * smoothCoeff;
-        ch.bendSmooth += (targetBend - ch.bendSmooth) * smoothCoeff;
-      }
-
-      // 2. ブロック単位で ModEnv / ModLfo / VibLfo / 動的フィルタ係数を更新
+      // 1. ブロック単位 (64 サンプル) で動的モジュレーター・三角波 LFO・ModEnv・ポルタメント・フィルタを更新
       for (let i = this.voices.length - 1; i >= 0; i--) {
         const v = this.voices[i];
         const ch = this.channels[v.channel];
 
+        this.evaluateVoiceDynamicModulators(v, ch);
+        v.dynGainSmooth += (v.targetDynGain - v.dynGainSmooth) * smoothCoeff;
+        v.panSmooth += (v.targetPan - v.panSmooth) * smoothCoeff;
+        v.pitchSmoothCents += (v.targetPitchCents - v.pitchSmoothCents) * smoothCoeff;
+
+        if (v.portaCents !== 0 && v.portaTimeSec > 0) {
+          v.portaCents *= Math.exp(-dtBlock / v.portaTimeSec);
+          if (Math.abs(v.portaCents) < 0.5) v.portaCents = 0;
+        }
+
         const modEnvVal = this.advanceModEnv(v, dtBlock);
+        const vibVal = advanceTriangleLfo(v.vibLfo, dtBlock);
+        const modLfoVal = advanceTriangleLfo(v.modLfo, dtBlock);
 
-        v.vibAge += dtBlock;
-        const vibDepth =
-          v.vibToPitchCents + (ch.modulation / 127) * 50 + (ch.channelPressure / 127) * 50;
-        const vibVal =
-          vibDepth !== 0 && v.vibAge >= v.vibDelaySec
-            ? Math.sin(TWO_PI * v.vibFreqHz * (v.vibAge - v.vibDelaySec))
-            : 0;
-
-        v.modLfoAge += dtBlock;
-        const hasModLfo =
-          v.modLfoToPitchCents !== 0 || v.modLfoToFilterFcCents !== 0 || v.modLfoToVolumeCb !== 0;
-        const modLfoVal =
-          hasModLfo && v.modLfoAge >= v.modLfoDelaySec
-            ? Math.sin(TWO_PI * v.modLfoFreqHz * (v.modLfoAge - v.modLfoDelaySec))
-            : 0;
+        const vibDepth = v.vibToPitchCents + v.dynVibToPitch;
+        const modLfoPitch = v.modLfoToPitchCents + v.dynModLfoToPitch;
+        const modLfoVol = v.modLfoToVolumeCb + v.dynModLfoToVol;
+        const modEnvPitch = v.modEnvToPitchCents + v.dynModEnvToPitch;
 
         v.blockPitchModCents =
-          vibVal * vibDepth + modEnvVal * v.modEnvToPitchCents + modLfoVal * v.modLfoToPitchCents;
-        v.blockModLfoVolCb = modLfoVal * -v.modLfoToVolumeCb;
+          v.pitchSmoothCents +
+          v.portaCents +
+          vibVal * vibDepth +
+          modEnvVal * modEnvPitch +
+          modLfoVal * modLfoPitch;
+        v.blockModLfoVolCb = modLfoVal * -modLfoVol;
 
         this.updateVoiceFilter(v, ch, modEnvVal, modLfoVal);
       }
 
-      // 3. サンプル単位のイベントディスパッチ・オシレーター/サンプラー合成・エフェクトセンド
+      // 2. サンプル単位の合成と Freeverb / 3 ボイスコーラスセンド
       for (let f = blockStart; f < blockEnd; f++) {
         if (this.playing) {
           while (
@@ -977,9 +1268,7 @@ export class SynthEngine {
 
         for (let i = this.voices.length - 1; i >= 0; i--) {
           const v = this.voices[i];
-          const ch = this.channels[v.channel];
 
-          // Volume DAHDSR 更新 (FluidSynth 準拠)
           v.volTimer += dt;
           let envGain = 0;
           if (v.volStage === "delay") {
@@ -991,7 +1280,7 @@ export class SynthEngine {
             }
           } else if (v.volStage === "attack") {
             v.volVal = Math.min(1, v.volTimer / v.volAttackSec);
-            envGain = v.volVal * cbToGain(v.blockModLfoVolCb ?? 0);
+            envGain = v.volVal * cbToGain(v.blockModLfoVolCb);
             if (v.volTimer >= v.volAttackSec) {
               v.volVal = 1;
               v.volStage = v.volHoldSec > 0 ? "hold" : "decay";
@@ -999,7 +1288,7 @@ export class SynthEngine {
             }
           } else if (v.volStage === "hold") {
             v.volVal = 1;
-            envGain = cbToGain(v.blockModLfoVolCb ?? 0);
+            envGain = cbToGain(v.blockModLfoVolCb);
             if (v.volTimer >= v.volHoldSec) {
               v.volStage = "decay";
               v.volTimer = 0;
@@ -1010,10 +1299,10 @@ export class SynthEngine {
               v.volVal = v.volSustainLevel;
               v.volStage = "sustain";
             }
-            envGain = cbToGain(FLUID_PEAK_ATTENUATION * (1 - v.volVal) + (v.blockModLfoVolCb ?? 0));
+            envGain = cbToGain(FLUID_PEAK_ATTENUATION * (1 - v.volVal) + v.blockModLfoVolCb);
           } else if (v.volStage === "sustain") {
             v.volVal = v.volSustainLevel;
-            envGain = cbToGain(FLUID_PEAK_ATTENUATION * (1 - v.volVal) + (v.blockModLfoVolCb ?? 0));
+            envGain = cbToGain(FLUID_PEAK_ATTENUATION * (1 - v.volVal) + v.blockModLfoVolCb);
             if (envGain <= SILENCE_THRESHOLD) {
               this.voices.splice(i, 1);
               continue;
@@ -1024,7 +1313,7 @@ export class SynthEngine {
               this.voices.splice(i, 1);
               continue;
             }
-            envGain = cbToGain(FLUID_PEAK_ATTENUATION * (1 - v.volVal) + (v.blockModLfoVolCb ?? 0));
+            envGain = cbToGain(FLUID_PEAK_ATTENUATION * (1 - v.volVal) + v.blockModLfoVolCb);
             if (envGain <= SILENCE_THRESHOLD) {
               this.voices.splice(i, 1);
               continue;
@@ -1032,7 +1321,7 @@ export class SynthEngine {
           }
 
           v.volAmp = envGain;
-          const totalPitchOffset = ch.bendSmooth + (v.blockPitchModCents ?? 0);
+          const totalPitchOffset = v.blockPitchModCents;
 
           let sample = 0;
           if (v.source === "psg") {
@@ -1092,31 +1381,30 @@ export class SynthEngine {
             }
           }
 
-          // 2-pole ローパスフィルタ適用
           if (v.filterActive) {
-            const out = v.b0 * sample + v.z1;
-            v.z1 = v.b1 * sample - v.a1 * out + v.z2;
-            v.z2 = v.b2 * sample - v.a2 * out;
+            // Direct Form I は ModEnv / CC による急激なカットオフ変化でも状態爆発が起きにくい
+            const out = v.b0 * sample + v.b1 * v.fx1 + v.b2 * v.fx2 - v.a1 * v.fy1 - v.a2 * v.fy2;
+            v.fx2 = v.fx1;
+            v.fx1 = sample;
+            v.fy2 = v.fy1;
+            v.fy1 = out;
             sample = out;
           }
 
-          const totalGain = v.baseGain * envGain * ch.gainSmooth;
-          const pan = constantPowerPan(v.voicePan + ch.panSmooth);
+          const totalGain = v.baseGain * envGain * v.dynGainSmooth;
+          const pan = constantPowerPan(v.panSmooth);
           const sL = sample * totalGain * pan.left;
           const sR = sample * totalGain * pan.right;
 
           dryL += sL;
           dryR += sR;
 
-          // SF2 §8.4.8 / §8.4.9: ボイスセンド量 + チャンネル CC91/CC93 (20% スケール)
-          const rSend = Math.min(1, v.reverbSend + (ch.reverb / 127) * 0.2);
-          if (rSend > 0) {
-            revSend += (sL + sR) * 0.5 * rSend;
+          if (v.effReverbSend > 0) {
+            revSend += (sL + sR) * 0.5 * v.effReverbSend;
           }
-          const cSend = Math.min(1, v.chorusSend + (ch.chorus / 127) * 0.2);
-          if (cSend > 0) {
-            choSendL += sL * cSend;
-            choSendR += sR * cSend;
+          if (v.effChorusSend > 0) {
+            choSendL += sL * v.effChorusSend;
+            choSendR += sR * v.effChorusSend;
           }
         }
 

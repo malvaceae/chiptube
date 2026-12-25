@@ -10,6 +10,7 @@ export {
   velocityToGain,
 } from "./math";
 export {
+  SF2_DEFAULT_MODULATORS,
   SF2_DEFAULT_NOTE_ON_MODULATORS,
   SF2_MOD_FLAG_BIPOLAR,
   SF2_MOD_FLAG_CC,
@@ -22,6 +23,7 @@ export {
   SF2_MOD_TYPE_SWITCH,
   Sf2GeneralController,
   evaluateNoteOnModulators,
+  extractDynamicModulators,
   mapModulatorSource,
   mergeModulators,
   sf2Concave,

@@ -23,11 +23,11 @@ export const SF2_MOD_TRANSFORM_LINEAR = 0;
 export const SF2_MOD_TRANSFORM_ABSOLUTE = 2;
 
 /**
- * SF2 2.04 §8.4 / FluidSynth fluid_mod.c の Note-On 時点既定モジュレーター。
- * インストゥルメントやプリセット側に同一 (srcOper, destOper, amtSrcOper) のモジュレーターがあれば
- * SF2 仕様に従い上書きされる。
+ * SF2 2.04 §8.4 / FluidSynth fluid_synth.c の全10種既定モジュレーター。
+ * インストゥルメントやプリセット側に同一 (srcOper, destOper, amtSrcOper, transOper) があれば
+ * SF2 §8.4 / §9.4 の規則に従って上書き / 加算される。
  */
-export const SF2_DEFAULT_NOTE_ON_MODULATORS: readonly Sf2Modulator[] = [
+export const SF2_DEFAULT_MODULATORS: readonly Sf2Modulator[] = [
   // §8.4.1 Note-On Velocity -> Initial Attenuation (Concave, Negative, Unipolar, 960 cB)
   {
     srcOper: Sf2GeneralController.NoteOnVelocity | SF2_MOD_FLAG_NEGATIVE | SF2_MOD_TYPE_CONCAVE,
@@ -37,7 +37,7 @@ export const SF2_DEFAULT_NOTE_ON_MODULATORS: readonly Sf2Modulator[] = [
     transOper: SF2_MOD_TRANSFORM_LINEAR,
   },
   // §8.4.2 Note-On Velocity -> Initial Filter Cutoff (FluidSynth fluid_synth.c 準拠:
-  // src1 = Velocity Linear/Negative/Unipolar, src2 = Velocity Switch/Positive/Unipolar, -2400 cents)
+  // src1 = Velocity Linear/Neg/Uni, src2 = Velocity Switch/Pos/Uni, -2400 cents)
   {
     srcOper: Sf2GeneralController.NoteOnVelocity | SF2_MOD_FLAG_NEGATIVE | SF2_MOD_TYPE_LINEAR,
     destOper: Sf2Generator.InitialFilterFc,
@@ -45,7 +45,77 @@ export const SF2_DEFAULT_NOTE_ON_MODULATORS: readonly Sf2Modulator[] = [
     amtSrcOper: Sf2GeneralController.NoteOnVelocity | SF2_MOD_TYPE_SWITCH,
     transOper: SF2_MOD_TRANSFORM_LINEAR,
   },
+  // §8.4.3 Channel Pressure -> Vibrato LFO to Pitch (+50 cents)
+  {
+    srcOper: Sf2GeneralController.ChannelPressure | SF2_MOD_TYPE_LINEAR,
+    destOper: Sf2Generator.VibLfoToPitch,
+    amount: 50,
+    amtSrcOper: Sf2GeneralController.NoController,
+    transOper: SF2_MOD_TRANSFORM_LINEAR,
+  },
+  // §8.4.4 CC1 (Mod Wheel) -> Vibrato LFO to Pitch (+50 cents)
+  {
+    srcOper: 1 | SF2_MOD_FLAG_CC | SF2_MOD_TYPE_LINEAR,
+    destOper: Sf2Generator.VibLfoToPitch,
+    amount: 50,
+    amtSrcOper: Sf2GeneralController.NoController,
+    transOper: SF2_MOD_TRANSFORM_LINEAR,
+  },
+  // §8.4.5 CC7 (Volume) -> Initial Attenuation (Concave, Negative, Unipolar, 960 cB)
+  {
+    srcOper: 7 | SF2_MOD_FLAG_CC | SF2_MOD_FLAG_NEGATIVE | SF2_MOD_TYPE_CONCAVE,
+    destOper: Sf2Generator.InitialAttenuation,
+    amount: 960,
+    amtSrcOper: Sf2GeneralController.NoController,
+    transOper: SF2_MOD_TRANSFORM_LINEAR,
+  },
+  // §8.4.6 CC10 (Pan) -> Pan (Linear, Positive, Bipolar, 500 = ±50%)
+  {
+    srcOper: 10 | SF2_MOD_FLAG_CC | SF2_MOD_FLAG_BIPOLAR | SF2_MOD_TYPE_LINEAR,
+    destOper: Sf2Generator.Pan,
+    amount: 500,
+    amtSrcOper: Sf2GeneralController.NoController,
+    transOper: SF2_MOD_TRANSFORM_LINEAR,
+  },
+  // §8.4.7 CC11 (Expression) -> Initial Attenuation (Concave, Negative, Unipolar, 960 cB)
+  {
+    srcOper: 11 | SF2_MOD_FLAG_CC | SF2_MOD_FLAG_NEGATIVE | SF2_MOD_TYPE_CONCAVE,
+    destOper: Sf2Generator.InitialAttenuation,
+    amount: 960,
+    amtSrcOper: Sf2GeneralController.NoController,
+    transOper: SF2_MOD_TRANSFORM_LINEAR,
+  },
+  // §8.4.8 CC91 (Reverb) -> Reverb Effects Send (200 = +20%)
+  {
+    srcOper: 91 | SF2_MOD_FLAG_CC | SF2_MOD_TYPE_LINEAR,
+    destOper: Sf2Generator.ReverbEffectsSend,
+    amount: 200,
+    amtSrcOper: Sf2GeneralController.NoController,
+    transOper: SF2_MOD_TRANSFORM_LINEAR,
+  },
+  // §8.4.9 CC93 (Chorus) -> Chorus Effects Send (200 = +20%)
+  {
+    srcOper: 93 | SF2_MOD_FLAG_CC | SF2_MOD_TYPE_LINEAR,
+    destOper: Sf2Generator.ChorusEffectsSend,
+    amount: 200,
+    amtSrcOper: Sf2GeneralController.NoController,
+    transOper: SF2_MOD_TRANSFORM_LINEAR,
+  },
+  // §8.4.10 Pitch Wheel × Pitch Wheel Sensitivity -> FineTune (12700 cents)
+  {
+    srcOper: Sf2GeneralController.PitchWheel | SF2_MOD_FLAG_BIPOLAR | SF2_MOD_TYPE_LINEAR,
+    destOper: Sf2Generator.FineTune,
+    amount: 12700,
+    amtSrcOper: Sf2GeneralController.PitchWheelSensitivity | SF2_MOD_TYPE_LINEAR,
+    transOper: SF2_MOD_TRANSFORM_LINEAR,
+  },
 ];
+
+/** Note-On 時点で値が確定する既定モジュレーター (§8.4.1, §8.4.2) */
+export const SF2_DEFAULT_NOTE_ON_MODULATORS: readonly Sf2Modulator[] = SF2_DEFAULT_MODULATORS.slice(
+  0,
+  2,
+);
 
 /**
  * FluidSynth fluid_concave / SF2 §9.6:
@@ -82,16 +152,16 @@ export function mapModulatorSource(srcOper: number, rawValue: number): number {
   if (!bipolar) {
     const v = directionNeg ? 127 - clamped : clamped;
     switch (curveType) {
-      case 0: // Linear
+      case 0:
         mapped = v / 127;
         break;
-      case 1: // Concave
+      case 1:
         mapped = sf2Concave(v);
         break;
-      case 2: // Convex
+      case 2:
         mapped = sf2Convex(v);
         break;
-      case 3: // Switch
+      case 3:
         mapped = v >= 64 ? 1 : 0;
         break;
       default:
@@ -99,21 +169,20 @@ export function mapModulatorSource(srcOper: number, rawValue: number): number {
         break;
     }
   } else {
-    // Bipolar (-1..+1): FluidSynth fluid_mod_get_value に準拠
     const centered = clamped - 64;
     const sign = directionNeg ? -1 : 1;
     const absNorm = Math.min(127, Math.abs(centered) * 2);
     switch (curveType) {
-      case 0: // Linear
+      case 0:
         mapped = sign * (centered / 64);
         break;
-      case 1: // Concave
+      case 1:
         mapped = (centered >= 0 ? sign : -sign) * sf2Concave(absNorm);
         break;
-      case 2: // Convex
+      case 2:
         mapped = (centered >= 0 ? sign : -sign) * sf2Convex(absNorm);
         break;
-      case 3: // Switch
+      case 3:
         mapped = clamped >= 64 ? sign : -sign;
         break;
       default:
@@ -136,7 +205,7 @@ export function isSameModulator(a: Sf2Modulator, b: Sf2Modulator): boolean {
 
 /**
  * SF2 §8.4 / §9.4 の規則でモジュレーターリストを統合する:
- * 1. 既定モジュレーターから開始
+ * 1. 全10種の既定モジュレーターから開始
  * 2. インストゥルメントのグローバル→ローカルで同一モジュレーターを上書き (一致しなければ追加)
  * 3. プリセットのグローバル→ローカルは同一モジュレーターの amount を加算 (一致しなければ追加)
  */
@@ -146,7 +215,7 @@ export function mergeModulators(
   presetGlobal: readonly Sf2Modulator[],
   presetLocal: readonly Sf2Modulator[],
 ): Sf2Modulator[] {
-  const result: Sf2Modulator[] = SF2_DEFAULT_NOTE_ON_MODULATORS.map((m) => ({ ...m }));
+  const result: Sf2Modulator[] = SF2_DEFAULT_MODULATORS.map((m) => ({ ...m }));
 
   const applyInstrumentOverride = (list: readonly Sf2Modulator[]) => {
     for (const mod of list) {
@@ -187,10 +256,18 @@ export function mergeModulators(
   return result;
 }
 
-function readNoteOnSourceValue(oper: number, velocity: number, keynum: number): number | null {
-  const isCc = (oper & SF2_MOD_FLAG_CC) !== 0;
-  if (isCc) return null;
+function isNoteOnStaticOper(oper: number): boolean {
+  if ((oper & SF2_MOD_FLAG_CC) !== 0) return false;
+  const idx = oper & 0x7f;
+  return (
+    idx === Sf2GeneralController.NoController ||
+    idx === Sf2GeneralController.NoteOnVelocity ||
+    idx === Sf2GeneralController.NoteOnKeyNumber
+  );
+}
 
+function readNoteOnSourceValue(oper: number, velocity: number, keynum: number): number | null {
+  if ((oper & SF2_MOD_FLAG_CC) !== 0) return null;
   const index = oper & 0x7f;
   if (index === Sf2GeneralController.NoController) return 127;
   if (index === Sf2GeneralController.NoteOnVelocity) return velocity;
@@ -199,8 +276,7 @@ function readNoteOnSourceValue(oper: number, velocity: number, keynum: number): 
 }
 
 /**
- * Note-On 時点で値が確定するモジュレーター (NoteOnVelocity / NoteOnKeyNumber / NoController) を評価し、
- * 各ジェネレーターIDへの加算オフセットを返す。
+ * Note-On 時点で値が確定するモジュレーターのみ評価し、各ジェネレーターIDへの加算オフセットを返す。
  */
 export function evaluateNoteOnModulators(
   modulators: readonly Sf2Modulator[],
@@ -211,21 +287,20 @@ export function evaluateNoteOnModulators(
 
   for (const mod of modulators) {
     if (mod.amount === 0) continue;
+    if (!isNoteOnStaticOper(mod.srcOper) || !isNoteOnStaticOper(mod.amtSrcOper)) continue;
 
     const src1Raw = readNoteOnSourceValue(mod.srcOper, velocity, keynum);
     if (src1Raw === null) continue;
 
     const amtSrcIndex = mod.amtSrcOper & 0x7f;
-    const amtSrcIsCc = (mod.amtSrcOper & SF2_MOD_FLAG_CC) !== 0;
     let src2Mapped = 1;
-    if (amtSrcIsCc || amtSrcIndex !== Sf2GeneralController.NoController) {
+    if (amtSrcIndex !== Sf2GeneralController.NoController) {
       const src2Raw = readNoteOnSourceValue(mod.amtSrcOper, velocity, keynum);
       if (src2Raw === null) continue;
       src2Mapped = mapModulatorSource(mod.amtSrcOper, src2Raw);
     }
 
     const src1Mapped =
-      (mod.srcOper & SF2_MOD_FLAG_CC) === 0 &&
       (mod.srcOper & 0x7f) === Sf2GeneralController.NoController
         ? 1
         : mapModulatorSource(mod.srcOper, src1Raw);
@@ -239,4 +314,19 @@ export function evaluateNoteOnModulators(
   }
 
   return offsets;
+}
+
+/**
+ * 再生中に CC / ChannelPressure / PitchWheel で動的に評価するモジュレーター群を抽出する。
+ * amount === 0 の無効化モジュレーターは除外するが、SF2側で既定モジュレーターを無効化した結果も
+ * そのまま動的リストから外れることで FluidSynth と同一挙動になる。
+ */
+export function extractDynamicModulators(modulators: readonly Sf2Modulator[]): Sf2Modulator[] {
+  const dynamic: Sf2Modulator[] = [];
+  for (const mod of modulators) {
+    if (mod.amount === 0) continue;
+    if (isNoteOnStaticOper(mod.srcOper) && isNoteOnStaticOper(mod.amtSrcOper)) continue;
+    dynamic.push(mod);
+  }
+  return dynamic;
 }

@@ -1,5 +1,12 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
+import {
+  SF2_MOD_FLAG_CC,
+  SF2_MOD_TRANSFORM_LINEAR,
+  SF2_MOD_TYPE_LINEAR,
+  Sf2GeneralController,
+  Sf2Generator,
+} from "@/lib/sf2";
 import { SynthEngine } from "../../public/worklets/synth-processor.js";
 import { createPsgVoiceSpec } from "./timeline";
 
@@ -296,5 +303,119 @@ describe("SynthEngine (AudioWorklet DSP core)", () => {
     engine.controlChange(0, 66, 0); // sostenuto up -> releases C4
     engine.render(left, right);
     assert.equal(engine.voices.length, 0);
+  });
+
+  it("evaluates custom SF2 dynamic CC modulators and respects disabled default modulators", () => {
+    const engine = new SynthEngine(44100);
+    const sample = makeSineSample(4410, 440, 44100);
+    engine.registerSampleBank("0000.sf2", sample);
+
+    // 既定の CC7 を外し、CC20 -> InitialFilterFc (-4800 cents) のみを有効にする
+    engine.controlChange(0, 7, 0); // 既定なら無音になるはず
+    engine.controlChange(0, 20, 0); // 最初はフィルタ全開 (10000 cents ≈ 2637 Hz)
+
+    engine.noteOn(0, 69, 100, [
+      {
+        source: "sample",
+        bankKey: "0000.sf2",
+        sampleRate: 44100,
+        start: 0,
+        end: sample.length,
+        loopStart: 0,
+        loopEnd: sample.length,
+        sampleMode: "loop-continuous",
+        keynum: 69,
+        velocity: 100,
+        rootKey: 69,
+        initialFilterFcCents: 10000,
+        dynamicModulators: [
+          {
+            srcOper: 20 | SF2_MOD_FLAG_CC | SF2_MOD_TYPE_LINEAR,
+            destOper: Sf2Generator.InitialFilterFc,
+            amount: -4800,
+            amtSrcOper: Sf2GeneralController.NoController,
+            transOper: SF2_MOD_TRANSFORM_LINEAR,
+          },
+        ],
+        exclusiveClass: 0,
+      },
+    ]);
+
+    const left = new Float32Array(512);
+    const right = new Float32Array(512);
+    engine.render(left, right);
+
+    // CC7 モジュレーターが外れているので CC7=0 でも発音される
+    const openRms = measureRms(left);
+    assert.ok(openRms > 0.05, `expected audible output with disabled CC7, got ${openRms}`);
+
+    // CC20=127 でフィルタカットオフが -4800 cents (≈ 165 Hz) へ下がり、440 Hz サイン波が減衰する
+    engine.controlChange(0, 20, 127);
+    engine.render(left, right); // 過渡応答を通過させる
+    engine.render(left, right);
+    const filteredRms = measureRms(left);
+    assert.ok(Math.abs(engine.voices[0].dynFilterFcCents - -4800) < 1e-3);
+    assert.ok(Math.abs(engine.voices[0].lastFilterFcCents - 5200) < 10);
+    assert.ok(
+      filteredRms < openRms * 0.3,
+      `expected LPF attenuation (${filteredRms} vs ${openRms})`,
+    );
+  });
+
+  it("advances FluidSynth triangle LFO linearly between -1 and +1", () => {
+    const engine = new SynthEngine(44100);
+    engine.noteOn(0, 60, 100, [
+      {
+        ...createPsgVoiceSpec({ waveform: "pulse50", pitch: 60, velocity: 100 }),
+        vibLfoDelay: 0,
+        vibLfoFreqHz: 10, // 周期 0.1s、0.025s でピーク +1 に到達
+        vibLfoToPitchCents: 50,
+      },
+    ]);
+
+    const left = new Float32Array(64);
+    const right = new Float32Array(64);
+    const samples: number[] = [];
+    for (let i = 0; i < 80; i++) {
+      engine.render(left, right);
+      samples.push(engine.voices[0].vibLfo.val);
+    }
+
+    const maxVal = Math.max(...samples);
+    const minVal = Math.min(...samples);
+    assert.ok(maxVal > 0.9 && maxVal <= 1.0, `expected triangle peak near +1, got ${maxVal}`);
+    assert.ok(minVal < -0.9 && minVal >= -1.0, `expected triangle trough near -1, got ${minVal}`);
+    // 立ち上がり区間 (先頭数ブロック) が等差増加 (三角波) であること
+    const d1 = samples[1] - samples[0];
+    const d2 = samples[2] - samples[1];
+    assert.ok(Math.abs(d1 - d2) < 1e-6, `triangle LFO slope should be linear (${d1} vs ${d2})`);
+  });
+
+  it("glides pitch smoothly when Portamento (CC65/CC5/CC84) is enabled", () => {
+    const engine = new SynthEngine(44100);
+    engine.controlChange(0, 65, 127); // Portamento On
+    engine.controlChange(0, 5, 64); // Portamento Time (~90ms)
+
+    engine.noteOn(0, 60, 100, [
+      createPsgVoiceSpec({ waveform: "pulse50", pitch: 60, velocity: 100 }),
+    ]);
+    // 2音目: 60 -> 72 (+1200 cents) なので開始時は -1200 cents からのグライド
+    engine.noteOn(0, 72, 100, [
+      createPsgVoiceSpec({ waveform: "pulse50", pitch: 72, velocity: 100 }),
+    ]);
+
+    const secondVoice = engine.voices[1];
+    assert.equal(secondVoice.portaCents, -1200);
+
+    const left = new Float32Array(2048);
+    const right = new Float32Array(2048);
+    engine.render(left, right); // ~46ms 経過
+    assert.ok(secondVoice.portaCents > -1200 && secondVoice.portaCents < -100);
+
+    // 十分時間が経てば 0 cents に収束する
+    for (let i = 0; i < 20; i++) {
+      engine.render(left, right);
+    }
+    assert.equal(secondVoice.portaCents, 0);
   });
 });

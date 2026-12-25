@@ -1,5 +1,5 @@
 import { applyKeynumToTimecents, centibelsToGain, centsToHertz, timecentsToSeconds } from "./math";
-import { evaluateNoteOnModulators, mergeModulators } from "./modulator";
+import { evaluateNoteOnModulators, extractDynamicModulators, mergeModulators } from "./modulator";
 import {
   INSTRUMENT_ONLY_GENERATORS,
   Sf2Generator,
@@ -251,6 +251,15 @@ export function resolveVoiceParams(
       const sustainVolCb = Math.min(960, sustainVolRawCb);
       const modEnvSustain = Math.max(0, Math.min(1, 1 - gen[Sf2Generator.SustainModEnv] / 1000));
 
+      // SF2 §7.10: ステレオサンプル (Left=4 / Right=2) で Pan が未指定 (0) の場合は左右端へ既定配置
+      let resolvedPan = gen[Sf2Generator.Pan] / 1000;
+      if (gen[Sf2Generator.Pan] === 0) {
+        if (sample.sampleType === 4) resolvedPan = -0.5;
+        else if (sample.sampleType === 2) resolvedPan = 0.5;
+      }
+
+      const dynamicModulators = extractDynamicModulators(modulators);
+
       voices.push({
         sampleIndex: iZone.targetIndex,
         sampleRate: sample.sampleRate > 0 ? sample.sampleRate : 44100,
@@ -267,7 +276,7 @@ export function resolveVoiceParams(
         fineTuneCents: gen[Sf2Generator.FineTune] + sample.pitchCorrection,
         initialAttenuationCb: Math.max(0, gen[Sf2Generator.InitialAttenuation]),
         modAttenuationCb,
-        pan: Math.max(-0.5, Math.min(0.5, gen[Sf2Generator.Pan] / 1000)),
+        pan: Math.max(-0.5, Math.min(0.5, resolvedPan)),
         reverbSend: Math.max(0, Math.min(1, gen[Sf2Generator.ReverbEffectsSend] / 1000)),
         chorusSend: Math.max(0, Math.min(1, gen[Sf2Generator.ChorusEffectsSend] / 1000)),
         volEnvDelay: timecentsToSeconds(gen[Sf2Generator.DelayVolEnv]),
@@ -296,6 +305,7 @@ export function resolveVoiceParams(
         modLfoToFilterFcCents: gen[Sf2Generator.ModLfoToFilterFc],
         modLfoToVolumeCb: gen[Sf2Generator.ModLfoToVolume],
         exclusiveClass: Math.max(0, gen[Sf2Generator.ExclusiveClass]),
+        dynamicModulators,
       });
     }
   }

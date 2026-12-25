@@ -106,8 +106,9 @@ export function resolveSoundFontFile(bank: number, program: number): string {
   if (bank === SF2_DRUM_BANK) {
     return "8000.sf2";
   }
+  const clampedBank = bank & 0x7f;
   const clampedProgram = program & 0x7f;
-  return `00${clampedProgram.toString(16).padStart(2, "0")}.sf2`;
+  return `${clampedBank.toString(16).padStart(2, "0")}${clampedProgram.toString(16).padStart(2, "0")}.sf2`;
 }
 
 export function parseSmf(
