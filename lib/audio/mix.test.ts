@@ -85,6 +85,29 @@ describe("SoundFont mix and effect sends", () => {
     }
   });
 
+  it("starts a channel mute at the current gain between control frames, even at maximum tremolo", () => {
+    for (const rate of [8000, 44100, 48000, 96000]) {
+      const { engine, on, render } = sample(
+        [
+          [G.ModLfoToVolume, 960],
+          [G.DelayModLfo, -32768],
+        ],
+        [],
+        rate,
+      );
+      engine.registerSampleBank("test", new Float32Array(110).fill(0.25));
+      on();
+      const before = render(Math.floor(rate * 0.03) + 1);
+      assert.ok(before.at(-1)! > 0.99);
+      engine.setChannelMuted(0, true);
+      const frames = Math.floor(rate * 0.005);
+      const muted = render(frames + 64);
+      assert.ok(muted[0] > 0.99);
+      assert.ok(muted[frames - 2] > 0 && muted[frames - 2] < 0.0001);
+      assert.ok(muted.subarray(frames - 1).every((x) => x === 0));
+    }
+  });
+
   it("clears pending effect delays on both channels before the next song", () => {
     const { engine, on, render } = sample([
       [G.ReverbEffectsSend, 1000],

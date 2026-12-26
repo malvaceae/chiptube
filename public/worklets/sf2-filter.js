@@ -82,6 +82,13 @@ export class LowPass {
 
   /** @param {number} sample */
   process(sample) {
+    // 2次ローパスを台形積分の状態変数フィルターで実現し、カットオフ変更時も積分器の状態を引き継ぐ。
+    const delta = sample - this.low;
+    const band = this.a1 * this.band + this.a2 * delta;
+    const low = this.low + this.a2 * this.band + this.a3 * delta;
+    this.band = 2 * band - this.band;
+    this.low = 2 * low - this.low;
+    const output = low * this.gain;
     if (this.cutoffRemaining || this.qRemaining) {
       if (this.cutoffRemaining) {
         this.cents = --this.cutoffRemaining ? this.cents + this.cutoffStep : this.targetCents;
@@ -92,13 +99,6 @@ export class LowPass {
       }
       this.updateCoefficients();
     }
-
-    // 2次ローパスを台形積分の状態変数フィルターで実現し、カットオフ変更時も積分器の状態を引き継ぐ。
-    const delta = sample - this.low;
-    const band = this.a1 * this.band + this.a2 * delta;
-    const low = this.low + this.a2 * this.band + this.a3 * delta;
-    this.band = 2 * band - this.band;
-    this.low = 2 * low - this.low;
-    return low * this.gain;
+    return output;
   }
 }

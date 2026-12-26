@@ -6,6 +6,75 @@ import { mod, rms, sample } from "./sample-fixture";
 const cMinusOneHz = 440 * 2 ** (-69 / 12);
 
 describe("SoundFont envelopes and oscillators", () => {
+  it("matches the two 64-frame gain ramps and continues reading PCM during delay", () => {
+    for (const [tc, start] of [
+      [-32768, 0],
+      [-7200, 704],
+    ]) {
+      const { engine, on, render } = sample(
+        [
+          [G.DelayVolEnv, tc],
+          [G.AttackVolEnv, -32768],
+          [G.HoldVolEnv, -32768],
+        ],
+        [],
+        48000,
+      );
+      engine.registerSampleBank("test", new Float32Array(110).fill(0.25));
+      engine.controlChange(0, 7, 127);
+      const v = on();
+      const pcm = render(start + 128);
+      assert.equal(
+        pcm.findIndex((x) => x !== 0),
+        start + 1,
+      );
+      assert.ok(v.hasLooped);
+      for (const frame of [16, 32, 48, 64]) {
+        assert.ok(Math.abs(pcm[start + frame] / pcm.at(-1)! - (frame / 64) ** 2) < 0.00006);
+      }
+    }
+  });
+
+  it("begins the LFO when its whole-sample delay has elapsed", () => {
+    for (const [delay, start] of [
+      [-11450, 64],
+      [-11430, 128],
+    ]) {
+      const { on, render } = sample(
+        [
+          [G.DelayModLfo, delay],
+          [G.DelayVibLfo, delay],
+        ],
+        [],
+        48000,
+      );
+      const v = on();
+      render(start);
+      assert.deepEqual([v.modLfo.val, v.vibLfo.val], [0, 0]);
+      render(1);
+      assert.ok(Math.abs(v.modLfo.val - (cMinusOneHz * 4 * 64) / 48000) < 1e-12);
+      assert.equal(v.vibLfo.val, v.modLfo.val);
+    }
+  });
+
+  it("interpolates the resulting gain once for CC7 and CC11, including events at the initial frame", () => {
+    for (const cc of [7, 11]) {
+      const { engine, on, render } = sample([], [], 48000);
+      engine.registerSampleBank("test", new Float32Array(110).fill(0.25));
+      on();
+      engine.controlChange(0, 7, 127);
+      const full = render(2048).at(-1)!;
+      engine.controlChange(0, cc, 0);
+      const quiet = 10 ** (-Math.trunc((960 * 127) / 128) / 200);
+      const pcm = render(128);
+      for (let i = 0; i < pcm.length; i++) {
+        assert.ok(Math.abs(pcm[i] / full - (1 - Math.min(1, i / 64) * (1 - quiet))) < 1e-6);
+      }
+      engine.controlChange(0, cc, 127);
+      assert.equal(render(65)[64], full);
+    }
+  });
+
   it("keeps the end fade when a long release interrupts a decay to silence", () => {
     const { engine, on, render } = sample([
       [G.ModLfoToVolume, 960],
@@ -19,7 +88,8 @@ describe("SoundFont envelopes and oscillators", () => {
     ]);
     engine.registerSampleBank("test", new Float32Array(110).fill(0.5));
     on();
-    const last = render(1350).at(-1)!;
+    // 1区間のアタックと21区間のディケイが終わる直前で離鍵する。
+    const last = render(22 * 64 - 4).at(-1)!;
     engine.noteOff(0, 60);
     const next = render(16);
     assert.ok(last > 0 && last < 0.03);
@@ -314,14 +384,16 @@ describe("SoundFont envelopes and oscillators", () => {
     engine.noteOn(0, 60, 127, shared);
     render(12000);
     const a = engine.voices[0];
-    assert.ok(Math.abs(a.volume.value - 0.25) < 0.0001);
+    // 1秒は751区間。12000標本の最後で188区間目の目標値が設定されている。
+    assert.ok(Math.abs(a.volume.value - 188 / 751) < 1e-10);
     engine.controlChange(0, 20, 64);
     engine.noteOn(1, 60, 127, shared);
     render(12000);
     const b = engine.voices[1];
-    assert.ok(Math.abs(a.volume.value - 0.375) < 0.0001);
-    assert.ok(Math.abs(a.modulation.value - 0.375) < 0.002);
-    assert.ok(Math.abs(b.volume.value - 0.25) < 0.0001);
+    const after = 188 / 751 + 187 / 1501;
+    assert.ok(Math.abs(a.volume.value - after) < 1e-10);
+    assert.ok(Math.abs(a.modulation.value - after) < 1e-10);
+    assert.ok(Math.abs(b.volume.value - 188 / 751) < 1e-10);
     assert.equal(resolveVoiceTiming(shared[0]).volEnvAttack, 1);
   });
 

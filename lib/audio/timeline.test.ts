@@ -466,10 +466,10 @@ describe("MIDI event order through the worklet", () => {
           const left = new Float32Array(Math.floor(rate * 0.02));
           engine.render(left, new Float32Array(left.length));
           assert.ok(left.every(Number.isFinite));
-          assert.equal(
-            left.some((n) => Math.abs(n) > 0.001),
-            !stop,
-          );
+          // CC120はその標本から消音し、先に再生した標本は残す。
+          const after = left.subarray(Math.ceil(events[1].time * rate));
+          if (stop) assert.ok(after.every((n) => n === 0));
+          else assert.ok(after.some((n) => Math.abs(n) > 0.001));
           assert.ok(engine.voices.every((v) => v.released && !v.sustained));
         }
     }

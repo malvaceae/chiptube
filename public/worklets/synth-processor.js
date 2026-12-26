@@ -1,5 +1,5 @@
 import { createCutoffTable, LowPass } from "./sf2-filter.js";
-import { StereoMixer } from "./stereo-mixer.js";
+import { StereoMixer, VoiceMix } from "./stereo-mixer.js";
 import {
   createChannelState,
   portamentoMilliseconds,
@@ -14,7 +14,6 @@ import {
 import {
   centibelsToGain,
   DEFAULT_MAX_VOICES,
-  computeConstantPowerPan,
   computePlaybackRate,
   resolveVoiceTiming,
   velocityToGain,
@@ -39,7 +38,6 @@ function setVoiceTiming(v, timing) {
   v.volume.decay = timing.volEnvDecay ?? 0.001;
   v.volume.sustain = timing.volEnvSustainLevel ?? 1;
   v.volume.release = timing.volEnvRelease ?? 0.05;
-  if (v.killFrame !== Infinity) v.volume.release = Math.min(v.volume.release, MUTE_FADE_SECONDS);
   v.modulation.delay = timing.modEnvDelay ?? 0;
   v.modulation.attack = timing.modEnvAttack ?? 0.001;
   v.modulation.hold = timing.modEnvHold ?? 0;
@@ -90,7 +88,7 @@ export class SynthEngine {
     this.renderedFrames = 0;
     this.nextControlFrame = Infinity;
     this.controlInterval = BLOCK_SIZE / this.sampleRate;
-    this.smoothCoeff = 1 - Math.exp(-this.controlInterval / 0.005);
+    this.blocksPerSecond = this.sampleRate / BLOCK_SIZE;
 
     this.cutoffTable = createCutoffTable(this.sampleRate);
     this.mixer = new StereoMixer(this.sampleRate);
@@ -505,22 +503,17 @@ export class SynthEngine {
       vibLfo: new TriangleLfo(),
       vibToPitchCents: 0,
       modLfo: new TriangleLfo(),
-      lfoGain: 1,
-      lfoGainStep: 0,
       modLfoToPitchCents: 0,
       modLfoToFilterFcCents: 0,
       modLfoToVolumeCb: 0,
 
-      // 動的モジュレーター評価結果と平滑化状態
       targetDynGain: 1,
-      dynGainSmooth: 1,
       targetPan: spec.pan ?? 0,
-      dryTarget: { left: 0, right: 0 },
-      dryPan: NaN,
-      balance: -1,
-      dryFrames: 0,
-      dryStepLeft: 0,
-      dryStepRight: 0,
+      mix: new VoiceMix(),
+      gain: 0,
+      gainStep: 0,
+      muteDecay: 1,
+      targetGain: 0,
       targetPitchCents: 0,
       effReverbSend: 0,
       effChorusSend: 0,
@@ -534,8 +527,6 @@ export class SynthEngine {
     if (spec.source === "psg") setVoiceTiming(voice, spec);
     this.evaluateVoiceDynamicModulators(voice, ch);
 
-    voice.dynGainSmooth = voice.targetDynGain;
-    voice.panGains = { left: 0, right: 0 };
     voice.pitchOffsetCents = voice.targetPitchCents + voice.portaCents;
     this.updateSampleStep(voice);
     this.updateVoiceFilter(voice, 0, 0);
@@ -719,9 +710,12 @@ export class SynthEngine {
     voice.sustained = false;
     voice.sostenuto = false;
     this.enterRelease(voice);
-    // リリースの減算に丸め誤差が残っても5ms以内に発音枠を返す。
-    voice.killFrame = this.renderedFrames + Math.floor(this.sampleRate * MUTE_FADE_SECONDS);
-    voice.volume.release = Math.min(voice.volume.release, MUTE_FADE_SECONDS);
+    // ミュートは制御区間の途中でも現在の利得から5msで停止する。
+    const frames = Math.max(1, Math.floor(this.sampleRate * MUTE_FADE_SECONDS));
+    voice.killFrame = this.renderedFrames + frames;
+    // LFOで最大96dB増幅された声も、エフェクトに送る前に−100dB以下まで減衰させる。
+    voice.gainStep = 0;
+    voice.muteDecay = (1e-5 / Math.max(1, voice.gain)) ** (1 / frames);
   }
 
   updateSampleStep(voice) {
@@ -753,7 +747,7 @@ export class SynthEngine {
             : 0;
     const age = Math.max(1, this.renderedFrames - voice.startFrame);
     const starting = voice.volume.stage === "delay" || voice.volume.stage === "attack";
-    const gain = voice.baseGain * voice.dynGainSmooth * (starting ? 1 : voice.volAmp);
+    const gain = voice.baseGain * voice.targetDynGain * (starting ? 1 : voice.volAmp);
     const attenuationCb = Math.max(0.1, -200 * Math.log10(gain));
     return status + (1000 * this.sampleRate) / age + 500 / attenuationCb;
   }
@@ -848,12 +842,11 @@ export class SynthEngine {
     return ((c3 * t + c2) * t + c1) * t + c0;
   }
 
-  advanceModulation(v, age) {
-    const dt = this.controlInterval;
-    v.modulation.advance(dt);
+  advanceModulation(v, ageFrames) {
+    v.modulation.advance(this.blocksPerSecond);
     v.modEnvValue = v.modulation.modulationValue();
-    const vib = v.vibLfo.advance(age, dt);
-    const mod = v.modLfo.advance(age, dt);
+    const vib = v.vibLfo.advance(ageFrames, this.sampleRate, this.controlInterval);
+    const mod = v.modLfo.advance(ageFrames, this.sampleRate, this.controlInterval);
     if (v.pitchSource) return;
     v.pitchOffsetCents =
       v.targetPitchCents +
@@ -868,8 +861,28 @@ export class SynthEngine {
     }
   }
 
+  updateGain(v, ch) {
+    const envelope = v.volume;
+    envelope.advance(this.blocksPerSecond);
+    v.volAmp = envelope.volumeGain(-v.modLfo.val * v.modLfoToVolumeCb);
+    if (v.killFrame === Infinity) {
+      v.gain = v.targetGain;
+      v.targetGain = v.baseGain * v.targetDynGain * v.volAmp;
+      v.gainStep = (v.targetGain - v.gain) / BLOCK_SIZE;
+      // 極端なLFOで末尾が増幅されていても、最後の区間で0へ補間してから解放する。
+      if (
+        envelope.value === 0 &&
+        (v.released || (envelope.stage === "sustain" && !v.canChangeSustain))
+      ) {
+        v.killFrame = this.renderedFrames + (v.gain === 0 ? 1 : BLOCK_SIZE);
+      }
+    }
+    if (v.gain !== 0 || v.gainStep !== 0) {
+      v.mix.set(v.targetPan, ch, v.effReverbSend, v.effChorusSend, BLOCK_SIZE);
+    }
+  }
+
   updateVoices() {
-    const smooth = this.smoothCoeff;
     this.nextControlFrame = Infinity;
     // 発音したフレームから64標本ごとに更新する。呼び出し側のバッファ境界には依存しない。
     for (const v of this.voices) {
@@ -881,24 +894,7 @@ export class SynthEngine {
       this.evaluateVoiceDynamicModulators(v, ch);
       if (v.nextControlFrame === this.renderedFrames) {
         v.nextControlFrame += BLOCK_SIZE;
-        v.dynGainSmooth += (v.targetDynGain - v.dynGainSmooth) * smooth;
-        if (v.dryPan !== v.targetPan || v.balance !== ch.cc[8]) {
-          v.dryPan = v.targetPan;
-          v.balance = ch.cc[8];
-          computeConstantPowerPan(v.targetPan, v.dryTarget);
-          v.dryTarget.left *= ch.balanceLeft;
-          v.dryTarget.right *= ch.balanceRight;
-          if (v.startFrame === this.renderedFrames) {
-            v.panGains.left = v.dryTarget.left;
-            v.panGains.right = v.dryTarget.right;
-          } else {
-            v.dryFrames = BLOCK_SIZE;
-            v.dryStepLeft = (v.dryTarget.left - v.panGains.left) / BLOCK_SIZE;
-            v.dryStepRight = (v.dryTarget.right - v.panGains.right) / BLOCK_SIZE;
-          }
-        }
-
-        const age = (this.renderedFrames - v.startFrame) / this.sampleRate;
+        const age = this.renderedFrames - v.startFrame;
         this.advanceModulation(v, age);
         const source = v.pitchSource;
         if (source && !source.pitchFollower) {
@@ -906,8 +902,7 @@ export class SynthEngine {
           this.advanceModulation(source, age);
           v.step = source.step * (v.sampleRate / source.sampleRate);
         }
-        const lfoGain = centibelsToGain(-v.modLfo.val * v.modLfoToVolumeCb);
-        v.lfoGainStep = (lfoGain - v.lfoGain) / BLOCK_SIZE;
+        this.updateGain(v, ch);
         this.updateVoiceFilter(v, v.modEnvValue, v.modLfo.val);
       }
       this.nextControlFrame = Math.min(this.nextControlFrame, v.nextControlFrame);
@@ -915,7 +910,6 @@ export class SynthEngine {
   }
 
   render(leftOut, rightOut) {
-    const dt = 1 / this.sampleRate;
     for (let f = 0; f < leftOut.length; f++) {
       const advancing = this.playing && this.renderedFrames >= this.cycleStartFrame;
       if (advancing) this.dispatchThrough(this.currentTime);
@@ -924,20 +918,11 @@ export class SynthEngine {
       for (let i = this.voices.length - 1; i >= 0; i--) {
         const v = this.voices[i];
 
-        const volume = v.volume;
-        volume.advance(dt);
-        // LFOの谷では再び音量が上がる。エンベロープ自体が終わったときだけボイスを解放する。
-        if (
-          v.released
-            ? volume.value === 0 || this.renderedFrames + 1 >= v.killFrame
-            : volume.value === 0 && volume.stage === "sustain" && !v.canChangeSustain
-        ) {
+        if (this.renderedFrames + 1 >= v.killFrame) {
           this.removeVoice(i);
           continue;
         }
-        v.lfoGain += v.lfoGainStep;
-        const envGain = volume.volumeGain(this.controlInterval) * v.lfoGain;
-        v.volAmp = envGain;
+        const quiet = v.gain === 0 && v.gainStep === 0;
         const totalPitchOffset = v.pitchOffsetCents;
 
         let sample = 0;
@@ -978,7 +963,7 @@ export class SynthEngine {
           const shouldLoop =
             v.sampleMode === "loop-continuous" ||
             (v.sampleMode === "loop-until-release" && !v.released);
-          sample = this.sampleCubic(v, shouldLoop);
+          if (!quiet) sample = this.sampleCubic(v, shouldLoop);
 
           const step = v.step;
           if (!Number.isFinite(step) || step <= 0) {
@@ -997,20 +982,17 @@ export class SynthEngine {
           }
         }
 
+        // 遅延中も標本位置だけは進め、無音の期間にフィルターへ信号を入れない。
+        if (quiet) continue;
         if (v.filter) sample = v.filter.process(sample);
 
-        const mono = sample * v.baseGain * envGain * v.dynGainSmooth;
+        const mono = sample * v.gain;
+        v.gain = v.gain * v.muteDecay + v.gainStep;
         if (!Number.isFinite(mono)) {
           if (this.voices[i] === v) this.removeVoice(i);
           continue;
         }
-        this.mixer.add(mono, v.panGains, v.effReverbSend, v.effChorusSend);
-        if (v.dryFrames > 0) {
-          v.panGains.left = v.dryFrames === 1 ? v.dryTarget.left : v.panGains.left + v.dryStepLeft;
-          v.panGains.right =
-            v.dryFrames === 1 ? v.dryTarget.right : v.panGains.right + v.dryStepRight;
-          v.dryFrames--;
-        }
+        this.mixer.add(mono, v.mix, v.nextControlFrame - this.renderedFrames);
       }
 
       this.mixer.write(this.masterGain, leftOut, rightOut, f);

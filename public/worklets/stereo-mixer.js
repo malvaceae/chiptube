@@ -1,4 +1,5 @@
 // @ts-check
+import { computeConstantPowerPan } from "./sf2-parameters.js";
 
 /** @param {number} sample */
 function softLimit(sample) {
@@ -174,6 +175,43 @@ class Chorus {
   }
 }
 
+export class VoiceMix {
+  left = 0;
+  right = 0;
+  reverb = 0;
+  chorus = 0;
+  leftStep = 0;
+  rightStep = 0;
+  reverbStep = 0;
+  chorusStep = 0;
+  pan = NaN;
+  balance = -1;
+  /**
+   * @param {number} pan
+   * @param {ReturnType<typeof import("./midi-channel.js").createChannelState>} channel
+   * @param {number} reverb
+   * @param {number} chorus
+   * @param {number} frames
+   */
+  set(pan, channel, reverb, chorus, frames) {
+    const left = this.left;
+    const right = this.right;
+    if (this.pan !== pan || this.balance !== channel.cc[8]) {
+      this.pan = pan;
+      this.balance = channel.cc[8];
+      computeConstantPowerPan(pan, this);
+      this.left *= channel.balanceLeft;
+      this.right *= channel.balanceRight;
+    }
+    this.leftStep = (this.left - left) / frames;
+    this.rightStep = (this.right - right) / frames;
+    this.reverbStep = (reverb - this.reverb) / frames;
+    this.chorusStep = (chorus - this.chorus) / frames;
+    this.reverb = reverb;
+    this.chorus = chorus;
+  }
+}
+
 export class StereoMixer {
   left = 0;
   right = 0;
@@ -195,15 +233,14 @@ export class StereoMixer {
 
   /**
    * @param {number} mono
-   * @param {{left:number, right:number}} pan
-   * @param {number} reverb
-   * @param {number} chorus
+   * @param {VoiceMix} mix
+   * @param {number} remaining
    */
-  add(mono, pan, reverb, chorus) {
-    this.left += mono * pan.left;
-    this.right += mono * pan.right;
-    this.reverbSend += mono * reverb;
-    this.chorusSend += mono * chorus;
+  add(mono, mix, remaining) {
+    this.left += mono * (mix.left - mix.leftStep * remaining);
+    this.right += mono * (mix.right - mix.rightStep * remaining);
+    this.reverbSend += mono * (mix.reverb - mix.reverbStep * remaining);
+    this.chorusSend += mono * (mix.chorus - mix.chorusStep * remaining);
   }
 
   /**
