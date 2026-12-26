@@ -176,7 +176,7 @@ describe("SynthEngine (AudioWorklet DSP core)", () => {
 
     // Mute channel 0 -> silence (allow reverb tail to decay after kill)
     engine.setChannelMuted(0, true);
-    engine.reverb.clear();
+    engine.mixer.reverb.clear();
     engine.render(left, right);
     engine.render(left, right);
     assert.ok(measureRms(left) < 1e-3);

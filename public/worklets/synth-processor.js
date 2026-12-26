@@ -1,3 +1,4 @@
+import { StereoMixer } from "./stereo-mixer.js";
 import { createChannelState, resetChannelControllers, setController } from "./midi-channel.js";
 import {
   DEFAULT_DYNAMIC_MODULATORS,
@@ -47,14 +48,6 @@ function limitDepth(cents) {
   return Math.max(-12000, Math.min(12000, cents));
 }
 
-function softLimit(sample) {
-  if (!Number.isFinite(sample)) return 0;
-  if (sample > 0.95 || sample < -0.95) {
-    return Math.tanh(sample);
-  }
-  return sample;
-}
-
 // PSG 矩形波の折り返しノイズを抑える PolyBLEP 残差
 function polyBlep(t, dt) {
   if (dt <= 0) return 0;
@@ -67,175 +60,6 @@ function polyBlep(t, dt) {
     return x * x + x + x + 1;
   }
   return 0;
-}
-
-const COMB_TUNING_44K = [1116, 1188, 1277, 1356, 1422, 1491, 1557, 1617];
-const ALLPASS_TUNING_44K = [556, 441, 341, 225];
-const STEREO_SPREAD_44K = 23;
-const FREEVERB_FIXED_GAIN = 0.015;
-const FREEVERB_SCALE_WET = 3.0;
-const FREEVERB_SCALE_DAMP = 1.0;
-const FREEVERB_SCALE_ROOM = 0.28;
-const FREEVERB_OFFSET_ROOM = 0.7;
-
-class FreeverbUnit {
-  constructor(sampleRate) {
-    const scale = Math.max(0.5, sampleRate / 44100);
-    const spread = Math.max(1, Math.round(STEREO_SPREAD_44K * scale));
-
-    // FluidSynth 既定パラメータ (roomsize=0.2, damp=0.0, width=0.5, level=0.9)
-    const roomSize = 0.2;
-    const damp = 0.0;
-    const width = 0.5;
-    const level = 0.9;
-
-    this.roomFeedback = roomSize * FREEVERB_SCALE_ROOM + FREEVERB_OFFSET_ROOM;
-    this.damp1 = damp * FREEVERB_SCALE_DAMP;
-    this.damp2 = 1 - this.damp1;
-    const wet = level * FREEVERB_SCALE_WET;
-    this.wet1 = wet * (width * 0.5 + 0.5);
-    this.wet2 = wet * ((1 - width) * 0.5);
-
-    this.combsL = COMB_TUNING_44K.map((n) => ({
-      buf: new Float32Array(Math.max(16, Math.round(n * scale))),
-      idx: 0,
-      filterStore: 0,
-    }));
-    this.combsR = COMB_TUNING_44K.map((n) => ({
-      buf: new Float32Array(Math.max(16, Math.round(n * scale) + spread)),
-      idx: 0,
-      filterStore: 0,
-    }));
-    this.allpassesL = ALLPASS_TUNING_44K.map((n) => ({
-      buf: new Float32Array(Math.max(16, Math.round(n * scale))),
-      idx: 0,
-    }));
-    this.allpassesR = ALLPASS_TUNING_44K.map((n) => ({
-      buf: new Float32Array(Math.max(16, Math.round(n * scale) + spread)),
-      idx: 0,
-    }));
-  }
-
-  clear() {
-    for (const c of this.combsL) {
-      c.buf.fill(0);
-      c.idx = 0;
-      c.filterStore = 0;
-    }
-    for (const c of this.combsR) {
-      c.buf.fill(0);
-      c.idx = 0;
-      c.filterStore = 0;
-    }
-    for (const a of this.allpassesL) {
-      a.buf.fill(0);
-      a.idx = 0;
-    }
-    for (const a of this.allpassesR) {
-      a.buf.fill(0);
-      a.idx = 0;
-    }
-  }
-
-  processSample(inMono, outPair) {
-    const input = inMono * FREEVERB_FIXED_GAIN;
-    let outL = 0;
-    let outR = 0;
-
-    for (let i = 0; i < this.combsL.length; i++) {
-      const cL = this.combsL[i];
-      const yL = cL.buf[cL.idx];
-      cL.filterStore = yL * this.damp2 + cL.filterStore * this.damp1;
-      cL.buf[cL.idx] = input + cL.filterStore * this.roomFeedback;
-      if (++cL.idx >= cL.buf.length) cL.idx = 0;
-      outL += yL;
-
-      const cR = this.combsR[i];
-      const yR = cR.buf[cR.idx];
-      cR.filterStore = yR * this.damp2 + cR.filterStore * this.damp1;
-      cR.buf[cR.idx] = input + cR.filterStore * this.roomFeedback;
-      if (++cR.idx >= cR.buf.length) cR.idx = 0;
-      outR += yR;
-    }
-
-    for (let i = 0; i < this.allpassesL.length; i++) {
-      const aL = this.allpassesL[i];
-      const bufL = aL.buf[aL.idx];
-      const nextL = -outL + bufL;
-      aL.buf[aL.idx] = outL + bufL * 0.5;
-      if (++aL.idx >= aL.buf.length) aL.idx = 0;
-      outL = nextL;
-
-      const aR = this.allpassesR[i];
-      const bufR = aR.buf[aR.idx];
-      const nextR = -outR + bufR;
-      aR.buf[aR.idx] = outR + bufR * 0.5;
-      if (++aR.idx >= aR.buf.length) aR.idx = 0;
-      outR = nextR;
-    }
-
-    outPair[0] = outL * this.wet1 + outR * this.wet2;
-    outPair[1] = outR * this.wet1 + outL * this.wet2;
-  }
-}
-
-// FluidSynth fluid_chorus.c 準拠: 既定 3 ボイス (nr=3, speed=0.3Hz, depth=8.0ms) 変調ディレイコーラス
-class StereoChorusUnit {
-  constructor(sampleRate) {
-    this.sampleRate = sampleRate;
-    const maxSamples = Math.max(512, Math.ceil(sampleRate * 0.05));
-    this.bufL = new Float32Array(maxSamples);
-    this.bufR = new Float32Array(maxSamples);
-    this.writeIdx = 0;
-    this.voiceCount = 3;
-    this.phases = [0, TWO_PI / 3, (TWO_PI * 2) / 3];
-    this.lfoInc = (TWO_PI * 0.3) / sampleRate;
-    this.modDepthSamples = sampleRate * 0.008; // 8.0 ms
-    this.baseDelaySamples = this.modDepthSamples + 4;
-    this.wetGain = 0.22;
-  }
-
-  clear() {
-    this.bufL.fill(0);
-    this.bufR.fill(0);
-    this.writeIdx = 0;
-    this.phases = [0, TWO_PI / 3, (TWO_PI * 2) / 3];
-  }
-
-  readInterpolated(buf, delaySamples) {
-    const len = buf.length;
-    let readPos = this.writeIdx - delaySamples;
-    while (readPos < 0) readPos += len;
-    const idx0 = Math.floor(readPos) % len;
-    const idx1 = (idx0 + 1) % len;
-    const frac = readPos - Math.floor(readPos);
-    return buf[idx0] + (buf[idx1] - buf[idx0]) * frac;
-  }
-
-  processSample(inL, inR, outPair) {
-    this.bufL[this.writeIdx] = inL;
-    this.bufR[this.writeIdx] = inR;
-
-    let sumL = 0;
-    let sumR = 0;
-    for (let v = 0; v < this.voiceCount; v++) {
-      const ph = this.phases[v];
-      const delayL = this.baseDelaySamples + Math.sin(ph) * (this.modDepthSamples * 0.5);
-      const delayR = this.baseDelaySamples + Math.cos(ph) * (this.modDepthSamples * 0.5);
-      sumL += this.readInterpolated(this.bufL, delayL);
-      sumR += this.readInterpolated(this.bufR, delayR);
-
-      let nextPh = ph + this.lfoInc;
-      if (nextPh >= TWO_PI) nextPh -= TWO_PI;
-      this.phases[v] = nextPh;
-    }
-
-    if (++this.writeIdx >= this.bufL.length) this.writeIdx = 0;
-
-    const norm = this.wetGain / this.voiceCount;
-    outPair[0] = sumL * norm;
-    outPair[1] = sumR * norm;
-  }
 }
 
 export class SynthEngine {
@@ -256,10 +80,7 @@ export class SynthEngine {
     this.controlInterval = BLOCK_SIZE / this.sampleRate;
     this.smoothCoeff = 1 - Math.exp(-this.controlInterval / 0.005);
 
-    this.reverb = new FreeverbUnit(this.sampleRate);
-    this.chorus = new StereoChorusUnit(this.sampleRate);
-    this.fxTmp = new Float32Array(2);
-    this.fxChorusTmp = new Float32Array(2);
+    this.mixer = new StereoMixer(this.sampleRate);
 
     // タイムライン再生状態
     this.timeline = [];
@@ -371,8 +192,7 @@ export class SynthEngine {
 
   stopAllImmediate() {
     this.voices.length = 0;
-    this.reverb.clear();
-    this.chorus.clear();
+    this.mixer.clear();
   }
 
   releaseAllVoices(atEnd = false) {
@@ -1015,12 +835,6 @@ export class SynthEngine {
       if (this.playing) this.dispatchThrough(this.currentTime);
       if (this.renderedFrames === this.nextControlFrame) this.updateVoices();
 
-      let dryL = 0;
-      let dryR = 0;
-      let revSend = 0;
-      let choSendL = 0;
-      let choSendR = 0;
-
       for (let i = this.voices.length - 1; i >= 0; i--) {
         const v = this.voices[i];
 
@@ -1106,31 +920,15 @@ export class SynthEngine {
           sample = out;
         }
 
-        const totalGain = v.baseGain * envGain * v.dynGainSmooth;
-        const pan = v.panGains;
-        const sL = sample * totalGain * pan.left;
-        const sR = sample * totalGain * pan.right;
-
-        dryL += sL;
-        dryR += sR;
-
-        if (v.effReverbSend > 0) {
-          revSend += (sL + sR) * 0.5 * v.effReverbSend;
+        const mono = sample * v.baseGain * envGain * v.dynGainSmooth;
+        if (!Number.isFinite(mono)) {
+          if (this.voices[i] === v) this.removeVoice(i);
+          continue;
         }
-        if (v.effChorusSend > 0) {
-          choSendL += sL * v.effChorusSend;
-          choSendR += sR * v.effChorusSend;
-        }
+        this.mixer.add(mono, v.panGains, v.effReverbSend, v.effChorusSend);
       }
 
-      this.reverb.processSample(revSend, this.fxTmp);
-      this.chorus.processSample(choSendL, choSendR, this.fxChorusTmp);
-
-      const mixL = dryL + this.fxTmp[0] + this.fxChorusTmp[0];
-      const mixR = dryR + this.fxTmp[1] + this.fxChorusTmp[1];
-
-      leftOut[f] = softLimit(mixL * this.masterGain);
-      rightOut[f] = softLimit(mixR * this.masterGain);
+      this.mixer.write(this.masterGain, leftOut, rightOut, f);
       this.renderedFrames++;
 
       if (this.playing) {
