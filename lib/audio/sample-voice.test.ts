@@ -41,8 +41,13 @@ describe("SoundFont sample playback", () => {
     assert.ok(engine.voices.every((v) => Number.isFinite(v.pos)));
     assert.equal(engine.voices.length, 2);
     assert.deepEqual(
-      [params[0].scaleTuning, params[0].coarseTune, params[0].fineTuneCents],
-      [1200, 120, -94],
+      [
+        params[0].scaleTuning,
+        params[0].coarseTune,
+        params[0].fineTuneCents,
+        params[0].pitchCorrection,
+      ],
+      [1200, 120, -99, 5],
     );
   });
 

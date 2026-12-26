@@ -66,7 +66,7 @@ describe("SF2 parser and zone resolver", () => {
 
     const v = voices[0];
     assert.equal(v.coarseTune, 3);
-    assert.equal(v.fineTuneCents, 30);
+    assert.deepEqual([v.fineTuneCents, v.pitchCorrection], [25, 5]);
     assert.equal(v.exclusiveClass, 3);
     assert.equal(v.sampleMode, "loop-continuous");
     assert.equal(v.loopStart, 16);

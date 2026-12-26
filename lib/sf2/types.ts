@@ -135,6 +135,7 @@ export interface ResolvedVoiceParams {
   scaleTuning: number;
   coarseTune: number;
   fineTuneCents: number;
+  pitchCorrection: number;
   /** 発音時に確定する減衰量 (cB)。動的変調と合算するまで負の値も保持する。 */
   attenuationCb: number;
   /** -0.5で左端、+0.5で右端 */

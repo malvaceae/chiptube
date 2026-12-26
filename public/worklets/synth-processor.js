@@ -420,6 +420,7 @@ export class SynthEngine {
       scaleTuning: spec.scaleTuning ?? 100,
       coarseTune: spec.coarseTune ?? 0,
       fineTuneCents: spec.fineTuneCents ?? 0,
+      pitchCorrection: spec.pitchCorrection ?? 0,
       spec,
       controllers: null,
       revision: -1,

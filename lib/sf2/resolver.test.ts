@@ -95,6 +95,6 @@ describe("SF2 zone resolution", () => {
       voices.map((v) => v.stereoRight),
       [1, undefined, 3, undefined],
     );
-    assert.equal(voices[1].fineTuneCents, 20);
+    assert.deepEqual([voices[1].fineTuneCents, voices[1].pitchCorrection], [0, 20]);
   });
 });

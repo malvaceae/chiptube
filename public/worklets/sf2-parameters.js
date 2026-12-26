@@ -118,15 +118,19 @@ export function resolveVoiceTiming(voice, offsets) {
 
 /**
  * @param {Pick<import("../../lib/sf2/types").ResolvedVoiceParams,
- *   "sampleRate" | "keynum" | "rootKey" | "scaleTuning" | "coarseTune" | "fineTuneCents"> &
+ *   "sampleRate" | "keynum" | "rootKey" | "scaleTuning" | "coarseTune" | "fineTuneCents" | "pitchCorrection"> &
  *   {outputSampleRate: number, pitchOffsetCents?: number}} p
  */
 export function computePlaybackRate(p) {
-  const cents =
+  const root = p.rootKey * 100;
+  const pitch =
+    root +
     (p.keynum - p.rootKey) * p.scaleTuning +
     p.coarseTune * 100 +
     p.fineTuneCents +
     (p.pitchOffsetCents ?? 0);
+  // FluidSynthは変調後の絶対音程を整数セントにし、原音側の補正と比較する。
+  const cents = Math.trunc(pitch) - (root - p.pitchCorrection);
   return (p.sampleRate / p.outputSampleRate) * 2 ** (cents / 1200);
 }
 

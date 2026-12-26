@@ -54,6 +54,7 @@ describe("SF2 unit conversion math (FluidSynth reference)", () => {
       sampleRate: 44100,
       outputSampleRate: 44100,
       keynum: 60,
+      pitchCorrection: 0,
       rootKey: 60,
       scaleTuning: 100,
       coarseTune: 0,
@@ -65,6 +66,7 @@ describe("SF2 unit conversion math (FluidSynth reference)", () => {
       sampleRate: 22050,
       outputSampleRate: 44100,
       keynum: 72,
+      pitchCorrection: 0,
       rootKey: 60,
       scaleTuning: 100,
       coarseTune: 0,
@@ -76,12 +78,47 @@ describe("SF2 unit conversion math (FluidSynth reference)", () => {
       sampleRate: 44100,
       outputSampleRate: 44100,
       keynum: 42,
+      pitchCorrection: 0,
       rootKey: 60,
       scaleTuning: 0,
       coarseTune: 0,
       fineTuneCents: 0,
     });
     assert.ok(Math.abs(unpitchedDrum - 1.0) < 1e-9);
+  });
+
+  it("truncates the absolute pitch once before applying the sample correction", () => {
+    const p = {
+      sampleRate: 48000,
+      outputSampleRate: 48000,
+      keynum: 60,
+      rootKey: 60,
+      scaleTuning: 100,
+      coarseTune: 0,
+      fineTuneCents: 0,
+      pitchCorrection: 0,
+    };
+    for (const [offset, cents] of [
+      [-0.01, -1],
+      [99.21875, 99],
+      [-99.21875, -100],
+    ]) {
+      assert.equal(computePlaybackRate({ ...p, pitchOffsetCents: offset }), 2 ** (cents / 1200));
+    }
+    assert.equal(
+      computePlaybackRate({
+        ...p,
+        keynum: 0,
+        rootKey: 0,
+        pitchOffsetCents: -0.75,
+        pitchCorrection: 5,
+      }),
+      2 ** (5 / 1200),
+    );
+    assert.equal(
+      computePlaybackRate({ ...p, fineTuneCents: 0.75, pitchOffsetCents: 0.5 }),
+      2 ** (1 / 1200),
+    );
   });
 
   it("computes constant-power stereo panning", () => {
