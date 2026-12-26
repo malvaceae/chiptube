@@ -95,6 +95,30 @@ describe("SoundFont mix and effect sends", () => {
     }
   });
 
+  it("preserves the chorus all-pass state at an exact negative read position", () => {
+    const { engine, specs, render } = sample(
+      [
+        [G.Pan, 500],
+        [G.ChorusEffectsSend, 1000],
+      ],
+      [],
+      16000,
+    );
+    engine.registerSampleBank(
+      "test",
+      Float32Array.from(
+        { length: 110 },
+        (_, i) => Math.round(Math.sin((i * Math.PI) / 24) * 8192) / 32768,
+      ),
+    );
+    engine.setMasterGain(0.2);
+    engine.controlChange(0, 7, 127);
+    engine.noteOn(0, 60, 127, [{ ...specs()[0], loopStart: 8, loopEnd: 56 }]);
+    // 16kHzでは499995標本目で第2・3声の読み出し位置が−13ちょうどになる。
+    const wet = render(499998);
+    assert.ok(Math.abs(wet[499997] + 0.027200695) < 1e-7);
+  });
+
   it("uses final same-frame pan immediately and finishes later changes in one block", () => {
     const { engine, on } = sample();
     on();

@@ -167,7 +167,8 @@ class ChorusTap {
     const position = center + radius * this.current;
     // 単精度の読み出し位置から小数部を求め、次の変調まで5標本保持する。
     const rounded = Math.fround(position);
-    const integer = Math.floor(rounded);
+    // FluidSynthは負の整数でも1つ前を読み、小数部1でオールパスの履歴を引き継ぐ。
+    const integer = rounded < 0 ? Math.trunc(Math.fround(rounded - 1)) : Math.trunc(rounded);
     this.fraction = rounded - integer;
     this.index = (integer + CHORUS_LENGTH) % CHORUS_LENGTH;
   }
