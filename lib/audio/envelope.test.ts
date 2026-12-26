@@ -4,6 +4,93 @@ import { Sf2Generator as G } from "@/lib/sf2";
 import { mod, rms, sample } from "./sample-fixture";
 
 describe("SoundFont envelopes and oscillators", () => {
+  it("renders the same modulation from a live note and any timeline or render offset", () => {
+    function play(offset: number, slices: number[], timeline: boolean) {
+      const { engine, specs, render } = sample([
+        [G.DelayVolEnv, -32768],
+        [G.AttackVolEnv, -32768],
+        [G.DelayModEnv, -32768],
+        [G.AttackModEnv, -4800],
+        [G.ModEnvToPitch, 1200],
+        [G.ModLfoToVolume, 120],
+        [G.DelayModLfo, -32768],
+        [G.VibLfoToPitch, 50],
+        [G.DelayVibLfo, -32768],
+      ]);
+      const voices = specs();
+      if (timeline) {
+        const time = offset / 44100;
+        engine.loadTimeline(
+          [
+            { type: "pitchBend", time, channel: 0, value: -4096 },
+            { type: "noteOn", time, channel: 0, pitch: 60, velocity: 127, noteId: 1, voices },
+          ],
+          1,
+        );
+        engine.play();
+      } else {
+        engine.pitchBend(0, -4096);
+        engine.noteOn(0, 60, 127, voices);
+      }
+      const pcm = new Float32Array(2048 + offset);
+      let n = 0;
+      for (let i = 0; n < pcm.length; i++) {
+        const a = render(Math.min(slices[i % slices.length], pcm.length - n));
+        pcm.set(a, n);
+        n += a.length;
+      }
+      return pcm.subarray(offset);
+    }
+    const reference = play(0, [128], false);
+    for (const frames of [0, 1, 31, 63, 64, 97]) {
+      for (const slices of [[128], [1, 113, 31, 256]]) {
+        const actual = play(frames, slices, true);
+        const first = actual.findIndex((x, i) => x !== reference[i]);
+        assert.equal(
+          first,
+          -1,
+          `onset ${frames}, slices ${slices}, first different sample ${first}`,
+        );
+      }
+    }
+  });
+
+  it("reaches zero continuously even when the LFO offsets the entire release attenuation", () => {
+    const { engine, on, render } = sample([
+      [G.DelayModLfo, -32768],
+      [G.ModLfoToVolume, 960],
+      [G.ReleaseVolEnv, -6763],
+    ]);
+    on();
+    render(448);
+    engine.noteOff(0, 60);
+    const pcm = render(1100);
+    const last = pcm.findLastIndex((x) => x !== 0);
+    assert.ok(last > 800 && last < 1000);
+    assert.ok(Math.abs(pcm[last]) < 0.01, `end amplitude ${pcm[last]}`);
+  });
+
+  it("holds the LFO phase when a new delay extends beyond the current note age", () => {
+    const { engine, on, render } = sample(
+      [
+        [G.DelayModLfo, -12000],
+        [G.ModLfoToVolume, 100],
+      ],
+      [mod(0x94, G.DelayModLfo, 24000)],
+      48000,
+    );
+    const v = on();
+    render(19 * 64);
+    const level = v.modLfo.val;
+    assert.ok(Math.abs(level - (18 * 64 * 4 * 8.176) / 48000) < 1e-9);
+    engine.controlChange(0, 20, 64);
+    render(4096);
+    assert.equal(v.modLfo.val, level);
+    engine.controlChange(0, 121, 0);
+    render(64);
+    assert.ok(Math.abs(v.modLfo.val - level - (64 * 4 * 8.176) / 48000) < 1e-9);
+  });
+
   it("uses generator-specific ranges, fixed key scaling and explicit zero times", () => {
     const { specs, on, render } = sample([
       [G.Keynum, 59],
@@ -76,22 +163,22 @@ describe("SoundFont envelopes and oscillators", () => {
     const v = on(72, 64);
     function times() {
       return [
-        v.volDelaySec,
-        v.volAttackSec,
-        v.volHoldSec,
-        v.volDecaySec,
-        v.volReleaseSec,
-        v.modDelaySec,
-        v.modAttackSec,
-        v.modHoldSec,
-        v.modDecaySec,
-        v.modReleaseSec,
+        v.volume.delay,
+        v.volume.attack,
+        v.volume.hold,
+        v.volume.decay,
+        v.volume.release,
+        v.modulation.delay,
+        v.modulation.attack,
+        v.modulation.hold,
+        v.modulation.decay,
+        v.modulation.release,
         v.modLfo.delaySec,
         v.vibLfo.delaySec,
         v.modLfo.freqHz,
         v.vibLfo.freqHz,
-        v.volSustainLevel,
-        v.modSustainLevel,
+        v.volume.sustain,
+        v.modulation.sustain,
       ];
     }
     assert.deepEqual(
@@ -135,14 +222,14 @@ describe("SoundFont envelopes and oscillators", () => {
     engine.noteOn(0, 60, 127, shared);
     render(12000);
     const a = engine.voices[0];
-    assert.ok(Math.abs(a.volVal - 0.25) < 0.0001);
+    assert.ok(Math.abs(a.volume.value - 0.25) < 0.0001);
     engine.controlChange(0, 20, 64);
     engine.noteOn(1, 60, 127, shared);
     render(12000);
     const b = engine.voices[1];
-    assert.ok(Math.abs(a.volVal - 0.375) < 0.0001);
-    assert.ok(Math.abs(a.modVal - 0.375) < 0.002);
-    assert.ok(Math.abs(b.volVal - 0.25) < 0.0001);
+    assert.ok(Math.abs(a.volume.value - 0.375) < 0.0001);
+    assert.ok(Math.abs(a.modulation.value - 0.375) < 0.002);
+    assert.ok(Math.abs(b.volume.value - 0.25) < 0.0001);
     assert.equal(shared[0].volEnvAttack, 1);
   });
 
@@ -159,7 +246,7 @@ describe("SoundFont envelopes and oscillators", () => {
     assert.equal(rms(render(2048).subarray(512)), 0);
     engine.controlChange(0, 20, 64);
     assert.ok(rms(render(512)) > 0.01);
-    assert.equal(v.volReleaseSec, 2);
+    assert.equal(v.volume.release, 2);
     on(61);
     engine.controlChange(0, 20, 32);
     render(256);

@@ -105,3 +105,28 @@ export function resolveVoiceTiming(g, key) {
     modLfoFreqHz: lfoFrequency(g[G.FreqModLfo]),
   };
 }
+
+/**
+ * @param {Pick<import("../../lib/sf2/types").ResolvedVoiceParams,
+ *   "sampleRate" | "keynum" | "rootKey" | "scaleTuning" | "coarseTune" | "fineTuneCents"> &
+ *   {outputSampleRate: number, pitchOffsetCents?: number}} p
+ */
+export function computePlaybackRate(p) {
+  const cents =
+    (p.keynum - p.rootKey) * p.scaleTuning +
+    p.coarseTune * 100 +
+    p.fineTuneCents +
+    (p.pitchOffsetCents ?? 0);
+  return (p.sampleRate / p.outputSampleRate) * 2 ** (cents / 1200);
+}
+
+/**
+ * @param {number} pan
+ * @param {{left:number, right:number}} [gains]
+ */
+export function computeConstantPowerPan(pan, gains = { left: 0, right: 0 }) {
+  const angle = (Math.max(-0.5, Math.min(0.5, pan)) + 0.5) * (Math.PI / 2);
+  gains.left = Math.cos(angle);
+  gains.right = Math.sin(angle);
+  return gains;
+}
