@@ -3,6 +3,15 @@ import { describe, it } from "node:test";
 import { TempoMap, bpmToMicroseconds, microsecondsToBpm } from "./tempo";
 
 describe("TempoMap", () => {
+  it("never converts invalid input to a non-finite or out-of-range SMF tempo", () => {
+    for (const tempo of [-1, 0, 0.25, 0x1000000, Infinity, NaN])
+      assert.throws(() => microsecondsToBpm(tempo), RangeError);
+    for (const bpm of [-1, 0, 1, Number.MIN_VALUE, Number.MAX_VALUE, Infinity, NaN])
+      assert.throws(() => bpmToMicroseconds(bpm), RangeError);
+    for (const us of [1, 500000, 0xffffff])
+      assert.equal(bpmToMicroseconds(microsecondsToBpm(us)), us);
+  });
+
   it("does not accumulate fractional-second error across many tempo boundaries", () => {
     const events = Array.from({ length: 961 }, (_, tick) => ({
       tick,

@@ -107,6 +107,33 @@ describe("SMF boundaries", () => {
     ])
       assert.throws(() => parseSmf(file(0, ...event, ...end)), SmfParseError);
   });
+  it("rejects skipped drop-frame numbers in both parser and encoder", () => {
+    for (const frame of [0, 1]) {
+      for (const [hour, minute, second] of [
+        [0x40, 1, 0],
+        [0x57, 59, 0],
+        [0x40, 10, 0],
+        [0x40, 1, 1],
+        [0x60, 1, 0],
+      ]) {
+        const data = Uint8Array.of(hour, minute, second, frame, 0);
+        const bytes = file(0, 255, 0x54, 5, ...data, ...end);
+        const event = { type: "meta" as const, tick: 0, metaType: 0x54, data };
+        const encode = () =>
+          encodeSmf({ format: 0, division: 480, tracks: [{ endTick: 0, events: [event] }] });
+        if (hour < 0x60 && minute % 10 && second === 0) {
+          assert.throws(() => parseSmf(bytes), { code: "INVALID_EVENT" });
+          assert.throws(encode, { code: "INVALID_EVENT" });
+        } else {
+          assert.deepEqual(encodeSmf(parseSmf(bytes)), bytes);
+          assert.deepEqual(encode(), bytes);
+        }
+      }
+    }
+    const valid = file(0, 255, 0x54, 5, 0x40, 1, 0, 2, 0, ...end);
+    assert.deepEqual(encodeSmf(parseSmf(valid)), valid);
+  });
+
   it("keeps valid key signatures, SMPTE offsets and manufacturer data", () => {
     const input = file(
       0,

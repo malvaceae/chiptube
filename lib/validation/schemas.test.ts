@@ -6,6 +6,7 @@ import {
   encodeSmf,
   parseSmf,
   summarizeSong,
+  tempoEvent,
 } from "@/lib/midi";
 import {
   createTuneInputSchema,
@@ -18,6 +19,32 @@ import {
 } from "./schemas";
 
 describe("validation schemas and thumbnail extraction", () => {
+  it("rounds exact half milliseconds once for PPQ and SMPTE songs", () => {
+    for (const [division, endTick, ms] of [
+      [1000, 1001, 501],
+      [480, 3876, 4038],
+      [{ frameCode: -29, ticksPerFrame: 80 }, 1200, 501],
+    ] as const) {
+      const song = createMidiSong({ format: 0, division, tracks: [{ endTick, events: [] }] });
+      assert.equal(summarizeSong(song).durationMs, ms);
+    }
+  });
+
+  it("rejects a half-millisecond overflow after an integral tempo sum exceeds 53 bits", () => {
+    const start = 4194176249;
+    const events = [tempoEvent(0, 0xffffff)];
+    for (let tick = 0x0fffffff; tick < start; tick += 0x0fffffff) {
+      events.push({ tick, type: "meta", metaType: 1, data: new Uint8Array() });
+    }
+    events.push(tempoEvent(start, 265949));
+    for (let i = 1; i <= 16; i++) events.push(tempoEvent(start + i, 1));
+    const at = (n: number) =>
+      parseSmf(encodeSmf({ format: 0, division: 32767, tracks: [{ events, endTick: start + n }] }));
+    assert.equal(summarizeMidiUpload(at(16)).durationMs, 0x7fffffff);
+    assert.equal(summarizeSong(at(17)).durationMs, 0x80000000);
+    assert.throws(() => summarizeMidiUpload(at(17)), { code: "DURATION_TOO_LONG" });
+  });
+
   it("enforces the DB duration range only when preparing an upload", () => {
     // 25fps × 40tickで1tickが1ms。各デルタは4バイトのVLQに収める。
     const events = Array.from({ length: 8 }, (_, i) => ({

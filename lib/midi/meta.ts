@@ -1,3 +1,4 @@
+import { validateTempo } from "./smf-format";
 import type { MidiMetaEvent } from "./types";
 
 const encoder = new TextEncoder();
@@ -22,7 +23,7 @@ export function trackNameEvent(name: string): MidiMetaEvent {
 
 export function tempoEvent(tick: number, microsecondsPerQuarter: number): MidiMetaEvent {
   const us = microsecondsPerQuarter;
-  if (!Number.isInteger(us) || us < 1 || us > 0xffffff) throw new RangeError("Invalid MIDI tempo");
+  validateTempo(us);
   return { tick, type: "meta", metaType: 0x51, data: Uint8Array.of(us >>> 16, us >>> 8, us) };
 }
 

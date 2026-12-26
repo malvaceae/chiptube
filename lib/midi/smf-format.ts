@@ -54,6 +54,10 @@ export function validateDivision(
   }
 }
 
+export function validateTempo(us: number) {
+  if (!Number.isInteger(us) || us < 1 || us > 0xffffff) throw new RangeError("Invalid MIDI tempo");
+}
+
 const META_MIN_LENGTH: Readonly<Record<number, number>> = {
   0x00: 2,
   0x20: 1,
@@ -91,13 +95,16 @@ export function validateMeta(type: number, data: Uint8Array) {
   if (type === 0x54) {
     const [hour, minute, second, frame, fraction] = data;
     // 時の上位2ビットにMTCのフレームレート、末尾に1/100フレームを記録する。
-    const fps = [24, 25, 30, 30][hour >>> 5];
+    const rate = hour >>> 5;
+    const fps = [24, 25, 30, 30][rate];
     if (
       !fps ||
       (hour & 31) >= 24 ||
       minute >= 60 ||
       second >= 60 ||
       frame >= fps ||
+      // SMPTE ST 12-1のドロップフレームは10分の倍数を除く各分の先頭2番号を飛ばす。
+      (rate === 2 && minute % 10 !== 0 && second === 0 && frame < 2) ||
       fraction >= 100
     ) {
       throw new SmfParseError("INVALID_EVENT", "Invalid SMPTE offset");

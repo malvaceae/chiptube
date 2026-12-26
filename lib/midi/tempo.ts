@@ -1,5 +1,10 @@
-import { validateDivision } from "./smf-format";
-import { DEFAULT_MICROSECONDS_PER_QUARTER, type MidiDivision, type MidiTempoEvent } from "./types";
+import { validateDivision, validateTempo } from "./smf-format";
+import {
+  DEFAULT_MICROSECONDS_PER_QUARTER,
+  type MidiDivision,
+  type MidiTempoEvent,
+  type SmpteDivision,
+} from "./types";
 
 export interface RawTempoChange {
   tick: number;
@@ -7,11 +12,20 @@ export interface RawTempoChange {
 }
 
 export function microsecondsToBpm(microsecondsPerQuarter: number): number {
+  validateTempo(microsecondsPerQuarter);
   return 60_000_000 / microsecondsPerQuarter;
 }
 
 export function bpmToMicroseconds(bpm: number): number {
-  return Math.max(1, Math.round(60_000_000 / bpm));
+  const us = Math.round(60_000_000 / bpm);
+  validateTempo(us);
+  return us;
+}
+
+export function smpteTimebase({ frameCode, ticksPerFrame }: SmpteDivision) {
+  return frameCode === -29
+    ? { ticks: 30000 * ticksPerFrame, seconds: 1001 }
+    : { ticks: -frameCode * ticksPerFrame, seconds: 1 };
 }
 
 export class TempoMap {
@@ -19,7 +33,7 @@ export class TempoMap {
   readonly events: readonly MidiTempoEvent[];
   private readonly clock:
     | { unitsPerSecond: number; offsets: number[] }
-    | { ticksPerSecond: number };
+    | ReturnType<typeof smpteTimebase>;
 
   constructor(division: MidiDivision, rawTempos: readonly RawTempoChange[]) {
     validateDivision(division);
@@ -28,11 +42,7 @@ export class TempoMap {
     this.clock =
       typeof division === "number"
         ? { unitsPerSecond: division * 1_000_000, offsets: [0] }
-        : {
-            ticksPerSecond:
-              (division.frameCode === -29 ? 30000 / 1001 : -division.frameCode) *
-              division.ticksPerFrame,
-          };
+        : smpteTimebase(division);
 
     const tempos: MidiTempoEvent[] = [
       {
@@ -46,20 +56,14 @@ export class TempoMap {
       ? [...rawTempos].sort((a, b) => a.tick - b.tick)
       : rawTempos;
     for (const item of ordered) {
-      if (
-        !Number.isSafeInteger(item.tick) ||
-        item.tick < 0 ||
-        !Number.isInteger(item.microsecondsPerQuarter) ||
-        item.microsecondsPerQuarter < 1 ||
-        item.microsecondsPerQuarter > 0xffffff
-      )
+      if (!Number.isSafeInteger(item.tick) || item.tick < 0)
         throw new RangeError("Invalid MIDI tempo event");
       const last = tempos.length - 1;
       const prev = tempos[last];
       const index = prev.tick === item.tick ? last : last + 1;
       let time: number;
-      if ("ticksPerSecond" in this.clock) {
-        time = item.tick / this.clock.ticksPerSecond;
+      if ("ticks" in this.clock) {
+        time = (item.tick * this.clock.seconds) / this.clock.ticks;
       } else {
         // 区間ごとの秒数の丸めを避けるため、tick数と四分音符のマイクロ秒数の積を累積する。
         const { offsets, unitsPerSecond } = this.clock;
@@ -90,7 +94,7 @@ export class TempoMap {
 
   tickToSeconds(tick: number): number {
     if (tick <= 0) return 0;
-    if ("ticksPerSecond" in this.clock) return tick / this.clock.ticksPerSecond;
+    if ("ticks" in this.clock) return (tick * this.clock.seconds) / this.clock.ticks;
     const i = this.segmentIndex(tick, "tick");
     const seg = this.events[i];
     return (
@@ -101,7 +105,7 @@ export class TempoMap {
 
   secondsToTick(seconds: number): number {
     if (seconds <= 0) return 0;
-    if ("ticksPerSecond" in this.clock) return seconds * this.clock.ticksPerSecond;
+    if ("ticks" in this.clock) return (seconds * this.clock.ticks) / this.clock.seconds;
     const seg = this.events[this.segmentIndex(seconds, "time")];
     return (
       seg.tick + ((seconds - seg.time) * this.clock.unitsPerSecond) / seg.microsecondsPerQuarter
