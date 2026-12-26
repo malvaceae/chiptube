@@ -105,6 +105,7 @@ export interface Sf2Bank {
 
 export type Sf2SampleMode = "no-loop" | "loop-continuous" | "loop-until-release";
 
+/** 発音ごとの固定値。変調可能な値はWorkletで動的変調と合算してから範囲を制限する。 */
 export interface ResolvedVoiceParams {
   sampleIndex: number;
   presetId: number;
@@ -125,9 +126,9 @@ export interface ResolvedVoiceParams {
   fineTuneCents: number;
   /** 発音時に確定する減衰量 (cB)。動的変調と合算するまで負の値も保持する。 */
   attenuationCb: number;
-  /** -0.5 (左端) ~ +0.5 (右端) */
+  /** -0.5で左端、+0.5で右端 */
   pan: number;
-  /** センドエフェクト量 (0..1) */
+  /** 送出量 (1で100%) */
   reverbSend: number;
   chorusSend: number;
   /** ボリュームエンベロープ (秒 / リニアサステイン 0..1 / cBサステイン 0..960) */

@@ -44,6 +44,101 @@ function sample(generators: [number, number][] = [], modulators: Sf2Modulator[] 
 }
 
 describe("SoundFont modulation in the worklet", () => {
+  it("limits LFO and envelope depths after adding both modulation sources", () => {
+    const targets = [
+      G.VibLfoToPitch,
+      G.ModLfoToPitch,
+      G.ModEnvToPitch,
+      G.ModLfoToFilterFc,
+      G.ModEnvToFilterFc,
+      G.ModLfoToVolume,
+    ];
+    const { engine, on, render } = sample(
+      targets.map((id) => [id, 300]),
+      targets.flatMap((id) => [mod(0, id, 15000), mod(0x94, id, -30000)]),
+    );
+    const v = on();
+    function depths() {
+      return [
+        v.vibToPitchCents,
+        v.modLfoToPitchCents,
+        v.modEnvToPitchCents,
+        v.modLfoToFilterFcCents,
+        v.modEnvToFilterFcCents,
+        v.modLfoToVolumeCb,
+      ];
+    }
+    assert.deepEqual(depths(), [12000, 12000, 12000, 12000, 12000, 960]);
+    engine.controlChange(0, 20, 64);
+    render();
+    assert.deepEqual(depths(), [300, 300, 300, 300, 300, 300]);
+    engine.controlChange(0, 20, 127);
+    render();
+    assert.deepEqual(depths(), [-12000, -12000, -12000, -12000, -12000, -960]);
+  });
+
+  it("applies CC71 and CC74 once when a filter uses them as secondary inputs", () => {
+    const { engine, on } = sample(
+      [
+        [G.InitialFilterFc, 8000],
+        [G.InitialFilterQ, 60],
+      ],
+      [mod(2, G.InitialFilterFc, 1600, 0x80 | 74), mod(2, G.InitialFilterQ, 80, 0x80 | 71)],
+    );
+    engine.controlChange(0, 71, 32);
+    engine.controlChange(0, 74, 32);
+    const v = on(60, 64);
+    assert.deepEqual([v.lastFilterFcCents, v.lastFilterQDb], [8200, 7]);
+  });
+
+  it("retains overshoot until opposite controller offsets are applied", () => {
+    const { engine, on, render } = sample(
+      [
+        [G.Pan, 450],
+        [G.ChorusEffectsSend, 950],
+        [G.ReverbEffectsSend, 50],
+        [G.InitialFilterFc, 1800],
+        [G.InitialFilterQ, 50],
+      ],
+      [
+        mod(0, G.Pan, 200),
+        mod(0x94, G.Pan, -400),
+        mod(0, G.ChorusEffectsSend, 200),
+        mod(0x94, G.ChorusEffectsSend, -400),
+        mod(0, G.ReverbEffectsSend, -200),
+        mod(0x94, G.ReverbEffectsSend, 400),
+        mod(0, G.InitialFilterFc, -800),
+        mod(0x94, G.InitialFilterFc, 1600),
+        mod(0, G.InitialFilterQ, -100),
+        mod(0x94, G.InitialFilterQ, 200),
+      ],
+    );
+    const v = on();
+    assert.deepEqual([v.targetPan, v.effChorusSend, v.effReverbSend], [0.5, 1, 0]);
+    assert.deepEqual([v.lastFilterFcCents, v.lastFilterQDb], [1500, 0]);
+    engine.controlChange(0, 20, 64);
+    render();
+    assert.ok(Math.abs(v.targetPan - 0.45) < 1e-12);
+    assert.ok(Math.abs(v.effChorusSend - 0.95) < 1e-12);
+    assert.ok(Math.abs(v.effReverbSend - 0.05) < 1e-12);
+    assert.deepEqual([v.lastFilterFcCents, v.lastFilterQDb], [1800, 5]);
+    engine.controlChange(0, 20, 0);
+    render();
+    assert.deepEqual([v.targetPan, v.effChorusSend, v.effReverbSend], [0.5, 1, 0]);
+  });
+
+  it("does not modulate the non-realtime scale tuning generator", () => {
+    const { engine, on, render } = sample(
+      [[G.ScaleTuning, 100]],
+      [mod(2, G.ScaleTuning, 100), mod(0x94, G.ScaleTuning, 100)],
+    );
+    const v = on(72, 64);
+    assert.equal(v.step, 2);
+    engine.controlChange(0, 20, 64);
+    render();
+    assert.equal(v.step, 2);
+  });
+
   it("keeps pitch sensitivity and modulation depth separate across RPN and NRPN selections", () => {
     const { engine, on, render } = sample();
     const cc = (id: number, value: number) => engine.controlChange(0, id, value);
@@ -74,7 +169,7 @@ describe("SoundFont modulation in the worklet", () => {
     rpn(5, 1, 64);
     render();
     assert.equal(v.targetPitchCents, pitch + 50 + 1200);
-    assert.equal(v.dynVibToPitch, 75);
+    assert.equal(v.vibToPitchCents, 75);
     rpn(0, 2, 50);
     render();
     assert.equal(v.targetPitchCents, 1250 + (12700 * 0.5 * 2.5) / 128);
@@ -201,7 +296,7 @@ describe("SoundFont modulation in the worklet", () => {
     engine.pitchBend(0, -8192);
     const voice = on();
     assert.equal(voice.targetPan, 0.49609375);
-    assert.equal(voice.dynVibToPitch, 99.21875);
+    assert.equal(voice.vibToPitchCents, 99.21875);
     assert.equal(voice.targetPitchCents, -198.4375);
     assert.equal(voice.effReverbSend, 0);
     engine.controlChange(0, 10, 64);

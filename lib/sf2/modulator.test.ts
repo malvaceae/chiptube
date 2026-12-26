@@ -186,7 +186,7 @@ describe("SF2 modulator records", () => {
       mod({ srcOper: 1 }),
       mod({ srcOper: 0x1002 }),
       mod({ transOper: 99 }),
-      ...[0, 12, 14, 41, 43, 44, 46, 47, 53, 54, 55, 57, 58, 59].map((destOper) =>
+      ...[0, 12, 14, 41, 43, 44, 46, 47, 53, 54, 55, 56, 57, 58, 59].map((destOper) =>
         mod({ destOper }),
       ),
     ];

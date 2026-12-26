@@ -42,6 +42,10 @@ function constantPowerPan(pan) {
   return { left: Math.cos(angle), right: Math.sin(angle) };
 }
 
+function limitDepth(cents) {
+  return Math.max(-12000, Math.min(12000, cents));
+}
+
 function softLimit(sample) {
   if (!Number.isFinite(sample)) return 0;
   if (sample > 0.95 || sample < -0.95) {
@@ -400,6 +404,7 @@ export class SynthEngine {
   }
 
   evaluateVoiceDynamicModulators(v, ch) {
+    const spec = v.spec;
     const offsets = this.modOffsets;
     offsets.fill(0);
     for (const m of v.dynamicModulators) {
@@ -408,20 +413,34 @@ export class SynthEngine {
 
     // 逆方向の変調で相殺できるよう、初期値と変調の総和にだけ減衰の下限を適用する。
     v.targetDynGain =
-      cbToGain(v.attenuationCb + offsets[G.InitialAttenuation]) * (ch.softPedal ? 0.7 : 1);
-    v.targetPan = Math.max(-0.5, Math.min(0.5, v.voicePan + offsets[G.Pan] / 1000));
+      cbToGain((spec.attenuationCb ?? 0) + offsets[G.InitialAttenuation]) *
+      (ch.softPedal ? 0.7 : 1);
+    v.targetPan = Math.max(-0.5, Math.min(0.5, (spec.pan ?? 0) + offsets[G.Pan] / 1000));
     v.targetPitchCents =
       (offsets[G.CoarseTune] + ch.coarseTune) * 100 + offsets[G.FineTune] + ch.fineTuneCents;
-    v.effReverbSend = Math.max(0, Math.min(1, v.reverbSend + offsets[G.ReverbEffectsSend] / 1000));
-    v.effChorusSend = Math.max(0, Math.min(1, v.chorusSend + offsets[G.ChorusEffectsSend] / 1000));
+    v.effReverbSend = Math.max(
+      0,
+      Math.min(1, (spec.reverbSend ?? 0) + offsets[G.ReverbEffectsSend] / 1000),
+    );
+    v.effChorusSend = Math.max(
+      0,
+      Math.min(1, (spec.chorusSend ?? 0) + offsets[G.ChorusEffectsSend] / 1000),
+    );
     v.dynFilterFcCents = offsets[G.InitialFilterFc];
     v.dynFilterQDb = offsets[G.InitialFilterQ] / 10;
-    v.dynVibToPitch = offsets[G.VibLfoToPitch];
-    v.dynModLfoToPitch = offsets[G.ModLfoToPitch];
-    v.dynModLfoToFc = offsets[G.ModLfoToFilterFc];
-    v.dynModLfoToVol = offsets[G.ModLfoToVolume];
-    v.dynModEnvToPitch = offsets[G.ModEnvToPitch];
-    v.dynModEnvToFc = offsets[G.ModEnvToFilterFc];
+    v.vibToPitchCents = limitDepth((spec.vibLfoToPitchCents ?? 0) + offsets[G.VibLfoToPitch]);
+    v.modLfoToPitchCents = limitDepth((spec.modLfoToPitchCents ?? 0) + offsets[G.ModLfoToPitch]);
+    v.modLfoToFilterFcCents = limitDepth(
+      (spec.modLfoToFilterFcCents ?? 0) + offsets[G.ModLfoToFilterFc],
+    );
+    v.modLfoToVolumeCb = Math.max(
+      -960,
+      Math.min(960, (spec.modLfoToVolumeCb ?? 0) + offsets[G.ModLfoToVolume]),
+    );
+    v.modEnvToPitchCents = limitDepth((spec.modEnvToPitchCents ?? 0) + offsets[G.ModEnvToPitch]);
+    v.modEnvToFilterFcCents = limitDepth(
+      (spec.modEnvToFilterFcCents ?? 0) + offsets[G.ModEnvToFilterFc],
+    );
   }
 
   noteOn(channel, pitch, velocity, voiceSpecs, noteId) {
@@ -497,7 +516,7 @@ export class SynthEngine {
 
       const initialFilterFcCents =
         typeof spec.initialFilterFcCents === "number" ? spec.initialFilterFcCents : 13500;
-      const initialFilterQDb = Math.max(0, Math.min(96, spec.initialFilterQDb ?? 0));
+      const initialFilterQDb = spec.initialFilterQDb ?? 0;
 
       const keynum = spec.keynum ?? pitch;
       const portaCents = portaStartKey >= 0 ? (portaStartKey - keynum) * 100 : 0;
@@ -558,11 +577,8 @@ export class SynthEngine {
         scaleTuning: spec.scaleTuning ?? 100,
         coarseTune: spec.coarseTune ?? 0,
         fineTuneCents: spec.fineTuneCents ?? 0,
+        spec,
         baseGain,
-        attenuationCb: spec.attenuationCb ?? 0,
-        voicePan: spec.pan ?? 0,
-        reverbSend: Math.max(0, Math.min(1, spec.reverbSend ?? 0)),
-        chorusSend: Math.max(0, Math.min(1, spec.chorusSend ?? 0)),
         exclusiveClass: spec.exclusiveClass ?? 0,
         dynamicModulators: resolvedDynamicMods,
         hasCc74Mod: usesController(74, G.InitialFilterFc),
@@ -597,8 +613,8 @@ export class SynthEngine {
         modDecaySec: Math.max(0.001, spec.modEnvDecay ?? 0.001),
         modSustainLevel: Math.max(0, Math.min(1, spec.modEnvSustain ?? 0)),
         modReleaseSec: Math.max(0.002, spec.modEnvRelease ?? 0.05),
-        modEnvToPitchCents: spec.modEnvToPitchCents ?? 0,
-        modEnvToFilterFcCents: spec.modEnvToFilterFcCents ?? 0,
+        modEnvToPitchCents: 0,
+        modEnvToFilterFcCents: 0,
 
         // FluidSynth 三角波 LFO (Vibrato / Modulation)
         vibLfo: {
@@ -608,7 +624,7 @@ export class SynthEngine {
           val: 0,
           dir: 1,
         },
-        vibToPitchCents: spec.vibLfoToPitchCents ?? 0,
+        vibToPitchCents: 0,
 
         modLfo: {
           age: 0,
@@ -617,9 +633,9 @@ export class SynthEngine {
           val: 0,
           dir: 1,
         },
-        modLfoToPitchCents: spec.modLfoToPitchCents ?? 0,
-        modLfoToFilterFcCents: spec.modLfoToFilterFcCents ?? 0,
-        modLfoToVolumeCb: spec.modLfoToVolumeCb ?? 0,
+        modLfoToPitchCents: 0,
+        modLfoToFilterFcCents: 0,
+        modLfoToVolumeCb: 0,
 
         // 動的モジュレーター評価結果と平滑化状態
         targetDynGain: 1,
@@ -632,12 +648,6 @@ export class SynthEngine {
         effChorusSend: 0,
         dynFilterFcCents: 0,
         dynFilterQDb: 0,
-        dynVibToPitch: 0,
-        dynModLfoToPitch: 0,
-        dynModLfoToFc: 0,
-        dynModLfoToVol: 0,
-        dynModEnvToPitch: 0,
-        dynModEnvToFc: 0,
         blockPitchModCents: 0,
         blockModLfoVolCb: 0,
 
@@ -915,8 +925,8 @@ export class SynthEngine {
         13500,
         voice.baseFilterFcCents +
           voice.dynFilterFcCents +
-          modEnvVal * (voice.modEnvToFilterFcCents + voice.dynModEnvToFc) +
-          modLfoVal * (voice.modLfoToFilterFcCents + voice.dynModLfoToFc) +
+          modEnvVal * voice.modEnvToFilterFcCents +
+          modLfoVal * voice.modLfoToFilterFcCents +
           cc74OffsetCents +
           softCutoffOffset,
       ),
@@ -1080,19 +1090,14 @@ export class SynthEngine {
         const vibVal = advanceTriangleLfo(v.vibLfo, dtBlock);
         const modLfoVal = advanceTriangleLfo(v.modLfo, dtBlock);
 
-        const vibDepth = v.vibToPitchCents + v.dynVibToPitch;
-        const modLfoPitch = v.modLfoToPitchCents + v.dynModLfoToPitch;
-        const modLfoVol = v.modLfoToVolumeCb + v.dynModLfoToVol;
-        const modEnvPitch = v.modEnvToPitchCents + v.dynModEnvToPitch;
-
         v.blockPitchModCents =
           v.pitchSmoothCents +
           v.portaCents +
-          vibVal * vibDepth +
-          modEnvVal * modEnvPitch +
-          modLfoVal * modLfoPitch;
+          vibVal * v.vibToPitchCents +
+          modEnvVal * v.modEnvToPitchCents +
+          modLfoVal * v.modLfoToPitchCents;
         this.updateSampleStep(v);
-        v.blockModLfoVolCb = modLfoVal * -modLfoVol;
+        v.blockModLfoVolCb = -modLfoVal * v.modLfoToVolumeCb;
 
         this.updateVoiceFilter(v, ch, modEnvVal, modLfoVal);
       }

@@ -21,6 +21,7 @@ const destinations = new Set<number>(
       id !== G.SampleID &&
       id !== G.KeyRange &&
       id !== G.VelRange &&
+      id !== G.ScaleTuning &&
       !INSTRUMENT_ONLY_GENERATORS.has(id),
   ),
 );
