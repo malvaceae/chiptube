@@ -4,7 +4,6 @@ export {
   centsToHertz,
   computeConstantPowerPan,
   computePlaybackRate,
-  initialAttenuationToGain,
   timecentsToSeconds,
   velocityToGain,
 } from "./math";

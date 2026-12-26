@@ -500,7 +500,8 @@ describe("SoundFont modulation in the worklet", () => {
     assert.equal(voice.targetDynGain, 1);
     engine.controlChange(0, 7, 64);
     render();
-    assert.ok(Math.abs(voice.targetDynGain - 10 ** (20 / 200) * (64 / 127) ** 2) < 1e-10);
+    // CC7の119.049…cBと固定・動的変調の合計99.049…cBを整数にする。
+    assert.ok(Math.abs(voice.targetDynGain - 10 ** (-99 / 200)) < 1e-10);
   });
 
   it("evaluates both sources and absolute transform and ignores invalid operators", () => {

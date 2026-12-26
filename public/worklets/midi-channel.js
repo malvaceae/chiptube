@@ -112,7 +112,7 @@ export function setController(ch, controller, value) {
   cc[controller] = value;
   if (controller === 8) {
     // FluidSynthのCC8は指定方向の反対側だけを最大96dB減衰させ、センドには掛けない。
-    const cb = Math.trunc(mapModulatorSource(BALANCE, value) * PEAK_ATTENUATION_CB);
+    const cb = mapModulatorSource(BALANCE, value) * PEAK_ATTENUATION_CB;
     ch.balanceLeft = centibelsToGain(Math.max(0, cb));
     ch.balanceRight = centibelsToGain(Math.max(0, -cb));
     return;

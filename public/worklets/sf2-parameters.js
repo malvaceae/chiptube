@@ -16,12 +16,13 @@ export function centsToHertz(cents) {
   return 440 * 2 ** ((cents - 6900) / 1200);
 }
 
+const attenuation = Float64Array.from({ length: 1440 }, (_, cb) => 10 ** (-cb / 200));
+
 /** @param {number} cb */
 export function centibelsToGain(cb) {
-  // 初期減衰の下限は合算時に適用する。音量LFOは増幅方向にも振れる。
-  if (cb === 0) return 1;
-  if (cb >= 1440) return 0;
-  return 10 ** (-cb / 200);
+  // FluidSynthは減衰に整数cBの表を使い、LFOの増幅時は端数も含めて計算する。
+  if (cb < 0) return 10 ** (-cb / 200);
+  return cb >= attenuation.length ? 0 : attenuation[Math.trunc(cb)];
 }
 
 /** @param {number} gain */
@@ -146,8 +147,10 @@ export function computePlaybackRate(p) {
  * @param {{left:number, right:number}} [gains]
  */
 export function computeConstantPowerPan(pan, gains = { left: 0, right: 0 }) {
-  const angle = (Math.max(-0.5, Math.min(0.5, pan)) + 0.5) * (Math.PI / 2);
-  gains.left = Math.cos(angle);
-  gains.right = Math.sin(angle);
+  // 端点以外はFluidSynthのパン表の添字と刻みに合わせる。
+  const index = Math.trunc(pan * 1000);
+  const step = Math.PI / (2 * 1001);
+  gains.left = index <= -500 ? 1 : index >= 500 ? 0 : Math.sin((500 - index) * step);
+  gains.right = index >= 500 ? 1 : index <= -500 ? 0 : Math.sin((500 + index) * step);
   return gains;
 }

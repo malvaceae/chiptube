@@ -426,8 +426,12 @@ describe("SoundFont envelopes and oscillators", () => {
       );
       engine.controlChange(0, 20, 64);
       on();
-      const pcm = render(100 * 64);
-      return Array.from({ length: 96 }, (_, i) => rms(pcm.subarray((i + 4) * 64, (i + 5) * 64)));
+      // 変調の頂点は64標本区間の境界。区間全体のRMSでは前後の傾きまで平均してしまう。
+      const pcm = render(100 * 64 + 2);
+      return Array.from({ length: 96 }, (_, i) => {
+        const edge = (i + 5) * 64;
+        return rms(pcm.subarray(edge - 2, edge + 2));
+      });
     }
     const flat = levels(0);
     for (const sign of [1, -1]) {

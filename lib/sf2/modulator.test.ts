@@ -20,7 +20,6 @@ import {
   resolveVoiceParams,
   sf2Concave,
   sf2Convex,
-  velocityToGain,
   parseSf2,
 } from "./index";
 
@@ -31,16 +30,12 @@ describe("SF2 modulators (FluidSynth reference)", () => {
     assert.equal(sf2Convex(0), 0);
     assert.equal(sf2Convex(127), 1);
 
-    // SF2 §8.4.1: Note-On Velocity -> InitialAttenuation (960 cB concave negative)
-    // リニアゲインでは (vel / 127)^2 に一致する
+    // 変調値は連続量で扱い、最終的な変換表を引くときだけ整数にする。
     for (const vel of [32, 64, 96, 127]) {
       const offsets = evaluateNoteOnModulators(SF2_DEFAULT_NOTE_ON_MODULATORS, 60, vel);
       const gainFromMod = centibelsToGain(offsets[Sf2Generator.InitialAttenuation] ?? 0);
-      const expectedGain = velocityToGain(vel);
-      assert.ok(
-        Math.abs(gainFromMod - expectedGain) < 0.01,
-        `vel=${vel}: expected ~${expectedGain}, got ${gainFromMod}`,
-      );
+      const attenuation = Math.trunc(-400 * Math.log10(vel / 127));
+      assert.ok(Math.abs(gainFromMod - 10 ** (-attenuation / 200)) < 1e-12);
     }
   });
 

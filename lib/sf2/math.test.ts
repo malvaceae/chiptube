@@ -6,7 +6,7 @@ import {
   centsToHertz,
   computeConstantPowerPan,
   computePlaybackRate,
-  initialAttenuationToGain,
+  generatorAttenuationCb,
   timecentsToSeconds,
   velocityToGain,
 } from "./math";
@@ -31,10 +31,11 @@ describe("SF2 unit conversion math (FluidSynth reference)", () => {
     assert.ok(Math.abs(centibelsToGain(200) - 0.1) < 1e-9);
     assert.equal(centibelsToGain(1440), 0);
     assert.equal(centibelsToGain(-200), 10);
-    assert.equal(initialAttenuationToGain(-200), 1);
-
-    // FluidSynth applies 0.4x factor to initialAttenuation: 500 cB -> 200 cB -> 0.1
-    assert.ok(Math.abs(initialAttenuationToGain(500) - 0.1) < 1e-9);
+    assert.equal(centibelsToGain(200.999), 0.1);
+    assert.equal(centibelsToGain(-0.5), 10 ** (0.5 / 200));
+    assert.equal(generatorAttenuationCb(-200), -80);
+    assert.equal(generatorAttenuationCb(500), 200);
+    assert.equal(centibelsToGain(generatorAttenuationCb(500)), 0.1);
   });
 
   it("computes concave velocity gain curve", () => {
@@ -121,10 +122,14 @@ describe("SF2 unit conversion math (FluidSynth reference)", () => {
     );
   });
 
-  it("computes constant-power stereo panning", () => {
+  it("uses FluidSynth's 1001-entry pan scale and exact endpoints", () => {
     const center = computeConstantPowerPan(0);
-    assert.ok(Math.abs(center.left - Math.SQRT1_2) < 1e-9);
-    assert.ok(Math.abs(center.right - Math.SQRT1_2) < 1e-9);
+    assert.ok(Math.abs(center.left - 0.7065517580277947) < 1e-9);
+    assert.equal(center.left, center.right);
+    assert.deepEqual(computeConstantPowerPan(-0.12399), computeConstantPowerPan(-0.123));
+    assert.ok(
+      Math.abs(computeConstantPowerPan(127 / 256).right - Math.sin((996 * Math.PI) / 2002)) < 1e-9,
+    );
 
     const left = computeConstantPowerPan(-0.5);
     assert.ok(Math.abs(left.left - 1) < 1e-9);
