@@ -20,7 +20,10 @@ export class MidiPlayer {
   private initPromise: Promise<void> | null = null;
   private readonly loader: SoundFontLoader;
   private readonly sentBankKeys = new Set<string>();
-  private readonly loadedBanks = new Map<string, Sf2Bank>();
+  private readonly pendingNotes = new Set<{ channel: number; pitch: number }>();
+  private readonly initialControls = new Map<string, WorkletInboundMessage>();
+  private readonly channelMutes = new Map<number, boolean>();
+  private disposed = false;
   private readonly listeners = new Set<StatusListener>();
   private status: PlaybackStatus = {
     currentTime: 0,
@@ -54,16 +57,34 @@ export class MidiPlayer {
   }
 
   private post(message: WorkletInboundMessage): void {
-    this.node?.port.postMessage(message);
+    if (this.disposed) return;
+    if (this.node) {
+      this.node.port.postMessage(message);
+    } else if (
+      message.type === "setMasterGain" ||
+      message.type === "setLoop" ||
+      message.type === "setTempoScale"
+    ) {
+      this.initialControls.set(message.type, message);
+    }
   }
 
   async ensureInitialized(): Promise<void> {
-    if (this.node && this.ctx) return;
+    if (this.disposed || this.node) return;
     if (this.initPromise) return this.initPromise;
 
-    this.initPromise = (async () => {
-      const ctx = new AudioContext();
+    this.initPromise = this.initialize().finally(() => {
+      this.initPromise = null;
+    });
+    return this.initPromise;
+  }
+
+  private async initialize(): Promise<void> {
+    const ctx = new AudioContext();
+    this.ctx = ctx;
+    try {
       await ctx.audioWorklet.addModule(WORKLET_URL);
+      if (this.disposed) return;
       const node = new AudioWorkletNode(ctx, "chiptube-synth", {
         numberOfInputs: 0,
         numberOfOutputs: 1,
@@ -77,14 +98,16 @@ export class MidiPlayer {
         }
       };
 
-      this.ctx = ctx;
+      for (const message of this.initialControls.values()) node.port.postMessage(message);
+      this.initialControls.clear();
+      for (const [channel, muted] of this.channelMutes)
+        node.port.postMessage({ type: "setChannelMuted", channel, muted });
       this.node = node;
-    })();
-
-    try {
-      await this.initPromise;
     } catch (err) {
-      this.initPromise = null;
+      if (this.ctx === ctx) {
+        this.ctx = null;
+        await ctx.close();
+      }
       throw err;
     }
   }
@@ -97,18 +120,10 @@ export class MidiPlayer {
     }
   }
 
-  private syncBanksToWorklet(banks: ReadonlyMap<string, Sf2Bank>): void {
-    for (const [bankKey, bank] of banks) {
-      this.loadedBanks.set(bankKey, bank);
-      if (!this.sentBankKeys.has(bankKey)) {
-        this.sentBankKeys.add(bankKey);
-        this.post({
-          type: "loadSampleBank",
-          bankKey,
-          sampleData: bank.sampleData,
-        });
-      }
-    }
+  private sendBank(bankKey: string, bank: Sf2Bank): void {
+    if (this.sentBankKeys.has(bankKey)) return;
+    this.post({ type: "loadSampleBank", bankKey, sampleData: bank.sampleData });
+    this.sentBankKeys.add(bankKey);
   }
 
   async loadSong(
@@ -116,11 +131,13 @@ export class MidiPlayer {
     options?: { psgByChannel?: ReadonlyMap<number, PsgWaveform> },
   ): Promise<void> {
     await this.ensureInitialized();
+    if (this.disposed) return;
     const files = requiredPresets(song, options?.psgByChannel).map((p) => p.soundFontFile);
     const banks = await this.loader.loadMany(files);
-    this.syncBanksToWorklet(banks);
-
+    if (this.disposed) return;
     const events = compileSongTimeline(song, banks, options);
+    this.pendingNotes.clear();
+    for (const [key, bank] of banks) this.sendBank(key, bank);
     this.post({
       type: "loadTimeline",
       events,
@@ -134,10 +151,12 @@ export class MidiPlayer {
   }
 
   pause(): void {
+    this.pendingNotes.clear();
     this.post({ type: "pause" });
   }
 
   seek(timeSeconds: number): void {
+    this.pendingNotes.clear();
     this.post({ type: "seek", time: timeSeconds });
   }
 
@@ -146,18 +165,29 @@ export class MidiPlayer {
   }
 
   setTempoScale(tempoScale: number): void {
+    if (!Number.isFinite(tempoScale) || tempoScale <= 0) return;
     this.post({ type: "setTempoScale", tempoScale });
   }
 
   setMasterGain(gain: number): void {
+    if (!Number.isFinite(gain)) return;
     this.post({ type: "setMasterGain", gain });
   }
 
   setChannelMuted(channel: number, muted: boolean): void {
+    if (this.disposed) return;
+    this.channelMutes.set(channel, muted);
+    if (muted) this.cancelPending(channel);
     this.post({ type: "setChannelMuted", channel, muted });
   }
 
-  /** Studio / Web MIDI 入力向けのリアルタイム単音発音 (SF2 または PSG 波形) */
+  private cancelPending(channel: number, pitch?: number): void {
+    for (const note of this.pendingNotes) {
+      if (note.channel === channel && (pitch === undefined || note.pitch === pitch))
+        this.pendingNotes.delete(note);
+    }
+  }
+
   async triggerNoteOn(params: {
     channel: number;
     pitch: number;
@@ -165,71 +195,73 @@ export class MidiPlayer {
     program?: number;
     psgWaveform?: PsgWaveform;
   }): Promise<void> {
-    await this.resume();
+    if (this.disposed) return;
+    const { channel, pitch, velocity, psgWaveform } = params;
+    if (velocity === 0) return this.triggerNoteOff(channel, pitch);
+    if (this.channelMutes.get(channel)) return;
+    // 離鍵後の再押鍵と区別し、共有中の音源取得は別の鍵のために続ける。
+    const request = { channel, pitch };
+    this.pendingNotes.add(request);
+    try {
+      await this.resume();
+      if (!this.pendingNotes.has(request)) return;
+      if (psgWaveform) {
+        this.post({
+          type: "noteOn",
+          channel,
+          pitch,
+          velocity,
+          voices: [createPsgVoiceSpec({ waveform: psgWaveform, pitch, velocity })],
+        });
+        return;
+      }
 
-    if (params.psgWaveform) {
-      this.post({
-        type: "noteOn",
-        channel: params.channel,
-        pitch: params.pitch,
-        velocity: params.velocity,
-        voices: [
-          createPsgVoiceSpec({
-            waveform: params.psgWaveform,
-            pitch: params.pitch,
-            velocity: params.velocity,
-          }),
-        ],
-      });
-      return;
+      const {
+        soundFontFile: bankKey,
+        bank: bankNumber,
+        program,
+      } = soundFontPreset(channel, params.program ?? 0);
+      const bank = await this.loader.load(bankKey);
+      if (!this.pendingNotes.has(request)) return;
+      const preset = findPreset(bank, bankNumber, program);
+      if (!preset) return;
+      const voices = resolveVoiceParams(bank, preset, pitch, velocity).map((v) =>
+        toWorkletVoiceSpec(bankKey, v),
+      );
+      if (!voices.length) return;
+      this.sendBank(bankKey, bank);
+      this.post({ type: "noteOn", channel, pitch, velocity, voices });
+    } catch (error) {
+      if (this.pendingNotes.has(request)) throw error;
+    } finally {
+      this.pendingNotes.delete(request);
     }
-
-    const {
-      soundFontFile: bankKey,
-      bank: bankNumber,
-      program,
-    } = soundFontPreset(params.channel, params.program ?? 0);
-    let bank = this.loadedBanks.get(bankKey);
-    if (!bank) {
-      bank = await this.loader.load(bankKey);
-      this.syncBanksToWorklet(new Map([[bankKey, bank]]));
-    }
-
-    const preset = findPreset(bank, bankNumber, program);
-    if (!preset) return;
-    const voices = resolveVoiceParams(bank, preset, params.pitch, params.velocity).map((v) =>
-      toWorkletVoiceSpec(bankKey, v),
-    );
-    if (voices.length === 0) return;
-
-    this.post({
-      type: "noteOn",
-      channel: params.channel,
-      pitch: params.pitch,
-      velocity: params.velocity,
-      voices,
-    });
   }
 
   triggerNoteOff(channel: number, pitch: number): void {
+    this.cancelPending(channel, pitch);
     this.post({ type: "noteOff", channel, pitch });
   }
 
   panic(): void {
+    this.pendingNotes.clear();
     this.post({ type: "panic" });
   }
 
   async dispose(): Promise<void> {
+    this.disposed = true;
+    this.pendingNotes.clear();
+    this.initialControls.clear();
+    this.channelMutes.clear();
     this.listeners.clear();
     if (this.node) {
+      this.node.port.close();
       this.node.disconnect();
       this.node = null;
     }
-    if (this.ctx) {
-      await this.ctx.close();
-      this.ctx = null;
-    }
-    this.initPromise = null;
     this.sentBankKeys.clear();
+    const ctx = this.ctx;
+    this.ctx = null;
+    if (ctx) await ctx.close();
   }
 }
