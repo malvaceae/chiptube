@@ -6,41 +6,46 @@ import {
   evaluateModulator,
   sf2Convex,
 } from "./sf2-modulation.js";
+import {
+  PEAK_ATTENUATION_CB,
+  centibelsToGain,
+  centsToHertz,
+  gainToEnvelopeLevel,
+  resolveVoiceTiming,
+  velocityToGain,
+} from "./sf2-parameters.js";
 
 const TWO_PI = Math.PI * 2;
 const DEFAULT_MAX_VOICES = 64;
 const BLOCK_SIZE = 64; // FluidSynth FLUID_BUFSIZE = 64
-const FLUID_PEAK_ATTENUATION = 960; // FluidSynth 96 dB (960 cB)
 const KILL_RELEASE_SECONDS = 0.005;
 // 短い打楽器音がエンベロープの遅延中に消えないよう、FluidSynthのsynth.min-note-lengthに合わせる。
 const SF2_MIN_NOTE_SECONDS = 0.01;
 const PSG_MIN_NOTE_SECONDS = 0.005;
 
-// SF2 §8.1.2 / FluidSynth fluid_act2hz
-function centsToHertz(cents) {
-  return 8.176 * Math.pow(2, cents / 1200);
-}
-
-// FluidSynth fluid_cb2amp: centibels (0.1 dB) の減衰量をリニアゲインへ変換
-function cbToGain(centibels) {
-  // 音量LFOは増幅方向にも振れるため、負のcBを許す。
-  if (centibels === 0) return 1;
-  if (centibels >= 1440) return 0;
-  return Math.pow(10, -centibels / 200);
-}
-
-// SF2 §9.6 リニアゲイン変換: (v / 127)^2
-function concaveGain(value) {
-  const clamped = Math.max(0, Math.min(127, value));
-  if (clamped === 0) return 0;
-  const n = clamped / 127;
-  return n * n;
-}
-
 function constantPowerPan(pan) {
   const clamped = Math.max(-0.5, Math.min(0.5, pan));
   const angle = (clamped + 0.5) * (Math.PI / 2);
   return { left: Math.cos(angle), right: Math.sin(angle) };
+}
+
+function setVoiceTiming(v, timing) {
+  v.volDelaySec = timing.volEnvDelay ?? 0;
+  v.volAttackSec = timing.volEnvAttack ?? 0.001;
+  v.volHoldSec = timing.volEnvHold ?? 0;
+  v.volDecaySec = timing.volEnvDecay ?? 0.001;
+  v.volSustainLevel = timing.volEnvSustainLevel ?? 1;
+  v.volReleaseSec = timing.volEnvRelease ?? 0.05;
+  v.modDelaySec = timing.modEnvDelay ?? 0;
+  v.modAttackSec = timing.modEnvAttack ?? 0.001;
+  v.modHoldSec = timing.modEnvHold ?? 0;
+  v.modDecaySec = timing.modEnvDecay ?? 0.001;
+  v.modSustainLevel = timing.modEnvSustain ?? 0;
+  v.modReleaseSec = timing.modEnvRelease ?? 0.05;
+  v.vibLfo.delaySec = timing.vibLfoDelay ?? 0;
+  v.vibLfo.freqHz = timing.vibLfoFreqHz ?? 5;
+  v.modLfo.delaySec = timing.modLfoDelay ?? 0;
+  v.modLfo.freqHz = timing.modLfoFreqHz ?? 5;
 }
 
 function limitDepth(cents) {
@@ -405,6 +410,9 @@ export class SynthEngine {
   }
 
   evaluateVoiceDynamicModulators(v, ch) {
+    if (v.controllers === ch && v.revision === ch.revision) return;
+    v.controllers = ch;
+    v.revision = ch.revision;
     const spec = v.spec;
     const offsets = this.modOffsets;
     offsets.fill(0);
@@ -412,9 +420,15 @@ export class SynthEngine {
       offsets[m.destOper] += evaluateModulator(m, v.keynum, v.velocity, v.midiPitch, ch);
     }
 
+    if (spec.timingGenerators) {
+      const timing = spec.timingGenerators;
+      for (let i = 0; i < timing.length; i++) offsets[G.DelayModLfo + i] += timing[i];
+      setVoiceTiming(v, resolveVoiceTiming(offsets, v.keynum));
+    }
+
     // 逆方向の変調で相殺できるよう、初期値と変調の総和にだけ減衰の下限を適用する。
     v.targetDynGain =
-      cbToGain(Math.max(0, (spec.attenuationCb ?? 0) + offsets[G.InitialAttenuation])) *
+      centibelsToGain(Math.max(0, (spec.attenuationCb ?? 0) + offsets[G.InitialAttenuation])) *
       (ch.softPedal ? 0.7 : 1);
     v.targetPan = Math.max(-0.5, Math.min(0.5, (spec.pan ?? 0) + offsets[G.Pan] / 1000));
     v.targetPitchCents =
@@ -496,7 +510,7 @@ export class SynthEngine {
       }
 
       const effectiveVelocity = spec.velocity ?? velocity;
-      const baseGain = spec.source === "psg" ? concaveGain(effectiveVelocity) : 1;
+      const baseGain = spec.source === "psg" ? velocityToGain(effectiveVelocity) : 1;
       const initialFilterFcCents =
         typeof spec.initialFilterFcCents === "number" ? spec.initialFilterFcCents : 13500;
       const initialFilterQDb = spec.initialFilterQDb ?? 0;
@@ -561,6 +575,10 @@ export class SynthEngine {
         coarseTune: spec.coarseTune ?? 0,
         fineTuneCents: spec.fineTuneCents ?? 0,
         spec,
+        controllers: null,
+        revision: -1,
+        canChangeSustain: resolvedDynamicMods.some((m) => m.destOper === G.SustainVolEnv),
+        killed: false,
         baseGain,
         exclusiveClass: spec.exclusiveClass ?? 0,
         dynamicModulators: resolvedDynamicMods,
@@ -579,31 +597,17 @@ export class SynthEngine {
         volTimer: 0,
         volVal: 0,
         volAmp: 0,
-        volDelaySec: Math.max(0, spec.volEnvDelay ?? 0),
-        volAttackSec: Math.max(0.001, spec.volEnvAttack ?? 0.001),
-        volHoldSec: Math.max(0, spec.volEnvHold ?? 0),
-        volDecaySec: Math.max(0.001, spec.volEnvDecay ?? 0.001),
-        volSustainLevel: spec.volEnvSustainLevel ?? 1,
-        volReleaseSec: Math.max(0.002, spec.volEnvRelease ?? 0.05),
 
         // Modulation DAHDSR
         modStage: "delay",
         modTimer: 0,
         modVal: 0,
-        modDelaySec: Math.max(0, spec.modEnvDelay ?? 0),
-        modAttackSec: Math.max(0.001, spec.modEnvAttack ?? 0.001),
-        modHoldSec: Math.max(0, spec.modEnvHold ?? 0),
-        modDecaySec: Math.max(0.001, spec.modEnvDecay ?? 0.001),
-        modSustainLevel: Math.max(0, Math.min(1, spec.modEnvSustain ?? 0)),
-        modReleaseSec: Math.max(0.002, spec.modEnvRelease ?? 0.05),
         modEnvToPitchCents: 0,
         modEnvToFilterFcCents: 0,
 
         // FluidSynth 三角波 LFO (Vibrato / Modulation)
         vibLfo: {
           age: 0,
-          delaySec: Math.max(0, spec.vibLfoDelay ?? 0),
-          freqHz: Math.max(0.1, spec.vibLfoFreqHz ?? 5.0),
           val: 0,
           dir: 1,
         },
@@ -611,8 +615,6 @@ export class SynthEngine {
 
         modLfo: {
           age: 0,
-          delaySec: Math.max(0, spec.modLfoDelay ?? 0),
-          freqHz: Math.max(0.1, spec.modLfoFreqHz ?? 5.0),
           val: 0,
           dir: 1,
         },
@@ -651,10 +653,11 @@ export class SynthEngine {
         fy2: 0,
       };
 
+      if (!spec.timingGenerators) setVoiceTiming(voice, spec);
+      this.evaluateVoiceDynamicModulators(voice, ch);
       if (voice.volDelaySec <= 0) voice.volStage = "attack";
       if (voice.modDelaySec <= 0) voice.modStage = "attack";
 
-      this.evaluateVoiceDynamicModulators(voice, ch);
       voice.dynGainSmooth = voice.targetDynGain;
       voice.panSmooth = voice.targetPan;
       voice.pitchSmoothCents = voice.targetPitchCents;
@@ -800,16 +803,20 @@ export class SynthEngine {
   pitchBend(channel, value) {
     const ch = this.channels[channel & 0x0f];
     if (!ch) return;
+    ch.revision++;
     ch.pitchBend = Math.max(-8192, Math.min(8191, value));
   }
 
   polyPressure(channel, pitch, value) {
-    this.channels[channel & 15].keyPressure[pitch & 127] = Math.max(0, Math.min(127, value));
+    const ch = this.channels[channel & 15];
+    ch.revision++;
+    ch.keyPressure[pitch & 127] = Math.max(0, Math.min(127, value));
   }
 
   channelPressure(channel, value) {
     const ch = this.channels[channel & 0x0f];
     if (!ch) return;
+    ch.revision++;
     ch.channelPressure = Math.max(0, Math.min(127, value));
   }
 
@@ -817,12 +824,7 @@ export class SynthEngine {
     voice.releasePending = false;
     if (voice.released) return;
     if (voice.volStage === "attack") {
-      if (voice.volVal <= 0) {
-        voice.volVal = 0;
-      } else {
-        const attenCb = -200 * Math.log10(Math.min(1, voice.volVal));
-        voice.volVal = Math.max(0, Math.min(1, 1 - attenCb / FLUID_PEAK_ATTENUATION));
-      }
+      voice.volVal = gainToEnvelopeLevel(voice.volVal);
     } else if (voice.volStage === "delay") {
       voice.volVal = 0;
     }
@@ -840,7 +842,7 @@ export class SynthEngine {
     voice.sustained = false;
     voice.sostenuto = false;
     this.enterRelease(voice);
-    voice.volReleaseSec = Math.min(voice.volReleaseSec, KILL_RELEASE_SECONDS);
+    voice.killed = true;
   }
 
   updateSampleStep(voice) {
@@ -1017,8 +1019,8 @@ export class SynthEngine {
         v.modTimer = 0;
       }
     } else if (v.modStage === "attack") {
-      v.modVal = Math.min(1, v.modTimer / v.modAttackSec);
-      if (v.modTimer >= v.modAttackSec) {
+      v.modVal = v.modAttackSec > 0 ? Math.min(1, v.modVal + dtBlock / v.modAttackSec) : 1;
+      if (v.modVal >= 1) {
         v.modVal = 1;
         v.modStage = v.modHoldSec > 0 ? "hold" : "decay";
         v.modTimer = 0;
@@ -1111,16 +1113,16 @@ export class SynthEngine {
               v.volTimer = 0;
             }
           } else if (v.volStage === "attack") {
-            v.volVal = Math.min(1, v.volTimer / v.volAttackSec);
-            envGain = v.volVal * cbToGain(v.blockModLfoVolCb);
-            if (v.volTimer >= v.volAttackSec) {
+            v.volVal = v.volAttackSec > 0 ? Math.min(1, v.volVal + dt / v.volAttackSec) : 1;
+            envGain = v.volVal * centibelsToGain(v.blockModLfoVolCb);
+            if (v.volVal >= 1) {
               v.volVal = 1;
               v.volStage = v.volHoldSec > 0 ? "hold" : "decay";
               v.volTimer = 0;
             }
           } else if (v.volStage === "hold") {
             v.volVal = 1;
-            envGain = cbToGain(v.blockModLfoVolCb);
+            envGain = centibelsToGain(v.blockModLfoVolCb);
             if (v.volTimer >= v.volHoldSec) {
               v.volStage = "decay";
               v.volTimer = 0;
@@ -1131,19 +1133,25 @@ export class SynthEngine {
               v.volVal = v.volSustainLevel;
               v.volStage = "sustain";
             }
-            envGain = cbToGain(FLUID_PEAK_ATTENUATION * (1 - v.volVal) + v.blockModLfoVolCb);
+            envGain = centibelsToGain(PEAK_ATTENUATION_CB * (1 - v.volVal) + v.blockModLfoVolCb);
           } else if (v.volStage === "sustain") {
             v.volVal = v.volSustainLevel;
-            envGain = cbToGain(FLUID_PEAK_ATTENUATION * (1 - v.volVal) + v.blockModLfoVolCb);
+            envGain = centibelsToGain(PEAK_ATTENUATION_CB * (1 - v.volVal) + v.blockModLfoVolCb);
           } else if (v.volStage === "release") {
-            v.volVal -= dt / v.volReleaseSec;
-            envGain = cbToGain(FLUID_PEAK_ATTENUATION * (1 - v.volVal) + v.blockModLfoVolCb);
+            const seconds = v.killed
+              ? Math.min(v.volReleaseSec, KILL_RELEASE_SECONDS)
+              : v.volReleaseSec;
+            v.volVal -= seconds > 0 ? dt / seconds : 1;
+            envGain = centibelsToGain(PEAK_ATTENUATION_CB * (1 - v.volVal) + v.blockModLfoVolCb);
           }
 
           // LFOの谷では再び音量が上がる。エンベロープ自体が終わったときだけボイスを解放する。
           if ((v.volStage === "sustain" || v.volStage === "release") && v.volVal <= 0) {
-            this.removeVoice(i);
-            continue;
+            if (v.released || !v.canChangeSustain) {
+              this.removeVoice(i);
+              continue;
+            }
+            envGain = 0;
           }
 
           v.volAmp = envGain;

@@ -1,9 +1,5 @@
-import {
-  applyKeynumToTimecents,
-  centsToHertz,
-  timecentsToSeconds,
-  generatorAttenuationCb,
-} from "./math";
+import { resolveVoiceTiming } from "../../public/worklets/sf2-parameters.js";
+import { generatorAttenuationCb } from "./math";
 import { evaluateNoteOnModulators, extractDynamicModulators, mergeModulators } from "./modulator";
 import {
   Sf2Generator as G,
@@ -137,36 +133,16 @@ export function resolveVoiceParams(
       const root = gen[G.OverridingRootKey];
       const rootKey = root >= 0 && root <= 127 ? root : sample.originalPitch;
 
-      const volHoldTc = applyKeynumToTimecents(
-        gen[G.HoldVolEnv],
-        keynum,
-        gen[G.KeynumToVolEnvHold],
-      );
-      const volDecayTc = applyKeynumToTimecents(
-        gen[G.DecayVolEnv],
-        keynum,
-        gen[G.KeynumToVolEnvDecay],
-      );
-      const modHoldTc = applyKeynumToTimecents(
-        gen[G.HoldModEnv],
-        keynum,
-        gen[G.KeynumToModEnvHold],
-      );
-      const modDecayTc = applyKeynumToTimecents(
-        gen[G.DecayModEnv],
-        keynum,
-        gen[G.KeynumToModEnvDecay],
-      );
-
-      const volEnvSustainLevel = Math.max(0, Math.min(1, 1 - gen[G.SustainVolEnv] / 1000));
-      const modEnvSustain = Math.max(0, Math.min(1, 1 - gen[G.SustainModEnv] / 1000));
-
       if (sample.sampleType !== 1) {
         stereo ??= new Map();
         stereo.set(iZone.targetIndex, voices.length);
       }
 
       const dynamicModulators = extractDynamicModulators(modulators);
+      // 時間系を変調する音色だけ、Workletで再計算するために元の単位も保持する。
+      const dynamicTiming = dynamicModulators.some(
+        (m) => m.destOper >= G.DelayModLfo && m.destOper <= G.KeynumToVolEnvDecay,
+      );
 
       voices.push({
         sampleIndex: iZone.targetIndex,
@@ -187,27 +163,15 @@ export function resolveVoiceParams(
         pan: gen[G.Pan] / 1000,
         reverbSend: gen[G.ReverbEffectsSend] / 1000,
         chorusSend: gen[G.ChorusEffectsSend] / 1000,
-        volEnvDelay: timecentsToSeconds(gen[G.DelayVolEnv]),
-        volEnvAttack: timecentsToSeconds(gen[G.AttackVolEnv]),
-        volEnvHold: timecentsToSeconds(volHoldTc),
-        volEnvDecay: timecentsToSeconds(volDecayTc),
-        volEnvSustainLevel,
-        volEnvRelease: Math.max(0.002, timecentsToSeconds(gen[G.ReleaseVolEnv])),
-        modEnvDelay: timecentsToSeconds(gen[G.DelayModEnv]),
-        modEnvAttack: timecentsToSeconds(gen[G.AttackModEnv]),
-        modEnvHold: timecentsToSeconds(modHoldTc),
-        modEnvDecay: timecentsToSeconds(modDecayTc),
-        modEnvSustain,
-        modEnvRelease: Math.max(0.002, timecentsToSeconds(gen[G.ReleaseModEnv])),
+        ...resolveVoiceTiming(gen, keynum),
+        timingGenerators: dynamicTiming
+          ? Array.from(gen.subarray(G.DelayModLfo, G.KeynumToVolEnvDecay + 1))
+          : undefined,
         modEnvToPitchCents: gen[G.ModEnvToPitch],
         modEnvToFilterFcCents: gen[G.ModEnvToFilterFc],
         initialFilterFcCents: gen[G.InitialFilterFc],
         initialFilterQDb: gen[G.InitialFilterQ] / 10,
-        vibLfoDelay: timecentsToSeconds(gen[G.DelayVibLfo]),
-        vibLfoFreqHz: centsToHertz(gen[G.FreqVibLfo]),
         vibLfoToPitchCents: gen[G.VibLfoToPitch],
-        modLfoDelay: timecentsToSeconds(gen[G.DelayModLfo]),
-        modLfoFreqHz: centsToHertz(gen[G.FreqModLfo]),
         modLfoToPitchCents: gen[G.ModLfoToPitch],
         modLfoToFilterFcCents: gen[G.ModLfoToFilterFc],
         modLfoToVolumeCb: gen[G.ModLfoToVolume],

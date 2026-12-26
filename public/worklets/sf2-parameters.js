@@ -1,0 +1,107 @@
+// @ts-check
+import { Sf2Generator as G } from "./sf2-modulation.js";
+
+export const PEAK_ATTENUATION_CB = 960;
+
+/** @param {number} tc */
+export function timecentsToSeconds(tc) {
+  if (tc <= -32768) return 0;
+  return Math.min(100, 2 ** (tc / 1200));
+}
+
+/** @param {number} cents */
+export function centsToHertz(cents) {
+  return 8.176 * 2 ** (cents / 1200);
+}
+
+/** @param {number} cb */
+export function centibelsToGain(cb) {
+  // 初期減衰の下限は合算時に適用する。音量LFOは増幅方向にも振れる。
+  if (cb === 0) return 1;
+  if (cb >= 1440) return 0;
+  return 10 ** (-cb / 200);
+}
+
+/** @param {number} gain */
+export function gainToEnvelopeLevel(gain) {
+  if (gain <= 0) return 0;
+  return Math.max(0, Math.min(1, 1 + (200 * Math.log10(gain)) / PEAK_ATTENUATION_CB));
+}
+
+/** @param {number} velocity */
+export function velocityToGain(velocity) {
+  const v = Math.max(0, Math.min(127, velocity)) / 127;
+  return v * v;
+}
+
+/**
+ * @param {number} base
+ * @param {number} key
+ * @param {number} slope
+ */
+export function applyKeynumToTimecents(base, key, slope) {
+  return base + (60 - key) * Math.max(-1200, Math.min(1200, slope));
+}
+
+/**
+ * -32768は遅延・アタック・ホールドを省く指定。鍵に応じた補正でも復活させない。
+ * @param {number} tc
+ * @param {number} max
+ */
+function optionalTime(tc, max) {
+  return tc <= -32768 ? 0 : timecentsToSeconds(Math.max(-12000, Math.min(max, tc)));
+}
+
+/**
+ * @param {number} tc
+ * @param {number} key
+ * @param {number} slope
+ */
+function holdTime(tc, key, slope) {
+  return tc <= -32768 ? 0 : optionalTime(applyKeynumToTimecents(tc, key, slope), 5000);
+}
+
+/**
+ * @param {number} tc
+ * @param {number} [min]
+ */
+function decayTime(tc, min = -12000) {
+  return timecentsToSeconds(Math.max(min, Math.min(8000, tc)));
+}
+
+/** @param {number} raw */
+function sustainLevel(raw) {
+  return Math.max(0, Math.min(1, 1 - raw / 1000));
+}
+
+/** @param {number} cents */
+function lfoFrequency(cents) {
+  return centsToHertz(Math.max(-16000, Math.min(4500, cents)));
+}
+
+/**
+ * SF2 §8.1.3の範囲は各入力を合算した後、秒とHzへ変換する直前に適用する。
+ * @param {ArrayLike<number>} g
+ * @param {number} key
+ */
+export function resolveVoiceTiming(g, key) {
+  return {
+    volEnvDelay: optionalTime(g[G.DelayVolEnv], 5000),
+    volEnvAttack: optionalTime(g[G.AttackVolEnv], 8000),
+    volEnvHold: holdTime(g[G.HoldVolEnv], key, g[G.KeynumToVolEnvHold]),
+    volEnvDecay: decayTime(applyKeynumToTimecents(g[G.DecayVolEnv], key, g[G.KeynumToVolEnvDecay])),
+    volEnvSustainLevel: sustainLevel(g[G.SustainVolEnv]),
+    // クリックを抑えるため、通常の音量リリースだけFluidSynthと同じ下限を設ける。
+    volEnvRelease: decayTime(g[G.ReleaseVolEnv], -7200),
+    modEnvDelay: optionalTime(g[G.DelayModEnv], 5000),
+    modEnvAttack: optionalTime(g[G.AttackModEnv], 8000),
+    modEnvHold: holdTime(g[G.HoldModEnv], key, g[G.KeynumToModEnvHold]),
+    modEnvDecay: decayTime(applyKeynumToTimecents(g[G.DecayModEnv], key, g[G.KeynumToModEnvDecay])),
+    modEnvSustain: sustainLevel(g[G.SustainModEnv]),
+    modEnvRelease: decayTime(g[G.ReleaseModEnv]),
+    vibLfoDelay: optionalTime(g[G.DelayVibLfo], 5000),
+    vibLfoFreqHz: lfoFrequency(g[G.FreqVibLfo]),
+    modLfoDelay: optionalTime(g[G.DelayModLfo], 5000),
+    modLfoFreqHz: lfoFrequency(g[G.FreqModLfo]),
+  };
+}

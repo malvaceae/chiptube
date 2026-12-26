@@ -30,6 +30,8 @@ describe("SF2 unit conversion math (FluidSynth reference)", () => {
     assert.equal(centibelsToGain(0), 1);
     assert.ok(Math.abs(centibelsToGain(200) - 0.1) < 1e-9);
     assert.equal(centibelsToGain(1440), 0);
+    assert.equal(centibelsToGain(-200), 10);
+    assert.equal(initialAttenuationToGain(-200), 1);
 
     // FluidSynth applies 0.4x factor to initialAttenuation: 500 cB -> 200 cB -> 0.1
     assert.ok(Math.abs(initialAttenuationToGain(500) - 0.1) < 1e-9);

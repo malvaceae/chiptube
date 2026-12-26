@@ -1,5 +1,6 @@
 import type { MidiSong } from "@/lib/midi";
 import { findPreset, resolveVoiceParams, type ResolvedVoiceParams, type Sf2Bank } from "@/lib/sf2";
+import { gainToEnvelopeLevel } from "../../public/worklets/sf2-parameters.js";
 import { soundFontPreset } from "./presets";
 import type { PsgWaveform, TimelineEvent, WorkletVoiceSpec } from "./protocol";
 
@@ -17,9 +18,6 @@ export function createPsgVoiceSpec(params: {
   sustainGain?: number;
   release?: number;
 }): WorkletVoiceSpec {
-  const sustainGain = params.sustainGain ?? 0.7;
-  const sustainLevel =
-    sustainGain <= 0 ? 0 : Math.max(0, Math.min(1, 1 + (200 * Math.log10(sustainGain)) / 960));
   return {
     source: "psg",
     waveform: params.waveform,
@@ -28,10 +26,10 @@ export function createPsgVoiceSpec(params: {
     pan: params.pan ?? 0,
     reverbSend: 0.08,
     chorusSend: 0,
-    volEnvAttack: params.attack ?? 0.005,
-    volEnvDecay: params.decay ?? 0.12,
-    volEnvSustainLevel: sustainLevel,
-    volEnvRelease: params.release ?? 0.06,
+    volEnvAttack: Math.max(0.001, params.attack ?? 0.005),
+    volEnvDecay: Math.max(0.001, params.decay ?? 0.12),
+    volEnvSustainLevel: gainToEnvelopeLevel(params.sustainGain ?? 0.7),
+    volEnvRelease: Math.max(0.002, params.release ?? 0.06),
   };
 }
 

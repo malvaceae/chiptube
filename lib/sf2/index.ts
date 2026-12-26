@@ -4,7 +4,6 @@ export {
   centsToHertz,
   computeConstantPowerPan,
   computePlaybackRate,
-  concaveControllerToGain,
   initialAttenuationToGain,
   timecentsToSeconds,
   velocityToGain,

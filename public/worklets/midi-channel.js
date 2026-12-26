@@ -10,6 +10,7 @@ export function createChannelState() {
   cc.fill(127, 98, 102);
   return {
     cc,
+    revision: 0,
     channelPressure: 0,
     keyPressure: new Uint8Array(128),
     sustain: false,
@@ -51,6 +52,7 @@ export function resetChannelControllers(ch) {
  * @param {number} value
  */
 export function setController(ch, controller, value) {
+  ch.revision++;
   const { cc } = ch;
   cc[controller] = value;
   if (controller >= 98 && controller <= 101) {

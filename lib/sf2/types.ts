@@ -131,6 +131,8 @@ export interface ResolvedVoiceParams {
   /** 送出量 (1で100%) */
   reverbSend: number;
   chorusSend: number;
+  /** 再生中に時間や周波数が変わる場合のジェネレーター21 ~ 40の固定値 */
+  timingGenerators?: readonly number[];
   /** 音量エンベロープの時間は秒、サステインは96dB幅のレベル (0 ~ 1) */
   volEnvDelay: number;
   volEnvAttack: number;

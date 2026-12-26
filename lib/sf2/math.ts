@@ -1,64 +1,20 @@
-/**
- * SoundFont 2.04 仕様および FluidSynth の挙動リファレンスに準拠した単位変換関数群
- */
+import { centibelsToGain } from "../../public/worklets/sf2-parameters.js";
 
-/** SF2 §8.1.2 / FluidSynth fluid_tc2sec: -32768 以下は 0 秒、それ以外は 2^(tc / 1200) 秒 */
-export function timecentsToSeconds(timecents: number): number {
-  if (timecents <= -32768) return 0;
-  // 異常な極大値による無限ホールドを防ぐため上限を 100 秒に抑える
-  const seconds = Math.pow(2, timecents / 1200);
-  return Math.min(seconds, 100);
-}
+export {
+  applyKeynumToTimecents,
+  centibelsToGain,
+  centsToHertz,
+  timecentsToSeconds,
+  velocityToGain,
+} from "../../public/worklets/sf2-parameters.js";
 
-/** SF2 §8.1.2 / FluidSynth fluid_act2hz: 0 cents = C-1 (8.176 Hz) */
-export function centsToHertz(cents: number): number {
-  return 8.176 * Math.pow(2, cents / 1200);
-}
-
-/** SF2 §8.1.2: centibels (0.1 dB) の減衰量をリニアゲインへ変換する */
-export function centibelsToGain(centibels: number): number {
-  if (centibels <= 0) return 1;
-  if (centibels >= 1440) return 0;
-  return Math.pow(10, -centibels / 200);
-}
-
-/**
- * FluidSynth の FLUID_ATTEN_FACTOR (0.4) 補正込みの initialAttenuation 減衰量計算。
- * SoundFont 資産の多くは Creative 実機の 0.4 倍減衰を前提にマスタリングされているため、
- * FluidSynth と同様に 0.4 を掛けてリニアゲインを求める。
- */
-export function initialAttenuationToGain(centibels: number): number {
-  return centibelsToGain(generatorAttenuationCb(centibels));
-}
-
+// FluidSynthと同様、Creativeの実機に合わせた0.4倍の補正はジェネレーターにだけ適用する。
 export function generatorAttenuationCb(centibels: number) {
   return centibels * 0.4;
 }
 
-/**
- * SF2 §9.6 / FluidSynth fluid_concave:
- * MIDIベロシティ (0..127) の凹カーブ減衰。リニアゲインでは (v / 127)^2 に一致する。
- */
-export function velocityToGain(velocity: number): number {
-  const clamped = Math.max(0, Math.min(127, velocity));
-  if (clamped === 0) return 0;
-  const normalized = clamped / 127;
-  return normalized * normalized;
-}
-
-/** MIDI CC7 (Volume) / CC11 (Expression) も SF2 既定モジュレーターでは同一の凹カーブ */
-export function concaveControllerToGain(value: number): number {
-  return velocityToGain(value);
-}
-
-/** SF2 §8.1.2: keynumToEnvHold / keynumToEnvDecay (基準キーは MIDI 60 = C4) */
-export function applyKeynumToTimecents(
-  baseTimecents: number,
-  keynum: number,
-  keynumToEnv: number,
-): number {
-  if (keynumToEnv === 0) return baseTimecents;
-  return baseTimecents + (60 - keynum) * keynumToEnv;
+export function initialAttenuationToGain(centibels: number) {
+  return centibelsToGain(Math.max(0, generatorAttenuationCb(centibels)));
 }
 
 /**
