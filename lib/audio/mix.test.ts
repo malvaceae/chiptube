@@ -108,6 +108,48 @@ describe("SoundFont mix and effect sends", () => {
     }
   });
 
+  it("shortens an in-progress final envelope block to the mute deadline at 8 kHz", () => {
+    for (const elapsed of [1, 48, 0]) {
+      const { engine, on, render } = sample(
+        [
+          [G.Pan, -500],
+          [G.DelayVolEnv, -32768],
+          [G.AttackVolEnv, -32768],
+          [G.HoldVolEnv, -32768],
+          [G.DelayModLfo, -32768],
+          [G.ModLfoToVolume, 960],
+          [G.FreqModLfo, 420],
+          [G.ReleaseVolEnv, -7200],
+        ],
+        [],
+        8000,
+      );
+      engine.registerSampleBank("test", new Float32Array(110).fill(0.25));
+      engine.controlChange(0, 7, 127);
+      on();
+      render(128);
+      engine.noteOff(0, 60);
+      const tail = render(64 + elapsed);
+      assert.ok(tail[63] > 0.99);
+      if (!elapsed) {
+        const end = render(64);
+        assert.ok(end[0] > 0.99);
+        assert.ok(end[62] > 0 && end[62] < 0.0001);
+        assert.equal(end[63], 0);
+        assert.equal(engine.voices.length, 0);
+        continue;
+      }
+      assert.ok(tail.at(-1)! > 0);
+      engine.setChannelMuted(0, true);
+      const remaining = Math.min(64 - elapsed, 40);
+      render(remaining - 1);
+      assert.equal(engine.voices.length, 1);
+      assert.ok(render(1).every((x) => x === 0));
+      assert.equal(engine.voices.length, 0);
+      assert.ok(render(64).every((x) => x === 0));
+    }
+  });
+
   it("clears pending effect delays on both channels before the next song", () => {
     const { engine, on, render } = sample([
       [G.ReverbEffectsSend, 1000],

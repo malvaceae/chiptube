@@ -480,7 +480,7 @@ export class SynthEngine {
         spec.source === "sample" &&
         (spec.timingGenerators[G.SustainVolEnv - G.DelayModLfo] < 1000 ||
           resolvedDynamicMods.some((m) => m.destOper === G.SustainVolEnv)),
-      killFrame: Infinity,
+      endFrame: Infinity,
       baseGain,
       exclusiveClass: spec.exclusiveClass ?? 0,
       exclusiveRelease: false,
@@ -512,7 +512,7 @@ export class SynthEngine {
       mix: new VoiceMix(),
       gain: 0,
       gainStep: 0,
-      muteDecay: 1,
+      fadeFactor: 1,
       targetGain: 0,
       targetPitchCents: 0,
       effReverbSend: 0,
@@ -695,7 +695,7 @@ export class SynthEngine {
   }
 
   releaseExclusive(voice) {
-    if (voice.killFrame !== Infinity) return;
+    if (voice.endFrame !== Infinity) return;
     voice.exclusiveClass = 0;
     voice.exclusiveRelease = true;
     voice.sustained = false;
@@ -706,16 +706,20 @@ export class SynthEngine {
   }
 
   muteVoice(voice) {
-    if (voice.killFrame !== Infinity) return;
     voice.sustained = false;
     voice.sostenuto = false;
     this.enterRelease(voice);
-    // ミュートは制御区間の途中でも現在の利得から5msで停止する。
-    const frames = Math.max(1, Math.floor(this.sampleRate * MUTE_FADE_SECONDS));
-    voice.killFrame = this.renderedFrames + frames;
+    this.fadeOut(voice, Math.max(1, Math.floor(this.sampleRate * MUTE_FADE_SECONDS)));
+  }
+
+  fadeOut(voice, frames) {
+    // 8kHzでは最後の64標本が5msを超える。ミュートと自然終了の早い方を守る。
+    const endFrame = this.renderedFrames + frames;
+    if (voice.endFrame <= endFrame) return;
+    voice.endFrame = endFrame;
     // LFOで最大96dB増幅された声も、エフェクトに送る前に−100dB以下まで減衰させる。
     voice.gainStep = 0;
-    voice.muteDecay = (1e-5 / Math.max(1, voice.gain)) ** (1 / frames);
+    voice.fadeFactor = (1e-5 / Math.max(1, voice.gain)) ** (1 / frames);
   }
 
   updateSampleStep(voice) {
@@ -735,7 +739,7 @@ export class SynthEngine {
   }
 
   voicePriority(voice) {
-    if (voice.killFrame !== Infinity || voice.exclusiveRelease) return -Infinity;
+    if (voice.endFrame !== Infinity || voice.exclusiveRelease) return -Infinity;
     // FluidSynthの既定の優先度。発音直後の無音区間はアタック完了時の音量で比較する。
     const status =
       voice.channel === 9
@@ -865,16 +869,15 @@ export class SynthEngine {
     const envelope = v.volume;
     envelope.advance(this.blocksPerSecond);
     v.volAmp = envelope.volumeGain(-v.modLfo.val * v.modLfoToVolumeCb);
-    if (v.killFrame === Infinity) {
+    if (v.endFrame === Infinity) {
       v.gain = v.targetGain;
       v.targetGain = v.baseGain * v.targetDynGain * v.volAmp;
       v.gainStep = (v.targetGain - v.gain) / BLOCK_SIZE;
-      // 極端なLFOで末尾が増幅されていても、最後の区間で0へ補間してから解放する。
       if (
         envelope.value === 0 &&
         (v.released || (envelope.stage === "sustain" && !v.canChangeSustain))
       ) {
-        v.killFrame = this.renderedFrames + (v.gain === 0 ? 1 : BLOCK_SIZE);
+        this.fadeOut(v, v.gain === 0 ? 1 : BLOCK_SIZE);
       }
     }
     if (v.gain !== 0 || v.gainStep !== 0) {
@@ -918,7 +921,7 @@ export class SynthEngine {
       for (let i = this.voices.length - 1; i >= 0; i--) {
         const v = this.voices[i];
 
-        if (this.renderedFrames + 1 >= v.killFrame) {
+        if (this.renderedFrames + 1 >= v.endFrame) {
           this.removeVoice(i);
           continue;
         }
@@ -987,7 +990,7 @@ export class SynthEngine {
         if (v.filter) sample = v.filter.process(sample);
 
         const mono = sample * v.gain;
-        v.gain = v.gain * v.muteDecay + v.gainStep;
+        v.gain = v.gain * v.fadeFactor + v.gainStep;
         if (!Number.isFinite(mono)) {
           if (this.voices[i] === v) this.removeVoice(i);
           continue;
