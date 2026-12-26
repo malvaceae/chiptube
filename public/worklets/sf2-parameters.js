@@ -82,28 +82,37 @@ function lfoFrequency(cents) {
 
 /**
  * SF2 §8.1.3の範囲は各入力を合算した後、秒とHzへ変換する直前に適用する。
- * @param {ArrayLike<number>} g
- * @param {number} key
+ * @param {Pick<import("../../lib/sf2/types").ResolvedVoiceParams, "timingGenerators" | "keynum">} voice
+ * @param {ArrayLike<number>} [offsets]
  */
-export function resolveVoiceTiming(g, key) {
+export function resolveVoiceTiming(voice, offsets) {
+  const key = voice.keynum;
+  /** @param {number} id */
+  function value(id) {
+    return voice.timingGenerators[id - G.DelayModLfo] + (offsets?.[id] ?? 0);
+  }
   return {
-    volEnvDelay: optionalTime(g[G.DelayVolEnv], 5000),
-    volEnvAttack: optionalTime(g[G.AttackVolEnv], 8000),
-    volEnvHold: holdTime(g[G.HoldVolEnv], key, g[G.KeynumToVolEnvHold]),
-    volEnvDecay: decayTime(applyKeynumToTimecents(g[G.DecayVolEnv], key, g[G.KeynumToVolEnvDecay])),
-    volEnvSustainLevel: sustainLevel(g[G.SustainVolEnv]),
+    volEnvDelay: optionalTime(value(G.DelayVolEnv), 5000),
+    volEnvAttack: optionalTime(value(G.AttackVolEnv), 8000),
+    volEnvHold: holdTime(value(G.HoldVolEnv), key, value(G.KeynumToVolEnvHold)),
+    volEnvDecay: decayTime(
+      applyKeynumToTimecents(value(G.DecayVolEnv), key, value(G.KeynumToVolEnvDecay)),
+    ),
+    volEnvSustainLevel: sustainLevel(value(G.SustainVolEnv)),
     // クリックを抑えるため、通常の音量リリースだけFluidSynthと同じ下限を設ける。
-    volEnvRelease: decayTime(g[G.ReleaseVolEnv], -7200),
-    modEnvDelay: optionalTime(g[G.DelayModEnv], 5000),
-    modEnvAttack: optionalTime(g[G.AttackModEnv], 8000),
-    modEnvHold: holdTime(g[G.HoldModEnv], key, g[G.KeynumToModEnvHold]),
-    modEnvDecay: decayTime(applyKeynumToTimecents(g[G.DecayModEnv], key, g[G.KeynumToModEnvDecay])),
-    modEnvSustain: sustainLevel(g[G.SustainModEnv]),
-    modEnvRelease: decayTime(g[G.ReleaseModEnv]),
-    vibLfoDelay: optionalTime(g[G.DelayVibLfo], 5000),
-    vibLfoFreqHz: lfoFrequency(g[G.FreqVibLfo]),
-    modLfoDelay: optionalTime(g[G.DelayModLfo], 5000),
-    modLfoFreqHz: lfoFrequency(g[G.FreqModLfo]),
+    volEnvRelease: decayTime(value(G.ReleaseVolEnv), -7200),
+    modEnvDelay: optionalTime(value(G.DelayModEnv), 5000),
+    modEnvAttack: optionalTime(value(G.AttackModEnv), 8000),
+    modEnvHold: holdTime(value(G.HoldModEnv), key, value(G.KeynumToModEnvHold)),
+    modEnvDecay: decayTime(
+      applyKeynumToTimecents(value(G.DecayModEnv), key, value(G.KeynumToModEnvDecay)),
+    ),
+    modEnvSustain: sustainLevel(value(G.SustainModEnv)),
+    modEnvRelease: decayTime(value(G.ReleaseModEnv)),
+    vibLfoDelay: optionalTime(value(G.DelayVibLfo), 5000),
+    vibLfoFreqHz: lfoFrequency(value(G.FreqVibLfo)),
+    modLfoDelay: optionalTime(value(G.DelayModLfo), 5000),
+    modLfoFreqHz: lfoFrequency(value(G.FreqModLfo)),
   };
 }
 

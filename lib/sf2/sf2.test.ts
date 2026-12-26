@@ -9,6 +9,7 @@ import {
   findPreset,
   parseSf2,
   resolveVoiceParams,
+  resolveVoiceTiming,
 } from "./index";
 
 describe("SF2 parser and zone resolver", () => {
@@ -70,7 +71,7 @@ describe("SF2 parser and zone resolver", () => {
     assert.equal(v.sampleMode, "loop-continuous");
     assert.equal(v.loopStart, 16);
     assert.equal(v.loopEnd, 48);
-    assert.ok(Math.abs(v.volEnvDecay - 1.0) < 1e-9);
+    assert.ok(Math.abs(resolveVoiceTiming(v).volEnvDecay - 1.0) < 1e-9);
   });
 
   it("rejects non-RIFF or incomplete SF2 files", () => {

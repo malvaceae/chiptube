@@ -207,12 +207,20 @@ export class SynthEngine {
   }
 
   evaluateVoiceDynamicModulators(v, ch) {
-    if (v.controllers === ch && v.revision === ch.revision) return;
+    const newControllers = v.controllers !== ch;
+    if (!newControllers && v.revision === ch.revision) return;
     v.controllers = ch;
     v.revision = ch.revision;
     const spec = v.spec;
     const offsets = this.modOffsets;
-    offsets.fill(0);
+    if (v.source === "sample" && ch.generatorOffsets) offsets.set(ch.generatorOffsets);
+    else {
+      offsets.fill(0);
+      if (v.source === "psg") {
+        offsets[G.CoarseTune] = ch.rpnCoarseTune;
+        offsets[G.FineTune] = ch.rpnFineTuneCents;
+      }
+    }
     for (const m of v.dynamicModulators) {
       offsets[m.destOper] += evaluateModulator(
         m,
@@ -224,10 +232,12 @@ export class SynthEngine {
       );
     }
 
-    if (spec.timingGenerators) {
-      const timing = spec.timingGenerators;
-      for (let i = 0; i < timing.length; i++) offsets[G.DelayModLfo + i] += timing[i];
-      setVoiceTiming(v, resolveVoiceTiming(offsets, v.keynum));
+    if (
+      v.source === "sample" &&
+      (newControllers || v.hasTimingMods || v.timingRevision !== ch.timingRevision)
+    ) {
+      v.timingRevision = ch.timingRevision;
+      setVoiceTiming(v, resolveVoiceTiming(spec, offsets));
     }
 
     // 逆方向の変調で相殺できるよう、初期値と変調の総和にだけ減衰の下限を適用する。
@@ -235,8 +245,7 @@ export class SynthEngine {
       centibelsToGain(Math.max(0, (spec.attenuationCb ?? 0) + offsets[G.InitialAttenuation])) *
       (ch.softPedal ? 0.7 : 1);
     v.targetPan = Math.max(-0.5, Math.min(0.5, (spec.pan ?? 0) + offsets[G.Pan] / 1000));
-    v.targetPitchCents =
-      (offsets[G.CoarseTune] + ch.coarseTune) * 100 + offsets[G.FineTune] + ch.fineTuneCents;
+    v.targetPitchCents = offsets[G.CoarseTune] * 100 + offsets[G.FineTune];
     v.effReverbSend = Math.max(
       0,
       Math.min(1, (spec.reverbSend ?? 0) + offsets[G.ReverbEffectsSend] / 1000),
@@ -353,9 +362,8 @@ export class SynthEngine {
     const portaCents = portaStartKey >= 0 ? (portaStartKey - keynum) * 100 : 0;
     const portaTimeSec = portaStartKey >= 0 ? 0.005 * Math.pow(300, (ch.cc[5] & 0x7f) / 127) : 0;
 
-    const resolvedDynamicMods = Array.isArray(spec.dynamicModulators)
-      ? spec.dynamicModulators
-      : DEFAULT_DYNAMIC_MODULATORS;
+    const resolvedDynamicMods =
+      spec.source === "psg" ? DEFAULT_DYNAMIC_MODULATORS : spec.dynamicModulators;
     const voice = {
       noteId,
       earliestRelease:
@@ -404,7 +412,15 @@ export class SynthEngine {
       spec,
       controllers: null,
       revision: -1,
-      canChangeSustain: resolvedDynamicMods.some((m) => m.destOper === G.SustainVolEnv),
+      hasTimingMods: resolvedDynamicMods.some(
+        (m) => m.destOper >= G.DelayModLfo && m.destOper <= G.KeynumToVolEnvDecay,
+      ),
+      timingRevision: 0,
+      // NRPNで一時的に無音になった声は保持し、音色本来の減衰が終わった声は解放する。
+      canChangeSustain:
+        spec.source === "sample" &&
+        (spec.timingGenerators[G.SustainVolEnv - G.DelayModLfo] < 1000 ||
+          resolvedDynamicMods.some((m) => m.destOper === G.SustainVolEnv)),
       killFrame: Infinity,
       baseGain,
       exclusiveClass: spec.exclusiveClass ?? 0,
@@ -449,7 +465,7 @@ export class SynthEngine {
       filter: spec.source === "psg" ? null : new LowPass(this.cutoffTable),
     };
 
-    if (!spec.timingGenerators) setVoiceTiming(voice, spec);
+    if (spec.source === "psg") setVoiceTiming(voice, spec);
     this.evaluateVoiceDynamicModulators(voice, ch);
 
     voice.dynGainSmooth = voice.targetDynGain;

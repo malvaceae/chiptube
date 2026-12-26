@@ -228,13 +228,22 @@ describe("SoundFont sample playback", () => {
     const b = parseSf2(
       makeSf2({
         samples: [{ pitchCorrection: 0 }],
+        instrument: [
+          {
+            generators: [
+              [G.DelayVolEnv, -32768],
+              [G.AttackVolEnv, -12000],
+              [G.SampleID, 0],
+            ],
+          },
+        ],
         pcm: [...Array(63).fill(0), 16384, ...Array(46).fill(0)],
       }),
     );
     const engine = new SynthEngine(44100);
     engine.registerSampleBank("a", b.sampleData);
     const spec = toWorkletVoiceSpec("a", resolveVoiceParams(b, b.presets[0], 60, 127)[0]);
-    engine.noteOn(0, 60, 127, [{ ...spec, volEnvDelay: 0, volEnvAttack: 0.001 }]);
+    engine.noteOn(0, 60, 127, [spec]);
     const out = new Float32Array(64);
     engine.render(out, new Float32Array(64));
     assert.ok(Math.abs(out[63]) > 0.01);

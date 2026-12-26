@@ -27,6 +27,7 @@ export {
 } from "../../public/worklets/sf2-modulation.js";
 export { evaluateNoteOnModulators, extractDynamicModulators, mergeModulators } from "./modulator";
 export { findPreset, resolveVoiceParams } from "./resolver";
+export { resolveVoiceTiming } from "../../public/worklets/sf2-parameters.js";
 export { parseSf2 } from "./sf2-parser";
 export {
   INSTRUMENT_ONLY_GENERATORS,

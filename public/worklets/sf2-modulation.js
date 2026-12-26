@@ -81,6 +81,45 @@ export const SF2_MOD_TRANSFORM_LINEAR = 0;
 export const SF2_MOD_TRANSFORM_ABSOLUTE = 2;
 
 const G = Sf2Generator;
+// SF2 §9.6のリアルタイム操作に対応する宛先と、FluidSynthのジェネレーター別のNRPN倍率。
+/** @type {Readonly<Record<number,number>>} */
+export const SF2_NRPN_SCALE = Object.freeze({
+  [G.ModLfoToPitch]: 2,
+  [G.VibLfoToPitch]: 2,
+  [G.ModEnvToPitch]: 2,
+  [G.InitialFilterFc]: 2,
+  [G.InitialFilterQ]: 1,
+  [G.ModLfoToFilterFc]: 2,
+  [G.ModEnvToFilterFc]: 2,
+  [G.ModLfoToVolume]: 1,
+  [G.ChorusEffectsSend]: 1,
+  [G.ReverbEffectsSend]: 1,
+  [G.Pan]: 1,
+  [G.DelayModLfo]: 2,
+  [G.FreqModLfo]: 4,
+  [G.DelayVibLfo]: 2,
+  [G.FreqVibLfo]: 4,
+  [G.DelayModEnv]: 2,
+  [G.AttackModEnv]: 2,
+  [G.HoldModEnv]: 2,
+  [G.DecayModEnv]: 2,
+  [G.SustainModEnv]: 1,
+  [G.ReleaseModEnv]: 2,
+  [G.KeynumToModEnvHold]: 1,
+  [G.KeynumToModEnvDecay]: 1,
+  [G.DelayVolEnv]: 2,
+  [G.AttackVolEnv]: 2,
+  [G.HoldVolEnv]: 2,
+  [G.DecayVolEnv]: 2,
+  [G.SustainVolEnv]: 1,
+  [G.ReleaseVolEnv]: 2,
+  [G.KeynumToVolEnvHold]: 1,
+  [G.KeynumToVolEnvDecay]: 1,
+  [G.InitialAttenuation]: 1,
+  [G.CoarseTune]: 1,
+  [G.FineTune]: 1,
+});
+
 const C = Sf2GeneralController;
 const cc = SF2_MOD_FLAG_CC;
 const negative = SF2_MOD_FLAG_NEGATIVE;

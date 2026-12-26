@@ -5,28 +5,12 @@ import {
   SF2_MOD_FLAG_CC,
   SF2_MOD_TRANSFORM_ABSOLUTE,
   SF2_MOD_TRANSFORM_LINEAR,
+  SF2_NRPN_SCALE,
   Sf2GeneralController as C,
 } from "../../public/worklets/sf2-modulation.js";
-import {
-  INSTRUMENT_ONLY_GENERATORS,
-  Sf2Generator as G,
-  type Sf2Diagnostic,
-  type Sf2LinkStep,
-  type Sf2Modulator,
-} from "./types";
+import type { Sf2Diagnostic, Sf2LinkStep, Sf2Modulator } from "./types";
 
 const controllers = new Set<number>(Object.values(C));
-const destinations = new Set<number>(
-  Object.values(G).filter(
-    (id) =>
-      id !== G.Instrument &&
-      id !== G.SampleID &&
-      id !== G.KeyRange &&
-      id !== G.VelRange &&
-      id !== G.ScaleTuning &&
-      !INSTRUMENT_ONLY_GENERATORS.has(id),
-  ),
-);
 
 function isLink(oper: number) {
   return (oper & 255) === C.Link;
@@ -55,7 +39,7 @@ function validModulator(m: Sf2Modulator, fromZone = false) {
   return (
     validSource(m.srcOper, fromZone || !!m.link) &&
     validSource(m.amtSrcOper) &&
-    (destinations.has(m.destOper) || (fromZone && (m.destOper & 0x8000) !== 0)) &&
+    (Object.hasOwn(SF2_NRPN_SCALE, m.destOper) || (fromZone && (m.destOper & 0x8000) !== 0)) &&
     (m.transOper === SF2_MOD_TRANSFORM_LINEAR || m.transOper === SF2_MOD_TRANSFORM_ABSOLUTE)
   );
 }

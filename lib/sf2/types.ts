@@ -142,22 +142,8 @@ export interface ResolvedVoiceParams {
   /** 送出量 (1で100%) */
   reverbSend: number;
   chorusSend: number;
-  /** 再生中に時間や周波数が変わる場合のジェネレーター21 ~ 40の固定値 */
-  timingGenerators?: readonly number[];
-  /** 音量エンベロープの時間は秒、サステインは96dB幅のレベル (0 ~ 1) */
-  volEnvDelay: number;
-  volEnvAttack: number;
-  volEnvHold: number;
-  volEnvDecay: number;
-  volEnvSustainLevel: number;
-  volEnvRelease: number;
-  /** モジュレーションエンベロープ */
-  modEnvDelay: number;
-  modEnvAttack: number;
-  modEnvHold: number;
-  modEnvDecay: number;
-  modEnvSustain: number;
-  modEnvRelease: number;
+  /** 秒やHzへの換算前のジェネレーター21 ~ 40。先頭はdelayModLFO。 */
+  timingGenerators: readonly number[];
   modEnvToPitchCents: number;
   modEnvToFilterFcCents: number;
   /** ローパスフィルタ */
@@ -166,11 +152,7 @@ export interface ResolvedVoiceParams {
   hasCc74Mod: boolean;
   hasCc71Mod: boolean;
   /** ビブラート / モジュレーションLFO */
-  vibLfoDelay: number;
-  vibLfoFreqHz: number;
   vibLfoToPitchCents: number;
-  modLfoDelay: number;
-  modLfoFreqHz: number;
   modLfoToPitchCents: number;
   modLfoToFilterFcCents: number;
   modLfoToVolumeCb: number;

@@ -4,16 +4,16 @@ export type PsgWaveform = "pulse50" | "pulse25" | "pulse125" | "triangle" | "noi
 
 type PsgVoiceSpec = Pick<
   ResolvedVoiceParams,
-  | "keynum"
-  | "velocity"
-  | "pan"
-  | "reverbSend"
-  | "chorusSend"
-  | "volEnvAttack"
-  | "volEnvDecay"
-  | "volEnvSustainLevel"
-  | "volEnvRelease"
-> & { source: "psg"; waveform: PsgWaveform; bankKey?: never };
+  "keynum" | "velocity" | "pan" | "reverbSend" | "chorusSend"
+> & {
+  source: "psg";
+  waveform: PsgWaveform;
+  bankKey?: never;
+  volEnvAttack: number;
+  volEnvDecay: number;
+  volEnvSustainLevel: number;
+  volEnvRelease: number;
+};
 
 export type WorkletVoiceSpec =
   | ({ source: "sample"; bankKey: string } & ResolvedVoiceParams)

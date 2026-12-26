@@ -1,4 +1,5 @@
 // @ts-check
+import { SF2_NRPN_SCALE, Sf2Generator as G } from "./sf2-modulation.js";
 
 export function createChannelState() {
   const cc = new Uint8Array(128);
@@ -22,14 +23,31 @@ export function createChannelState() {
     pitchBend: 0,
     pitchBendRangeSemitones: 2,
     modulationDepthCents: 50,
-    fineTuneCents: 0,
-    coarseTune: 0,
+    rpnFineTuneCents: 0,
+    rpnCoarseTune: 0,
     nrpnSelected: false,
+    nrpnExtended: false,
+    nrpnGenerator: -1,
+    generatorOffsets: /** @type {Float64Array | null} */ (null),
+    timingRevision: 0,
     muted: false,
   };
 }
 
 /** @typedef {ReturnType<typeof createChannelState>} Channel */
+
+/**
+ * FluidSynthと同じくRPN1・2とNRPN52・51はそれぞれ同じ調律値を更新する。
+ * @param {Channel} ch
+ * @param {number} id
+ * @param {number} offset
+ */
+function setGeneratorOffset(ch, id, offset) {
+  if ((ch.generatorOffsets?.[id] ?? 0) === offset) return;
+  ch.generatorOffsets ??= new Float64Array(G.OverridingRootKey + 1);
+  ch.generatorOffsets[id] = offset;
+  if (id >= G.DelayModLfo && id <= G.KeynumToVolEnvDecay) ch.timingRevision++;
+}
 
 /**
  * CC121は音色・音量・パン・音作りの設定を維持し、鍵ごとの圧力やペダルを戻す。
@@ -57,23 +75,41 @@ export function setController(ch, controller, value) {
   cc[controller] = value;
   if (controller >= 98 && controller <= 101) {
     ch.nrpnSelected = controller < 100;
+    ch.nrpnGenerator = -1;
+    if (controller === 98 && cc[99] === 120) {
+      // §9.6.2の100・101・102は100以上の番号の前置指定。続く下2桁だけで別の宛先を選ばない。
+      if (value < 100) {
+        if (!ch.nrpnExtended && Object.hasOwn(SF2_NRPN_SCALE, value)) ch.nrpnGenerator = value;
+        ch.nrpnExtended = false;
+      } else if (value <= 102) ch.nrpnExtended = true;
+    } else ch.nrpnExtended = false;
     // 別のパラメーターで使ったデータエントリーを持ち越さない。
     cc[6] = cc[38] = 0;
     return;
   }
-  if ((controller !== 6 && controller !== 38) || ch.nrpnSelected || cc[101] !== 0) return;
+  if (controller !== 6 && controller !== 38) return;
   const msb = cc[6];
   const lsb = cc[38];
+  if (ch.nrpnSelected) {
+    const id = ch.nrpnGenerator;
+    if (controller !== 6 || id < 0) return;
+    // §9.6.3ではMSB受信時にだけ確定し、中央値8192を差分0とする。
+    setGeneratorOffset(ch, id, (msb * 128 + lsb - 8192) * SF2_NRPN_SCALE[id]);
+    return;
+  }
+  if (cc[101] !== 0) return;
   switch (cc[100]) {
     case 0:
       // FluidSynthのベンド感度はLSBをセント、変調深度は半音の1/128として扱う。
       ch.pitchBendRangeSemitones = msb + lsb / 100;
       break;
     case 1:
-      ch.fineTuneCents = ((msb * 128 + lsb - 8192) * 100) / 8192;
+      ch.rpnFineTuneCents = ((msb * 128 + lsb - 8192) * 100) / 8192;
+      setGeneratorOffset(ch, G.FineTune, ch.rpnFineTuneCents);
       break;
     case 2:
-      ch.coarseTune = msb - 64;
+      ch.rpnCoarseTune = msb - 64;
+      setGeneratorOffset(ch, G.CoarseTune, ch.rpnCoarseTune);
       break;
     case 5:
       ch.modulationDepthCents = msb * 100 + (lsb * 100) / 128;

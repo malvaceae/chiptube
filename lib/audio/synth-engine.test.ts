@@ -1,21 +1,36 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import {
-  SF2_MOD_FLAG_CC,
-  SF2_MOD_TRANSFORM_LINEAR,
-  SF2_MOD_TYPE_LINEAR,
-  Sf2GeneralController,
-  Sf2Generator,
-} from "@/lib/sf2";
+import { parseSf2, resolveVoiceParams, Sf2Generator as G, type Sf2Modulator } from "@/lib/sf2";
+import { makeSf2, mod } from "@/lib/sf2/fixture";
 import { SynthEngine } from "../../public/worklets/synth-processor.js";
-import { createPsgVoiceSpec } from "./timeline";
+import { createPsgVoiceSpec, toWorkletVoiceSpec } from "./timeline";
 
-function makeSineSample(length = 4410, freqHz = 440, sampleRate = 44100): Float32Array {
-  const data = new Float32Array(length);
-  for (let i = 0; i < length; i++) {
-    data[i] = Math.sin((2 * Math.PI * freqHz * i) / sampleRate);
-  }
-  return data;
+const timecents = (sec: number) => Math.round(1200 * Math.log2(sec));
+
+function playSine(
+  engine: SynthEngine,
+  pitch: number,
+  velocity: number,
+  generators: [number, number][],
+  modulators: Sf2Modulator[] = [],
+) {
+  const hz = 440 * 2 ** ((pitch - 69) / 12);
+  const end = 4410;
+  const pcm = Array.from({ length: end }, (_, i) =>
+    Math.round(32767 * Math.sin((2 * Math.PI * hz * i) / 44100)),
+  );
+  const bank = parseSf2(
+    makeSf2({
+      instrument: [
+        { generators: [...generators, [G.SampleModes, 1], [G.SampleID, 0]], modulators },
+      ],
+      samples: [{ originalPitch: pitch, pitchCorrection: 0, end, startLoop: 0, endLoop: end }],
+      pcm: [...pcm, ...Array(46).fill(0)],
+    }),
+  );
+  const [voice] = resolveVoiceParams(bank, bank.presets[0], pitch, velocity);
+  engine.registerSampleBank("test", bank.sampleData);
+  engine.noteOn(0, pitch, velocity, [toWorkletVoiceSpec("test", voice)]);
 }
 
 function measureRms(buf: Float32Array): number {
@@ -29,40 +44,13 @@ function measureRms(buf: Float32Array): number {
 describe("SynthEngine (AudioWorklet DSP core)", () => {
   it("renders non-zero bounded stereo PCM for SF2 sample playback", () => {
     const engine = new SynthEngine(44100, { maxVoices: 16 });
-    const sample = makeSineSample(4410, 440, 44100);
-    engine.registerSampleBank("0000.sf2", sample);
-
-    engine.noteOn(0, 69, 100, [
-      {
-        source: "sample",
-        bankKey: "0000.sf2",
-        sampleRate: 44100,
-        start: 0,
-        end: sample.length,
-        loopStart: 0,
-        loopEnd: sample.length,
-        sampleMode: "loop-continuous",
-        keynum: 69,
-        velocity: 100,
-        rootKey: 69,
-        scaleTuning: 100,
-        coarseTune: 0,
-        fineTuneCents: 0,
-        attenuationCb: 0,
-        pan: 0,
-        volEnvDelay: 0,
-        volEnvAttack: 0.002,
-        volEnvHold: 0,
-        volEnvDecay: 0.1,
-        volEnvSustainLevel: 1 + (200 * Math.log10(0.8)) / 960,
-        volEnvRelease: 0.05,
-        initialFilterFcCents: 13500,
-        initialFilterQDb: 0,
-        vibLfoDelay: 0,
-        vibLfoFreqHz: 5,
-        vibLfoToPitchCents: 0,
-        exclusiveClass: 0,
-      },
+    playSine(engine, 69, 100, [
+      [G.DelayVolEnv, -32768],
+      [G.AttackVolEnv, timecents(0.002)],
+      [G.HoldVolEnv, -32768],
+      [G.DecayVolEnv, timecents(0.1)],
+      [G.SustainVolEnv, 20],
+      [G.ReleaseVolEnv, timecents(0.05)],
     ]);
 
     const left = new Float32Array(512);
@@ -185,28 +173,12 @@ describe("SynthEngine (AudioWorklet DSP core)", () => {
   it("transitions smoothly from mid-attack into FluidSynth logarithmic release without clipping", () => {
     const engine = new SynthEngine(44100);
     engine.controlChange(0, 91, 0); // dry only
-    const sample = makeSineSample(4410, 440, 44100);
-    engine.registerSampleBank("0000.sf2", sample);
-
-    engine.noteOn(0, 69, 110, [
-      {
-        source: "sample",
-        bankKey: "0000.sf2",
-        sampleRate: 44100,
-        start: 0,
-        end: sample.length,
-        loopStart: 0,
-        loopEnd: sample.length,
-        sampleMode: "loop-continuous",
-        keynum: 69,
-        velocity: 110,
-        rootKey: 69,
-        volEnvAttack: 0.2,
-        volEnvDecay: 0.2,
-        volEnvSustainLevel: 0.8,
-        volEnvRelease: 0.1,
-        exclusiveClass: 0,
-      },
+    playSine(engine, 69, 110, [
+      [G.DelayVolEnv, -32768],
+      [G.AttackVolEnv, timecents(0.2)],
+      [G.DecayVolEnv, timecents(0.2)],
+      [G.SustainVolEnv, 200],
+      [G.ReleaseVolEnv, timecents(0.1)],
     ]);
 
     const left = new Float32Array(2048);
@@ -232,36 +204,19 @@ describe("SynthEngine (AudioWorklet DSP core)", () => {
     const engine = new SynthEngine(44100);
     engine.controlChange(0, 91, 127); // max reverb send
     engine.controlChange(0, 93, 127); // max chorus send
-    const sample = makeSineSample(4410, 880, 44100);
-    engine.registerSampleBank("0000.sf2", sample);
-
-    engine.noteOn(0, 81, 120, [
-      {
-        source: "sample",
-        bankKey: "0000.sf2",
-        sampleRate: 44100,
-        start: 0,
-        end: sample.length,
-        loopStart: 0,
-        loopEnd: sample.length,
-        sampleMode: "loop-continuous",
-        keynum: 81,
-        velocity: 120,
-        rootKey: 81,
-        reverbSend: 0.5,
-        chorusSend: 0.5,
-        volEnvAttack: 0.002,
-        volEnvRelease: 0.01,
-        initialFilterFcCents: 6000,
-        initialFilterQDb: 4,
-        modEnvAttack: 0.01,
-        modEnvDecay: 0.1,
-        modEnvSustain: 0.2,
-        modEnvToFilterFcCents: 3600,
-        modLfoFreqHz: 6,
-        modLfoToVolumeCb: 20,
-        exclusiveClass: 0,
-      },
+    playSine(engine, 81, 120, [
+      [G.ReverbEffectsSend, 500],
+      [G.ChorusEffectsSend, 500],
+      [G.AttackVolEnv, timecents(0.002)],
+      [G.ReleaseVolEnv, timecents(0.01)],
+      [G.InitialFilterFc, 6000],
+      [G.InitialFilterQ, 40],
+      [G.AttackModEnv, timecents(0.01)],
+      [G.DecayModEnv, timecents(0.1)],
+      [G.SustainModEnv, 800],
+      [G.ModEnvToFilterFc, 3600],
+      [G.FreqModLfo, Math.round(6900 + 1200 * Math.log2(6 / 440))],
+      [G.ModLfoToVolume, 20],
     ]);
 
     const left = new Float32Array(2048);
@@ -307,39 +262,15 @@ describe("SynthEngine (AudioWorklet DSP core)", () => {
 
   it("evaluates custom SF2 dynamic CC modulators and respects disabled default modulators", () => {
     const engine = new SynthEngine(44100);
-    const sample = makeSineSample(4410, 440, 44100);
-    engine.registerSampleBank("0000.sf2", sample);
-
-    // 既定の CC7 を外し、CC20 -> InitialFilterFc (-4800 cents) のみを有効にする
-    engine.controlChange(0, 7, 0); // 既定なら無音になるはず
-    engine.controlChange(0, 20, 0); // 最初はフィルタ全開 (10000 cents ≈ 2637 Hz)
-
-    engine.noteOn(0, 69, 100, [
-      {
-        source: "sample",
-        bankKey: "0000.sf2",
-        sampleRate: 44100,
-        start: 0,
-        end: sample.length,
-        loopStart: 0,
-        loopEnd: sample.length,
-        sampleMode: "loop-continuous",
-        keynum: 69,
-        velocity: 100,
-        rootKey: 69,
-        initialFilterFcCents: 10000,
-        dynamicModulators: [
-          {
-            srcOper: 20 | SF2_MOD_FLAG_CC | SF2_MOD_TYPE_LINEAR,
-            destOper: Sf2Generator.InitialFilterFc,
-            amount: -4800,
-            amtSrcOper: Sf2GeneralController.NoController,
-            transOper: SF2_MOD_TRANSFORM_LINEAR,
-          },
-        ],
-        exclusiveClass: 0,
-      },
-    ]);
+    engine.controlChange(0, 7, 0);
+    engine.controlChange(0, 20, 0);
+    playSine(
+      engine,
+      69,
+      100,
+      [[G.InitialFilterFc, 10000]],
+      [mod(0x587, G.InitialAttenuation, 0), mod(0x94, G.InitialFilterFc, -4800)],
+    );
 
     const left = new Float32Array(512);
     const right = new Float32Array(512);

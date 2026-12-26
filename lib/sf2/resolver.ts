@@ -1,4 +1,3 @@
-import { resolveVoiceTiming } from "../../public/worklets/sf2-parameters.js";
 import { generatorAttenuationCb } from "./math";
 import {
   evaluateNoteOnModulators,
@@ -145,12 +144,6 @@ export function resolveVoiceParams(
         else stereo.set(iZone.targetIndex, [voices.length]);
       }
 
-      const dynamicModulators = extractDynamicModulators(modulators);
-      // 時間系を変調する音色だけ、Workletで再計算するために元の単位も保持する。
-      const dynamicTiming = dynamicModulators.some(
-        (m) => m.destOper >= G.DelayModLfo && m.destOper <= G.KeynumToVolEnvDecay,
-      );
-
       voices.push({
         sampleIndex: iZone.targetIndex,
         presetId,
@@ -170,10 +163,7 @@ export function resolveVoiceParams(
         pan: gen[G.Pan] / 1000,
         reverbSend: gen[G.ReverbEffectsSend] / 1000,
         chorusSend: gen[G.ChorusEffectsSend] / 1000,
-        ...resolveVoiceTiming(gen, keynum),
-        timingGenerators: dynamicTiming
-          ? Array.from(gen.subarray(G.DelayModLfo, G.KeynumToVolEnvDecay + 1))
-          : undefined,
+        timingGenerators: Array.from(gen.subarray(G.DelayModLfo, G.KeynumToVolEnvDecay + 1)),
         modEnvToPitchCents: gen[G.ModEnvToPitch],
         modEnvToFilterFcCents: gen[G.ModEnvToFilterFc],
         initialFilterFcCents: gen[G.InitialFilterFc],
@@ -186,7 +176,7 @@ export function resolveVoiceParams(
         modLfoToFilterFcCents: gen[G.ModLfoToFilterFc],
         modLfoToVolumeCb: gen[G.ModLfoToVolume],
         exclusiveClass: Math.max(0, gen[G.ExclusiveClass]),
-        dynamicModulators,
+        dynamicModulators: extractDynamicModulators(modulators),
       });
     }
     if (stereo) {

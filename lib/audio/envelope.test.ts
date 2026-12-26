@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { Sf2Generator as G } from "@/lib/sf2";
+import { resolveVoiceTiming, Sf2Generator as G } from "@/lib/sf2";
 import { mod, rms, sample } from "./sample-fixture";
 
 const cMinusOneHz = 440 * 2 ** (-69 / 12);
@@ -178,7 +178,7 @@ describe("SoundFont envelopes and oscillators", () => {
       [G.FreqModLfo, -32768],
       [G.FreqVibLfo, 32000],
     ]);
-    const [p] = specs(74);
+    const p = resolveVoiceTiming(specs(74)[0]);
     const maxDelay = 2 ** (5000 / 1200);
     assert.deepEqual([p.volEnvDelay, p.volEnvAttack, p.volEnvHold], [0, 0, 0]);
     assert.deepEqual([p.volEnvDecay, p.volEnvRelease], [2, 1 / 64]);
@@ -310,7 +310,7 @@ describe("SoundFont envelopes and oscillators", () => {
     assert.ok(Math.abs(a.volume.value - 0.375) < 0.0001);
     assert.ok(Math.abs(a.modulation.value - 0.375) < 0.002);
     assert.ok(Math.abs(b.volume.value - 0.25) < 0.0001);
-    assert.equal(shared[0].volEnvAttack, 1);
+    assert.equal(resolveVoiceTiming(shared[0]).volEnvAttack, 1);
   });
 
   it("can raise the sustain level from silence and never extends a forced release", () => {
