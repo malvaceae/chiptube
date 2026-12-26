@@ -16,6 +16,7 @@ import { parseSf2, type Sf2Bank } from "@/lib/sf2";
 import { SynthEngine } from "../../public/worklets/synth-processor.js";
 import { requiredPresets, resolveSoundFontFile } from "./presets";
 import { compileSongTimeline } from "./timeline";
+import { sample, rms } from "./sample-fixture";
 
 describe("compileSongTimeline", () => {
   it("maps GM melodic and drum presets to public/soundfonts filenames", () => {
@@ -474,6 +475,109 @@ describe("MIDI event order through the worklet", () => {
       render(2010);
       assert.ok(Math.abs(engine.currentTime * rate) < 1e-7);
       assert.equal(engine.playing, true);
+    }
+  });
+
+  it("honors the minimum release time at tick zero even with no duration", () => {
+    const { engine, specs, render } = sample([], [], 48000);
+    engine.loadTimeline(
+      [
+        {
+          time: 0,
+          type: "noteOn",
+          channel: 0,
+          noteId: 1,
+          pitch: 60,
+          velocity: 127,
+          voices: specs(),
+        },
+        { time: 0, type: "noteOff", channel: 0, noteId: 1, pitch: 60 },
+      ],
+      0,
+    );
+    engine.setLoop(true);
+    engine.play();
+    assert.equal(engine.ended, true);
+    assert.ok(rms(render(480)) > 0.001);
+    render(4096);
+    assert.equal(engine.voices.length, 0);
+  });
+
+  it("leaves a held live key down at end and releases live notes after a timeline pedal stops", () => {
+    for (const action of ["end", "pause", "seek"]) {
+      const { engine, on, render } = sample([], [], 48000);
+      engine.loadTimeline([{ time: 0, type: "cc", channel: 0, controller: 64, value: 127 }], 0.1);
+      engine.play();
+      render(1024);
+      const held = on(63);
+      const latched = on(65);
+      engine.noteOff(0, 65);
+      assert.ok(latched.sustained);
+      if (action === "end") {
+        render(3776);
+        assert.ok(engine.voices.includes(held) && !held.released);
+        assert.ok(latched.released);
+        engine.noteOff(0, 63);
+      } else {
+        engine.pause();
+        if (action === "seek") engine.seek(0.05);
+      }
+      const live = on(67);
+      render(1024);
+      engine.noteOff(0, 67);
+      assert.ok(!live.sustained);
+      render(4800);
+      assert.equal(engine.voices.length, 0, action);
+      if (action !== "end") {
+        engine.play();
+        const resumed = on(68);
+        engine.noteOff(0, 68);
+        assert.equal(resumed.sustained, true);
+      }
+    }
+  });
+
+  it("dispatches controls on their exact audio frame after seek, tempo change and SMPTE conversion", () => {
+    for (const rate of [44100, 48000]) {
+      for (const mode of ["seek", "tempo", "smpte"]) {
+        if (mode === "smpte" && rate !== 48000) continue;
+        const engine = new SynthEngine(rate);
+        const render = (count: number) =>
+          engine.render(new Float32Array(count), new Float32Array(count));
+        const song = createMidiSong({
+          format: 0,
+          division: mode === "smpte" ? { frameCode: -29, ticksPerFrame: 80 } : 480,
+          tracks: [
+            {
+              endTick: 2400,
+              events: [
+                {
+                  type: "cc",
+                  channel: 0,
+                  controller: 7,
+                  value: 41,
+                  tick: mode === "smpte" ? 1200 : 768,
+                },
+              ],
+            },
+          ],
+        });
+        engine.loadTimeline(compileSongTimeline(song, new Map()), song.durationSeconds);
+        engine.play();
+        if (mode === "seek") {
+          engine.seek(0.1);
+          render((rate * 7) / 10);
+        }
+        if (mode === "tempo") {
+          render(rate / 10);
+          engine.setTempoScale(2);
+          render((rate * 7) / 20);
+        }
+        if (mode === "smpte") render(24024);
+        assert.equal(engine.channels[0].cc[7], 100);
+        render(1);
+        assert.equal(engine.channels[0].cc[7], 41, mode);
+      }
     }
   });
 

@@ -27,6 +27,11 @@ const KILL_RELEASE_SECONDS = 0.005;
 const SF2_MIN_NOTE_SECONDS = 0.01;
 const PSG_MIN_NOTE_SECONDS = 0.005;
 
+// tick換算とシーク・速度変更を経た時計との浮動小数点の差だけを許容する。
+function clockTolerance(seconds) {
+  return Number.EPSILON * Math.max(1, seconds) * 4;
+}
+
 function setVoiceTiming(v, timing) {
   v.volume.delay = timing.volEnvDelay ?? 0;
   v.volume.attack = timing.volEnvAttack ?? 0.001;
@@ -130,7 +135,7 @@ export class SynthEngine {
     if (this.ended) this.seek(0);
     if (this.durationSeconds === 0) {
       this.dispatchThrough(0);
-      this.releaseAllVoices();
+      this.releaseAllVoices(true);
       this.playing = false;
       this.ended = true;
       return;
@@ -152,7 +157,10 @@ export class SynthEngine {
     this.ended = false;
 
     let idx = 0;
-    while (idx < this.timeline.length && this.timeline[idx].time < clamped) {
+    while (
+      idx < this.timeline.length &&
+      this.timeline[idx].time < clamped - clockTolerance(clamped)
+    ) {
       const ev = this.timeline[idx];
       if (ev.type === "noteOn") this.beginKey(this.channels[ev.channel], ev.pitch, ev.noteId);
       else this.dispatchTimelineEvent(ev);
@@ -207,8 +215,9 @@ export class SynthEngine {
 
   releaseAllVoices(atEnd = false) {
     for (const v of this.voices) {
-      v.sustained = false;
       v.sostenuto = false;
+      if (atEnd && v.noteId === undefined && !v.sustained) continue;
+      v.sustained = false;
       if (atEnd) this.releaseKey(v);
       else this.enterRelease(v);
     }
@@ -506,7 +515,10 @@ export class SynthEngine {
 
   keyUp(voice, ch) {
     if (voice.released || voice.releasePending) return;
-    if (voice.sostenuto || ch.sustain) voice.sustained = true;
+    // 停止中の曲からはペダル解除が届かない。再開用の制御状態は保持する。
+    const sustain =
+      ch.sustain && (!ch.timelineSustain || this.playing || voice.noteId !== undefined);
+    if (voice.sostenuto || sustain) voice.sustained = true;
     else this.releaseKey(voice);
   }
 
@@ -518,7 +530,7 @@ export class SynthEngine {
     } else this.enterRelease(voice);
   }
 
-  controlChange(channel, controller, value) {
+  controlChange(channel, controller, value, fromTimeline = false) {
     const chIndex = channel & 0x0f;
     const ch = this.channels[chIndex];
     if (!ch) return;
@@ -532,6 +544,7 @@ export class SynthEngine {
         this.portamentoLsbSeen = true;
         break;
       case 64: {
+        ch.timelineSustain = fromTimeline;
         const nextSustain = v >= 64;
         if (ch.sustain && !nextSustain) {
           for (const voice of this.voices) {
@@ -721,9 +734,10 @@ export class SynthEngine {
   }
 
   dispatchThrough(time) {
+    const through = time + clockTolerance(time);
     while (
       this.eventCursor < this.timeline.length &&
-      this.timeline[this.eventCursor].time <= time
+      this.timeline[this.eventCursor].time <= through
     ) {
       this.dispatchTimelineEvent(this.timeline[this.eventCursor++]);
     }
@@ -738,7 +752,7 @@ export class SynthEngine {
         this.noteOff(ev.channel, ev.pitch, ev.noteId);
         break;
       case "cc":
-        this.controlChange(ev.channel, ev.controller, ev.value);
+        this.controlChange(ev.channel, ev.controller, ev.value, true);
         break;
       case "pitchBend":
         this.pitchBend(ev.channel, ev.value);
@@ -951,7 +965,7 @@ export class SynthEngine {
         this.currentTime =
           this.startTime + (++this.elapsedFrames * this.tempoScale) / this.sampleRate;
         const excess = this.currentTime - this.durationSeconds;
-        if (excess >= -Number.EPSILON * Math.max(1, this.durationSeconds) * 4) {
+        if (excess >= -clockTolerance(this.durationSeconds)) {
           // 終端tickの離鍵や制御も処理してから、次のサンプルでループする。
           this.dispatchThrough(this.durationSeconds);
           if (this.loop) {

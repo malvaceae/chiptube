@@ -28,6 +28,7 @@ export function createChannelState(rhythm = false) {
     channelPressure: 0,
     keyPressure: new Uint8Array(128),
     sustain: false,
+    timelineSustain: false,
     sostenuto: false,
     balanceLeft: 1,
     balanceRight: 1,
