@@ -1,5 +1,6 @@
-import { GM_DRUM_CHANNEL, SF2_DRUM_BANK, resolveSoundFontFile, type MidiSong } from "@/lib/midi";
+import { GM_DRUM_CHANNEL, type MidiSong } from "@/lib/midi";
 import { findPreset, resolveVoiceParams, type ResolvedVoiceParams, type Sf2Bank } from "@/lib/sf2";
+import { soundFontPreset } from "./presets";
 import type { PsgWaveform, TimelineEvent, WorkletVoiceSpec } from "./protocol";
 
 export function toWorkletVoiceSpec(bankKey: string, params: ResolvedVoiceParams): WorkletVoiceSpec {
@@ -89,192 +90,75 @@ export function createPsgVoiceSpec(params: {
   };
 }
 
-interface OrderedTimelineItem {
-  time: number;
-  order: number;
-  event: TimelineEvent;
-}
-
-interface ProgramTimelineEntry {
-  time: number;
-  program: number;
-}
-
-interface BankTimelineEntry {
-  time: number;
-  msb?: number;
-  lsb?: number;
-}
-
-function resolveProgramAt(entries: ProgramTimelineEntry[], time: number): number {
-  let program = 0;
-  for (const entry of entries) {
-    if (entry.time <= time) {
-      program = entry.program;
-    } else {
-      break;
-    }
-  }
-  return program;
-}
-
-function resolveBankAt(entries: BankTimelineEntry[], time: number): number {
-  let msb = 0;
-  for (const entry of entries) {
-    if (entry.time <= time) {
-      if (entry.msb !== undefined) msb = entry.msb;
-    } else {
-      break;
-    }
-  }
-  return msb;
-}
-
-/**
- * MidiSong とロード済み SF2 バンクから、AudioWorklet へ渡す時間順タイムラインを生成する。
- * SF2 ゾーン解決をメインスレッド側で前計算することで、音声スレッドの処理負荷を一定に保つ。
- */
 export function compileSongTimeline(
   song: MidiSong,
   banks: ReadonlyMap<string, Sf2Bank>,
   options?: { psgByChannel?: ReadonlyMap<number, PsgWaveform> },
 ): TimelineEvent[] {
-  const programByChannel: ProgramTimelineEntry[][] = Array.from({ length: 16 }, () => []);
-  const bankByChannel: BankTimelineEntry[][] = Array.from({ length: 16 }, () => []);
+  // 同じ発音条件の定義を共有し、Workletへの構造化複製でも重複させない。発音中の状態はボイスごとに持つ。
+  const specs = new Map<number, WorkletVoiceSpec[]>();
 
-  for (const track of song.tracks) {
-    for (const pc of track.programChanges) {
-      programByChannel[pc.channel & 0x0f].push({ time: pc.time, program: pc.program & 0x7f });
-    }
-    for (const cc of track.controlChanges) {
-      if (cc.controller === 0) {
-        bankByChannel[cc.channel & 0x0f].push({ time: cc.time, msb: cc.value & 0x7f });
-      } else if (cc.controller === 32) {
-        bankByChannel[cc.channel & 0x0f].push({ time: cc.time, lsb: cc.value & 0x7f });
+  function resolveVoices(
+    channel: number,
+    program: number,
+    bankMsb: number,
+    pitch: number,
+    velocity: number,
+  ) {
+    const drum = channel === GM_DRUM_CHANNEL;
+    const override = options?.psgByChannel?.get(channel);
+    if (override) return [createPsgVoiceSpec({ waveform: override, pitch, velocity })];
+    const requested = soundFontPreset(channel, program, bankMsb);
+    const {
+      bank: bankNum,
+      program: requestedProgram,
+      soundFontFile: bankKey,
+    } = bankMsb && !banks.has(requested.soundFontFile)
+      ? soundFontPreset(channel, program)
+      : requested;
+    const bank = banks.get(bankKey);
+    if (bank) {
+      const preset = findPreset(bank, bankNum, requestedProgram);
+      if (preset) {
+        const voices = resolveVoiceParams(bank, preset, pitch, velocity).map((params) =>
+          toWorkletVoiceSpec(bankKey, params),
+        );
+        if (voices.length) return voices;
       }
     }
-  }
-  for (const list of programByChannel) {
-    list.sort((a, b) => a.time - b.time);
-  }
-  for (const list of bankByChannel) {
-    list.sort((a, b) => a.time - b.time);
+    return [createPsgVoiceSpec({ waveform: drum ? "noise" : "pulse50", pitch, velocity })];
   }
 
-  const items: OrderedTimelineItem[] = [];
-
-  for (const track of song.tracks) {
-    for (const cc of track.controlChanges) {
-      items.push({
-        time: cc.time,
-        order: 10,
-        event: {
-          time: cc.time,
-          type: "cc",
-          channel: cc.channel,
-          controller: cc.controller,
-          value: cc.value,
-        },
-      });
-    }
-
-    for (const pb of track.pitchBends) {
-      items.push({
-        time: pb.time,
-        order: 20,
-        event: {
-          time: pb.time,
-          type: "pitchBend",
-          channel: pb.channel,
-          value: pb.value,
-        },
-      });
-    }
-
-    for (const cp of track.channelPressures) {
-      items.push({
-        time: cp.time,
-        order: 25,
-        event: {
-          time: cp.time,
-          type: "channelPressure",
-          channel: cp.channel,
-          value: cp.pressure,
-        },
-      });
-    }
-
-    for (const note of track.notes) {
-      const ch = note.channel & 0x0f;
-      const isDrum = ch === GM_DRUM_CHANNEL;
-      const requestedBank = isDrum
-        ? SF2_DRUM_BANK
-        : resolveBankAt(bankByChannel[ch], note.startTime);
-      const program = isDrum ? 0 : resolveProgramAt(programByChannel[ch], note.startTime);
-      const requestedKey = resolveSoundFontFile(requestedBank, program);
-      const fallbackKey = resolveSoundFontFile(isDrum ? SF2_DRUM_BANK : 0, program);
-      const bankKey = banks.has(requestedKey) ? requestedKey : fallbackKey;
-      const bankNum = banks.has(requestedKey) ? requestedBank : isDrum ? SF2_DRUM_BANK : 0;
-      const bank = banks.get(bankKey);
-
-      const psgOverride = options?.psgByChannel?.get(ch);
-      let voices: WorkletVoiceSpec[] = [];
-      if (psgOverride) {
-        voices = [
-          createPsgVoiceSpec({
-            waveform: psgOverride,
-            pitch: note.pitch,
-            velocity: note.velocity,
-          }),
-        ];
-      } else if (bank) {
-        const preset = findPreset(bank, bankNum, program);
-        if (preset) {
-          voices = resolveVoiceParams(bank, preset, note.pitch, note.velocity).map((v) =>
-            toWorkletVoiceSpec(bankKey, v),
-          );
+  return song.sequence.map((event): TimelineEvent => {
+    const { time } = event;
+    switch (event.type) {
+      case "noteOn": {
+        const { note, program, bankMsb } = event;
+        const { channel, pitch, velocity, id } = note;
+        const key = (((channel * 128 + bankMsb) * 128 + program) * 128 + pitch) * 128 + velocity;
+        let voices = specs.get(key);
+        if (!voices) {
+          voices = resolveVoices(channel, program, bankMsb, pitch, velocity);
+          specs.set(key, voices);
         }
+        return { type: "noteOn", time, channel, pitch, velocity, noteId: id, voices };
       }
-
-      // 対象SF2が未ロードでも無音にならないよう PSG 矩形波へフォールバックする
-      if (voices.length === 0) {
-        voices = [
-          createPsgVoiceSpec({
-            waveform: isDrum ? "noise" : "pulse50",
-            pitch: note.pitch,
-            velocity: note.velocity,
-          }),
-        ];
+      case "noteOff": {
+        const { channel, pitch, id } = event.note;
+        return { type: "noteOff", time, channel, pitch, noteId: id };
       }
-
-      const endTime = note.startTime + Math.max(0.005, note.duration);
-
-      items.push({
-        time: note.startTime,
-        order: 40,
-        event: {
-          time: note.startTime,
-          type: "noteOn",
-          channel: ch,
-          pitch: note.pitch,
-          velocity: note.velocity,
-          voices,
-        },
-      });
-
-      items.push({
-        time: endTime,
-        order: 30,
-        event: {
-          time: endTime,
-          type: "noteOff",
-          channel: ch,
-          pitch: note.pitch,
-        },
-      });
+      case "cc":
+        return {
+          type: "cc",
+          time,
+          channel: event.channel,
+          controller: event.controller,
+          value: event.value,
+        };
+      case "pitchBend":
+        return { type: "pitchBend", time, channel: event.channel, value: event.value };
+      case "channelPressure":
+        return { type: "channelPressure", time, channel: event.channel, value: event.pressure };
     }
-  }
-
-  items.sort((a, b) => a.time - b.time || a.order - b.order);
-  return items.map((item) => item.event);
+  });
 }

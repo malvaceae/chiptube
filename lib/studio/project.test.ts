@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { encodeSmf, parseSmf } from "@/lib/midi";
+import { createMidiSong, encodeSmf, parseSmf } from "@/lib/midi";
 import {
+  availableMelodicChannel,
+  audibleStudioTracks,
   createDefaultStudioProject,
   getStepTicks,
   midiSongToStudioProject,
@@ -10,23 +12,130 @@ import {
 } from "./project";
 
 describe("StudioProject conversion & quantization", () => {
+  it("retains authored pairs for nested notes without inventing note IDs in the SMF", () => {
+    const project = createDefaultStudioProject();
+    project.tracks = project.tracks.slice(0, 1);
+    project.tracks[0].notes = [
+      { id: "outer", pitch: 60, velocity: 95, startTick: 0, durationTicks: 480 },
+      { id: "inner", pitch: 60, velocity: 60, startTick: 120, durationTicks: 120 },
+    ];
+    const song = studioProjectToMidiSong(project);
+    assert.deepEqual(
+      song.tracks[1].notes.map((n) => n.durationTicks),
+      [480, 120],
+    );
+    assert.deepEqual(
+      song.sequence.filter((e) => e.type === "noteOff").map((e) => e.note.id),
+      [2, 1],
+    );
+    const parsed = parseSmf(encodeSmf(song));
+    assert.deepEqual(parsed.document, song.document);
+    assert.deepEqual(
+      parsed.tracks[1].notes.map((n) => n.durationTicks),
+      [240, 360],
+    );
+  });
+
+  it("assigns unused melodic channels and excludes muted controls from other tracks", () => {
+    const project = createDefaultStudioProject();
+    assert.equal(availableMelodicChannel(project.tracks), 2);
+    const [lead, , other] = project.tracks;
+    lead.program = 80;
+    other.channel = lead.channel;
+    other.program = 0;
+    other.muted = true;
+    other.synthMode = "psg";
+    assert.equal(audibleStudioTracks(project.tracks).includes(other), false);
+    const parsed = parseSmf(encodeSmf(studioProjectToMidiSong(project)));
+    const ons = parsed.sequence.filter(
+      (e) => e.type === "noteOn" && e.note.channel === lead.channel,
+    );
+    assert.equal(ons.length, lead.notes.length);
+    assert.ok(ons.every((e) => e.type === "noteOn" && e.program === 80));
+    assert.ok(parsed.document.tracks[3].events.every((e) => e.type === "meta"));
+  });
+
+  it("normalizes fractional note velocities from existing project inputs", () => {
+    const project = createDefaultStudioProject();
+    project.tracks[0].notes[0].velocity = 100.5;
+    const song = studioProjectToMidiSong(project);
+    assert.equal(song.tracks[1].notes[0].velocity, 101);
+    assert.equal(parseSmf(encodeSmf(song)).tracks[1].notes[0].velocity, 101);
+    assert.equal(project.tracks[0].notes[0].velocity, 100.5);
+  });
+
+  it("uses the state at the first sounding note even when controls are in another track", () => {
+    const song = createMidiSong({
+      format: 1,
+      division: 960,
+      tracks: [
+        {
+          endTick: 0,
+          events: [
+            { type: "cc", channel: 2, controller: 7, value: 30, tick: 0 },
+            { type: "cc", channel: 2, controller: 7, value: 45, tick: 0 },
+            { type: "programChange", channel: 2, program: 10, tick: 0 },
+          ],
+        },
+        {
+          endTick: 960,
+          events: [
+            { type: "noteOn", channel: 2, pitch: 62, velocity: 88, tick: 0 },
+            { type: "programChange", channel: 2, program: 90, tick: 0 },
+            { type: "cc", channel: 2, controller: 10, value: 4, tick: 0 },
+            { type: "noteOff", channel: 2, pitch: 62, velocity: 0, tick: 2 },
+          ],
+        },
+      ],
+    });
+    const [track] = midiSongToStudioProject(song).tracks;
+    assert.equal(track.program, 10);
+    assert.equal(track.volume, 45);
+    assert.equal(track.pan, 64);
+    assert.equal(track.notes[0].durationTicks, 1);
+  });
+
+  it("leaves fixed-rate SMPTE playable but fails explicitly for the PPQ editor", () => {
+    const song = createMidiSong({
+      format: 0,
+      division: { frameCode: -25, ticksPerFrame: 40 },
+      tracks: [{ endTick: 1000, events: [] }],
+    });
+    assert.equal(song.durationSeconds, 1);
+    assert.throws(() => midiSongToStudioProject(song), { code: "UNSUPPORTED_TIME_DIVISION" });
+  });
+
   it("converts a default StudioProject into a valid MidiSong that round-trips through SMF", () => {
     const project = createDefaultStudioProject();
     const song = studioProjectToMidiSong(project);
 
     assert.equal(song.ppq, 480);
     assert.equal(song.tempos[0].bpm, 128);
-    assert.equal(song.tracks.length, 3);
-    assert.equal(song.tracks[0].notes.length, 6);
-    assert.equal(song.tracks[2].notes[0].channel, 9);
+    assert.equal(song.tracks.length, 4);
+    assert.equal(song.tracks[0].notes.length, 0);
+    assert.equal(song.tracks[1].notes.length, 6);
+    assert.equal(song.tracks[3].notes[0].channel, 9);
 
     const smfBytes = encodeSmf(song);
     const reparsed = parseSmf(smfBytes);
     assert.equal(reparsed.ppq, 480);
+    assert.equal(reparsed.durationTicks, song.durationTicks);
+    assert.equal(reparsed.durationSeconds, 7.5);
     // Conductor track + 3 instrument tracks
     assert.equal(reparsed.tracks.length, 4);
     assert.equal(reparsed.tracks[1].notes.length, 6);
     assert.equal(reparsed.tracks[3].notes.length, 8);
+  });
+
+  it("preserves the selected bar count and end tick through a silent export", () => {
+    const project = createDefaultStudioProject();
+    for (const track of project.tracks) track.muted = true;
+    const parsed = parseSmf(encodeSmf(studioProjectToMidiSong(project)));
+    assert.equal(parsed.durationTicks, 7680);
+    assert.equal(parsed.durationSeconds, 7.5);
+    const restored = midiSongToStudioProject(parsed);
+    assert.equal(restored.bars, project.bars);
+    assert.ok(restored.tracks.every((track) => !track.notes.length));
   });
 
   it("respects mute and solo when exporting StudioProject to MidiSong", () => {
@@ -35,8 +144,9 @@ describe("StudioProject conversion & quantization", () => {
 
     const song = studioProjectToMidiSong(project);
     assert.equal(song.tracks[0].notes.length, 0);
-    assert.equal(song.tracks[1].notes.length, 2);
-    assert.equal(song.tracks[2].notes.length, 0);
+    assert.equal(song.tracks[1].notes.length, 0);
+    assert.equal(song.tracks[2].notes.length, 2);
+    assert.equal(song.tracks[3].notes.length, 0);
   });
 
   it("quantizes ticks cleanly to the active grid division", () => {

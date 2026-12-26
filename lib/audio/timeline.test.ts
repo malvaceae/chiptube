@@ -2,77 +2,95 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, it } from "node:test";
-import { encodeSmf, parseSmf, summarizeSong, type MidiSong } from "@/lib/midi";
+import {
+  encodeSmf,
+  parseSmf,
+  type MidiDocument,
+  type MidiEvent,
+  createMidiSong,
+  tempoEvent,
+  timeSignatureEvent,
+  trackNameEvent,
+} from "@/lib/midi";
 import { parseSf2, type Sf2Bank } from "@/lib/sf2";
+import { SynthEngine } from "../../public/worklets/synth-processor.js";
+import { requiredPresets, resolveSoundFontFile } from "./presets";
 import { compileSongTimeline } from "./timeline";
 
 describe("compileSongTimeline", () => {
-  it("compiles a parsed song with bundled SF2 banks into sorted worklet events", () => {
-    const songInput: MidiSong = {
-      format: 1,
-      ppq: 480,
-      tempos: [{ tick: 0, time: 0, microsecondsPerQuarter: 500_000, bpm: 120 }],
-      timeSignatures: [
-        {
-          tick: 0,
-          time: 0,
-          numerator: 4,
-          denominator: 4,
-          clocksPerClick: 24,
-          thirtySecondNotesPerQuarter: 8,
-        },
-      ],
-      durationTicks: 960,
-      durationSeconds: 1.0,
+  it("maps GM melodic and drum presets to public/soundfonts filenames", () => {
+    assert.equal(resolveSoundFontFile(0, 0), "0000.sf2");
+    assert.equal(resolveSoundFontFile(0, 127), "007f.sf2");
+    assert.equal(resolveSoundFontFile(128, 0), "8000.sf2");
+    assert.equal(resolveSoundFontFile(128, 48), "8000.sf2");
+    assert.throws(() => resolveSoundFontFile(0, 128), RangeError);
+    assert.throws(() => resolveSoundFontFile(-1, 0), RangeError);
+  });
+
+  it("loads only sounding GM presets and skips PSG channels", () => {
+    const song = createMidiSong({
+      format: 0,
+      division: 480,
       tracks: [
         {
-          index: 0,
-          name: "Piano",
-          programChanges: [{ tick: 0, time: 0, channel: 0, bankMsb: 0, bankLsb: 0, program: 0 }],
-          controlChanges: [{ tick: 0, time: 0, channel: 0, controller: 7, value: 110 }],
-          pitchBends: [],
-          channelPressures: [],
-          notes: [
-            {
-              id: 1,
-              channel: 0,
-              pitch: 60,
-              velocity: 100,
-              startTick: 0,
-              durationTicks: 480,
-              startTime: 0,
-              duration: 0.5,
-            },
+          endTick: 480,
+          events: [
+            { tick: 0, type: "programChange", channel: 0, program: 80 },
+            { tick: 0, type: "noteOn", channel: 0, pitch: 60, velocity: 64 },
+            { tick: 10, type: "noteOn", channel: 9, pitch: 40, velocity: 80 },
+            { tick: 20, type: "programChange", channel: 0, program: 81 },
+          ],
+        },
+      ],
+    });
+    const expected = [
+      { bank: 0, program: 80, soundFontFile: "0050.sf2" },
+      { bank: 128, program: 0, soundFontFile: "8000.sf2" },
+    ];
+    assert.deepEqual(requiredPresets(song), expected);
+    assert.deepEqual(requiredPresets(song, new Map([[0, "pulse50"]])), expected.slice(1));
+    assert.deepEqual(
+      requiredPresets(
+        song,
+        new Map([
+          [0, "triangle"],
+          [9, "noise"],
+        ]),
+      ),
+      [],
+    );
+  });
+
+  it("compiles a parsed song with bundled SF2 banks into sorted worklet events", () => {
+    const songInput: MidiDocument = {
+      format: 1,
+      division: 480,
+      tracks: [
+        { endTick: 960, events: [tempoEvent(0, 500_000), timeSignatureEvent(0, 4, 4)] },
+        {
+          endTick: 960,
+          events: [
+            trackNameEvent("Piano"),
+            { tick: 0, type: "programChange", channel: 0, program: 0 },
+            { tick: 0, type: "cc", channel: 0, controller: 7, value: 110 },
+            { tick: 0, type: "noteOn", channel: 0, pitch: 60, velocity: 100 },
+            { tick: 480, type: "noteOff", channel: 0, pitch: 60, velocity: 0 },
           ],
         },
         {
-          index: 1,
-          name: "Drums",
-          programChanges: [],
-          controlChanges: [],
-          pitchBends: [],
-          channelPressures: [],
-          notes: [
-            {
-              id: 2,
-              channel: 9,
-              pitch: 36,
-              velocity: 120,
-              startTick: 480,
-              durationTicks: 240,
-              startTime: 0.5,
-              duration: 0.25,
-            },
+          endTick: 960,
+          events: [
+            trackNameEvent("Drums"),
+            { tick: 480, type: "noteOn", channel: 9, pitch: 36, velocity: 120 },
+            { tick: 720, type: "noteOff", channel: 9, pitch: 36, velocity: 0 },
           ],
         },
       ],
     };
-
     const parsed = parseSmf(encodeSmf(songInput));
-    const summary = summarizeSong(parsed);
     const banks = new Map<string, Sf2Bank>();
 
-    for (const preset of summary.usedPresets) {
+    for (const preset of requiredPresets(parsed)) {
       const bytes = readFileSync(resolve(process.cwd(), "public/soundfonts", preset.soundFontFile));
       banks.set(preset.soundFontFile, parseSf2(bytes));
     }
@@ -98,62 +116,26 @@ describe("compileSongTimeline", () => {
     const pianoBytes = readFileSync(resolve(process.cwd(), "public/soundfonts", "0000.sf2"));
     const pianoBank = parseSf2(pianoBytes);
 
-    const songInput: MidiSong = {
+    const songInput = createMidiSong({
       format: 1,
-      ppq: 480,
-      tempos: [{ tick: 0, time: 0, microsecondsPerQuarter: 500_000, bpm: 120 }],
-      timeSignatures: [
-        {
-          tick: 0,
-          time: 0,
-          numerator: 4,
-          denominator: 4,
-          clocksPerClick: 24,
-          thirtySecondNotesPerQuarter: 8,
-        },
-      ],
-      durationTicks: 960,
-      durationSeconds: 1.0,
+      division: 480,
       tracks: [
         {
-          index: 0,
-          name: "BankTest",
-          programChanges: [
-            { tick: 0, time: 0, channel: 0, bankMsb: 1, bankLsb: 0, program: 0 },
-            { tick: 480, time: 0.5, channel: 0, bankMsb: 2, bankLsb: 0, program: 0 },
-          ],
-          controlChanges: [
-            { tick: 0, time: 0, channel: 0, controller: 0, value: 1 },
-            { tick: 480, time: 0.5, channel: 0, controller: 0, value: 2 },
-          ],
-          pitchBends: [],
-          channelPressures: [],
-          notes: [
-            {
-              id: 1,
-              channel: 0,
-              pitch: 60,
-              velocity: 100,
-              startTick: 0,
-              durationTicks: 240,
-              startTime: 0,
-              duration: 0.25,
-            },
-            {
-              id: 2,
-              channel: 0,
-              pitch: 64,
-              velocity: 100,
-              startTick: 480,
-              durationTicks: 240,
-              startTime: 0.5,
-              duration: 0.25,
-            },
+          endTick: 960,
+          events: [
+            trackNameEvent("BankTest"),
+            { tick: 0, type: "cc", channel: 0, controller: 0, value: 1 },
+            { tick: 0, type: "programChange", channel: 0, program: 0 },
+            { tick: 0, type: "noteOn", channel: 0, pitch: 60, velocity: 100 },
+            { tick: 240, type: "noteOff", channel: 0, pitch: 60, velocity: 0 },
+            { tick: 480, type: "cc", channel: 0, controller: 0, value: 2 },
+            { tick: 480, type: "programChange", channel: 0, program: 0 },
+            { tick: 480, type: "noteOn", channel: 0, pitch: 64, velocity: 100 },
+            { tick: 720, type: "noteOff", channel: 0, pitch: 64, velocity: 0 },
           ],
         },
       ],
-    };
-
+    });
     const banks = new Map<string, Sf2Bank>([
       ["0000.sf2", pianoBank],
       ["0100.sf2", pianoBank],
@@ -166,5 +148,339 @@ describe("compileSongTimeline", () => {
     assert.equal(noteOns[0].voices[0].bankKey, "0100.sf2");
     // Bank 2 (0200.sf2) は未ロードなので Bank 0 (0000.sf2) へ安全フォールバック
     assert.equal(noteOns[1].voices[0].bankKey, "0000.sf2");
+  });
+});
+
+const on = { tick: 120, type: "noteOn", channel: 0, pitch: 60, velocity: 100 } as const;
+const off = { ...on, tick: 360, type: "noteOff", velocity: 0 } as const;
+const psgByChannel = new Map([[0, "pulse50" as const]]);
+function sequence(events: readonly MidiEvent[], endTick = 960) {
+  return parseSmf(encodeSmf({ format: 0, division: 480, tracks: [{ events, endTick }] }));
+}
+
+describe("MIDI event order through the worklet", () => {
+  it("selects instruments only at Note On and commits bank changes on Program Change", () => {
+    const song = sequence([
+      on,
+      { tick: 120, type: "programChange", channel: 0, program: 80 },
+      { tick: 120, type: "cc", channel: 0, controller: 0, value: 1 },
+      { tick: 120, type: "cc", channel: 0, controller: 32, value: 7 },
+      { ...on, pitch: 62 },
+      { tick: 120, type: "programChange", channel: 0, program: 80 },
+      { ...on, pitch: 64 },
+      off,
+      { ...off, pitch: 62 },
+      { ...off, pitch: 64 },
+      { tick: 480, type: "programChange", channel: 0, program: 4 },
+    ]);
+    const presets = requiredPresets(song);
+    assert.deepEqual(
+      presets.map((p) => p.program),
+      [0, 80],
+    );
+    const bank = parseSf2(readFileSync(resolve(process.cwd(), "public/soundfonts/0050.sf2")));
+    const piano = parseSf2(readFileSync(resolve(process.cwd(), "public/soundfonts/0000.sf2")));
+    const banks = new Map([
+      ["0000.sf2", piano],
+      ["0050.sf2", bank],
+      ["0150.sf2", bank],
+    ]);
+    const ons = compileSongTimeline(song, banks).filter((e) => e.type === "noteOn");
+    assert.deepEqual(
+      ons.map((e) => e.voices[0].bankKey),
+      ["0000.sf2", "0050.sf2", "0150.sf2"],
+    );
+    assert.deepEqual(
+      song.sequence.filter((e) => e.type === "noteOn").map((e) => [e.bankMsb, e.bankLsb]),
+      [
+        [0, 0],
+        [0, 0],
+        [1, 7],
+      ],
+    );
+  });
+
+  it("preserves both orders of a sustain change and a release at one tick", () => {
+    const pedal = { type: "cc", tick: 360, channel: 0, controller: 64, value: 127 } as const;
+    for (const hold of [false, true]) {
+      const song = sequence([on, ...(hold ? [pedal, off] : [off, pedal])]);
+      const timeline = compileSongTimeline(song, new Map(), { psgByChannel });
+      assert.deepEqual(
+        timeline.map((e) => e.type),
+        hold ? ["noteOn", "cc", "noteOff"] : ["noteOn", "noteOff", "cc"],
+      );
+      const engine = new SynthEngine(48000);
+      engine.loadTimeline(timeline, song.durationSeconds);
+      engine.play();
+      engine.render(new Float32Array(23040), new Float32Array(23040));
+      assert.equal(engine.voices.length, hold ? 1 : 0);
+    }
+  });
+
+  it("does not end the second note on a 100 BPM retrigger at 44.1 or 48 kHz", () => {
+    const song = sequence([
+      tempoEvent(0, 600000),
+      on,
+      off,
+      { ...on, tick: 360 },
+      { ...off, tick: 840 },
+    ]);
+    const timeline = compileSongTimeline(song, new Map(), { psgByChannel });
+    assert.deepEqual(
+      timeline.map((e) => e.time),
+      [0.15, 0.45, 0.45, 1.05],
+    );
+    assert.deepEqual(
+      timeline.map((e) => e.type),
+      ["noteOn", "noteOff", "noteOn", "noteOff"],
+    );
+    for (const rate of [44100, 48000]) {
+      const engine = new SynthEngine(rate);
+      engine.loadTimeline(timeline, song.durationSeconds);
+      engine.play();
+      const left = new Float32Array(rate * 0.75);
+      engine.render(left, new Float32Array(left.length));
+      assert.equal(engine.voices.length, 1);
+      assert.equal(engine.voices[0].released, false);
+      assert.ok(left.subarray(-100).some((n) => Math.abs(n) > 0.01));
+    }
+  });
+
+  it("matches same-key releases by identity, separately from live notes", () => {
+    const song = sequence([on, { ...on, tick: 200 }, off, { ...off, tick: 840 }]);
+    const timeline = compileSongTimeline(song, new Map(), { psgByChannel });
+    assert.deepEqual(
+      timeline.map((e) => ("noteId" in e ? e.noteId : null)),
+      [1, 2, 1, 2],
+    );
+    const engine = new SynthEngine(48000);
+    engine.loadTimeline(timeline, song.durationSeconds);
+    engine.play();
+    engine.render(new Float32Array(24000), new Float32Array(24000));
+    assert.equal(engine.voices.length, 1);
+    assert.equal(engine.voices[0].noteId, 2);
+    engine.noteOff(0, 60);
+    assert.equal(engine.voices[0].released, false);
+  });
+
+  it("uses the exact tick for very short and zero-length notes", () => {
+    const song = sequence([on, { ...off, tick: 121 }, { ...on, tick: 121 }, { ...off, tick: 121 }]);
+    const timeline = compileSongTimeline(song, new Map(), { psgByChannel });
+    assert.deepEqual(
+      timeline.map((e) => e.time),
+      [120 / 960, 121 / 960, 121 / 960, 121 / 960],
+    );
+    assert.deepEqual(
+      timeline.map((e) => e.type),
+      ["noteOn", "noteOff", "noteOn", "noteOff"],
+    );
+  });
+
+  it("closes only the addressed channel on sound-off and note-off commands", () => {
+    for (const controller of [120, 123, 124, 125, 126, 127]) {
+      const song = sequence([
+        { ...on, tick: 0 },
+        { ...on, tick: 0, channel: 1 },
+        { tick: 120, type: "cc", channel: 0, controller, value: 0 },
+        { ...on, tick: 240 },
+        off,
+        { ...off, tick: 840, channel: 1 },
+      ]);
+      assert.deepEqual(
+        song.tracks[0].notes.map((n) => n.durationTicks),
+        [120, 840, 120],
+      );
+      assert.equal(song.diagnostics.unclosedNotes, 0);
+      const engine = new SynthEngine(48000);
+      engine.loadTimeline(
+        compileSongTimeline(song, new Map(), { psgByChannel }),
+        song.durationSeconds,
+      );
+      engine.play();
+      engine.render(new Float32Array(33000), new Float32Array(33000));
+      assert.deepEqual(
+        engine.voices.map((v) => v.channel),
+        [1],
+      );
+    }
+  });
+
+  it("distinguishes pedal-aware All Notes Off from immediate All Sound Off", () => {
+    for (const controller of [120, 123]) {
+      const song = sequence([
+        { ...on, tick: 0 },
+        { tick: 100, type: "cc", channel: 0, controller: 64, value: 127 },
+        { tick: 120, type: "cc", channel: 0, controller, value: 0 },
+        { tick: 720, type: "cc", channel: 0, controller: 64, value: 0 },
+      ]);
+      const engine = new SynthEngine(48000);
+      engine.loadTimeline(
+        compileSongTimeline(song, new Map(), { psgByChannel }),
+        song.durationSeconds,
+      );
+      engine.play();
+      engine.render(new Float32Array(24000), new Float32Array(24000));
+      assert.equal(engine.voices.length, controller === 120 ? 0 : 1);
+      engine.render(new Float32Array(18800), new Float32Array(18800));
+      assert.equal(engine.voices.length, 0);
+    }
+  });
+
+  it("orders an inferred release at its own track end, before later tracks at the same tick", () => {
+    const song = createMidiSong({
+      format: 1,
+      division: 480,
+      tracks: [
+        { events: [{ ...on, tick: 0 }], endTick: 240 },
+        {
+          events: [{ tick: 240, type: "cc", channel: 0, controller: 64, value: 127 }],
+          endTick: 960,
+        },
+      ],
+    });
+    assert.deepEqual(
+      song.sequence.map((e) => e.type),
+      ["noteOn", "noteOff", "cc"],
+    );
+    assert.equal(song.diagnostics.unclosedNotes, 1);
+  });
+
+  it("keeps an earlier track end when a later channel-mode message closes that channel", () => {
+    const song = createMidiSong({
+      format: 1,
+      division: 480,
+      tracks: [
+        { endTick: 240, events: [{ ...on, tick: 0 }] },
+        {
+          endTick: 960,
+          events: [
+            { tick: 240, type: "cc", channel: 0, controller: 64, value: 127 },
+            { tick: 720, type: "cc", channel: 0, controller: 123, value: 0 },
+            { tick: 840, type: "cc", channel: 0, controller: 64, value: 0 },
+          ],
+        },
+      ],
+    });
+    assert.equal(song.tracks[0].notes[0].durationTicks, 240);
+    assert.equal(song.diagnostics.unclosedNotes, 1);
+    assert.deepEqual(
+      song.sequence.map((e) => e.type),
+      ["noteOn", "noteOff", "cc", "cc", "cc"],
+    );
+  });
+
+  it("renders one-tick sampled notes without postponing MIDI release or ignoring CC120", () => {
+    for (const [channel, pitch, bankKey] of [
+      [0, 60, "0000.sf2"],
+      [9, 36, "8000.sf2"],
+    ] as const) {
+      const bank = parseSf2(readFileSync(resolve(process.cwd(), "public/soundfonts", bankKey)));
+      for (const rate of [44100, 48000])
+        for (const stop of [false, true]) {
+          const song = createMidiSong({
+            format: 0,
+            division: 960,
+            tracks: [
+              {
+                endTick: 96,
+                events: [
+                  { ...on, channel, pitch, tick: 0 },
+                  { ...off, channel, pitch, tick: 1 },
+                  {
+                    tick: 1,
+                    type: "cc",
+                    channel,
+                    controller: stop ? 120 : 64,
+                    value: stop ? 0 : 127,
+                  },
+                ],
+              },
+            ],
+          });
+          const events = compileSongTimeline(song, new Map([[bankKey, bank]]));
+          assert.equal(events[1].time, 1 / 1920);
+          const engine = new SynthEngine(rate);
+          engine.registerSampleBank(bankKey, bank.sampleData);
+          engine.loadTimeline(events, song.durationSeconds);
+          engine.play();
+          const left = new Float32Array(Math.floor(rate * 0.02));
+          engine.render(left, new Float32Array(left.length));
+          assert.ok(left.every(Number.isFinite));
+          assert.equal(
+            left.some((n) => Math.abs(n) > 0.001),
+            !stop,
+          );
+          assert.ok(engine.voices.every((v) => v.released && !v.sustained));
+        }
+    }
+  });
+
+  it("dispatches a control exactly on the sample after two fractional tempo segments", () => {
+    const song = sequence([
+      tempoEvent(96, 1000000),
+      { type: "cc", tick: 192, channel: 0, controller: 7, value: 48 },
+    ]);
+    for (const rate of [44100, 48000]) {
+      const engine = new SynthEngine(rate);
+      engine.loadTimeline(compileSongTimeline(song, new Map()), song.durationSeconds);
+      engine.play();
+      const n = rate * 0.3;
+      engine.render(new Float32Array(n), new Float32Array(n));
+      assert.equal(engine.channels[0].cc[7], 100);
+      engine.render(new Float32Array(1), new Float32Array(1));
+      assert.equal(engine.channels[0].cc[7], 48);
+    }
+  });
+
+  it("finishes on the exact frame and carries fractional frames over loops and speed changes", () => {
+    const song = sequence([{ tick: 96, type: "cc", channel: 0, controller: 7, value: 42 }], 96);
+    const timeline = compileSongTimeline(song, new Map());
+    for (const rate of [44100, 48000]) {
+      const engine = new SynthEngine(rate);
+      const render = (n: number) => engine.render(new Float32Array(n), new Float32Array(n));
+      engine.loadTimeline(timeline, song.durationSeconds);
+      engine.play();
+      render(rate / 10 - 1);
+      assert.equal(engine.ended, false);
+      render(1);
+      assert.equal(engine.ended, true);
+      assert.equal(engine.channels[0].cc[7], 42);
+      engine.play();
+      render(rate / 20);
+      engine.setTempoScale(0.5);
+      render(rate / 10);
+      assert.equal(engine.ended, true);
+      engine.setTempoScale(1);
+      engine.setLoop(true);
+      engine.loadTimeline([], 100.5 / rate);
+      engine.play();
+      render(2010);
+      assert.ok(Math.abs(engine.currentTime * rate) < 1e-7);
+      assert.equal(engine.playing, true);
+    }
+  });
+
+  it("dispatches final controls and stops at a zero duration even if looping", () => {
+    const engine = new SynthEngine(48000);
+    const song = sequence(
+      [on, off, { tick: 480, type: "cc", channel: 0, controller: 7, value: 21 }],
+      480,
+    );
+    const events = compileSongTimeline(song, new Map(), { psgByChannel });
+    engine.loadTimeline(events, song.durationSeconds);
+    engine.play();
+    engine.render(new Float32Array(24000), new Float32Array(24000));
+    assert.equal(engine.channels[0].cc[7], 21);
+    assert.equal(engine.eventCursor, events.length);
+    assert.equal(engine.ended, true);
+    engine.loadTimeline([{ time: 0, type: "cc", channel: 0, controller: 7, value: 12 }], 0);
+    engine.setLoop(true);
+    engine.play();
+    engine.render(new Float32Array(256), new Float32Array(256));
+    assert.equal(engine.playing, false);
+    assert.equal(engine.ended, true);
+    assert.equal(engine.currentTime, 0);
+    assert.equal(engine.channels[0].cc[7], 12);
+    assert.equal(engine.eventCursor, 1);
   });
 });

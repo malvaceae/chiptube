@@ -1,16 +1,45 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { extractPianoRollThumbnail, type MidiSong } from "@/lib/midi";
+import {
+  extractPianoRollThumbnail,
+  createMidiSong,
+  encodeSmf,
+  parseSmf,
+  summarizeSong,
+} from "@/lib/midi";
 import {
   createTuneInputSchema,
   listTunesInputSchema,
   normalizeTagSlug,
   requestUploadInputSchema,
   sanitizeUsername,
+  summarizeMidiUpload,
   updateProfileInputSchema,
 } from "./schemas";
 
 describe("validation schemas and thumbnail extraction", () => {
+  it("enforces the DB duration range only when preparing an upload", () => {
+    // 25fps × 40tickで1tickが1ms。各デルタは4バイトのVLQに収める。
+    const events = Array.from({ length: 8 }, (_, i) => ({
+      tick: (i + 1) * 0x0fffffff,
+      type: "meta" as const,
+      metaType: 1,
+      data: new Uint8Array(),
+    }));
+    const song = (endTick: number) =>
+      parseSmf(
+        encodeSmf({
+          format: 0,
+          division: { frameCode: -25, ticksPerFrame: 40 },
+          tracks: [{ events, endTick }],
+        }),
+      );
+    assert.equal(summarizeMidiUpload(song(0x7fffffff)).durationMs, 0x7fffffff);
+    const tooLong = song(0x80000000);
+    assert.equal(summarizeSong(tooLong).durationMs, 0x80000000);
+    assert.throws(() => summarizeMidiUpload(tooLong), { code: "DURATION_TOO_LONG" });
+  });
+
   it("normalizes tag slugs and usernames safely", () => {
     assert.equal(normalizeTagSlug("  8-Bit Chiptune!  "), "8-bit-chiptune");
     assert.equal(normalizeTagSlug("チップチューン 8bit"), "チップチューン-8bit");
@@ -77,46 +106,21 @@ describe("validation schemas and thumbnail extraction", () => {
   });
 
   it("extracts normalized piano-roll thumbnail notes with track color indices", () => {
-    const song: MidiSong = {
+    const song = createMidiSong({
       format: 1,
-      ppq: 480,
-      tempos: [{ tick: 0, time: 0, microsecondsPerQuarter: 500_000, bpm: 120 }],
-      timeSignatures: [],
-      durationTicks: 960,
-      durationSeconds: 1.0,
+      division: 480,
       tracks: [
         {
-          index: 0,
-          name: "Lead",
-          programChanges: [],
-          controlChanges: [],
-          pitchBends: [],
-          channelPressures: [],
-          notes: [
-            {
-              id: 1,
-              channel: 0,
-              pitch: 60,
-              velocity: 127,
-              startTick: 0,
-              durationTicks: 480,
-              startTime: 0,
-              duration: 0.5,
-            },
-            {
-              id: 2,
-              channel: 9,
-              pitch: 36,
-              velocity: 100,
-              startTick: 480,
-              durationTicks: 480,
-              startTime: 0.5,
-              duration: 0.5,
-            },
+          endTick: 960,
+          events: [
+            { tick: 0, type: "noteOn", channel: 0, pitch: 60, velocity: 127 },
+            { tick: 480, type: "noteOff", channel: 0, pitch: 60, velocity: 0 },
+            { tick: 480, type: "noteOn", channel: 9, pitch: 36, velocity: 100 },
+            { tick: 720, type: "noteOff", channel: 9, pitch: 36, velocity: 0 },
           ],
         },
       ],
-    };
+    });
 
     const preview = extractPianoRollThumbnail(song, 32);
     assert.equal(preview.length, 2);

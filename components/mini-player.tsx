@@ -17,7 +17,7 @@ import { useLocale } from "@/components/use-preferences";
 import { MidiPlayer, type PlaybackStatus } from "@/lib/audio";
 import { formatSeconds } from "@/lib/format";
 import { t } from "@/lib/i18n";
-import { parseSmf } from "@/lib/midi";
+import { parseSmfBlob } from "@/lib/midi";
 
 interface MiniPlayerContextValue {
   currentTune: TuneListItem | null;
@@ -129,7 +129,8 @@ export function MiniPlayerProvider({ children }: { children: ReactNode }) {
         const blob = await detail.midiFileHandle.download();
         if (seq !== requestSeqRef.current) return;
 
-        const song = parseSmf(await blob.arrayBuffer());
+        const song = await parseSmfBlob(blob);
+        if (seq !== requestSeqRef.current) return;
         await player.loadSong(song);
         if (seq !== requestSeqRef.current) return;
 

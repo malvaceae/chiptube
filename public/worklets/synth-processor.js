@@ -8,6 +8,9 @@ const BLOCK_SIZE = 64; // FluidSynth FLUID_BUFSIZE = 64
 const FLUID_PEAK_ATTENUATION = 960; // FluidSynth 96 dB (960 cB)
 const FLUID_ATTEN_FACTOR = 0.4;
 const KILL_RELEASE_SECONDS = 0.005;
+// 短い打楽器音がエンベロープの遅延中に消えないよう、FluidSynthのsynth.min-note-lengthに合わせる。
+const SF2_MIN_NOTE_SECONDS = 0.01;
+const PSG_MIN_NOTE_SECONDS = 0.005;
 const SILENCE_THRESHOLD = 1e-4;
 const DEFAULT_PITCH_BEND_SEMITONES = 2;
 
@@ -439,6 +442,7 @@ export class SynthEngine {
     this.channels = Array.from({ length: 16 }, () => createChannelState());
     this.voices = [];
     this.nextVoiceAge = 1;
+    this.renderedFrames = 0;
 
     this.reverb = new FreeverbUnit(this.sampleRate);
     this.chorus = new StereoChorusUnit(this.sampleRate);
@@ -452,8 +456,14 @@ export class SynthEngine {
     this.playing = false;
     this.loop = false;
     this.tempoScale = 1.0;
-    this.currentTime = 0;
+    this.resetClock(0);
     this.ended = false;
+  }
+
+  resetClock(time) {
+    this.startTime = time;
+    this.elapsedFrames = 0;
+    this.currentTime = time;
   }
 
   registerSampleBank(bankKey, sampleData) {
@@ -467,16 +477,22 @@ export class SynthEngine {
   loadTimeline(events, durationSeconds) {
     this.stopAllImmediate();
     this.resetControllers();
+    this.playing = false;
     this.timeline = Array.isArray(events) ? events : [];
     this.durationSeconds = Math.max(0, durationSeconds ?? 0);
-    this.currentTime = 0;
+    this.resetClock(0);
     this.eventCursor = 0;
     this.ended = false;
   }
 
   play() {
-    if (this.ended && this.durationSeconds > 0) {
-      this.seek(0);
+    if (this.ended) this.seek(0);
+    if (this.durationSeconds === 0) {
+      this.dispatchThrough(0);
+      this.releaseAllVoices();
+      this.playing = false;
+      this.ended = true;
+      return;
     }
     this.ended = false;
     this.playing = true;
@@ -491,7 +507,7 @@ export class SynthEngine {
     const clamped = Math.max(0, Math.min(this.durationSeconds, timeSeconds));
     this.stopAllImmediate();
     this.resetControllers();
-    this.currentTime = clamped;
+    this.resetClock(clamped);
     this.ended = false;
 
     let idx = 0;
@@ -515,6 +531,7 @@ export class SynthEngine {
 
   setTempoScale(scale) {
     if (Number.isFinite(scale) && scale > 0) {
+      this.resetClock(this.currentTime);
       this.tempoScale = Math.max(0.25, Math.min(4.0, scale));
     }
   }
@@ -552,11 +569,12 @@ export class SynthEngine {
     this.chorus.clear();
   }
 
-  releaseAllVoices() {
+  releaseAllVoices(atEnd = false) {
     for (const v of this.voices) {
       v.sustained = false;
       v.sostenuto = false;
-      this.enterRelease(v);
+      if (atEnd) this.releaseKey(v);
+      else this.enterRelease(v);
     }
   }
 
@@ -653,7 +671,7 @@ export class SynthEngine {
     v.dynModEnvToFc = modEnvToFc;
   }
 
-  noteOn(channel, pitch, velocity, voiceSpecs) {
+  noteOn(channel, pitch, velocity, voiceSpecs, noteId) {
     const chIndex = channel & 0x0f;
     const ch = this.channels[chIndex];
     if (!ch || ch.muted || velocity <= 0) return;
@@ -740,6 +758,16 @@ export class SynthEngine {
 
       const voice = {
         age: this.nextVoiceAge++,
+        noteId,
+        earliestRelease:
+          noteId === undefined
+            ? 0
+            : this.renderedFrames +
+              Math.round(
+                this.sampleRate *
+                  (spec.source === "psg" ? PSG_MIN_NOTE_SECONDS : SF2_MIN_NOTE_SECONDS),
+              ),
+        releasePending: false,
         channel: chIndex,
         midiPitch: pitch,
         velocity: effectiveVelocity,
@@ -871,20 +899,28 @@ export class SynthEngine {
     }
   }
 
-  noteOff(channel, pitch) {
+  noteOff(channel, pitch, noteId) {
     const chIndex = channel & 0x0f;
     const ch = this.channels[chIndex];
     if (!ch) return;
 
     for (const v of this.voices) {
-      if (v.channel === chIndex && v.midiPitch === pitch && !v.released) {
-        if (v.sostenuto || ch.sustain) {
-          v.sustained = true;
-        } else {
-          this.enterRelease(v);
-        }
+      if (v.channel === chIndex && v.midiPitch === pitch && v.noteId === noteId && !v.released) {
+        this.keyUp(v, ch);
       }
     }
+  }
+
+  keyUp(voice, ch) {
+    if (voice.released || voice.releasePending) return;
+    if (voice.sostenuto || ch.sustain) voice.sustained = true;
+    else this.releaseKey(voice);
+  }
+
+  releaseKey(voice) {
+    // 離鍵とペダルの判定は元の順序で済ませ、発音が短い場合だけリリースの開始を待つ。
+    if (this.renderedFrames < voice.earliestRelease && !voice.released) voice.releasePending = true;
+    else this.enterRelease(voice);
   }
 
   controlChange(channel, controller, value) {
@@ -908,7 +944,7 @@ export class SynthEngine {
           for (const voice of this.voices) {
             if (voice.channel === chIndex && voice.sustained && !voice.sostenuto) {
               voice.sustained = false;
-              this.enterRelease(voice);
+              this.releaseKey(voice);
             }
           }
         }
@@ -922,7 +958,12 @@ export class SynthEngine {
         const nextSost = v >= 64;
         if (!ch.sostenuto && nextSost) {
           for (const voice of this.voices) {
-            if (voice.channel === chIndex && !voice.released) {
+            if (
+              voice.channel === chIndex &&
+              !voice.released &&
+              !voice.releasePending &&
+              !voice.sustained
+            ) {
               voice.sostenuto = true;
             }
           }
@@ -932,7 +973,7 @@ export class SynthEngine {
               voice.sostenuto = false;
               if (voice.sustained && !ch.sustain) {
                 voice.sustained = false;
-                this.enterRelease(voice);
+                this.releaseKey(voice);
               }
             }
           }
@@ -954,18 +995,26 @@ export class SynthEngine {
         }
         break;
       case 121: {
+        for (const voice of this.voices) {
+          if (voice.channel !== chIndex) continue;
+          voice.sostenuto = false;
+          if (voice.sustained) {
+            voice.sustained = false;
+            this.releaseKey(voice);
+          }
+        }
         const muted = ch.muted;
         this.channels[chIndex] = createChannelState();
         this.channels[chIndex].muted = muted;
         break;
       }
       case 123:
+      case 124:
+      case 125:
+      case 126:
+      case 127:
         for (const voice of this.voices) {
-          if (voice.channel === chIndex) {
-            voice.sustained = false;
-            voice.sostenuto = false;
-            this.enterRelease(voice);
-          }
+          if (voice.channel === chIndex) this.keyUp(voice, ch);
         }
         break;
       default:
@@ -986,6 +1035,7 @@ export class SynthEngine {
   }
 
   enterRelease(voice) {
+    voice.releasePending = false;
     if (voice.released) return;
     if (voice.volStage === "attack") {
       if (voice.volVal <= SILENCE_THRESHOLD) {
@@ -1096,13 +1146,22 @@ export class SynthEngine {
     voice.a2 = (1 - alpha) / a0;
   }
 
+  dispatchThrough(time) {
+    while (
+      this.eventCursor < this.timeline.length &&
+      this.timeline[this.eventCursor].time <= time
+    ) {
+      this.dispatchTimelineEvent(this.timeline[this.eventCursor++]);
+    }
+  }
+
   dispatchTimelineEvent(ev) {
     switch (ev.type) {
       case "noteOn":
-        this.noteOn(ev.channel, ev.pitch, ev.velocity, ev.voices);
+        this.noteOn(ev.channel, ev.pitch, ev.velocity, ev.voices, ev.noteId);
         break;
       case "noteOff":
-        this.noteOff(ev.channel, ev.pitch);
+        this.noteOff(ev.channel, ev.pitch, ev.noteId);
         break;
       case "cc":
         this.controlChange(ev.channel, ev.controller, ev.value);
@@ -1191,7 +1250,6 @@ export class SynthEngine {
     rightOut.fill(0);
 
     const dt = 1 / this.sampleRate;
-    const songDt = dt * this.tempoScale;
     const smoothCoeff = 1 - Math.exp(-BLOCK_SIZE / (this.sampleRate * 0.005));
 
     for (let blockStart = 0; blockStart < frames; blockStart += BLOCK_SIZE) {
@@ -1236,29 +1294,7 @@ export class SynthEngine {
 
       // 2. サンプル単位の合成と Freeverb / 3 ボイスコーラスセンド
       for (let f = blockStart; f < blockEnd; f++) {
-        if (this.playing) {
-          while (
-            this.eventCursor < this.timeline.length &&
-            this.timeline[this.eventCursor].time <= this.currentTime
-          ) {
-            this.dispatchTimelineEvent(this.timeline[this.eventCursor]);
-            this.eventCursor++;
-          }
-
-          this.currentTime += songDt;
-
-          if (this.durationSeconds > 0 && this.currentTime >= this.durationSeconds) {
-            if (this.loop) {
-              this.seek(0);
-              this.playing = true;
-            } else {
-              this.currentTime = this.durationSeconds;
-              this.playing = false;
-              this.ended = true;
-              this.releaseAllVoices();
-            }
-          }
-        }
+        if (this.playing) this.dispatchThrough(this.currentTime);
 
         let dryL = 0;
         let dryR = 0;
@@ -1269,6 +1305,7 @@ export class SynthEngine {
         for (let i = this.voices.length - 1; i >= 0; i--) {
           const v = this.voices[i];
 
+          if (v.releasePending && this.renderedFrames >= v.earliestRelease) this.enterRelease(v);
           v.volTimer += dt;
           let envGain = 0;
           if (v.volStage === "delay") {
@@ -1416,6 +1453,27 @@ export class SynthEngine {
 
         leftOut[f] = softLimit(mixL * this.masterGain);
         rightOut[f] = softLimit(mixR * this.masterGain);
+        this.renderedFrames++;
+
+        if (this.playing) {
+          // 秒をサンプルごとに加算すると端数が累積し、終端やループが1フレームずれる。
+          this.currentTime =
+            this.startTime + (++this.elapsedFrames * this.tempoScale) / this.sampleRate;
+          const excess = this.currentTime - this.durationSeconds;
+          if (excess >= -Number.EPSILON * Math.max(1, this.durationSeconds) * 4) {
+            // 終端tickの離鍵や制御も処理してから、次のサンプルでループする。
+            this.dispatchThrough(this.durationSeconds);
+            if (this.loop) {
+              this.seek(0);
+              this.resetClock(Math.max(0, excess) % this.durationSeconds);
+            } else {
+              this.resetClock(this.durationSeconds);
+              this.playing = false;
+              this.ended = true;
+              this.releaseAllVoices(true);
+            }
+          }
+        }
       }
     }
   }

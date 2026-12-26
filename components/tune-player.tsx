@@ -10,7 +10,7 @@ import { useLocale } from "@/components/use-preferences";
 import { MidiPlayer, type PlaybackStatus } from "@/lib/audio";
 import { formatRelativeDate, formatSeconds, getTrackColor } from "@/lib/format";
 import { t } from "@/lib/i18n";
-import { GM_DRUM_CHANNEL, getGmInstrumentName, parseSmf, type MidiSong } from "@/lib/midi";
+import { GM_DRUM_CHANNEL, getGmInstrumentName, parseSmfBlob, type MidiSong } from "@/lib/midi";
 import {
   MAX_DESCRIPTION_LENGTH,
   MAX_TAGS_PER_TUNE,
@@ -79,31 +79,14 @@ export function TunePlayer({ tuneId, initialTune }: TunePlayerProps) {
 
   const channelMetas = useMemo<ChannelMeta[]>(() => {
     if (!song) return [];
-    const activeSet = new Set<number>();
-    const firstProgram = new Map<number, number>();
-
-    for (const track of song.tracks) {
-      for (const pc of track.programChanges) {
-        if (!firstProgram.has(pc.channel)) {
-          firstProgram.set(pc.channel, pc.program);
-        }
-      }
-      for (const note of track.notes) {
-        activeSet.add(note.channel);
-      }
-    }
-
-    return [...activeSet]
-      .sort((a, b) => a - b)
-      .map((channel) => {
-        const isDrum = channel === GM_DRUM_CHANNEL;
-        const program = firstProgram.get(channel) ?? 0;
-        return {
-          channel,
-          isDrum,
-          instrumentName: getGmInstrumentName(program, isDrum),
-        };
-      });
+    return song.initialChannels.map(({ channel, program }) => {
+      const isDrum = channel === GM_DRUM_CHANNEL;
+      return {
+        channel,
+        isDrum,
+        instrumentName: getGmInstrumentName(program, isDrum),
+      };
+    });
   }, [song]);
 
   const effectiveMutedChannels = useMemo(() => {
@@ -138,7 +121,8 @@ export function TunePlayer({ tuneId, initialTune }: TunePlayerProps) {
 
         const blob = await detail.midiFileHandle.download();
         if (cancelled) return;
-        const parsed = parseSmf(await blob.arrayBuffer());
+        const parsed = await parseSmfBlob(blob);
+        if (cancelled) return;
         setSong(parsed);
 
         await player.loadSong(parsed);

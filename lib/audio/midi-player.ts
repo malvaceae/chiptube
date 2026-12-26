@@ -1,5 +1,6 @@
-import { summarizeSong, type MidiSong } from "@/lib/midi";
+import type { MidiSong } from "@/lib/midi";
 import { findPreset, resolveVoiceParams, type Sf2Bank } from "@/lib/sf2";
+import { requiredPresets, soundFontPreset } from "./presets";
 import type {
   PlaybackStatus,
   PsgWaveform,
@@ -115,8 +116,7 @@ export class MidiPlayer {
     options?: { psgByChannel?: ReadonlyMap<number, PsgWaveform> },
   ): Promise<void> {
     await this.ensureInitialized();
-    const summary = summarizeSong(song);
-    const files = summary.usedPresets.map((p) => p.soundFontFile);
+    const files = requiredPresets(song, options?.psgByChannel).map((p) => p.soundFontFile);
     const banks = await this.loader.loadMany(files);
     this.syncBanksToWorklet(banks);
 
@@ -162,8 +162,6 @@ export class MidiPlayer {
     channel: number;
     pitch: number;
     velocity: number;
-    bankKey?: string;
-    bankNumber?: number;
     program?: number;
     psgWaveform?: PsgWaveform;
   }): Promise<void> {
@@ -186,14 +184,18 @@ export class MidiPlayer {
       return;
     }
 
-    const bankKey = params.bankKey ?? "0000.sf2";
+    const {
+      soundFontFile: bankKey,
+      bank: bankNumber,
+      program,
+    } = soundFontPreset(params.channel, params.program ?? 0);
     let bank = this.loadedBanks.get(bankKey);
     if (!bank) {
       bank = await this.loader.load(bankKey);
       this.syncBanksToWorklet(new Map([[bankKey, bank]]));
     }
 
-    const preset = findPreset(bank, params.bankNumber ?? 0, params.program ?? 0);
+    const preset = findPreset(bank, bankNumber, program);
     if (!preset) return;
     const voices = resolveVoiceParams(bank, preset, params.pitch, params.velocity).map((v) =>
       toWorkletVoiceSpec(bankKey, v),

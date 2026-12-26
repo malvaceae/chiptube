@@ -1,94 +1,159 @@
 export type SmfFormat = 0 | 1 | 2;
 
+export interface SmpteDivision {
+  readonly frameCode: -24 | -25 | -29 | -30;
+  readonly ticksPerFrame: number;
+}
+
+/** 数値は四分音符単位の分解能。SMPTEではテンポにかかわらずtickの長さが一定になる。 */
+export type MidiDivision = number | SmpteDivision;
+
+export type MidiChannelEvent = {
+  readonly tick: number;
+  readonly channel: number;
+} & (
+  | { readonly type: "noteOn"; readonly pitch: number; readonly velocity: number }
+  | { readonly type: "noteOff"; readonly pitch: number; readonly velocity: number }
+  | { readonly type: "polyPressure"; readonly pitch: number; readonly pressure: number }
+  | { readonly type: "cc"; readonly controller: number; readonly value: number }
+  | { readonly type: "programChange"; readonly program: number }
+  | { readonly type: "channelPressure"; readonly pressure: number }
+  | { readonly type: "pitchBend"; readonly value: number }
+);
+
+export interface MidiMetaEvent {
+  readonly type: "meta";
+  readonly tick: number;
+  readonly metaType: number;
+  readonly data: Uint8Array;
+}
+
+export type MidiEvent =
+  | MidiChannelEvent
+  | MidiMetaEvent
+  | {
+      readonly type: "sysex";
+      readonly tick: number;
+      readonly status: 0xf0 | 0xf7;
+      readonly data: Uint8Array;
+    };
+
+export interface MidiEventTrack {
+  /** 同一tickでは配列順を保つ。終端メタはendTickで一意に表す。 */
+  readonly events: readonly MidiEvent[];
+  readonly endTick: number;
+}
+
+export interface SmfChunk {
+  readonly beforeTrack: number;
+  readonly id: number;
+  readonly data: Uint8Array;
+}
+
+export interface MidiDocument {
+  readonly format: SmfFormat;
+  readonly division: MidiDivision;
+  readonly tracks: readonly MidiEventTrack[];
+  readonly headerExtension?: Uint8Array;
+  readonly extraChunks?: readonly SmfChunk[];
+}
+
 export interface MidiTempoEvent {
-  tick: number;
-  time: number;
-  microsecondsPerQuarter: number;
-  bpm: number;
+  readonly tick: number;
+  readonly time: number;
+  readonly microsecondsPerQuarter: number;
+  readonly bpm: number;
 }
 
 export interface MidiTimeSignatureEvent {
-  tick: number;
-  time: number;
-  numerator: number;
-  denominator: number;
-  clocksPerClick: number;
-  thirtySecondNotesPerQuarter: number;
+  readonly tick: number;
+  readonly time: number;
+  readonly numerator: number;
+  readonly denominator: number;
+  readonly clocksPerClick: number;
+  readonly thirtySecondNotesPerQuarter: number;
 }
 
 export interface MidiNote {
-  id: number;
-  channel: number;
-  pitch: number;
-  velocity: number;
-  startTick: number;
-  durationTicks: number;
-  startTime: number;
-  duration: number;
+  readonly id: number;
+  readonly trackIndex: number;
+  readonly channel: number;
+  readonly pitch: number;
+  readonly velocity: number;
+  readonly startTick: number;
+  readonly durationTicks: number;
+  readonly startTime: number;
+  readonly duration: number;
 }
 
-export interface MidiProgramChange {
-  tick: number;
-  time: number;
-  channel: number;
-  bankMsb: number;
-  bankLsb: number;
-  program: number;
+export interface MidiInitialChannel {
+  readonly channel: number;
+  readonly program: number;
+  readonly volume: number;
+  readonly pan: number;
 }
 
-export interface MidiControlEvent {
-  tick: number;
-  time: number;
-  channel: number;
-  controller: number;
-  value: number;
-}
+export type MidiControlEvent = Extract<MidiChannelEvent, { type: "cc" }> & {
+  readonly time: number;
+};
+export type MidiPitchBend = Extract<MidiChannelEvent, { type: "pitchBend" }> & {
+  readonly time: number;
+};
+export type MidiChannelPressure = Extract<MidiChannelEvent, { type: "channelPressure" }> & {
+  readonly time: number;
+};
 
-export interface MidiPitchBend {
-  tick: number;
-  time: number;
-  channel: number;
-  /** -8192 ~ 8191 (0 が中央) */
-  value: number;
-}
-
-export interface MidiChannelPressure {
-  tick: number;
-  time: number;
-  channel: number;
-  pressure: number;
-}
+export type MidiSequenceEvent = { readonly trackIndex: number } & (
+  | {
+      readonly type: "noteOn";
+      readonly tick: number;
+      readonly time: number;
+      readonly note: MidiNote;
+      readonly bankMsb: number;
+      readonly bankLsb: number;
+      readonly program: number;
+    }
+  | {
+      readonly type: "noteOff";
+      readonly tick: number;
+      readonly time: number;
+      readonly note: MidiNote;
+    }
+  | MidiControlEvent
+  | MidiPitchBend
+  | MidiChannelPressure
+);
 
 export interface MidiTrack {
-  index: number;
-  name: string;
-  notes: MidiNote[];
-  programChanges: MidiProgramChange[];
-  controlChanges: MidiControlEvent[];
-  pitchBends: MidiPitchBend[];
-  channelPressures: MidiChannelPressure[];
+  readonly index: number;
+  readonly name: string;
+  readonly endTick: number;
+  readonly notes: readonly MidiNote[];
 }
 
 export interface MidiSong {
-  format: SmfFormat;
-  ppq: number;
-  tracks: MidiTrack[];
-  tempos: MidiTempoEvent[];
-  timeSignatures: MidiTimeSignatureEvent[];
-  durationTicks: number;
-  durationSeconds: number;
-}
-
-export interface MidiPresetRef {
-  /** GMドラムチャンネル (ch9) は SoundFont 2 規約に従い bank=128 とする */
-  bank: number;
-  program: number;
-  soundFontFile: string;
+  readonly document: MidiDocument;
+  readonly format: SmfFormat;
+  readonly ppq: number | null;
+  readonly tracks: readonly MidiTrack[];
+  readonly sequence: readonly MidiSequenceEvent[];
+  /** 最初の発音時点の各チャンネルの状態。チャンネル番号順。 */
+  readonly initialChannels: readonly MidiInitialChannel[];
+  readonly tempos: readonly MidiTempoEvent[];
+  readonly timeSignatures: readonly MidiTimeSignatureEvent[];
+  readonly durationTicks: number;
+  readonly durationSeconds: number;
+  readonly diagnostics: {
+    readonly unmatchedNoteOffs: number;
+    readonly unclosedNotes: number;
+    readonly misplacedTempoEvents: number;
+    readonly misplacedMetaEvents: number;
+  };
 }
 
 export interface MidiSongSummary {
   format: SmfFormat;
-  ppq: number;
+  ppq: number | null;
   durationTicks: number;
   durationSeconds: number;
   durationMs: number;
@@ -97,7 +162,6 @@ export interface MidiSongSummary {
   maxBpm: number;
   trackCount: number;
   noteCount: number;
-  usedPresets: MidiPresetRef[];
 }
 
 export interface SmfParseLimits {
@@ -116,7 +180,6 @@ export const DEFAULT_SMF_LIMITS: Readonly<SmfParseLimits> = {
 
 export const DEFAULT_MICROSECONDS_PER_QUARTER = 500_000;
 export const GM_DRUM_CHANNEL = 9;
-export const SF2_DRUM_BANK = 128;
 
 export type SmfParseErrorCode =
   | "FILE_TOO_LARGE"
@@ -128,7 +191,12 @@ export type SmfParseErrorCode =
   | "TOO_MANY_EVENTS"
   | "MALFORMED_VLQ"
   | "UNEXPECTED_EOF"
-  | "INVALID_RUNNING_STATUS";
+  | "INVALID_RUNNING_STATUS"
+  | "INVALID_TRACK"
+  | "INVALID_EVENT"
+  | "INVALID_SYSEX"
+  | "PATTERN_REQUIRED"
+  | "DURATION_TOO_LONG";
 
 export class SmfParseError extends Error {
   readonly code: SmfParseErrorCode;

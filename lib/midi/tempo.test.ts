@@ -3,6 +3,32 @@ import { describe, it } from "node:test";
 import { TempoMap, bpmToMicroseconds, microsecondsToBpm } from "./tempo";
 
 describe("TempoMap", () => {
+  it("does not accumulate fractional-second error across many tempo boundaries", () => {
+    const events = Array.from({ length: 961 }, (_, tick) => ({
+      tick,
+      microsecondsPerQuarter: tick % 2 ? 600000 : 400000,
+    }));
+    const map = new TempoMap(480, events);
+    assert.equal(map.tickToSeconds(960), 1);
+    assert.equal(map.secondsToTick(1), 960);
+    assert.equal(
+      new TempoMap(480, [{ tick: 96, microsecondsPerQuarter: 1000000 }]).tickToSeconds(192),
+      0.3,
+    );
+  });
+
+  it("accepts unsorted tempo edits without reordering their source", () => {
+    const source = Object.freeze([
+      { tick: 960, microsecondsPerQuarter: 250_000 },
+      { tick: 480, microsecondsPerQuarter: 1_000_000 },
+      { tick: 480, microsecondsPerQuarter: 750_000 },
+    ]);
+    const map = new TempoMap(480, source);
+    assert.equal(map.tickToSeconds(960), 1.25);
+    assert.equal(map.secondsToTick(1.5), 1440);
+    assert.equal(source[0].tick, 960);
+  });
+
   it("defaults to 120 BPM when no tempo events are provided", () => {
     const map = new TempoMap(480, []);
     assert.equal(map.events.length, 1);

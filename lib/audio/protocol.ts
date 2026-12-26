@@ -59,6 +59,7 @@ export type TimelineEvent =
   | {
       time: number;
       type: "noteOn";
+      noteId: number;
       channel: number;
       pitch: number;
       velocity: number;
@@ -67,6 +68,7 @@ export type TimelineEvent =
   | {
       time: number;
       type: "noteOff";
+      noteId: number;
       channel: number;
       pitch: number;
     }

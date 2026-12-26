@@ -1,0 +1,355 @@
+import { decodeTrackName } from "./meta";
+import {
+  readTempo,
+  requireClosedSysex,
+  sysexContinues,
+  validateChannelEvent,
+  validateMeta,
+  validateTrackCount,
+} from "./smf-format";
+import { TempoMap, type RawTempoChange } from "./tempo";
+import {
+  SmfParseError,
+  type MidiChannelEvent,
+  type MidiDocument,
+  type MidiEventTrack,
+  type MidiInitialChannel,
+  type MidiMetaEvent,
+  type MidiNote,
+  type MidiSequenceEvent,
+  type MidiSong,
+  type MidiTimeSignatureEvent,
+} from "./types";
+
+function selectTracks(document: MidiDocument, patternIndex?: number): readonly MidiEventTrack[] {
+  if (document.format !== 2) {
+    if (patternIndex !== undefined) throw new RangeError("Only Format 2 has independent patterns");
+    return document.tracks;
+  }
+  if (patternIndex === undefined) {
+    throw new SmfParseError(
+      "PATTERN_REQUIRED",
+      "Format 2 contains independent patterns. Select a pattern or export it as Format 0 or 1.",
+    );
+  }
+  if (!Number.isInteger(patternIndex) || !document.tracks[patternIndex])
+    throw new RangeError("Invalid pattern index");
+  return [document.tracks[patternIndex]];
+}
+
+function readTiming(division: MidiDocument["division"], tracks: readonly MidiEventTrack[]) {
+  const tempos: RawTempoChange[] = [];
+  const signatures: MidiMetaEvent[] = [];
+  let misplacedTempoEvents = 0;
+  let misplacedMetaEvents = 0;
+  let durationTicks = 0;
+  for (let i = 0; i < tracks.length; i++) {
+    // Format 1では先頭を優先し、欠けた種類だけを最初に出現したトラックから回復する。
+    const useTempos = tempos.length === 0;
+    const useSignatures = signatures.length === 0;
+    const { events, endTick } = tracks[i];
+    let previous = 0;
+    let hasMessage = false;
+    let hasSequenceNumber = false;
+    let openSysex = false;
+    for (const e of events) {
+      if (!Number.isSafeInteger(e.tick) || e.tick < previous) {
+        throw new SmfParseError(
+          "INVALID_TRACK",
+          "MIDI event ticks must be ordered nonnegative integers",
+        );
+      }
+      previous = e.tick;
+      if (e.type !== "meta") {
+        hasMessage = true;
+        if (e.type === "sysex") {
+          openSysex = sysexContinues(openSysex, e.status, e.data);
+        } else {
+          requireClosedSysex(openSysex);
+          validateChannelEvent(e);
+        }
+        continue;
+      }
+      validateMeta(e.metaType, e.data);
+      if (
+        (e.metaType === 3 && e.tick > 0) ||
+        (e.metaType === 0 && (i > 0 || hasSequenceNumber || e.tick > 0 || hasMessage)) ||
+        (e.metaType === 0x54 && (i > 0 || e.tick > 0 || hasMessage)) ||
+        (e.metaType === 0x58 && i > 0)
+      )
+        misplacedMetaEvents++;
+      if (e.metaType === 0) hasSequenceNumber = true;
+      if (e.metaType === 0x51) {
+        if (i > 0) misplacedTempoEvents++;
+        if (useTempos) tempos.push({ tick: e.tick, microsecondsPerQuarter: readTempo(e.data) });
+      } else if (e.metaType === 0x58 && useSignatures) {
+        signatures.push(e);
+      }
+    }
+    requireClosedSysex(openSysex);
+    if (!Number.isSafeInteger(endTick) || endTick < previous) {
+      throw new SmfParseError("INVALID_TRACK", "Invalid track end tick");
+    }
+    durationTicks = Math.max(durationTicks, endTick);
+  }
+  const map = new TempoMap(division, tempos);
+  const timeSignatures: MidiTimeSignatureEvent[] = [
+    {
+      tick: 0,
+      time: 0,
+      numerator: 4,
+      denominator: 4,
+      clocksPerClick: 24,
+      thirtySecondNotesPerQuarter: 8,
+    },
+  ];
+  for (const { tick, data } of signatures) {
+    const signature = {
+      tick,
+      time: map.tickToSeconds(tick),
+      numerator: data[0],
+      denominator: 2 ** data[1],
+      clocksPerClick: data[2],
+      thirtySecondNotesPerQuarter: data[3],
+    };
+    if (timeSignatures.at(-1)?.tick === tick) timeSignatures.pop();
+    timeSignatures.push(signature);
+  }
+  return { map, timeSignatures, durationTicks, misplacedTempoEvents, misplacedMetaEvents };
+}
+
+function projectTrack(track: MidiEventTrack, index: number) {
+  const name = track.events.find((e) => e.type === "meta" && e.metaType === 3);
+  return {
+    index,
+    name: name?.type === "meta" ? decodeTrackName(name.data) : "",
+    endTick: track.endTick,
+    notes: new Array<MidiNote>(),
+  };
+}
+
+type PendingNote = MidiNote & { duration: number; durationTicks: number };
+
+function visitChannelEvents(
+  tracks: readonly MidiEventTrack[],
+  visit: (event: MidiChannelEvent, trackIndex: number) => void,
+) {
+  if (tracks.length === 1) {
+    for (const e of tracks[0].events) {
+      if (e.type !== "meta" && e.type !== "sysex") visit(e, 0);
+    }
+    return;
+  }
+
+  // 全イベント分のソート用配列を作らず、各トラックの先頭だけを最小ヒープで比較する。
+  const heap = tracks.flatMap(({ events }, trackIndex) =>
+    events.length ? [{ events, trackIndex, index: 0, tick: events[0].tick }] : [],
+  );
+  type Cursor = (typeof heap)[number];
+  function before(a: Cursor, b: Cursor) {
+    return a.tick < b.tick || (a.tick === b.tick && a.trackIndex < b.trackIndex);
+  }
+  function siftDown(index: number) {
+    const cursor = heap[index];
+    for (let child = index * 2 + 1; child < heap.length; child = index * 2 + 1) {
+      if (child + 1 < heap.length && before(heap[child + 1], heap[child])) child++;
+      if (!before(heap[child], cursor)) break;
+      heap[index] = heap[child];
+      index = child;
+    }
+    heap[index] = cursor;
+  }
+  for (let i = Math.floor(heap.length / 2) - 1; i >= 0; i--) siftDown(i);
+  while (heap.length) {
+    const cursor = heap[0];
+    const e = cursor.events[cursor.index++];
+    if (e.type !== "meta" && e.type !== "sysex") visit(e, cursor.trackIndex);
+    if (cursor.index === cursor.events.length) {
+      const last = heap.pop();
+      if (!last || !heap.length) break;
+      heap[0] = last;
+    } else {
+      cursor.tick = cursor.events[cursor.index].tick;
+    }
+    siftDown(0);
+  }
+}
+
+export interface MidiSongOptions {
+  patternIndex?: number;
+  /** SMFにノートIDはない。編集元で押鍵と離鍵の対応が分かる場合だけ参照する。 */
+  sourceNoteIds?: ReadonlyMap<MidiChannelEvent, string>;
+}
+
+export function createMidiSong(
+  document: MidiDocument,
+  { patternIndex, sourceNoteIds }: MidiSongOptions = {},
+): MidiSong {
+  validateTrackCount(document.format, document.tracks.length);
+  const sources = selectTracks(document, patternIndex);
+  const { map, timeSignatures, durationTicks, misplacedTempoEvents, misplacedMetaEvents } =
+    readTiming(document.division, sources);
+  const tracks = sources.map((track, i) => projectTrack(track, patternIndex ?? i));
+  const sequence: MidiSequenceEvent[] = [];
+  const diagnostics = {
+    unmatchedNoteOffs: 0,
+    unclosedNotes: 0,
+    misplacedTempoEvents,
+    misplacedMetaEvents,
+  };
+  const channels = Array.from({ length: 16 }, () => ({
+    pending: new Map<number | string, { notes: PendingNote[]; head: number }>(),
+    program: 0,
+    bankMsb: 0,
+    bankLsb: 0,
+    activeMsb: 0,
+    activeLsb: 0,
+    volume: 100,
+    pan: 64,
+    initial: undefined as MidiInitialChannel | undefined,
+  }));
+  let nextId = 1;
+
+  function finishNote(note: PendingNote, tick: number, time: number) {
+    note.durationTicks = tick - note.startTick;
+    note.duration = time - note.startTime;
+  }
+
+  // 明示的な離鍵のない音だけ、再生上の終端を押鍵元のトラックから補う。
+  function closePendingNote(
+    note: PendingNote,
+    modeChange?: { tick: number; trackIndex: number; time: number },
+  ) {
+    const { trackIndex } = note;
+    const tick = document.tracks[trackIndex].endTick;
+    if (
+      modeChange &&
+      (modeChange.tick < tick || (modeChange.tick === tick && modeChange.trackIndex <= trackIndex))
+    ) {
+      finishNote(note, modeChange.tick, modeChange.time);
+      return;
+    }
+    const time = map.tickToSeconds(tick);
+    finishNote(note, tick, time);
+    sequence.push({ type: "noteOff", trackIndex, tick, time, note });
+    diagnostics.unclosedNotes++;
+  }
+
+  function handle(ev: MidiChannelEvent, trackIndex: number) {
+    const { tick, channel } = ev;
+    const track = tracks[trackIndex];
+    const state = channels[channel];
+    switch (ev.type) {
+      case "noteOn":
+      case "noteOff": {
+        const time = map.tickToSeconds(tick);
+        const key = sourceNoteIds?.get(ev) ?? ev.pitch;
+        let queue = state.pending.get(key);
+        if (ev.type === "noteOn" && ev.velocity > 0) {
+          state.initial ??= {
+            channel,
+            program: state.program,
+            volume: state.volume,
+            pan: state.pan,
+          };
+          if (!queue) {
+            queue = { notes: [], head: 0 };
+            state.pending.set(key, queue);
+          }
+          const note = {
+            id: nextId++,
+            trackIndex: track.index,
+            channel,
+            pitch: ev.pitch,
+            velocity: ev.velocity,
+            startTick: tick,
+            startTime: time,
+            durationTicks: 0,
+            duration: 0,
+          };
+          track.notes.push(note);
+          queue.notes.push(note);
+          sequence.push({
+            type: "noteOn",
+            trackIndex: track.index,
+            tick,
+            time,
+            note,
+            bankMsb: state.activeMsb,
+            bankLsb: state.activeLsb,
+            program: state.program,
+          });
+        } else if (queue && queue.head < queue.notes.length) {
+          const note = queue.notes[queue.head++];
+          finishNote(note, tick, time);
+          sequence.push({ type: "noteOff", trackIndex: track.index, tick, time, note });
+          if (queue.head === queue.notes.length) {
+            if (typeof key === "string") state.pending.delete(key);
+            else {
+              queue.head = 0;
+              queue.notes.length = 0;
+            }
+          }
+        } else {
+          diagnostics.unmatchedNoteOffs++;
+        }
+        break;
+      }
+      case "programChange":
+        state.program = ev.program;
+        state.activeMsb = state.bankMsb;
+        state.activeLsb = state.bankLsb;
+        break;
+      case "cc": {
+        const time = map.tickToSeconds(tick);
+        if (ev.controller === 0) state.bankMsb = ev.value;
+        if (ev.controller === 32) state.bankLsb = ev.value;
+        if (ev.controller === 7) state.volume = ev.value;
+        if (ev.controller === 10) state.pan = ev.value;
+        if (ev.controller === 121) {
+          state.volume = 100;
+          state.pan = 64;
+        }
+        // チャンネルモードで離鍵済みの音を次の同鍵のNote Offと結び付けない。
+        const change = { ...ev, trackIndex: track.index, time };
+        if (ev.controller === 120 || ev.controller >= 123) {
+          for (const { notes, head } of state.pending.values()) {
+            for (let i = head; i < notes.length; i++) closePendingNote(notes[i], change);
+          }
+          state.pending.clear();
+        }
+        sequence.push(change);
+        break;
+      }
+      case "channelPressure":
+      case "pitchBend":
+        sequence.push({ ...ev, trackIndex: track.index, time: map.tickToSeconds(tick) });
+        break;
+      case "polyPressure":
+        break;
+    }
+  }
+
+  visitChannelEvents(sources, handle);
+
+  for (const { pending } of channels) {
+    for (const { notes, head } of pending.values()) {
+      for (let i = head; i < notes.length; i++) closePendingNote(notes[i]);
+    }
+  }
+  if (diagnostics.unclosedNotes)
+    sequence.sort((a, b) => a.tick - b.tick || a.trackIndex - b.trackIndex);
+  return {
+    document,
+    format: document.format,
+    ppq: map.ppq,
+    tracks,
+    sequence,
+    initialChannels: channels.flatMap(({ initial }) => (initial ? [initial] : [])),
+    tempos: map.events,
+    timeSignatures,
+    durationTicks,
+    durationSeconds: map.tickToSeconds(durationTicks),
+    diagnostics,
+  };
+}

@@ -6,9 +6,11 @@ import {
   encodeVlq,
   isSmfHeader,
   parseSmf,
-  resolveSoundFontFile,
   summarizeSong,
-  type MidiSong,
+  type MidiDocument,
+  trackNameEvent,
+  tempoEvent,
+  timeSignatureEvent,
 } from "./index";
 
 function makeChunk(tag: string, body: number[]): number[] {
@@ -104,10 +106,13 @@ describe("SMF parser & encoder", () => {
     const summary = summarizeSong(song);
     assert.equal(summary.initialBpm, 150);
     assert.equal(summary.noteCount, 2);
-    assert.deepEqual(summary.usedPresets, [
-      { bank: 0, program: 80, soundFontFile: "0050.sf2" },
-      { bank: 128, program: 0, soundFontFile: "8000.sf2" },
-    ]);
+    assert.deepEqual(
+      song.initialChannels.map(({ channel, program }) => [channel, program]),
+      [
+        [0, 80],
+        [9, 0],
+      ],
+    );
   });
 
   it("auto-closes dangling Note On events at the end of track and handles overlapping same pitch", () => {
@@ -142,93 +147,41 @@ describe("SMF parser & encoder", () => {
     assert.equal(song.tracks[0].notes[1].durationTicks, 360);
   });
 
-  it("round-trips a multi-track MidiSong through encodeSmf and parseSmf", () => {
-    const original: MidiSong = {
+  it("round-trips a multi-track MIDI document through encodeSmf and parseSmf", () => {
+    const original: MidiDocument = {
       format: 1,
-      ppq: 480,
-      tempos: [
-        { tick: 0, time: 0, microsecondsPerQuarter: 500_000, bpm: 120 },
-        { tick: 960, time: 1.0, microsecondsPerQuarter: 400_000, bpm: 150 },
-      ],
-      timeSignatures: [
-        {
-          tick: 0,
-          time: 0,
-          numerator: 3,
-          denominator: 4,
-          clocksPerClick: 24,
-          thirtySecondNotesPerQuarter: 8,
-        },
-      ],
-      durationTicks: 1440,
-      durationSeconds: 1.4,
+      division: 480,
       tracks: [
         {
-          index: 0,
-          name: "Lead Synth",
-          programChanges: [{ tick: 0, time: 0, channel: 0, bankMsb: 0, bankLsb: 0, program: 80 }],
-          controlChanges: [
-            { tick: 0, time: 0, channel: 0, controller: 7, value: 100 },
-            { tick: 0, time: 0, channel: 0, controller: 10, value: 48 },
-          ],
-          pitchBends: [{ tick: 480, time: 0.5, channel: 0, value: 2048 }],
-          channelPressures: [],
-          notes: [
-            {
-              id: 1,
-              channel: 0,
-              pitch: 60,
-              velocity: 100,
-              startTick: 0,
-              durationTicks: 480,
-              startTime: 0,
-              duration: 0.5,
-            },
-            {
-              id: 2,
-              channel: 0,
-              pitch: 60,
-              velocity: 110,
-              startTick: 480,
-              durationTicks: 480,
-              startTime: 0.5,
-              duration: 0.5,
-            },
-            {
-              id: 3,
-              channel: 0,
-              pitch: 67,
-              velocity: 120,
-              startTick: 960,
-              durationTicks: 480,
-              startTime: 1.0,
-              duration: 0.4,
-            },
-          ],
+          events: [tempoEvent(0, 500_000), timeSignatureEvent(0, 3, 4), tempoEvent(960, 400_000)],
+          endTick: 1440,
         },
         {
-          index: 1,
-          name: "Drums",
-          programChanges: [],
-          controlChanges: [],
-          pitchBends: [],
-          channelPressures: [],
-          notes: [
-            {
-              id: 4,
-              channel: 9,
-              pitch: 36,
-              velocity: 127,
-              startTick: 0,
-              durationTicks: 120,
-              startTime: 0,
-              duration: 0.125,
-            },
+          events: [
+            trackNameEvent("Lead Synth"),
+            { tick: 0, type: "cc", channel: 0, controller: 7, value: 100 },
+            { tick: 0, type: "cc", channel: 0, controller: 10, value: 48 },
+            { tick: 0, type: "programChange", channel: 0, program: 80 },
+            { tick: 0, type: "noteOn", channel: 0, pitch: 60, velocity: 100 },
+            { tick: 480, type: "pitchBend", channel: 0, value: 2048 },
+            { tick: 480, type: "noteOff", channel: 0, pitch: 60, velocity: 0 },
+            { tick: 480, type: "noteOn", channel: 0, pitch: 60, velocity: 110 },
+            { tick: 960, type: "noteOff", channel: 0, pitch: 60, velocity: 0 },
+            { tick: 960, type: "noteOn", channel: 0, pitch: 67, velocity: 120 },
+            { tick: 1440, type: "noteOff", channel: 0, pitch: 67, velocity: 0 },
           ],
+          endTick: 1440,
+        },
+        {
+          events: [
+            trackNameEvent("Drums"),
+            { tick: 0, type: "noteOn", channel: 9, pitch: 36, velocity: 127 },
+            { tick: 120, type: "noteOff", channel: 9, pitch: 36, velocity: 0 },
+          ],
+          endTick: 120,
         },
       ],
     };
-
     const encoded = encodeSmf(original);
     assert.equal(isSmfHeader(encoded), true);
 
@@ -247,16 +200,20 @@ describe("SMF parser & encoder", () => {
     assert.equal(decoded.tracks[1].notes[0].durationTicks, 480);
     assert.equal(decoded.tracks[1].notes[1].startTick, 480);
     assert.equal(decoded.tracks[1].notes[1].durationTicks, 480);
-    assert.equal(decoded.tracks[1].pitchBends[0].value, 2048);
-    assert.equal(decoded.tracks[1].controlChanges.length, 2);
-    assert.equal(decoded.tracks[1].programChanges[0].program, 80);
+    assert.equal(decoded.sequence.find((event) => event.type === "pitchBend")?.value, 2048);
+    assert.deepEqual(decoded.document, original);
+    const events = decoded.document.tracks[1].events;
+    assert.equal(events.filter((e) => e.type === "cc").length, 2);
+    assert.equal(events.find((e) => e.type === "programChange")?.program, 80);
+    assert.equal(decoded.sequence.filter((e) => e.type === "cc").length, 2);
+    assert.equal(decoded.initialChannels[0].program, 80);
 
     assert.equal(decoded.tracks[2].name, "Drums");
     assert.equal(decoded.tracks[2].notes[0].channel, 9);
     assert.equal(decoded.tracks[2].notes[0].pitch, 36);
   });
 
-  it("rejects invalid headers, oversized files, SMPTE division, and limit violations", () => {
+  it("rejects invalid headers, oversized files, invalid SMPTE division, and limit violations", () => {
     assert.equal(isSmfHeader(new Uint8Array([0x00, 0x01, 0x02])), false);
 
     assert.throws(
@@ -269,7 +226,10 @@ describe("SMF parser & encoder", () => {
       (err: unknown) => err instanceof SmfParseError && err.code === "FILE_TOO_LARGE",
     );
 
-    const smpteHeader = Uint8Array.from(makeHeader(0, 1, 0xe728));
+    assert.throws(() => parseSmf(Uint8Array.from(makeHeader(0, 1, 0xe728))), {
+      code: "INVALID_TRACK",
+    });
+    const smpteHeader = Uint8Array.from(makeHeader(0, 1, 0xe628));
     assert.throws(
       () => parseSmf(smpteHeader),
       (err: unknown) => err instanceof SmfParseError && err.code === "UNSUPPORTED_TIME_DIVISION",
@@ -303,12 +263,5 @@ describe("SMF parser & encoder", () => {
       () => parseSmf(badVlqSmf),
       (err: unknown) => err instanceof SmfParseError && err.code === "MALFORMED_VLQ",
     );
-  });
-
-  it("maps GM melodic and drum presets to public/soundfonts filenames", () => {
-    assert.equal(resolveSoundFontFile(0, 0), "0000.sf2");
-    assert.equal(resolveSoundFontFile(0, 127), "007f.sf2");
-    assert.equal(resolveSoundFontFile(128, 0), "8000.sf2");
-    assert.equal(resolveSoundFontFile(128, 48), "8000.sf2");
   });
 });

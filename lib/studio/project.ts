@@ -1,11 +1,16 @@
 import type { PsgWaveform } from "@/lib/audio";
 import {
   GM_DRUM_CHANNEL,
-  TempoMap,
+  SmfParseError,
   bpmToMicroseconds,
-  type MidiNote,
+  createMidiSong,
+  trackNameEvent,
+  tempoEvent,
+  timeSignatureEvent,
+  type MidiChannelEvent,
+  type MidiEvent,
+  type MidiEventTrack,
   type MidiSong,
-  type MidiTrack,
 } from "@/lib/midi";
 
 export type StudioSynthMode = "sf2" | "psg";
@@ -95,6 +100,25 @@ export const STUDIO_DRUM_ROWS: readonly { pitch: number; label: string }[] = [
 ];
 
 export const DEFAULT_PPQ = 480;
+export const MIN_STUDIO_BARS = 2;
+export const MAX_STUDIO_BARS = 32;
+
+export function availableMelodicChannel(tracks: readonly StudioTrack[]): number {
+  const used = new Set(tracks.map((track) => track.channel));
+  for (let channel = 0; channel < 16; channel++) {
+    if (channel !== GM_DRUM_CHANNEL && !used.has(channel)) return channel;
+  }
+  throw new RangeError("No available melodic MIDI channel");
+}
+
+function studioMidiValue(value: number, minimum = 0) {
+  return Math.max(minimum, Math.min(127, Math.round(value)));
+}
+
+export function audibleStudioTracks(tracks: readonly StudioTrack[]) {
+  const hasSolo = tracks.some((track) => track.solo);
+  return tracks.filter((track) => (hasSolo ? track.solo : !track.muted));
+}
 
 export function getStepTicks(ppq: number, gridDivision: StudioGridDivision): number {
   return Math.max(1, Math.round((ppq * 4) / gridDivision));
@@ -195,87 +219,78 @@ export function createDefaultStudioProject(): StudioProject {
 
 export function studioProjectToMidiSong(project: StudioProject): MidiSong {
   const bpm = Math.max(40, Math.min(240, Math.round(project.bpm)));
-  const usPerQuarter = bpmToMicroseconds(bpm);
-  const tempoMap = new TempoMap(project.ppq, [{ tick: 0, microsecondsPerQuarter: usPerQuarter }]);
-  const totalTicks = getTotalTicks(project);
-
-  const hasSolo = project.tracks.some((t) => t.solo);
-  let nextNoteId = 1;
-
-  const midiTracks: MidiTrack[] = project.tracks.map((track, idx) => {
-    const audible = hasSolo ? track.solo : !track.muted;
-    const ch = track.channel & 0x0f;
-
-    const notes: MidiNote[] = audible
-      ? track.notes
-          .filter((n) => n.startTick >= 0 && n.startTick < totalTicks)
-          .map((n) => {
-            const startTime = tempoMap.tickToSeconds(n.startTick);
-            const endTick = Math.min(totalTicks, n.startTick + Math.max(1, n.durationTicks));
-            const endTime = tempoMap.tickToSeconds(endTick);
-            return {
-              id: nextNoteId++,
-              channel: ch,
-              pitch: Math.max(0, Math.min(127, n.pitch)),
-              velocity: Math.max(1, Math.min(127, n.velocity)),
-              startTick: n.startTick,
-              durationTicks: Math.max(1, endTick - n.startTick),
-              startTime,
-              duration: Math.max(0.01, endTime - startTime),
-            };
-          })
-          .sort((a, b) => a.startTick - b.startTick || a.pitch - b.pitch)
-      : [];
-
-    return {
-      index: idx,
-      name: track.name,
-      notes,
-      programChanges:
-        ch === GM_DRUM_CHANNEL
-          ? []
-          : [
-              {
-                tick: 0,
-                time: 0,
-                channel: ch,
-                bankMsb: 0,
-                bankLsb: 0,
-                program: track.program & 0x7f,
-              },
-            ],
-      controlChanges: [
-        { tick: 0, time: 0, channel: ch, controller: 7, value: track.volume & 0x7f },
-        { tick: 0, time: 0, channel: ch, controller: 10, value: track.pan & 0x7f },
+  const endTick = getTotalTicks(project);
+  const audible = new Set(audibleStudioTracks(project.tracks));
+  const sourceNoteIds = new Map<MidiChannelEvent, string>();
+  const tracks: MidiEventTrack[] = [
+    {
+      events: [
+        tempoEvent(0, bpmToMicroseconds(bpm)),
+        timeSignatureEvent(0, project.beatsPerBar, 4),
       ],
-      pitchBends: [],
-      channelPressures: [],
-    };
-  });
-
-  return {
-    format: 1,
-    ppq: project.ppq,
-    tracks: midiTracks,
-    tempos: [...tempoMap.events],
-    timeSignatures: [
-      {
-        tick: 0,
-        time: 0,
-        numerator: project.beatsPerBar,
-        denominator: 4,
-        clocksPerClick: 24,
-        thirtySecondNotesPerQuarter: 8,
-      },
-    ],
-    durationTicks: totalTicks,
-    durationSeconds: tempoMap.tickToSeconds(totalTicks),
-  };
+      endTick,
+    },
+  ];
+  for (const track of project.tracks) {
+    const channel = track.channel;
+    const events: MidiEvent[] = [];
+    if (track.name) events.push(trackNameEvent(track.name));
+    if (audible.has(track)) {
+      events.push(
+        { type: "cc", tick: 0, channel, controller: 7, value: studioMidiValue(track.volume) },
+        { type: "cc", tick: 0, channel, controller: 10, value: studioMidiValue(track.pan) },
+      );
+      if (channel !== GM_DRUM_CHANNEL) {
+        events.push({
+          type: "programChange",
+          tick: 0,
+          channel,
+          program: studioMidiValue(track.program),
+        });
+      }
+      for (const note of track.notes) {
+        const startTick = Math.round(note.startTick);
+        if (startTick < 0 || startTick >= endTick) continue;
+        const pitch = studioMidiValue(note.pitch);
+        const velocity = studioMidiValue(note.velocity, 1);
+        const off = Math.min(endTick, startTick + Math.max(1, Math.round(note.durationTicks)));
+        const noteOn: MidiChannelEvent = {
+          tick: startTick,
+          type: "noteOn",
+          channel,
+          pitch,
+          velocity,
+        };
+        const noteOff: MidiChannelEvent = {
+          tick: off,
+          type: "noteOff",
+          channel,
+          pitch,
+          velocity: 0,
+        };
+        sourceNoteIds.set(noteOn, note.id);
+        sourceNoteIds.set(noteOff, note.id);
+        events.push(noteOn, noteOff);
+      }
+      // 描画したノートには元のイベント順がないため、同tickの再打鍵では先に離鍵する。
+      events.sort(
+        (a, b) => a.tick - b.tick || Number(a.type === "noteOn") - Number(b.type === "noteOn"),
+      );
+    }
+    tracks.push({ events, endTick });
+  }
+  return createMidiSong({ format: 1, division: project.ppq, tracks }, { sourceNoteIds });
 }
 
 export function midiSongToStudioProject(song: MidiSong, title = "Imported MIDI"): StudioProject {
+  if (song.ppq === null) {
+    throw new SmfParseError(
+      "UNSUPPORTED_TIME_DIVISION",
+      "Studio requires MIDI with ticks per quarter note. SMPTE playback is available outside Studio.",
+    );
+  }
   const ppq = DEFAULT_PPQ;
-  const tickScale = song.ppq > 0 ? ppq / song.ppq : 1;
+  const tickScale = ppq / song.ppq;
   const bpm = Math.max(40, Math.min(240, Math.round(song.tempos[0]?.bpm ?? 120)));
   const beatsPerBar: 3 | 4 = song.timeSignatures[0]?.numerator === 3 ? 3 : 4;
 
@@ -286,17 +301,16 @@ export function midiSongToStudioProject(song: MidiSong, title = "Imported MIDI")
 
   for (const track of song.tracks) {
     for (const note of track.notes) {
-      const ch = note.channel & 0x0f;
+      const ch = note.channel;
       let entry = groupedByChannel.get(ch);
       if (!entry) {
-        const pc = track.programChanges.find((p) => p.channel === ch);
-        const vol = track.controlChanges.find((c) => c.channel === ch && c.controller === 7);
-        const pan = track.controlChanges.find((c) => c.channel === ch && c.controller === 10);
+        const initial = song.initialChannels.find((c) => c.channel === ch);
+        if (!initial) throw new Error("Missing MIDI channel settings");
         entry = {
           name: track.name || (ch === GM_DRUM_CHANNEL ? "GM Drums" : `Channel ${ch + 1}`),
-          program: pc ? pc.program : 0,
-          volume: vol ? vol.value : 100,
-          pan: pan ? pan.value : 64,
+          program: initial.program,
+          volume: initial.volume,
+          pan: initial.pan,
           notes: [],
         };
         groupedByChannel.set(ch, entry);
@@ -306,12 +320,19 @@ export function midiSongToStudioProject(song: MidiSong, title = "Imported MIDI")
         id: createStudioId("n"),
         pitch: note.pitch,
         startTick: Math.max(0, Math.round(note.startTick * tickScale)),
-        durationTicks: Math.max(30, Math.round(note.durationTicks * tickScale)),
+        durationTicks: Math.max(
+          1,
+          Math.round((note.startTick + note.durationTicks) * tickScale) -
+            Math.round(note.startTick * tickScale),
+        ),
         velocity: note.velocity,
       });
     }
   }
 
+  if (!groupedByChannel.size) {
+    groupedByChannel.set(0, { name: "Track 1", program: 0, volume: 100, pan: 64, notes: [] });
+  }
   const tracks: StudioTrack[] = [...groupedByChannel.entries()]
     .slice(0, 8)
     .map(([channel, entry], idx) => ({
@@ -331,10 +352,10 @@ export function midiSongToStudioProject(song: MidiSong, title = "Imported MIDI")
 
   const maxEndTick = tracks.reduce(
     (max, t) => t.notes.reduce((m, n) => Math.max(m, n.startTick + n.durationTicks), max),
-    ppq * beatsPerBar * 2,
+    Math.round(song.durationTicks * tickScale),
   );
   const rawBars = Math.ceil(maxEndTick / (ppq * beatsPerBar));
-  const bars = Math.max(2, Math.min(32, rawBars));
+  const bars = Math.max(MIN_STUDIO_BARS, Math.min(MAX_STUDIO_BARS, rawBars));
 
   return {
     id: createStudioId("proj"),
@@ -344,7 +365,7 @@ export function midiSongToStudioProject(song: MidiSong, title = "Imported MIDI")
     bars,
     ppq,
     gridDivision: 8,
-    tracks: tracks.length > 0 ? tracks : createDefaultStudioProject().tracks,
+    tracks,
     updatedAt: Date.now(),
   };
 }

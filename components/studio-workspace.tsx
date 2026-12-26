@@ -17,9 +17,13 @@ import { useLocale } from "@/components/use-preferences";
 import { MidiPlayer, type PlaybackStatus, type PsgWaveform } from "@/lib/audio";
 import { formatSeconds, getTrackColor } from "@/lib/format";
 import { t } from "@/lib/i18n";
-import { GM_DRUM_CHANNEL, encodeSmf, parseSmf, resolveSoundFontFile } from "@/lib/midi";
+import { GM_DRUM_CHANNEL, encodeSmf, parseSmfBlob } from "@/lib/midi";
 import {
+  MAX_STUDIO_BARS,
+  MIN_STUDIO_BARS,
   STUDIO_PRESET_OPTIONS,
+  audibleStudioTracks,
+  availableMelodicChannel,
   createDefaultStudioProject,
   createStudioId,
   getStepTicks,
@@ -101,9 +105,9 @@ export function StudioWorkspace({ initialTuneId = null }: StudioWorkspaceProps) 
 
   const psgByChannel = useMemo(() => {
     const map = new Map<number, PsgWaveform>();
-    for (const track of project.tracks) {
+    for (const track of audibleStudioTracks(project.tracks)) {
       if (track.synthMode === "psg") {
-        map.set(track.channel & 0x0f, track.psgWaveform);
+        map.set(track.channel, track.psgWaveform);
       }
     }
     return map;
@@ -159,7 +163,8 @@ export function StudioWorkspace({ initialTuneId = null }: StudioWorkspaceProps) 
           } else {
             const blob = await detail.midiFileHandle.download();
             if (cancelled) return;
-            const song = parseSmf(await blob.arrayBuffer());
+            const song = await parseSmfBlob(blob);
+            if (cancelled) return;
             const imported = midiSongToStudioProject(song, `${detail.tune.title} (Remix)`);
             setProject(imported);
             setActiveTrackId(imported.tracks[0].id);
@@ -218,14 +223,11 @@ export function StudioWorkspace({ initialTuneId = null }: StudioWorkspaceProps) 
     async (track: StudioTrack, pitch: number, velocity: number, durationMs = 200) => {
       const player = playerRef.current;
       if (!player) return;
-      const isDrum = track.channel === GM_DRUM_CHANNEL;
       await player.triggerNoteOn({
         channel: track.channel,
         pitch,
         velocity,
-        bankKey: resolveSoundFontFile(isDrum ? 128 : 0, isDrum ? 0 : track.program),
-        bankNumber: isDrum ? 128 : 0,
-        program: isDrum ? 0 : track.program,
+        program: track.program,
         psgWaveform: track.synthMode === "psg" ? track.psgWaveform : undefined,
       });
       setTimeout(() => {
@@ -239,14 +241,11 @@ export function StudioWorkspace({ initialTuneId = null }: StudioWorkspaceProps) 
     onNoteOn: (pitch, velocity) => {
       const player = playerRef.current;
       if (player) {
-        const isDrum = activeTrack.channel === GM_DRUM_CHANNEL;
         void player.triggerNoteOn({
           channel: activeTrack.channel,
           pitch,
           velocity,
-          bankKey: resolveSoundFontFile(isDrum ? 128 : 0, isDrum ? 0 : activeTrack.program),
-          bankNumber: isDrum ? 128 : 0,
-          program: isDrum ? 0 : activeTrack.program,
+          program: activeTrack.program,
           psgWaveform: activeTrack.synthMode === "psg" ? activeTrack.psgWaveform : undefined,
         });
       }
@@ -404,15 +403,10 @@ export function StudioWorkspace({ initialTuneId = null }: StudioWorkspaceProps) 
 
   const handleAddTrack = () => {
     if (project.tracks.length >= 8) return;
-    const usedChannels = new Set(project.tracks.map((tr) => tr.channel));
-    let nextChannel = 0;
-    while (nextChannel < 16 && (usedChannels.has(nextChannel) || nextChannel === GM_DRUM_CHANNEL)) {
-      nextChannel++;
-    }
     const newTrack: StudioTrack = {
       id: createStudioId("trk"),
       name: `Track ${project.tracks.length + 1}`,
-      channel: nextChannel % 16,
+      channel: availableMelodicChannel(project.tracks),
       synthMode: "psg",
       program: 80,
       psgWaveform: "pulse25",
@@ -452,7 +446,7 @@ export function StudioWorkspace({ initialTuneId = null }: StudioWorkspaceProps) 
     e.target.value = "";
     if (!file) return;
     try {
-      const song = parseSmf(await file.arrayBuffer());
+      const song = await parseSmfBlob(file);
       const imported = midiSongToStudioProject(song, file.name.replace(/\.(mid|midi)$/i, ""));
       playerRef.current?.pause();
       commitProject(() => imported);
@@ -480,8 +474,14 @@ export function StudioWorkspace({ initialTuneId = null }: StudioWorkspaceProps) 
   };
 
   const handleExportSmf = () => {
-    const bytes = encodeSmf(compiledSong);
-    const blob = new Blob([bytes.buffer as ArrayBuffer], { type: "audio/midi" });
+    let bytes;
+    try {
+      bytes = encodeSmf(compiledSong);
+    } catch (err: unknown) {
+      window.alert(err instanceof Error ? err.message : "Failed to export MIDI file.");
+      return;
+    }
+    const blob = new Blob([bytes], { type: "audio/midi" });
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
@@ -506,13 +506,9 @@ export function StudioWorkspace({ initialTuneId = null }: StudioWorkspaceProps) 
 
     try {
       const bytes = encodeSmf(compiledSong);
-      const file = new File(
-        [bytes.buffer as ArrayBuffer],
-        `${project.title.trim() || "tune"}.mid`,
-        {
-          type: "audio/midi",
-        },
-      );
+      const file = new File([bytes], `${project.title.trim() || "tune"}.mid`, {
+        type: "audio/midi",
+      });
 
       const { uploadId, uploadHandle } = await tunes.requestUpload({
         fileSize: file.size,
@@ -640,7 +636,10 @@ export function StudioWorkspace({ initialTuneId = null }: StudioWorkspaceProps) 
                 }
                 className="bg-transparent text-text focus:outline-none"
               >
-                {[2, 4, 8, 16].map((bars) => (
+                {Array.from(
+                  { length: MAX_STUDIO_BARS - MIN_STUDIO_BARS + 1 },
+                  (_, index) => index + MIN_STUDIO_BARS,
+                ).map((bars) => (
                   <option key={bars} value={bars} className="bg-surface text-text">
                     {bars}
                   </option>
@@ -695,7 +694,9 @@ export function StudioWorkspace({ initialTuneId = null }: StudioWorkspaceProps) 
                 max={127}
                 value={noteVelocity}
                 onChange={(e) =>
-                  setNoteVelocity(Math.max(1, Math.min(127, Number(e.target.value) || 100)))
+                  setNoteVelocity(
+                    Math.max(1, Math.min(127, Math.round(Number(e.target.value) || 100))),
+                  )
                 }
                 className="w-10 bg-transparent text-right text-text focus:outline-none"
               />
@@ -869,7 +870,7 @@ export function StudioWorkspace({ initialTuneId = null }: StudioWorkspaceProps) 
                         channel: opt.isDrum
                           ? GM_DRUM_CHANNEL
                           : track.channel === GM_DRUM_CHANNEL
-                            ? 0
+                            ? availableMelodicChannel(project.tracks)
                             : track.channel,
                       });
                     }}
@@ -1020,9 +1021,10 @@ export function StudioWorkspace({ initialTuneId = null }: StudioWorkspaceProps) 
               <div className="flex flex-wrap items-center gap-2 font-mono text-[11px]">
                 <button
                   type="button"
+                  disabled={selectedNote.durationTicks <= 1}
                   onClick={() =>
                     handleUpdateSelectedNote({
-                      durationTicks: Math.max(60, selectedNote.durationTicks - 120),
+                      durationTicks: Math.max(1, selectedNote.durationTicks - 120),
                     })
                   }
                   className="cursor-pointer rounded-control border border-border bg-elevated px-1.5 py-0.5 text-text"
@@ -1031,9 +1033,15 @@ export function StudioWorkspace({ initialTuneId = null }: StudioWorkspaceProps) 
                 </button>
                 <button
                   type="button"
+                  disabled={
+                    selectedNote.startTick + selectedNote.durationTicks >= getTotalTicks(project)
+                  }
                   onClick={() =>
                     handleUpdateSelectedNote({
-                      durationTicks: Math.min(1920, selectedNote.durationTicks + 120),
+                      durationTicks: Math.min(
+                        getTotalTicks(project) - selectedNote.startTick,
+                        selectedNote.durationTicks + 120,
+                      ),
                     })
                   }
                   className="cursor-pointer rounded-control border border-border bg-elevated px-1.5 py-0.5 text-text"

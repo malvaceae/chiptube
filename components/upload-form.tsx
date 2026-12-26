@@ -18,11 +18,9 @@ import { MidiPlayer, type PlaybackStatus } from "@/lib/audio";
 import { formatDurationMs, formatSeconds } from "@/lib/format";
 import { t } from "@/lib/i18n";
 import {
-  DEFAULT_SMF_LIMITS,
   SmfParseError,
   extractPianoRollThumbnail,
-  parseSmf,
-  summarizeSong,
+  parseSmfBlob,
   type MidiSong,
   type MidiSongSummary,
   type PianoRollNotePreview,
@@ -31,6 +29,7 @@ import {
   MAX_DESCRIPTION_LENGTH,
   MAX_TAGS_PER_TUNE,
   MAX_TITLE_LENGTH,
+  summarizeMidiUpload,
   type TuneStatus,
 } from "@/lib/validation/schemas";
 
@@ -87,18 +86,9 @@ export function UploadForm() {
       return;
     }
 
-    if (file.size > DEFAULT_SMF_LIMITS.maxBytes) {
-      setPreview(null);
-      setParseError(
-        `File exceeds maximum size of ${(DEFAULT_SMF_LIMITS.maxBytes / (1024 * 1024)).toFixed(0)} MB.`,
-      );
-      return;
-    }
-
     try {
-      const buffer = await file.arrayBuffer();
-      const song = parseSmf(buffer);
-      const summary = summarizeSong(song);
+      const song = await parseSmfBlob(file);
+      const summary = summarizeMidiUpload(song);
       const thumbnail = extractPianoRollThumbnail(song);
       setPreview({ file, song, summary, thumbnail });
       setPreviewStatus({

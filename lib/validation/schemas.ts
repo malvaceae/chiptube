@@ -1,5 +1,11 @@
 import { z } from "zod";
-import { DEFAULT_SMF_LIMITS } from "@/lib/midi";
+import {
+  DEFAULT_SMF_LIMITS,
+  SmfParseError,
+  summarizeSong,
+  type MidiSong,
+  type MidiSongSummary,
+} from "@/lib/midi";
 
 export const ALLOWED_MIDI_CONTENT_TYPES = [
   "audio/midi",
@@ -22,6 +28,19 @@ export const MAX_USERNAME_LENGTH = 30;
 export const MAX_DISPLAY_NAME_LENGTH = 60;
 export const MAX_BIO_LENGTH = 400;
 export const MAX_PAGE_LIMIT = 50;
+
+export function summarizeMidiUpload(song: MidiSong): MidiSongSummary {
+  const summary = summarizeSong(song);
+  // tunes.duration_msはPostgreSQLの符号付き32ビット整数。
+  if (
+    !Number.isSafeInteger(summary.durationMs) ||
+    summary.durationMs < 0 ||
+    summary.durationMs > 0x7fffffff
+  ) {
+    throw new SmfParseError("DURATION_TOO_LONG", "MIDI duration exceeds the upload limit.");
+  }
+  return summary;
+}
 
 export function normalizeTagSlug(raw: string): string {
   return (

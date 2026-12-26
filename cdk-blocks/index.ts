@@ -20,7 +20,6 @@ import {
   SmfParseError,
   extractPianoRollThumbnail,
   parseSmf,
-  summarizeSong,
   type PianoRollNotePreview,
 } from "../lib/midi";
 import {
@@ -32,6 +31,7 @@ import {
   normalizeTagSlug,
   requestUploadInputSchema,
   sanitizeUsername,
+  summarizeMidiUpload,
   updateProfileInputSchema,
   updateTuneInputSchema,
   type TuneStatus,
@@ -903,7 +903,7 @@ export const tunes = new ApiNamespace(scope, "tunes", (context) => ({
     let thumbnail: PianoRollNotePreview[];
     try {
       const song = parseSmf(uploaded.body);
-      summary = summarizeSong(song);
+      summary = summarizeMidiUpload(song);
       thumbnail = extractPianoRollThumbnail(song);
     } catch (err: unknown) {
       await midiFiles.delete(tempKey);
