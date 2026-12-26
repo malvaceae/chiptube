@@ -91,7 +91,7 @@ export function resolveVoiceParams(
       continue;
     }
     const instrument = sf2.instruments[pZone.targetIndex];
-    let stereo: Map<number, number> | undefined;
+    let stereo: Map<number, number[]> | undefined;
 
     for (const iZone of instrument.zones) {
       if (!matchesZone(iZone, midiKey, midiVelocity)) {
@@ -140,7 +140,9 @@ export function resolveVoiceParams(
 
       if (sample.sampleType !== 1) {
         stereo ??= new Map();
-        stereo.set(iZone.targetIndex, voices.length);
+        const layers = stereo.get(iZone.targetIndex);
+        if (layers) layers.push(voices.length);
+        else stereo.set(iZone.targetIndex, [voices.length]);
       }
 
       const dynamicModulators = extractDynamicModulators(modulators);
@@ -188,9 +190,15 @@ export function resolveVoiceParams(
       });
     }
     if (stereo) {
-      for (const [id, index] of stereo) {
+      for (const [id, left] of stereo) {
         const sample = sf2.samples[id];
-        if (sample.sampleType === 4) voices[index].stereoRight = stereo.get(sample.sampleLink);
+        if (sample.sampleType !== 4) continue;
+        const right = stereo.get(sample.sampleLink);
+        if (!right) continue;
+        // 同じサンプルを複数のゾーンが使う場合も各ボイスを一度だけ組にする。
+        for (let i = 0; i < Math.min(left.length, right.length); i++) {
+          voices[left[i]].stereoRight = right[i];
+        }
       }
     }
   }

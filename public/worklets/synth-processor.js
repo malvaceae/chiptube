@@ -63,7 +63,9 @@ function polyBlep(t, dt) {
 export class SynthEngine {
   constructor(sampleRate, options = {}) {
     this.sampleRate = sampleRate > 0 ? sampleRate : 44100;
-    this.maxVoices = Math.max(8, Math.min(128, options.maxVoices ?? DEFAULT_MAX_VOICES));
+    this.maxVoices = Number.isFinite(options.maxVoices)
+      ? Math.max(8, Math.min(128, Math.trunc(options.maxVoices)))
+      : DEFAULT_MAX_VOICES;
     this.masterGain = options.masterGain ?? 0.65;
 
     /** @type {Map<string, Float32Array>} */
@@ -73,7 +75,7 @@ export class SynthEngine {
     this.voices = [];
     this.linkValues = [];
     this.modOffsets = new Float64Array(G.OverridingRootKey + 1);
-    this.nextVoiceAge = 1;
+    this.pendingVoices = [];
     this.renderedFrames = 0;
     this.nextControlFrame = Infinity;
     this.controlInterval = BLOCK_SIZE / this.sampleRate;
@@ -274,178 +276,190 @@ export class SynthEngine {
     ch.portamentoFromKey = -1;
     ch.lastNotePitch = pitch;
 
-    const firstAge = this.nextVoiceAge;
-    const siblings = voiceSpecs.some((spec) => spec.stereoRight !== undefined) ? [] : null;
-    for (let index = 0; index < voiceSpecs.length; index++) {
-      const spec = voiceSpecs[index];
-      let sampleData = null;
-      if (spec.source !== "psg") {
-        sampleData = this.sampleBanks.get(spec.bankKey) ?? null;
+    // ペアは左右を一度に確保する。ゾーン順や上限によって片側だけが採用されるのを防ぐ。
+    let rightIndices;
+    for (const spec of voiceSpecs) {
+      if (spec.stereoRight !== undefined) (rightIndices ??= new Set()).add(spec.stereoRight);
+    }
+    const pending = this.pendingVoices;
+    for (let i = 0; i < voiceSpecs.length && pending.length < this.maxVoices; i++) {
+      if (rightIndices?.has(i)) continue;
+      const spec = voiceSpecs[i];
+      const right = spec.stereoRight;
+      if (right !== undefined && (pending.length + 2 > this.maxVoices || !voiceSpecs[right]))
+        continue;
+      const voice = this.createVoice(chIndex, pitch, velocity, spec, noteId, portaStartKey);
+      if (!voice) continue;
+      if (right === undefined) {
+        pending.push(voice);
+      } else {
+        const partner = this.createVoice(
+          chIndex,
+          pitch,
+          velocity,
+          voiceSpecs[right],
+          noteId,
+          portaStartKey,
+        );
+        if (!partner) continue;
+        voice.pitchSource = partner;
+        partner.pitchFollower = voice;
+        voice.step = partner.step;
+        pending.push(voice, partner);
+      }
+    }
+    if (!pending.length) return;
+
+    // 同じNote Onのレイヤーを除外し、すべての排他対象を確定してから発音枠を空ける。
+    for (const voice of pending) {
+      if (!voice.exclusiveClass) continue;
+      for (const existing of this.voices) {
         if (
-          !sampleData ||
-          !Number.isInteger(spec.start) ||
-          !Number.isInteger(spec.end) ||
-          spec.start < 0 ||
-          spec.end <= spec.start ||
-          spec.end > sampleData.length
-        ) {
-          continue;
-        }
-      }
-      // 同じNote Onで生じたレイヤーとステレオの左右は排他の対象外。
-      if (spec.exclusiveClass > 0) {
-        for (const existing of this.voices) {
-          if (
-            existing.age < firstAge &&
-            existing.channel === chIndex &&
-            existing.bankKey === spec.bankKey &&
-            existing.presetId === spec.presetId &&
-            existing.exclusiveClass === spec.exclusiveClass
-          ) {
-            this.killVoice(existing);
-          }
-        }
-      }
-
-      if (this.voices.length >= this.maxVoices) {
-        this.stealVoice();
-      }
-
-      const effectiveVelocity = spec.velocity ?? velocity;
-      const baseGain = spec.source === "psg" ? velocityToGain(effectiveVelocity) : 1;
-
-      const keynum = spec.keynum ?? pitch;
-      const portaCents = portaStartKey >= 0 ? (portaStartKey - keynum) * 100 : 0;
-      const portaTimeSec = portaStartKey >= 0 ? 0.005 * Math.pow(300, (ch.cc[5] & 0x7f) / 127) : 0;
-
-      const resolvedDynamicMods = Array.isArray(spec.dynamicModulators)
-        ? spec.dynamicModulators
-        : DEFAULT_DYNAMIC_MODULATORS;
-      const voice = {
-        age: this.nextVoiceAge++,
-        noteId,
-        earliestRelease:
-          noteId === undefined
-            ? 0
-            : this.renderedFrames +
-              Math.round(
-                this.sampleRate *
-                  (spec.source === "psg" ? PSG_MIN_NOTE_SECONDS : SF2_MIN_NOTE_SECONDS),
-              ),
-        releasePending: false,
-        channel: chIndex,
-        midiPitch: pitch,
-        velocity: effectiveVelocity,
-        source: spec.source ?? "sample",
-        waveform: spec.waveform ?? "pulse50",
-        sampleData,
-        bankKey: spec.bankKey,
-        presetId: spec.presetId,
-        hasLooped: false,
-        pitchSource: null,
-        pitchFollower: null,
-        step: 0,
-        outputSampleRate: this.sampleRate,
-        sampleRate: spec.sampleRate ?? this.sampleRate,
-        pos: spec.start ?? 0,
-        start: spec.start ?? 0,
-        end: spec.end ?? 0,
-        loopStart: spec.loopStart ?? 0,
-        loopEnd: spec.loopEnd ?? 0,
-        sampleMode:
-          spec.loopStart >= spec.start &&
-          spec.loopEnd <= spec.end &&
-          Number.isInteger(spec.loopStart) &&
-          Number.isInteger(spec.loopEnd) &&
-          spec.loopEnd - spec.loopStart >= 2
-            ? spec.sampleMode
-            : "no-loop",
-        phase: 0,
-        lfsr: 0x7fff,
-        keynum,
-        rootKey: spec.rootKey ?? 60,
-        scaleTuning: spec.scaleTuning ?? 100,
-        coarseTune: spec.coarseTune ?? 0,
-        fineTuneCents: spec.fineTuneCents ?? 0,
-        spec,
-        controllers: null,
-        revision: -1,
-        canChangeSustain: resolvedDynamicMods.some((m) => m.destOper === G.SustainVolEnv),
-        killFrame: Infinity,
-        baseGain,
-        exclusiveClass: spec.exclusiveClass ?? 0,
-        dynamicModulators: resolvedDynamicMods,
-        sustained: false,
-        sostenuto: false,
-        released: false,
-
-        // ポルタメントグライド
-        portaCents,
-        portaTimeSec,
-
-        startFrame: this.renderedFrames,
-        nextControlFrame: this.renderedFrames,
-        volume: new Envelope(),
-        modulation: new Envelope(),
-        volAmp: 0,
-        modEnvToPitchCents: 0,
-        modEnvToFilterFcCents: 0,
-        vibLfo: new TriangleLfo(),
-        vibToPitchCents: 0,
-        modLfo: new TriangleLfo(),
-        lfoGain: 1,
-        lfoGainStep: 0,
-        modLfoToPitchCents: 0,
-        modLfoToFilterFcCents: 0,
-        modLfoToVolumeCb: 0,
-
-        // 動的モジュレーター評価結果と平滑化状態
-        targetDynGain: 1,
-        dynGainSmooth: 1,
-        targetPan: spec.pan ?? 0,
-        panSmooth: spec.pan ?? 0,
-        targetPitchCents: 0,
-        pitchSmoothCents: 0,
-        effReverbSend: 0,
-        effChorusSend: 0,
-        dynFilterFcCents: 0,
-        dynFilterQDb: 0,
-        pitchOffsetCents: 0,
-
-        filter: spec.source === "psg" ? null : new LowPass(this.cutoffTable),
-      };
-
-      if (!spec.timingGenerators) setVoiceTiming(voice, spec);
-      this.evaluateVoiceDynamicModulators(voice, ch);
-
-      voice.dynGainSmooth = voice.targetDynGain;
-      voice.panSmooth = voice.targetPan;
-      voice.panGains = computeConstantPowerPan(voice.targetPan);
-      voice.pitchSmoothCents = voice.targetPitchCents;
-      voice.pitchOffsetCents = voice.pitchSmoothCents + voice.portaCents;
-      this.updateSampleStep(voice);
-      this.updateVoiceFilter(voice, ch, 0, 0);
-      this.nextControlFrame = this.renderedFrames;
-      this.voices.push(voice);
-      if (siblings) siblings[index] = voice;
-    }
-    if (siblings) {
-      for (let i = 0; i < voiceSpecs.length; i++) {
-        const right = voiceSpecs[i].stereoRight;
-        if (right === undefined) continue;
-        const leftVoice = siblings[i];
-        const rightVoice = siblings[right];
-        const leftIndex = this.voices.indexOf(leftVoice);
-        const rightIndex = this.voices.indexOf(rightVoice);
-        if (leftIndex >= 0 && rightIndex >= 0) {
-          leftVoice.pitchSource = rightVoice;
-          rightVoice.pitchFollower = leftVoice;
-          leftVoice.step = rightVoice.step;
-        } else if (leftIndex >= 0 || rightIndex >= 0) {
-          this.removeVoice(Math.max(leftIndex, rightIndex));
-        }
+          existing.channel === chIndex &&
+          existing.bankKey === voice.bankKey &&
+          existing.presetId === voice.presetId &&
+          existing.exclusiveClass === voice.exclusiveClass
+        )
+          this.killVoice(existing);
       }
     }
+    while (this.voices.length + pending.length > this.maxVoices) this.stealVoice();
+    this.voices.push(...pending);
+    pending.length = 0;
+    this.nextControlFrame = this.renderedFrames;
+  }
+
+  createVoice(chIndex, pitch, velocity, spec, noteId, portaStartKey) {
+    const ch = this.channels[chIndex];
+    let sampleData = null;
+    if (spec.source !== "psg") {
+      sampleData = this.sampleBanks.get(spec.bankKey) ?? null;
+      if (
+        !sampleData ||
+        !Number.isInteger(spec.start) ||
+        !Number.isInteger(spec.end) ||
+        spec.start < 0 ||
+        spec.end <= spec.start ||
+        spec.end > sampleData.length
+      ) {
+        return null;
+      }
+    }
+
+    const effectiveVelocity = spec.velocity ?? velocity;
+    const baseGain = spec.source === "psg" ? velocityToGain(effectiveVelocity) : 1;
+
+    const keynum = spec.keynum ?? pitch;
+    const portaCents = portaStartKey >= 0 ? (portaStartKey - keynum) * 100 : 0;
+    const portaTimeSec = portaStartKey >= 0 ? 0.005 * Math.pow(300, (ch.cc[5] & 0x7f) / 127) : 0;
+
+    const resolvedDynamicMods = Array.isArray(spec.dynamicModulators)
+      ? spec.dynamicModulators
+      : DEFAULT_DYNAMIC_MODULATORS;
+    const voice = {
+      noteId,
+      earliestRelease:
+        noteId === undefined
+          ? 0
+          : this.renderedFrames +
+            Math.round(
+              this.sampleRate *
+                (spec.source === "psg" ? PSG_MIN_NOTE_SECONDS : SF2_MIN_NOTE_SECONDS),
+            ),
+      releasePending: false,
+      channel: chIndex,
+      midiPitch: pitch,
+      velocity: effectiveVelocity,
+      source: spec.source ?? "sample",
+      waveform: spec.waveform ?? "pulse50",
+      sampleData,
+      bankKey: spec.bankKey,
+      presetId: spec.presetId,
+      hasLooped: false,
+      pitchSource: null,
+      pitchFollower: null,
+      step: 0,
+      outputSampleRate: this.sampleRate,
+      sampleRate: spec.sampleRate ?? this.sampleRate,
+      pos: spec.start ?? 0,
+      start: spec.start ?? 0,
+      end: spec.end ?? 0,
+      loopStart: spec.loopStart ?? 0,
+      loopEnd: spec.loopEnd ?? 0,
+      sampleMode:
+        spec.loopStart >= spec.start &&
+        spec.loopEnd <= spec.end &&
+        Number.isInteger(spec.loopStart) &&
+        Number.isInteger(spec.loopEnd) &&
+        spec.loopEnd - spec.loopStart >= 2
+          ? spec.sampleMode
+          : "no-loop",
+      phase: 0,
+      lfsr: 0x7fff,
+      keynum,
+      rootKey: spec.rootKey ?? 60,
+      scaleTuning: spec.scaleTuning ?? 100,
+      coarseTune: spec.coarseTune ?? 0,
+      fineTuneCents: spec.fineTuneCents ?? 0,
+      spec,
+      controllers: null,
+      revision: -1,
+      canChangeSustain: resolvedDynamicMods.some((m) => m.destOper === G.SustainVolEnv),
+      killFrame: Infinity,
+      baseGain,
+      exclusiveClass: spec.exclusiveClass ?? 0,
+      dynamicModulators: resolvedDynamicMods,
+      sustained: false,
+      sostenuto: false,
+      released: false,
+
+      // ポルタメントグライド
+      portaCents,
+      portaTimeSec,
+
+      startFrame: this.renderedFrames,
+      nextControlFrame: this.renderedFrames,
+      volume: new Envelope(),
+      modulation: new Envelope(),
+      volAmp: 0,
+      modEnvToPitchCents: 0,
+      modEnvToFilterFcCents: 0,
+      vibLfo: new TriangleLfo(),
+      vibToPitchCents: 0,
+      modLfo: new TriangleLfo(),
+      lfoGain: 1,
+      lfoGainStep: 0,
+      modLfoToPitchCents: 0,
+      modLfoToFilterFcCents: 0,
+      modLfoToVolumeCb: 0,
+
+      // 動的モジュレーター評価結果と平滑化状態
+      targetDynGain: 1,
+      dynGainSmooth: 1,
+      targetPan: spec.pan ?? 0,
+      panSmooth: spec.pan ?? 0,
+      targetPitchCents: 0,
+      pitchSmoothCents: 0,
+      effReverbSend: 0,
+      effChorusSend: 0,
+      dynFilterFcCents: 0,
+      dynFilterQDb: 0,
+      pitchOffsetCents: 0,
+
+      filter: spec.source === "psg" ? null : new LowPass(this.cutoffTable),
+    };
+
+    if (!spec.timingGenerators) setVoiceTiming(voice, spec);
+    this.evaluateVoiceDynamicModulators(voice, ch);
+
+    voice.dynGainSmooth = voice.targetDynGain;
+    voice.panSmooth = voice.targetPan;
+    voice.panGains = computeConstantPowerPan(voice.targetPan);
+    voice.pitchSmoothCents = voice.targetPitchCents;
+    voice.pitchOffsetCents = voice.pitchSmoothCents + voice.portaCents;
+    this.updateSampleStep(voice);
+    this.updateVoiceFilter(voice, ch, 0, 0);
+    return voice;
   }
 
   noteOff(channel, pitch, noteId) {
@@ -620,35 +634,42 @@ export class SynthEngine {
     this.voices.splice(index, 1);
   }
 
+  voicePriority(voice) {
+    if (voice.killFrame !== Infinity) return -Infinity;
+    // FluidSynthの既定の優先度。発音直後の無音区間はアタック完了時の音量で比較する。
+    const status =
+      voice.channel === 9
+        ? 4000
+        : voice.released || voice.releasePending
+          ? -2000
+          : voice.sustained
+            ? -1000
+            : 0;
+    const age = Math.max(1, this.renderedFrames - voice.startFrame);
+    const starting = voice.volume.stage === "delay" || voice.volume.stage === "attack";
+    const gain = voice.baseGain * voice.dynGainSmooth * (starting ? 1 : voice.volAmp);
+    const attenuationCb = Math.max(0.1, -200 * Math.log10(gain));
+    return status + (1000 * this.sampleRate) / age + 500 / attenuationCb;
+  }
+
   stealVoice() {
-    if (this.voices.length === 0) return;
-
-    let stealIdx = -1;
-    let lowestReleaseAmp = Infinity;
+    let index = 0;
+    let lowest = Infinity;
     for (let i = 0; i < this.voices.length; i++) {
-      const v = this.voices[i];
-      if (v.released && v.volAmp < lowestReleaseAmp) {
-        lowestReleaseAmp = v.volAmp;
-        stealIdx = i;
+      const voice = this.voices[i];
+      if (voice.pitchSource) continue;
+      // 大きい側を残せるよう、ステレオは優先度の高い側で1組として比較する。
+      let priority = this.voicePriority(voice);
+      if (voice.pitchFollower)
+        priority = Math.max(priority, this.voicePriority(voice.pitchFollower));
+      if (priority < lowest) {
+        lowest = priority;
+        index = i;
       }
     }
-
-    if (stealIdx === -1) {
-      let oldestAge = Infinity;
-      for (let i = 0; i < this.voices.length; i++) {
-        if (this.voices[i].age < oldestAge) {
-          oldestAge = this.voices[i].age;
-          stealIdx = i;
-        }
-      }
-    }
-
-    if (stealIdx >= 0) {
-      const voice = this.voices[stealIdx];
-      const partner = voice.pitchSource ?? voice.pitchFollower;
-      this.removeVoice(stealIdx);
-      if (partner) this.removeVoice(this.voices.indexOf(partner));
-    }
+    const partner = this.voices[index].pitchFollower;
+    this.removeVoice(index);
+    if (partner) this.removeVoice(this.voices.indexOf(partner));
   }
 
   updateVoiceFilter(voice, ch, modEnvVal, modLfoVal) {
