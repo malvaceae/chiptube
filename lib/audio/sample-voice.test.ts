@@ -243,7 +243,7 @@ describe("SoundFont sample playback", () => {
         toWorkletVoiceSpec("a", v),
       );
       engine.noteOn(0, 60, 100, specs);
-      const mono = { ...specs[0], stereoRight: undefined };
+      const mono = { ...specs[0], stereoLeft: undefined };
       for (let i = 0; i < 7; i++) engine.noteOn(0, 61 + i, 100, [mono]);
       assert.equal(engine.voices.length, 7);
       assert.ok(engine.voices.every((v) => v.midiPitch !== 60 && !v.pitchSource));

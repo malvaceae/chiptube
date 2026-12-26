@@ -369,7 +369,7 @@ describe("SF2 structure", () => {
         }),
       );
       const [left, right] = resolveVoiceParams(b, b.presets[0], 60, 100);
-      assert.equal(left.stereoRight, 1);
+      assert.equal(left.stereoLeft, true);
       assert.deepEqual([left.pan, right.pan], [-0.5, 0.5]);
       for (const voice of [left, right]) {
         assert.deepEqual([voice.loopStart - voice.start, voice.loopEnd - voice.start], [16, 48]);

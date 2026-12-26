@@ -13,6 +13,7 @@ import {
 } from "./sf2-modulation.js";
 import {
   centibelsToGain,
+  DEFAULT_MAX_VOICES,
   computeConstantPowerPan,
   computePlaybackRate,
   resolveVoiceTiming,
@@ -20,7 +21,6 @@ import {
 } from "./sf2-parameters.js";
 import { Envelope, TriangleLfo } from "./voice-envelope.js";
 
-const DEFAULT_MAX_VOICES = 64;
 const BLOCK_SIZE = 64; // FluidSynth FLUID_BUFSIZE = 64
 const KILL_RELEASE_SECONDS = 0.005;
 // 短い打楽器音がエンベロープの遅延中に消えないよう、FluidSynthのsynth.min-note-lengthに合わせる。
@@ -294,30 +294,17 @@ export class SynthEngine {
     ch.lastNoteHeld = true;
 
     // ペアは左右を一度に確保する。ゾーン順や上限によって片側だけが採用されるのを防ぐ。
-    let rightIndices;
-    for (const spec of voiceSpecs) {
-      if (spec.stereoRight !== undefined) (rightIndices ??= new Set()).add(spec.stereoRight);
-    }
     const pending = this.pendingVoices;
     for (let i = 0; i < voiceSpecs.length && pending.length < this.maxVoices; i++) {
-      if (rightIndices?.has(i)) continue;
       const spec = voiceSpecs[i];
-      const right = spec.stereoRight;
-      if (right !== undefined && (pending.length + 2 > this.maxVoices || !voiceSpecs[right]))
-        continue;
+      const right = spec.stereoLeft ? voiceSpecs[++i] : undefined;
+      if (spec.stereoLeft && (pending.length + 2 > this.maxVoices || !right)) continue;
       const voice = this.createVoice(chIndex, pitch, velocity, spec, noteId, portaStartKey);
       if (!voice) continue;
       if (right === undefined) {
         pending.push(voice);
       } else {
-        const partner = this.createVoice(
-          chIndex,
-          pitch,
-          velocity,
-          voiceSpecs[right],
-          noteId,
-          portaStartKey,
-        );
+        const partner = this.createVoice(chIndex, pitch, velocity, right, noteId, portaStartKey);
         if (!partner) continue;
         voice.pitchSource = partner;
         partner.pitchFollower = voice;

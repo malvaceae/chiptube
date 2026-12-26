@@ -141,7 +141,7 @@ describe("Voice allocation at the polyphony limit", () => {
       [3, 0],
     ]) {
       const { engine, layers } = stereo([0, 1], 1);
-      const mono = { ...layers[0], stereoRight: undefined };
+      const mono = { ...layers[0], stereoLeft: undefined };
       for (let i = 0; i < 6; i++) engine.noteOn(0, 60 + i, 100, [mono]);
       engine.noteOn(
         0,
@@ -166,7 +166,7 @@ describe("Voice allocation at the polyphony limit", () => {
   it("compares a pair by its louder side when only one layer is quiet", () => {
     for (const quiet of [0, 1]) {
       const { engine, layers } = stereo([0, 1], 1);
-      const mono = { ...layers[0], stereoRight: undefined, attenuationCb: 100 };
+      const mono = { ...layers[0], stereoLeft: undefined, attenuationCb: 100 };
       engine.noteOn(
         0,
         60,

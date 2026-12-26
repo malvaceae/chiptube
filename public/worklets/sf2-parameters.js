@@ -2,6 +2,7 @@
 import { Sf2Generator as G } from "./sf2-modulation.js";
 
 export const PEAK_ATTENUATION_CB = 960;
+export const DEFAULT_MAX_VOICES = 64;
 
 /** @param {number} tc */
 export function timecentsToSeconds(tc) {

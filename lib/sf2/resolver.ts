@@ -1,3 +1,4 @@
+import { DEFAULT_MAX_VOICES } from "../../public/worklets/sf2-parameters.js";
 import { generatorAttenuationCb } from "./math";
 import { evaluateNoteOnModulators, extractDynamicModulators, mergeModulators } from "./modulator";
 import {
@@ -66,121 +67,157 @@ export function findPreset(bank: Sf2Bank, bankNumber: number, program: number): 
   );
 }
 
+interface Layer {
+  zone: Sf2Zone;
+  start: number;
+  end: number;
+  right?: Layer;
+  pairedRight?: boolean;
+}
+
+function selectLayers(sf2: Sf2Bank, zones: Sf2Zone[], key: number, velocity: number) {
+  const layers: Layer[] = [];
+  let stereo: Map<number, Layer[]> | undefined;
+  for (const zone of zones) {
+    if (!matchesZone(zone, key, velocity)) continue;
+    const sample = sf2.samples[zone.targetIndex];
+    // §8.1.1、§9.4で再生区間のオフセットは楽器のジェネレーターだけに依存する。
+    const g = zone.generators;
+    const start =
+      sample.start +
+      Math.max(0, (g[G.StartAddrsOffset] ?? 0) + (g[G.StartAddrsCoarseOffset] ?? 0) * 32768);
+    const end =
+      sample.end +
+      Math.min(0, (g[G.EndAddrsOffset] ?? 0) + (g[G.EndAddrsCoarseOffset] ?? 0) * 32768);
+    if (end <= start) continue;
+    const layer: Layer = { zone, start, end };
+    layers.push(layer);
+    if (sample.sampleType === 1) continue;
+    stereo ??= new Map();
+    const group = stereo.get(zone.targetIndex);
+    if (group) group.push(layer);
+    else stereo.set(zone.targetIndex, [layer]);
+  }
+  if (stereo) {
+    for (const [id, left] of stereo) {
+      const sample = sf2.samples[id];
+      if (sample.sampleType !== 4) continue;
+      const right = stereo.get(sample.sampleLink);
+      if (!right) continue;
+      for (let i = 0; i < Math.min(left.length, right.length); i++) {
+        left[i].right = right[i];
+        right[i].pairedRight = true;
+      }
+    }
+  }
+  return { layers, hasSingle: layers.some((layer) => !layer.right && !layer.pairedRight) };
+}
+
+function resolveLayer(
+  sf2: Sf2Bank,
+  preset: Sf2Preset,
+  pZone: Sf2Zone,
+  layer: Layer,
+  midiKey: number,
+  midiVelocity: number,
+): ResolvedVoiceParams {
+  const { zone: iZone, start, end } = layer;
+  const instrument = sf2.instruments[pZone.targetIndex];
+  const sample = sf2.samples[iZone.targetIndex];
+  const gen = mergeGenerators(pZone, iZone);
+
+  const rawKeynum = gen[G.Keynum];
+  const keynum = rawKeynum >= 0 && rawKeynum <= 127 ? rawKeynum : midiKey;
+  const rawVelocity = gen[G.Velocity];
+  const velocity = rawVelocity > 0 && rawVelocity <= 127 ? rawVelocity : midiVelocity;
+
+  const modulators = mergeModulators(
+    instrument.globalModulators,
+    iZone.modulators,
+    preset.globalModulators,
+    pZone.modulators,
+  );
+  const modOffsets = evaluateNoteOnModulators(modulators, keynum, velocity);
+  gen[G.InitialAttenuation] = generatorAttenuationCb(gen[G.InitialAttenuation]);
+  for (const id in modOffsets) gen[+id] += modOffsets[id];
+
+  const loopStart = Math.trunc(
+    sample.startLoop + gen[G.StartLoopAddrsOffset] + gen[G.StartLoopAddrsCoarseOffset] * 32768,
+  );
+  const loopEnd = Math.trunc(
+    sample.endLoop + gen[G.EndLoopAddrsOffset] + gen[G.EndLoopAddrsCoarseOffset] * 32768,
+  );
+  const validLoop = loopStart >= start && loopEnd <= end && loopEnd - loopStart >= 2;
+  const sampleMode = validLoop ? decodeSampleMode(gen[G.SampleModes]) : "no-loop";
+  const root = gen[G.OverridingRootKey];
+  const rootKey = root >= 0 && root <= 127 ? root : sample.originalPitch;
+
+  return {
+    sampleIndex: iZone.targetIndex,
+    presetId: preset.bank * 128 + preset.preset,
+    sampleRate: sample.sampleRate,
+    start,
+    end,
+    loopStart: validLoop ? loopStart : start,
+    loopEnd: validLoop ? loopEnd : start,
+    sampleMode,
+    keynum,
+    velocity,
+    rootKey,
+    scaleTuning: gen[G.ScaleTuning],
+    coarseTune: gen[G.CoarseTune],
+    fineTuneCents: gen[G.FineTune],
+    pitchCorrection: sample.pitchCorrection,
+    attenuationCb: gen[G.InitialAttenuation],
+    pan: gen[G.Pan] / 1000,
+    reverbSend: gen[G.ReverbEffectsSend] / 1000,
+    chorusSend: gen[G.ChorusEffectsSend] / 1000,
+    timingGenerators: Array.from(gen.subarray(G.DelayModLfo, G.KeynumToVolEnvDecay + 1)),
+    modEnvToPitchCents: gen[G.ModEnvToPitch],
+    modEnvToFilterFcCents: gen[G.ModEnvToFilterFc],
+    initialFilterFcCents: gen[G.InitialFilterFc],
+    initialFilterQDb: gen[G.InitialFilterQ] / 10,
+    vibLfoToPitchCents: gen[G.VibLfoToPitch],
+    modLfoToPitchCents: gen[G.ModLfoToPitch],
+    modLfoToFilterFcCents: gen[G.ModLfoToFilterFc],
+    modLfoToVolumeCb: gen[G.ModLfoToVolume],
+    exclusiveClass: Math.max(0, gen[G.ExclusiveClass]),
+    dynamicModulators: extractDynamicModulators(modulators),
+  };
+}
+
 export function resolveVoiceParams(
   sf2: Sf2Bank,
   preset: Sf2Preset,
   midiKey: number,
   midiVelocity: number,
+  maxVoices = DEFAULT_MAX_VOICES,
 ): ResolvedVoiceParams[] {
   const voices: ResolvedVoiceParams[] = [];
-  if (preset.bank > 128 || preset.preset > 127) return voices;
-  const presetId = preset.bank * 128 + preset.preset;
-
+  if (preset.bank > 128 || preset.preset > 127 || !Number.isInteger(maxVoices) || maxVoices <= 0)
+    return voices;
+  // 同じ楽器を参照するプリセットゾーン間で無音の結果も共有する。
+  const cache =
+    preset.zones.length > 1 ? new Map<number, ReturnType<typeof selectLayers>>() : undefined;
   for (const pZone of preset.zones) {
-    if (!matchesZone(pZone, midiKey, midiVelocity)) {
-      continue;
+    if (!matchesZone(pZone, midiKey, midiVelocity)) continue;
+    const id = pZone.targetIndex;
+    let selection = cache?.get(id);
+    if (!selection) {
+      selection = selectLayers(sf2, sf2.instruments[id].zones, midiKey, midiVelocity);
+      cache?.set(id, selection);
     }
-    const instrument = sf2.instruments[pZone.targetIndex];
-    let stereo: Map<number, number[]> | undefined;
-
-    for (const iZone of instrument.zones) {
-      if (!matchesZone(iZone, midiKey, midiVelocity)) {
-        continue;
+    if (voices.length + 1 === maxVoices && !selection.hasSingle) continue;
+    for (const layer of selection.layers) {
+      if (layer.pairedRight || (layer.right && voices.length + 2 > maxVoices)) continue;
+      const voice = resolveLayer(sf2, preset, pZone, layer, midiKey, midiVelocity);
+      voices.push(voice);
+      if (layer.right) {
+        voice.stereoLeft = true;
+        voices.push(resolveLayer(sf2, preset, pZone, layer.right, midiKey, midiVelocity));
       }
-      const sample = sf2.samples[iZone.targetIndex];
-
-      const gen = mergeGenerators(pZone, iZone);
-
-      // SF2 §8.1.2: keynum / velocity ジェネレーターはゾーン一致後に実効値を上書きする
-      const rawKeynum = gen[G.Keynum];
-      const keynum = rawKeynum >= 0 && rawKeynum <= 127 ? rawKeynum : midiKey;
-      const rawVelocity = gen[G.Velocity];
-      const velocity = rawVelocity > 0 && rawVelocity <= 127 ? rawVelocity : midiVelocity;
-
-      // SF2 §8.4: 既定モジュレーター + pmod/imod の Note-On 評価を適用
-      const modulators = mergeModulators(
-        instrument.globalModulators,
-        iZone.modulators,
-        preset.globalModulators,
-        pZone.modulators,
-      );
-      const modOffsets = evaluateNoteOnModulators(modulators, keynum, velocity);
-      gen[G.InitialAttenuation] = generatorAttenuationCb(gen[G.InitialAttenuation]);
-      for (const id in modOffsets) gen[+id] += modOffsets[id];
-
-      const start = Math.max(
-        sample.start,
-        Math.trunc(sample.start + gen[G.StartAddrsOffset] + gen[G.StartAddrsCoarseOffset] * 32768),
-      );
-      const end = Math.min(
-        sample.end,
-        Math.trunc(sample.end + gen[G.EndAddrsOffset] + gen[G.EndAddrsCoarseOffset] * 32768),
-      );
-      if (end <= start) continue;
-      const loopStart = Math.trunc(
-        sample.startLoop + gen[G.StartLoopAddrsOffset] + gen[G.StartLoopAddrsCoarseOffset] * 32768,
-      );
-      const loopEnd = Math.trunc(
-        sample.endLoop + gen[G.EndLoopAddrsOffset] + gen[G.EndLoopAddrsCoarseOffset] * 32768,
-      );
-      const validLoop = loopStart >= start && loopEnd <= end && loopEnd - loopStart >= 2;
-      const sampleMode = validLoop ? decodeSampleMode(gen[G.SampleModes]) : "no-loop";
-      const root = gen[G.OverridingRootKey];
-      const rootKey = root >= 0 && root <= 127 ? root : sample.originalPitch;
-
-      if (sample.sampleType !== 1) {
-        stereo ??= new Map();
-        const layers = stereo.get(iZone.targetIndex);
-        if (layers) layers.push(voices.length);
-        else stereo.set(iZone.targetIndex, [voices.length]);
-      }
-
-      voices.push({
-        sampleIndex: iZone.targetIndex,
-        presetId,
-        sampleRate: sample.sampleRate,
-        start,
-        end,
-        loopStart: validLoop ? loopStart : start,
-        loopEnd: validLoop ? loopEnd : start,
-        sampleMode,
-        keynum,
-        velocity,
-        rootKey,
-        scaleTuning: gen[G.ScaleTuning],
-        coarseTune: gen[G.CoarseTune],
-        fineTuneCents: gen[G.FineTune],
-        pitchCorrection: sample.pitchCorrection,
-        attenuationCb: gen[G.InitialAttenuation],
-        pan: gen[G.Pan] / 1000,
-        reverbSend: gen[G.ReverbEffectsSend] / 1000,
-        chorusSend: gen[G.ChorusEffectsSend] / 1000,
-        timingGenerators: Array.from(gen.subarray(G.DelayModLfo, G.KeynumToVolEnvDecay + 1)),
-        modEnvToPitchCents: gen[G.ModEnvToPitch],
-        modEnvToFilterFcCents: gen[G.ModEnvToFilterFc],
-        initialFilterFcCents: gen[G.InitialFilterFc],
-        initialFilterQDb: gen[G.InitialFilterQ] / 10,
-        vibLfoToPitchCents: gen[G.VibLfoToPitch],
-        modLfoToPitchCents: gen[G.ModLfoToPitch],
-        modLfoToFilterFcCents: gen[G.ModLfoToFilterFc],
-        modLfoToVolumeCb: gen[G.ModLfoToVolume],
-        exclusiveClass: Math.max(0, gen[G.ExclusiveClass]),
-        dynamicModulators: extractDynamicModulators(modulators),
-      });
-    }
-    if (stereo) {
-      for (const [id, left] of stereo) {
-        const sample = sf2.samples[id];
-        if (sample.sampleType !== 4) continue;
-        const right = stereo.get(sample.sampleLink);
-        if (!right) continue;
-        // 同じサンプルを複数のゾーンが使う場合も各ボイスを一度だけ組にする。
-        for (let i = 0; i < Math.min(left.length, right.length); i++) {
-          voices[left[i]].stereoRight = right[i];
-        }
-      }
+      if (voices.length === maxVoices) return voices;
     }
   }
-
   return voices;
 }

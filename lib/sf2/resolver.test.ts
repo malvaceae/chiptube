@@ -7,6 +7,39 @@ const range = (lo: number, hi: number) => lo | (hi << 8);
 const generatorZone = (...generators: [number, number][]): TestZone => ({ generators });
 
 describe("SF2 zone resolution", () => {
+  it("limits a cross product of overlapping preset and instrument zones before transfer", () => {
+    const preset = Array.from({ length: 96 }, (_, n) =>
+      generatorZone([G.FineTune, n], [G.Instrument, 0]),
+    );
+    for (const offset of [0, 64]) {
+      const instrument = Array.from({ length: 96 }, (_, n) =>
+        generatorZone([G.StartAddrsOffset, offset], [G.Pan, n], [G.SampleID, 0]),
+      );
+      const b = parseSf2(makeSf2({ preset, instrument }));
+      const voices = resolveVoiceParams(b, b.presets[0], 60, 100);
+      assert.equal(voices.length, offset ? 0 : 64);
+      voices.forEach((v, i) => assert.deepEqual([v.pan, v.fineTuneCents], [i / 1000, 0]));
+    }
+  });
+
+  it("reserves both stereo members at the left zone and fills one last slot with a mono layer", () => {
+    const b = parseSf2(
+      makeSf2({
+        samples: [{ sampleType: 4, sampleLink: 1 }, { sampleType: 2, sampleLink: 0 }, {}],
+        instrument: [1, 2, 0, 1, 0, 2].map((id) => generatorZone([G.SampleID, id])),
+      }),
+    );
+    const voices = resolveVoiceParams(b, b.presets[0], 60, 100, 4);
+    assert.deepEqual(
+      voices.map((v) => v.sampleIndex),
+      [2, 0, 1, 2],
+    );
+    assert.deepEqual(
+      voices.map((v) => v.stereoLeft),
+      [undefined, true, undefined, undefined],
+    );
+  });
+
   it("inherits and overrides ranges on each level before applying forced key and velocity", () => {
     const b = parseSf2(
       makeSf2({
@@ -92,8 +125,8 @@ describe("SF2 zone resolution", () => {
       [0, 0, 0, 0],
     );
     assert.deepEqual(
-      voices.map((v) => v.stereoRight),
-      [1, undefined, 3, undefined],
+      voices.map((v) => v.stereoLeft),
+      [true, undefined, true, undefined],
     );
     assert.deepEqual([voices[1].fineTuneCents, voices[1].pitchCorrection], [0, 20]);
   });
