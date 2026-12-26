@@ -142,6 +142,14 @@ describe("MidiPlayer while a SoundFont or worklet is loading", () => {
     assert.equal(messages.at(-1)?.type, "noteOn");
   });
 
+  it("sends silent keys to the controller state without transferring an unused bank", async (t) => {
+    const { player, workletReady, messages, data } = playback(t);
+    workletReady.resolve();
+    data.resolve();
+    await player.triggerNoteOn({ ...key, program: 1 });
+    assert.deepEqual(messages, [{ type: "noteOn", ...key, voices: [] }]);
+  });
+
   it("treats zero velocity as a release during a fetch", async (t) => {
     const { player, workletReady, fetching, messages, data } = playback(t);
     workletReady.resolve();

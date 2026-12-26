@@ -154,7 +154,8 @@ export class SynthEngine {
     let idx = 0;
     while (idx < this.timeline.length && this.timeline[idx].time < clamped) {
       const ev = this.timeline[idx];
-      if (ev.type !== "noteOn" && ev.type !== "noteOff") this.dispatchTimelineEvent(ev);
+      if (ev.type === "noteOn") this.beginKey(this.channels[ev.channel], ev.pitch, ev.noteId);
+      else this.dispatchTimelineEvent(ev);
       idx++;
     }
     this.eventCursor = idx;
@@ -278,11 +279,7 @@ export class SynthEngine {
     );
   }
 
-  noteOn(channel, pitch, velocity, voiceSpecs, noteId) {
-    const chIndex = channel & 0x0f;
-    const ch = this.channels[chIndex];
-    if (!ch || ch.muted || velocity <= 0 || !voiceSpecs.length) return;
-
+  beginKey(ch, pitch, noteId) {
     const portaStartKey =
       ch.portamentoFromKey >= 0 ? ch.portamentoFromKey : ch.cc[65] >= 64 ? ch.lastNotePitch : -1;
     if (ch.portamentoFromKey >= 0) {
@@ -291,7 +288,19 @@ export class SynthEngine {
       ch.revision++;
     }
     ch.lastNotePitch = pitch;
+    ch.lastNoteId = noteId;
     ch.lastNoteHeld = true;
+    return portaStartKey;
+  }
+
+  noteOn(channel, pitch, velocity, voiceSpecs, noteId) {
+    const chIndex = channel & 0x0f;
+    const ch = this.channels[chIndex];
+    if (!ch) return;
+    if (velocity <= 0) return this.noteOff(chIndex, pitch, noteId);
+    // CC84は音域外の鍵やミュート中の押鍵でも消費する。
+    const portaStartKey = this.beginKey(ch, pitch, noteId);
+    if (ch.muted || !voiceSpecs.length) return;
 
     // ペアは左右を一度に確保する。ゾーン順や上限によって片側だけが採用されるのを防ぐ。
     const pending = this.pendingVoices;
@@ -483,7 +492,7 @@ export class SynthEngine {
     const chIndex = channel & 0x0f;
     const ch = this.channels[chIndex];
     if (!ch) return;
-    if (ch.lastNotePitch === pitch) {
+    if (ch.lastNotePitch === pitch && ch.lastNoteId === noteId) {
       ch.lastNoteHeld = false;
       if (ch.cc[65] < 64) ch.lastNotePitch = -1;
     }
@@ -569,6 +578,7 @@ export class SynthEngine {
         ch.portamentoFromKey = v;
         break;
       case 120:
+        ch.lastNoteHeld = false;
         for (let i = this.voices.length - 1; i >= 0; i--) {
           if (this.voices[i].channel === chIndex) {
             this.removeVoice(i);
@@ -592,6 +602,7 @@ export class SynthEngine {
       case 125:
       case 126:
       case 127:
+        ch.lastNoteHeld = false;
         for (const voice of this.voices) {
           if (voice.channel === chIndex) this.keyUp(voice, ch);
         }

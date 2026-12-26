@@ -79,6 +79,64 @@ describe("SoundFont modulation in the worklet", () => {
     }
   });
 
+  it("counts silent, muted and skipped keys when consuming a one-shot CC84", () => {
+    for (const mode of ["silent", "muted", "seek"]) {
+      for (const enabled of [false, true]) {
+        const { engine, on, specs } = sample();
+        engine.loadTimeline(
+          [
+            { type: "cc", channel: 0, time: 0, controller: 5, value: 64 },
+            { type: "cc", channel: 0, time: 0, controller: 65, value: enabled ? 127 : 0 },
+            { type: "cc", channel: 0, time: 0, controller: 84, value: 48 },
+            {
+              type: "noteOn",
+              channel: 0,
+              time: 0.1,
+              noteId: 1,
+              pitch: 72,
+              velocity: 100,
+              voices: mode === "silent" ? [] : specs(72),
+            },
+            { type: "noteOff", channel: 0, time: 0.2, noteId: 1, pitch: 72 },
+          ],
+          1,
+        );
+        if (mode === "seek") engine.seek(0.3);
+        else {
+          engine.setChannelMuted(0, mode === "muted");
+          engine.dispatchThrough(0.3);
+          engine.setChannelMuted(0, false);
+        }
+        assert.equal(engine.voices.length, 0);
+        assert.equal(on().pitchOffsetCents, enabled ? 1200 : 0, mode);
+      }
+    }
+  });
+
+  it("retains the previous key across CC121 and distinguishes all-notes-off from a held key", () => {
+    for (const cc of [120, 121, 123]) {
+      const { engine, on } = sample();
+      engine.controlChange(0, 65, 127);
+      on(48);
+      if (cc === 121) engine.noteOff(0, 48);
+      engine.controlChange(0, cc, 0);
+      if (cc !== 121) engine.controlChange(0, 65, 0);
+      engine.controlChange(0, 65, 127);
+      engine.controlChange(0, 5, 64);
+      assert.equal(on().pitchOffsetCents, cc === 121 ? -1200 : 0);
+    }
+  });
+
+  it("does not forget a newer held key on a stale or live release", () => {
+    const { engine, specs, on } = sample();
+    for (const id of [1, 2]) engine.noteOn(0, 48, 127, specs(48), id);
+    engine.noteOff(0, 48, 1);
+    engine.noteOff(0, 48);
+    engine.controlChange(0, 65, 127);
+    engine.controlChange(0, 5, 64);
+    assert.equal(on(60).pitchOffsetCents, -1200);
+  });
+
   it("uses 14-bit milliseconds across channels after CC37 until the synth resets", () => {
     const { engine, on, render } = sample([], [], 48000);
     function note(msb: number, from: number) {

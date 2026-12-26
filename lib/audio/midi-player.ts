@@ -268,12 +268,12 @@ export class MidiPlayer {
       const bank = await this.loader.load(bankKey);
       if (!this.pendingNotes.has(request)) return;
       const preset = findPreset(bank, bankNumber, program);
-      if (!preset) return;
-      const voices = resolveVoiceParams(bank, preset, pitch, velocity).map((v) =>
-        toWorkletVoiceSpec(bankKey, v),
-      );
-      if (!voices.length) return;
-      this.sendBank(bankKey, bank);
+      const voices = preset
+        ? resolveVoiceParams(bank, preset, pitch, velocity).map((v) =>
+            toWorkletVoiceSpec(bankKey, v),
+          )
+        : [];
+      if (voices.length) this.sendBank(bankKey, bank);
       this.post({ type: "noteOn", channel, pitch, velocity, voices });
     } catch (error) {
       if (this.pendingNotes.has(request)) throw error;

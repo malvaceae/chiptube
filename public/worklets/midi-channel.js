@@ -33,6 +33,7 @@ export function createChannelState(rhythm = false) {
     balanceRight: 1,
     portamentoFromKey: -1,
     lastNotePitch: -1,
+    lastNoteId: /** @type {number | undefined} */ (undefined),
     lastNoteHeld: false,
     pitchBend: 0,
     pitchBendRangeSemitones: 2,
@@ -84,10 +85,9 @@ function setGeneratorOffset(ch, id, offset) {
  */
 export function resetChannelControllers(ch) {
   const next = createChannelState(ch.rhythm);
-  if (ch.lastNoteHeld) {
-    next.lastNoteHeld = true;
-    next.lastNotePitch = ch.lastNotePitch;
-  }
+  next.lastNoteHeld = ch.lastNoteHeld;
+  next.lastNotePitch = ch.lastNotePitch;
+  next.lastNoteId = ch.lastNoteId;
   next.muted = ch.muted;
   next.pitchBendRangeSemitones = ch.pitchBendRangeSemitones;
   next.modulationDepthCents = ch.modulationDepthCents;
