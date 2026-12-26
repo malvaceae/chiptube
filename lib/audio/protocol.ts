@@ -32,7 +32,7 @@ export type TimelineEvent =
   | {
       time: number;
       type: "noteOff";
-      noteId: number;
+      noteId: number | null;
       channel: number;
       pitch: number;
     }

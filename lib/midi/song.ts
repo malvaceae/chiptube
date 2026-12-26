@@ -292,6 +292,15 @@ export function createMidiSong(
           }
         } else {
           diagnostics.unmatchedNoteOffs++;
+          // 一斉離鍵後の明示的な離鍵も、ポルタメントの開始鍵を更新する。
+          sequence.push({
+            type: "unmatchedNoteOff",
+            trackIndex,
+            tick,
+            time,
+            channel,
+            pitch: ev.pitch,
+          });
         }
         break;
       }

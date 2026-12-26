@@ -122,6 +122,13 @@ export type MidiSequenceEvent = { readonly trackIndex: number } & (
       readonly time: number;
       readonly note: MidiNote;
     }
+  | {
+      readonly type: "unmatchedNoteOff";
+      readonly tick: number;
+      readonly time: number;
+      readonly channel: number;
+      readonly pitch: number;
+    }
   | MidiControlEvent
   | MidiPitchBend
   | MidiChannelPressure

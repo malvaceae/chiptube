@@ -15,7 +15,7 @@ import {
 import { parseSf2, type Sf2Bank } from "@/lib/sf2";
 import { SynthEngine } from "../../public/worklets/synth-processor.js";
 import { requiredPresets, resolveSoundFontFile } from "./presets";
-import { compileSongTimeline } from "./timeline";
+import { compileSongTimeline, createPsgVoiceSpec } from "./timeline";
 import { sample, rms } from "./sample-fixture";
 
 describe("compileSongTimeline", () => {
@@ -290,6 +290,48 @@ describe("MIDI event order through the worklet", () => {
       timeline.map((e) => e.type),
       ["noteOn", "noteOff", "noteOn", "noteOff"],
     );
+  });
+
+  it("preserves staccato note-offs after a channel stop when playing and seeking", () => {
+    for (const controller of [120, 123]) {
+      for (const pitch of [48, 49, null]) {
+        const song = sequence([
+          { ...on, pitch: 48, tick: 0 },
+          { type: "cc", tick: 96, channel: 0, controller, value: 0 },
+          ...(pitch === null ? [] : [{ ...off, pitch, tick: 144 }]),
+          { type: "cc", tick: 160, channel: 0, controller: 65, value: 127 },
+          { type: "cc", tick: 160, channel: 0, controller: 5, value: 64 },
+          { ...on, tick: 192 },
+          off,
+        ]);
+        assert.equal(song.diagnostics.unmatchedNoteOffs, Number(pitch !== null));
+        const timeline = compileSongTimeline(song, new Map(), { psgByChannel });
+        for (const seek of [false, true]) {
+          const engine = new SynthEngine(48000);
+          engine.loadTimeline(timeline, song.durationSeconds);
+          if (seek) engine.seek(0.2);
+          engine.play();
+          const out = new Float32Array(seek ? 1 : 9601);
+          engine.render(out, new Float32Array(out.length));
+          const target = engine.voices.find((v) => v.midiPitch === 60)!;
+          assert.equal(target.portaBlocks > 0, pitch === null);
+        }
+      }
+    }
+  });
+
+  it("never applies an unmatched timeline note-off to a live key", () => {
+    const song = sequence([off]);
+    const engine = new SynthEngine(48000);
+    engine.loadTimeline(compileSongTimeline(song, new Map()), song.durationSeconds);
+    engine.play();
+    engine.noteOn(0, 60, 100, [
+      createPsgVoiceSpec({ pitch: 60, velocity: 100, waveform: "pulse50" }),
+    ]);
+    engine.render(new Float32Array(20000), new Float32Array(20000));
+    assert.equal(engine.voices.length, 1);
+    assert.equal(engine.voices[0].released, false);
+    assert.equal(engine.channels[0].lastNoteHeld, true);
   });
 
   it("closes only the addressed channel on sound-off and note-off commands", () => {

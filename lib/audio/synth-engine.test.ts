@@ -89,6 +89,49 @@ describe("SynthEngine (AudioWorklet DSP core)", () => {
     assert.equal(engine.voices.length, 8);
   });
 
+  it("releases previous same-key layers on retrigger and honors sustain and sostenuto", () => {
+    for (const pedal of [0, 64, 66]) {
+      const { engine, specs, render } = sample([[G.ReleaseVolEnv, -7200]], [], 48000);
+      const layers = [...specs(), ...specs()];
+      engine.noteOn(0, 60, 127, layers, 1);
+      render(4800);
+      if (pedal) engine.controlChange(0, pedal, 127);
+      engine.noteOn(0, 60, 127, layers, 2);
+      render(4800);
+      assert.deepEqual(
+        engine.voices.map((v) => v.noteId),
+        pedal ? [1, 1, 2, 2] : [2, 2],
+      );
+      if (pedal) engine.controlChange(0, pedal, 0);
+      render(4800);
+      assert.deepEqual(
+        engine.voices.map((v) => v.noteId),
+        [2, 2],
+      );
+      engine.noteOff(0, 60, 1);
+      assert.ok(engine.voices.every((v) => !v.released));
+    }
+  });
+
+  it("releases repeated live keys independently of the song and silent retriggers", () => {
+    const { engine, specs, render } = sample([[G.ReleaseVolEnv, -7200]]);
+    engine.noteOn(0, 60, 127, specs(), 1);
+    engine.noteOn(0, 60, 127, specs());
+    render(4410);
+    engine.noteOn(0, 60, 127, specs());
+    render(4410);
+    assert.deepEqual(
+      engine.voices.map((v) => v.noteId),
+      [1, undefined],
+    );
+    engine.noteOn(0, 60, 127, [], 2);
+    render(4410);
+    assert.deepEqual(
+      engine.voices.map((v) => v.noteId),
+      [undefined],
+    );
+  });
+
   it("applies the SF2 exclusive class once and honors the minimum note length even with sustain", () => {
     const { engine, specs, render } = sample(
       [

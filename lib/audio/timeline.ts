@@ -90,6 +90,8 @@ export function compileSongTimeline(
         const { channel, pitch, id } = event.note;
         return { type: "noteOff", time, channel, pitch, noteId: id };
       }
+      case "unmatchedNoteOff":
+        return { type: "noteOff", time, channel: event.channel, pitch: event.pitch, noteId: null };
       case "cc":
         return {
           type: "cc",

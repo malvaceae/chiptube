@@ -342,6 +342,17 @@ export class SynthEngine {
     if (velocity <= 0) return this.noteOff(chIndex, pitch, noteId);
     // CC84は音域外の鍵やミュート中の押鍵でも消費する。
     const portaStartKey = this.beginKey(ch, pitch, noteId);
+    // タイムラインと試奏は互いの同鍵を離さず、今回のレイヤーを追加する前に再打鍵を処理する。
+    for (const previous of this.voices) {
+      if (
+        previous.channel === chIndex &&
+        previous.midiPitch === pitch &&
+        !previous.tailChannel &&
+        (previous.noteId === undefined) === (noteId === undefined)
+      ) {
+        this.keyUp(previous, ch);
+      }
+    }
     if (ch.muted || !voiceSpecs.length) return;
 
     // ペアは左右を一度に確保する。ゾーン順や上限によって片側だけが採用されるのを防ぐ。
@@ -535,10 +546,9 @@ export class SynthEngine {
     const chIndex = channel & 0x0f;
     const ch = this.channels[chIndex];
     if (!ch) return;
-    if (ch.lastNotePitch === pitch && ch.lastNoteId === noteId) {
-      ch.lastNoteHeld = false;
-      if (ch.cc[65] < 64) ch.lastNotePitch = -1;
-    }
+    if (ch.lastNotePitch === pitch && ch.lastNoteId === noteId) ch.lastNoteHeld = false;
+    if (!ch.lastNoteHeld && ch.cc[65] < 64) ch.lastNotePitch = -1;
+    if (noteId === null) return;
 
     for (const v of this.voices) {
       if (v.channel === chIndex && v.midiPitch === pitch && v.noteId === noteId && !v.released) {
