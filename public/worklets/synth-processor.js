@@ -1,14 +1,13 @@
+import { createCutoffTable, LowPass } from "./sf2-filter.js";
 import { StereoMixer } from "./stereo-mixer.js";
 import { createChannelState, resetChannelControllers, setController } from "./midi-channel.js";
 import {
   DEFAULT_DYNAMIC_MODULATORS,
-  SF2_MOD_FLAG_CC,
   Sf2Generator as G,
   evaluateModulator,
 } from "./sf2-modulation.js";
 import {
   centibelsToGain,
-  centsToHertz,
   computeConstantPowerPan,
   computePlaybackRate,
   resolveVoiceTiming,
@@ -16,7 +15,6 @@ import {
 } from "./sf2-parameters.js";
 import { Envelope, TriangleLfo } from "./voice-envelope.js";
 
-const TWO_PI = Math.PI * 2;
 const DEFAULT_MAX_VOICES = 64;
 const BLOCK_SIZE = 64; // FluidSynth FLUID_BUFSIZE = 64
 const KILL_RELEASE_SECONDS = 0.005;
@@ -80,6 +78,7 @@ export class SynthEngine {
     this.controlInterval = BLOCK_SIZE / this.sampleRate;
     this.smoothCoeff = 1 - Math.exp(-this.controlInterval / 0.005);
 
+    this.cutoffTable = createCutoffTable(this.sampleRate);
     this.mixer = new StereoMixer(this.sampleRate);
 
     // タイムライン再生状態
@@ -306,9 +305,6 @@ export class SynthEngine {
 
       const effectiveVelocity = spec.velocity ?? velocity;
       const baseGain = spec.source === "psg" ? velocityToGain(effectiveVelocity) : 1;
-      const initialFilterFcCents =
-        typeof spec.initialFilterFcCents === "number" ? spec.initialFilterFcCents : 13500;
-      const initialFilterQDb = spec.initialFilterQDb ?? 0;
 
       const keynum = spec.keynum ?? pitch;
       const portaCents = portaStartKey >= 0 ? (portaStartKey - keynum) * 100 : 0;
@@ -317,13 +313,6 @@ export class SynthEngine {
       const resolvedDynamicMods = Array.isArray(spec.dynamicModulators)
         ? spec.dynamicModulators
         : DEFAULT_DYNAMIC_MODULATORS;
-      const usesController = (id, dest) =>
-        resolvedDynamicMods.some(
-          (m) =>
-            m.destOper === dest &&
-            ((m.srcOper & 255) === (id | SF2_MOD_FLAG_CC) ||
-              (m.amtSrcOper & 255) === (id | SF2_MOD_FLAG_CC)),
-        );
       const voice = {
         age: this.nextVoiceAge++,
         noteId,
@@ -378,8 +367,6 @@ export class SynthEngine {
         baseGain,
         exclusiveClass: spec.exclusiveClass ?? 0,
         dynamicModulators: resolvedDynamicMods,
-        hasCc74Mod: usesController(74, G.InitialFilterFc),
-        hasCc71Mod: usesController(71, G.InitialFilterQ),
         sustained: false,
         sostenuto: false,
         released: false,
@@ -417,21 +404,7 @@ export class SynthEngine {
         dynFilterQDb: 0,
         pitchOffsetCents: 0,
 
-        // 2-pole ローパスフィルタ (FluidSynth fluid_iir_filter.c 準拠)
-        baseFilterFcCents: initialFilterFcCents,
-        baseFilterQDb: initialFilterQDb,
-        filterActive: false,
-        lastFilterFcCents: -1,
-        lastFilterQDb: -1,
-        b0: 1,
-        b1: 0,
-        b2: 0,
-        a1: 0,
-        a2: 0,
-        fx1: 0,
-        fx2: 0,
-        fy1: 0,
-        fy2: 0,
+        filter: spec.source === "psg" ? null : new LowPass(this.cutoffTable),
       };
 
       if (!spec.timingGenerators) setVoiceTiming(voice, spec);
@@ -669,59 +642,19 @@ export class SynthEngine {
   }
 
   updateVoiceFilter(voice, ch, modEnvVal, modLfoVal) {
-    if (voice.source === "psg") {
-      voice.filterActive = false;
-      return;
-    }
-
-    // SF2 側に CC74 / CC71 の専用モジュレーターがある場合は二重適用を避けてそちらを優先する
-    const cc74OffsetCents = voice.hasCc74Mod ? 0 : ((ch.cc[74] - 64) / 64) * 3600;
-    const cc71OffsetDb = voice.hasCc71Mod ? 0 : ((ch.cc[71] - 64) / 64) * 12;
-    const softCutoffOffset = ch.softPedal ? -600 : 0;
-
-    const fcCents = Math.max(
-      1500,
-      Math.min(
-        13500,
-        voice.baseFilterFcCents +
-          voice.dynFilterFcCents +
-          modEnvVal * voice.modEnvToFilterFcCents +
-          modLfoVal * voice.modLfoToFilterFcCents +
-          cc74OffsetCents +
-          softCutoffOffset,
-      ),
+    if (!voice.filter) return;
+    // 音色がCC74・CC71に同じ宛先を指定した場合は二重適用を避ける。
+    const brightness = voice.spec.hasCc74Mod ? 0 : ((ch.cc[74] - 64) / 64) * 3600;
+    const resonance = voice.spec.hasCc71Mod ? 0 : ((ch.cc[71] - 64) / 64) * 12;
+    voice.filter.set(
+      (voice.spec.initialFilterFcCents ?? 13500) +
+        voice.dynFilterFcCents +
+        brightness -
+        (ch.softPedal ? 600 : 0),
+      modEnvVal * voice.modEnvToFilterFcCents + modLfoVal * voice.modLfoToFilterFcCents,
+      (voice.spec.initialFilterQDb ?? 0) + voice.dynFilterQDb + resonance,
+      voice.startFrame === this.renderedFrames ? 0 : BLOCK_SIZE,
     );
-    const qDb = Math.max(0, Math.min(96, voice.baseFilterQDb + voice.dynFilterQDb + cc71OffsetDb));
-
-    if (fcCents >= 13400 && qDb <= 0.1) {
-      voice.filterActive = false;
-      return;
-    }
-
-    voice.filterActive = true;
-    if (
-      Math.abs(fcCents - voice.lastFilterFcCents) < 2 &&
-      Math.abs(qDb - voice.lastFilterQDb) < 0.05
-    ) {
-      return;
-    }
-
-    voice.lastFilterFcCents = fcCents;
-    voice.lastFilterQDb = qDb;
-
-    const fcHz = Math.max(20, Math.min(this.sampleRate * 0.44, centsToHertz(fcCents)));
-    const qLin = Math.max(0.707, Math.pow(10, (qDb - 3.01) / 20));
-    const w0 = (TWO_PI * fcHz) / this.sampleRate;
-    const cosW0 = Math.cos(w0);
-    const alpha = Math.sin(w0) / (2 * qLin);
-    const a0 = 1 + alpha;
-
-    const gainComp = 1 / Math.sqrt(Math.max(1, qLin * 0.707));
-    voice.b0 = (((1 - cosW0) * 0.5) / a0) * gainComp;
-    voice.b1 = ((1 - cosW0) / a0) * gainComp;
-    voice.b2 = voice.b0;
-    voice.a1 = (-2 * cosW0) / a0;
-    voice.a2 = (1 - alpha) / a0;
   }
 
   dispatchThrough(time) {
@@ -910,15 +843,7 @@ export class SynthEngine {
           }
         }
 
-        if (v.filterActive) {
-          // Direct Form I は ModEnv / CC による急激なカットオフ変化でも状態爆発が起きにくい
-          const out = v.b0 * sample + v.b1 * v.fx1 + v.b2 * v.fx2 - v.a1 * v.fy1 - v.a2 * v.fy2;
-          v.fx2 = v.fx1;
-          v.fx1 = sample;
-          v.fy2 = v.fy1;
-          v.fy1 = out;
-          sample = out;
-        }
+        if (v.filter) sample = v.filter.process(sample);
 
         const mono = sample * v.baseGain * envGain * v.dynGainSmooth;
         if (!Number.isFinite(mono)) {

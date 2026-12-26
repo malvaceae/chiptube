@@ -21,9 +21,9 @@ describe("SF2 unit conversion math (FluidSynth reference)", () => {
   });
 
   it("converts absolute cents to hertz", () => {
-    assert.ok(Math.abs(centsToHertz(0) - 8.176) < 1e-6);
-    // A4 (MIDI 69 = 6900 cents above C-1) is ~440 Hz
-    assert.ok(Math.abs(centsToHertz(6900) - 440) < 0.1);
+    assert.ok(Math.abs(centsToHertz(0) - 8.175798915643707) < 1e-12);
+    assert.equal(centsToHertz(6900), 440);
+    assert.equal(centsToHertz(11700), 7040);
   });
 
   it("converts centibels and FluidSynth initialAttenuation to linear gain", () => {

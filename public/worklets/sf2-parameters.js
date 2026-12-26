@@ -11,7 +11,8 @@ export function timecentsToSeconds(tc) {
 
 /** @param {number} cents */
 export function centsToHertz(cents) {
-  return 8.176 * 2 ** (cents / 1200);
+  // SF2 §9.3の基準はA4の440Hz。丸めた8.176Hzでは高Qの共振点を外す。
+  return 440 * 2 ** ((cents - 6900) / 1200);
 }
 
 /** @param {number} cb */

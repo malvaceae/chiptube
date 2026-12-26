@@ -3,6 +3,8 @@ import { describe, it } from "node:test";
 import { Sf2Generator as G } from "@/lib/sf2";
 import { mod, rms, sample } from "./sample-fixture";
 
+const cMinusOneHz = 440 * 2 ** (-69 / 12);
+
 describe("SoundFont envelopes and oscillators", () => {
   it("keeps the end fade when a long release interrupts a decay to silence", () => {
     const { engine, on, render } = sample([
@@ -146,13 +148,13 @@ describe("SoundFont envelopes and oscillators", () => {
     const v = on();
     render(19 * 64);
     const level = v.modLfo.val;
-    assert.ok(Math.abs(level - (18 * 64 * 4 * 8.176) / 48000) < 1e-9);
+    assert.ok(Math.abs(level - (18 * 64 * 4 * cMinusOneHz) / 48000) < 1e-9);
     engine.controlChange(0, 20, 64);
     render(4096);
     assert.equal(v.modLfo.val, level);
     engine.controlChange(0, 121, 0);
     render(64);
-    assert.ok(Math.abs(v.modLfo.val - level - (64 * 4 * 8.176) / 48000) < 1e-9);
+    assert.ok(Math.abs(v.modLfo.val - level - (64 * 4 * cMinusOneHz) / 48000) < 1e-9);
   });
 
   it("uses generator-specific ranges, fixed key scaling and explicit zero times", () => {
@@ -183,8 +185,8 @@ describe("SoundFont envelopes and oscillators", () => {
     assert.deepEqual([p.modEnvDelay, p.modEnvAttack, p.modEnvHold], [maxDelay, 100, maxDelay]);
     assert.deepEqual([p.modEnvDecay, p.modEnvRelease], [1 / 1024, 1 / 1024]);
     assert.deepEqual([p.modLfoDelay, p.vibLfoDelay], [maxDelay, 1 / 1024]);
-    assert.equal(p.modLfoFreqHz, 8.176 * 2 ** (-16000 / 1200));
-    assert.equal(p.vibLfoFreqHz, 8.176 * 2 ** (4500 / 1200));
+    assert.equal(p.modLfoFreqHz, 440 * 2 ** (-22900 / 1200));
+    assert.equal(p.vibLfoFreqHz, 110);
     const v = on(74);
     render(1);
     assert.equal(v.volAmp, 1);
@@ -245,10 +247,24 @@ describe("SoundFont envelopes and oscillators", () => {
         v.modulation.sustain,
       ];
     }
-    assert.deepEqual(
-      times(),
-      [0.5, 0.5, 0.25, 0.25, 0.5, 0.5, 0.5, 0.25, 0.25, 0.5, 0.5, 16, 4.088, 4.088, 0.75, 0.75],
-    );
+    assert.deepEqual(times(), [
+      0.5,
+      0.5,
+      0.25,
+      0.25,
+      0.5,
+      0.5,
+      0.5,
+      0.25,
+      0.25,
+      0.5,
+      0.5,
+      16,
+      cMinusOneHz / 2,
+      cMinusOneHz / 2,
+      0.75,
+      0.75,
+    ]);
     engine.controlChange(0, 121, 0);
     render();
     assert.deepEqual(times(), [
@@ -264,8 +280,8 @@ describe("SoundFont envelopes and oscillators", () => {
       1,
       1,
       2 ** (5000 / 1200),
-      8.176,
-      8.176,
+      cMinusOneHz,
+      cMinusOneHz,
       1,
       1,
     ]);
@@ -373,7 +389,7 @@ describe("SoundFont envelopes and oscillators", () => {
       render(12000);
       const expected = 1 + (40 / 96) * Math.log10(progress);
       assert.ok(Math.abs(Math.log2(v.step) - expected) < 0.002);
-      assert.ok(Math.abs(v.lastFilterFcCents - (8000 - 2400 * expected)) < 6);
+      assert.ok(Math.abs(v.filter.targetCents - (8000 - 2400 * expected)) < 6);
     }
     const before = Math.log2(v.step);
     engine.noteOff(0, 60);

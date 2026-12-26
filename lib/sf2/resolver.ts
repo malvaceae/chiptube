@@ -1,6 +1,11 @@
 import { resolveVoiceTiming } from "../../public/worklets/sf2-parameters.js";
 import { generatorAttenuationCb } from "./math";
-import { evaluateNoteOnModulators, extractDynamicModulators, mergeModulators } from "./modulator";
+import {
+  evaluateNoteOnModulators,
+  extractDynamicModulators,
+  mergeModulators,
+  usesController,
+} from "./modulator";
 import {
   Sf2Generator as G,
   type ResolvedVoiceParams,
@@ -171,6 +176,9 @@ export function resolveVoiceParams(
         modEnvToFilterFcCents: gen[G.ModEnvToFilterFc],
         initialFilterFcCents: gen[G.InitialFilterFc],
         initialFilterQDb: gen[G.InitialFilterQ] / 10,
+        // 変調量0の明示指定や階層間の相殺も、音色側での割り当てとして扱う。
+        hasCc74Mod: usesController(modulators, 74, G.InitialFilterFc),
+        hasCc71Mod: usesController(modulators, 71, G.InitialFilterQ),
         vibLfoToPitchCents: gen[G.VibLfoToPitch],
         modLfoToPitchCents: gen[G.ModLfoToPitch],
         modLfoToFilterFcCents: gen[G.ModLfoToFilterFc],

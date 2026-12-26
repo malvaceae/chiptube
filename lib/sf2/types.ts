@@ -152,6 +152,8 @@ export interface ResolvedVoiceParams {
   /** ローパスフィルタ */
   initialFilterFcCents: number;
   initialFilterQDb: number;
+  hasCc74Mod: boolean;
+  hasCc71Mod: boolean;
   /** ビブラート / モジュレーションLFO */
   vibLfoDelay: number;
   vibLfoFreqHz: number;

@@ -52,7 +52,7 @@ describe("SoundFont modulation in the worklet", () => {
     engine.controlChange(0, 71, 32);
     engine.controlChange(0, 74, 32);
     const v = on(60, 64);
-    assert.deepEqual([v.lastFilterFcCents, v.lastFilterQDb], [8200, 7]);
+    assert.deepEqual([v.filter.targetCents, v.filter.targetQDb], [8200, 7]);
   });
 
   it("retains overshoot until opposite controller offsets are applied", () => {
@@ -79,13 +79,13 @@ describe("SoundFont modulation in the worklet", () => {
     );
     const v = on();
     assert.deepEqual([v.targetPan, v.effChorusSend, v.effReverbSend], [0.5, 1, 0]);
-    assert.deepEqual([v.lastFilterFcCents, v.lastFilterQDb], [1500, 0]);
+    assert.deepEqual([v.filter.targetCents, v.filter.targetQDb], [1500, 0]);
     engine.controlChange(0, 20, 64);
     render();
     assert.ok(Math.abs(v.targetPan - 0.45) < 1e-12);
     assert.ok(Math.abs(v.effChorusSend - 0.95) < 1e-12);
     assert.ok(Math.abs(v.effReverbSend - 0.05) < 1e-12);
-    assert.deepEqual([v.lastFilterFcCents, v.lastFilterQDb], [1800, 5]);
+    assert.deepEqual([v.filter.targetCents, v.filter.targetQDb], [1800, 5]);
     engine.controlChange(0, 20, 0);
     render();
     assert.deepEqual([v.targetPan, v.effChorusSend, v.effReverbSend], [0.5, 1, 0]);

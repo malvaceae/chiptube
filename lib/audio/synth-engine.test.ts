@@ -355,7 +355,7 @@ describe("SynthEngine (AudioWorklet DSP core)", () => {
     engine.render(left, right);
     const filteredRms = measureRms(left);
     assert.equal(engine.voices[0].dynFilterFcCents, -4762.5);
-    assert.equal(engine.voices[0].lastFilterFcCents, 5237.5);
+    assert.equal(engine.voices[0].filter.targetCents, 5237.5);
     assert.ok(
       filteredRms < openRms * 0.3,
       `expected LPF attenuation (${filteredRms} vs ${openRms})`,

@@ -223,6 +223,28 @@ describe("SF2 modulator records", () => {
     assert.equal(resolveVoiceParams(b, b.presets[0], 60, 100)[0].pan, 0.32);
   });
 
+  it("retains the controller assignment when a preset cancels an instrument amount", () => {
+    const cc = mod({ srcOper: 0x80 | 74, destOper: Sf2Generator.InitialFilterFc });
+    const b = parseSf2(
+      makeSf2({
+        instrument: [{ generators: [[Sf2Generator.SampleID, 0]], modulators: [cc] }],
+        preset: [
+          {
+            generators: [[Sf2Generator.Instrument, 0]],
+            modulators: [{ ...cc, amount: -cc.amount }],
+          },
+        ],
+      }),
+    );
+    const [voice] = resolveVoiceParams(b, b.presets[0], 60, 64);
+    assert.equal(voice.hasCc74Mod, true);
+    assert.equal(voice.hasCc71Mod, false);
+    assert.equal(
+      voice.dynamicModulators.some((m) => m.srcOper === cc.srcOper),
+      false,
+    );
+  });
+
   it("counts a negative attenuation and a zero-amount override separately", () => {
     const b = parseSf2(
       makeSf2({
