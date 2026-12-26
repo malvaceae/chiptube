@@ -184,6 +184,54 @@ describe("MidiPlayer while a SoundFont or worklet is loading", () => {
     assert.equal(messages.at(-1)?.type, "noteOn");
   });
 
+  it("never lets a late SoundFont replace a newer live press of the same key", async (t) => {
+    const { player, workletReady, fetching, messages, data } = playback(t);
+    workletReady.resolve();
+    const old = player.triggerNoteOn(key);
+    await fetching.promise;
+    await player.triggerNoteOn({ ...key, velocity: 76, psgWaveform: "triangle" });
+    data.resolve();
+    await old;
+    assert.deepEqual(
+      messages.map((m) => m.type),
+      ["noteOn"],
+    );
+    assert.equal(messages[0].type === "noteOn" && messages[0].velocity, 76);
+  });
+
+  it("cancels the live request when a first song starts sharing its pending SoundFont", async (t) => {
+    const { player, workletReady, fetching, messages, data, counts } = playback(t);
+    workletReady.resolve();
+    const old = player.triggerNoteOn(key);
+    await fetching.promise;
+    const song = player.loadSong(oneNote(480));
+    data.resolve();
+    await Promise.all([old, song]);
+    assert.deepEqual(
+      messages.map((m) => m.type),
+      ["loadSampleBank", "loadTimeline"],
+    );
+    assert.equal(counts.requests, 1);
+  });
+
+  it("clears sounding previews before the first song's load can fail", async (t) => {
+    const { player, workletReady, fetching, messages, data } = playback(t);
+    workletReady.resolve();
+    await player.triggerNoteOn({ ...key, psgWaveform: "triangle" });
+    const song = player.loadSong(oneNote(480));
+    await fetching.promise;
+    const reset = messages.at(-1);
+    data.reject(new Error("fixture fetch failure"));
+    await assert.rejects(song, /fixture fetch failure/);
+    assert.deepEqual(reset, {
+      type: "loadTimeline",
+      timelineId: 0,
+      events: [],
+      durationSeconds: 0,
+    });
+    assert.equal(messages.length, 2);
+  });
+
   it("drops a live note still waiting for a SoundFont when the timeline is replaced", async (t) => {
     const { player, workletReady, fetching, messages, data } = playback(t);
     workletReady.resolve();

@@ -21,6 +21,7 @@ export class MidiPlayer {
   private readonly loader: SoundFontLoader;
   private readonly sentBankKeys = new Set<string>();
   private readonly pendingNotes = new Set<{ channel: number; pitch: number }>();
+  private liveSinceLoad = false;
   private readonly initialControls = new Map<string, WorkletInboundMessage>();
   private readonly channelMutes = new Map<number, boolean>();
   private disposed = false;
@@ -63,6 +64,9 @@ export class MidiPlayer {
     if (this.disposed) return;
     if (this.node) {
       this.node.port.postMessage(message);
+      if (message.type === "noteOn") this.liveSinceLoad = true;
+      else if (message.type === "loadTimeline" || message.type === "panic")
+        this.liveSinceLoad = false;
     } else if (
       message.type === "setMasterGain" ||
       message.type === "setLoop" ||
@@ -144,10 +148,10 @@ export class MidiPlayer {
   ): Promise<void> {
     if (this.disposed) return;
     const timelineId = ++this.loadRequest;
-    if (this.timelineId) {
-      // 一時停止はリリースと残響を残す。曲の交代では取得待ちの間も旧曲を鳴らさない。
+    this.pendingNotes.clear();
+    if (this.timelineId || this.liveSinceLoad) {
+      // 初回読み込み前の試奏も含め、曲を取得している間に前の発音や残響を残さない。
       this.playRequest++;
-      this.pendingNotes.clear();
       this.timelineId = 0;
       this.post({ type: "loadTimeline", timelineId: 0, events: [], durationSeconds: 0 });
     }
@@ -243,7 +247,8 @@ export class MidiPlayer {
     const { channel, pitch, velocity, psgWaveform } = params;
     if (velocity === 0) return this.triggerNoteOff(channel, pitch);
     if (this.channelMutes.get(channel)) return;
-    // 離鍵後の再押鍵と区別し、共有中の音源取得は別の鍵のために続ける。
+    // 遅れて準備できた音が、先に鳴った同鍵の新しい試奏を離鍵しないようにする。
+    this.cancelPending(channel, pitch);
     const request = { channel, pitch };
     this.pendingNotes.add(request);
     try {
