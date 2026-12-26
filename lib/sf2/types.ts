@@ -128,8 +128,26 @@ export interface Sf2SampleHeader {
   sampleType: number;
 }
 
+export interface Sf2Diagnostic {
+  code:
+    | "INVALID_INFO"
+    | "IGNORED_SM24"
+    | "SHORT_GUARD"
+    | "NONSTANDARD_LOOP"
+    | "UNPAIRED_ZONE"
+    | "EMPTY_HEADER"
+    | "INVALID_PRESET"
+    | "INVALID_PITCH"
+    | "IGNORED_GENERATOR"
+    | "IGNORED_ZONE";
+  chunk: string;
+  index?: number;
+}
+
 export interface Sf2Bank {
   name: string;
+  sampleBits: 16 | 24;
+  diagnostics: Sf2Diagnostic[];
   presets: Sf2Preset[];
   instruments: Sf2Instrument[];
   samples: Sf2SampleHeader[];
@@ -202,6 +220,10 @@ export type Sf2ParseErrorCode =
   | "INVALID_RIFF"
   | "MISSING_CHUNK"
   | "MALFORMED_CHUNK"
+  | "UNSUPPORTED_VERSION"
+  | "UNSUPPORTED_SAMPLE"
+  | "INVALID_SAMPLE"
+  | "INVALID_REFERENCE"
   | "UNEXPECTED_EOF";
 
 export class Sf2ParseError extends Error {

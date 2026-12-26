@@ -37,6 +37,7 @@ export {
   Sf2ParseError,
   type ResolvedVoiceParams,
   type Sf2Bank,
+  type Sf2Diagnostic,
   type Sf2GeneratorId,
   type Sf2Instrument,
   type Sf2Modulator,

@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
+import { makeSf2 } from "./fixture";
 import {
   SF2_DEFAULT_MODULATORS,
   SF2_DEFAULT_NOTE_ON_MODULATORS,
@@ -18,7 +19,7 @@ import {
   sf2Concave,
   sf2Convex,
   velocityToGain,
-  type Sf2Bank,
+  parseSf2,
 } from "./index";
 
 describe("SF2 modulators (FluidSynth reference)", () => {
@@ -133,77 +134,19 @@ describe("SF2 modulators (FluidSynth reference)", () => {
   });
 
   it("defaults stereo sample pairs (Left=4 / Right=2) to hard left/right when Pan is unset", () => {
-    const fakeBank: Sf2Bank = {
-      name: "StereoTest",
-      sampleData: new Float32Array(256),
-      samples: [
-        {
-          name: "PianoL",
-          start: 0,
-          end: 128,
-          startLoop: 0,
-          endLoop: 128,
-          sampleRate: 44100,
-          originalPitch: 60,
-          pitchCorrection: 0,
-          sampleLink: 1,
-          sampleType: 4, // Left
-        },
-        {
-          name: "PianoR",
-          start: 128,
-          end: 256,
-          startLoop: 128,
-          endLoop: 256,
-          sampleRate: 44100,
-          originalPitch: 60,
-          pitchCorrection: 0,
-          sampleLink: 0,
-          sampleType: 2, // Right
-        },
-      ],
-      instruments: [
-        {
-          name: "StereoPiano",
-          globalZone: null,
-          zones: [
-            {
-              keyRange: { lo: 0, hi: 127 },
-              velRange: { lo: 0, hi: 127 },
-              generators: {},
-              modulators: [],
-              targetIndex: 0,
-            },
-            {
-              keyRange: { lo: 0, hi: 127 },
-              velRange: { lo: 0, hi: 127 },
-              generators: {},
-              modulators: [],
-              targetIndex: 1,
-            },
-          ],
-        },
-      ],
-      presets: [
-        {
-          name: "StereoPiano",
-          preset: 0,
-          bank: 0,
-          globalZone: null,
-          zones: [
-            {
-              keyRange: { lo: 0, hi: 127 },
-              velRange: { lo: 0, hi: 127 },
-              generators: {},
-              modulators: [],
-              targetIndex: 0,
-            },
-          ],
-        },
-      ],
-    };
-
-    const voices = resolveVoiceParams(fakeBank, fakeBank.presets[0], 60, 100);
+    const bank = parseSf2(
+      makeSf2({
+        samples: [
+          { sampleLink: 1, sampleType: 4 },
+          { sampleLink: 0, sampleType: 2 },
+        ],
+        instrument: [
+          { generators: [[Sf2Generator.SampleID, 0]] },
+          { generators: [[Sf2Generator.SampleID, 1]] },
+        ],
+      }),
+    );
+    const voices = resolveVoiceParams(bank, bank.presets[0], 60, 100);
     assert.equal(voices.length, 2);
     assert.equal(voices[0].pan, -0.5);
     assert.equal(voices[1].pan, 0.5);

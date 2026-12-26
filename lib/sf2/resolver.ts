@@ -118,10 +118,11 @@ function mergeGenerators(
 }
 
 export function findPreset(bank: Sf2Bank, bankNumber: number, program: number): Sf2Preset | null {
-  const exact = bank.presets.find((p) => p.bank === bankNumber && p.preset === program);
-  if (exact) return exact;
-  // 単一音色に分割済みの SF2 では先頭プリセットへフォールバックする
-  return bank.presets[0] ?? null;
+  if (bankNumber < 0 || bankNumber > 128 || program < 0 || program > 127) return null;
+  return (
+    bank.presets.find((p) => p.zones.length && p.bank === bankNumber && p.preset === program) ??
+    null
+  );
 }
 
 export function resolveVoiceParams(
@@ -131,6 +132,7 @@ export function resolveVoiceParams(
   midiVelocity: number,
 ): ResolvedVoiceParams[] {
   const voices: ResolvedVoiceParams[] = [];
+  if (preset.bank > 128 || preset.preset > 127) return voices;
   const totalSamples = sf2.sampleData.length;
 
   for (const pZone of preset.zones) {

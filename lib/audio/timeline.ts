@@ -118,7 +118,12 @@ export function compileSongTimeline(
       : requested;
     const bank = banks.get(bankKey);
     if (bank) {
-      const preset = findPreset(bank, bankNum, requestedProgram);
+      // 分割音源を追加バンクとして割り当てた場合も、同じプログラムの単一音色だけを使う。
+      const preset =
+        findPreset(bank, bankNum, requestedProgram) ??
+        (bankNum > 0 && bankNum < 128 && bank.presets.length === 1
+          ? findPreset(bank, 0, requestedProgram)
+          : null);
       if (preset) {
         const voices = resolveVoiceParams(bank, preset, pitch, velocity).map((params) =>
           toWorkletVoiceSpec(bankKey, params),
