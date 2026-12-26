@@ -1,47 +1,11 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { makeSf2 } from "@/lib/sf2/fixture";
-import { parseSf2, resolveVoiceParams, Sf2Generator as G, type Sf2Modulator } from "@/lib/sf2";
+import { parseSf2, Sf2Generator as G } from "@/lib/sf2";
 import { SynthEngine } from "../../public/worklets/synth-processor.js";
 import { createMidiSong, encodeSmf, parseSmf } from "@/lib/midi";
-import { compileSongTimeline, toWorkletVoiceSpec } from "./timeline";
-
-function mod(
-  srcOper: number,
-  destOper: number,
-  amount: number,
-  amtSrcOper = 0,
-  transOper = 0,
-): Sf2Modulator {
-  return { srcOper, destOper, amount, amtSrcOper, transOper };
-}
-
-function sample(generators: [number, number][] = [], modulators: Sf2Modulator[] = []) {
-  const bank = parseSf2(
-    makeSf2({
-      instrument: [
-        { generators: [...generators, [G.SampleModes, 1], [G.SampleID, 0]], modulators },
-      ],
-      samples: [{ pitchCorrection: 0 }],
-    }),
-  );
-  const engine = new SynthEngine(44100);
-  engine.registerSampleBank("test", bank.sampleData);
-  function on(pitch = 60, velocity = 127) {
-    const voices = resolveVoiceParams(bank, bank.presets[0], pitch, velocity);
-    engine.noteOn(
-      0,
-      pitch,
-      velocity,
-      voices.map((v) => toWorkletVoiceSpec("test", v)),
-    );
-    return engine.voices.at(-1)!;
-  }
-  function render(n = 64) {
-    engine.render(new Float32Array(n), new Float32Array(n));
-  }
-  return { engine, on, render };
-}
+import { compileSongTimeline } from "./timeline";
+import { mod, sample } from "./sample-fixture";
 
 describe("SoundFont modulation in the worklet", () => {
   it("limits LFO and envelope depths after adding both modulation sources", () => {

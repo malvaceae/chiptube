@@ -1,58 +1,23 @@
-import type { Sf2Modulator, Sf2SampleMode } from "@/lib/sf2";
+import type { ResolvedVoiceParams } from "@/lib/sf2";
 
 export type PsgWaveform = "pulse50" | "pulse25" | "pulse125" | "triangle" | "noise";
 
-export interface WorkletVoiceSpec {
-  source: "sample" | "psg";
-  waveform?: PsgWaveform;
-  bankKey?: string;
-  presetId?: number;
-  stereoRight?: number;
-  sampleRate?: number;
-  start?: number;
-  end?: number;
-  loopStart?: number;
-  loopEnd?: number;
-  sampleMode?: Sf2SampleMode;
-  keynum: number;
-  velocity: number;
-  rootKey?: number;
-  scaleTuning?: number;
-  coarseTune?: number;
-  fineTuneCents?: number;
-  attenuationCb: number;
-  pan?: number;
-  reverbSend?: number;
-  chorusSend?: number;
-  volEnvDelay?: number;
-  volEnvAttack?: number;
-  volEnvHold?: number;
-  volEnvDecay?: number;
-  volEnvSustainGain?: number;
-  /** FluidSynth エンベロープ空間のサステインレベル (0..1、1 - sustainVolEnv / 1000) */
-  volEnvSustainLevel?: number;
-  volEnvRelease?: number;
-  modEnvDelay?: number;
-  modEnvAttack?: number;
-  modEnvHold?: number;
-  modEnvDecay?: number;
-  modEnvSustain?: number;
-  modEnvRelease?: number;
-  modEnvToPitchCents?: number;
-  modEnvToFilterFcCents?: number;
-  initialFilterFcCents?: number;
-  initialFilterQDb?: number;
-  vibLfoDelay?: number;
-  vibLfoFreqHz?: number;
-  vibLfoToPitchCents?: number;
-  modLfoDelay?: number;
-  modLfoFreqHz?: number;
-  modLfoToPitchCents?: number;
-  modLfoToFilterFcCents?: number;
-  modLfoToVolumeCb?: number;
-  exclusiveClass: number;
-  dynamicModulators?: Sf2Modulator[];
-}
+type PsgVoiceSpec = Pick<
+  ResolvedVoiceParams,
+  | "keynum"
+  | "velocity"
+  | "pan"
+  | "reverbSend"
+  | "chorusSend"
+  | "volEnvAttack"
+  | "volEnvDecay"
+  | "volEnvSustainLevel"
+  | "volEnvRelease"
+> & { source: "psg"; waveform: PsgWaveform; bankKey?: never };
+
+export type WorkletVoiceSpec =
+  | ({ source: "sample"; bankKey: string } & ResolvedVoiceParams)
+  | PsgVoiceSpec;
 
 export type TimelineEvent =
   | {

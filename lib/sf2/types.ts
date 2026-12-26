@@ -131,13 +131,12 @@ export interface ResolvedVoiceParams {
   /** 送出量 (1で100%) */
   reverbSend: number;
   chorusSend: number;
-  /** ボリュームエンベロープ (秒 / リニアサステイン 0..1 / cBサステイン 0..960) */
+  /** 音量エンベロープの時間は秒、サステインは96dB幅のレベル (0 ~ 1) */
   volEnvDelay: number;
   volEnvAttack: number;
   volEnvHold: number;
   volEnvDecay: number;
-  volEnvSustainGain: number;
-  volEnvSustainCb: number;
+  volEnvSustainLevel: number;
   volEnvRelease: number;
   /** モジュレーションエンベロープ */
   modEnvDelay: number;

@@ -4,6 +4,7 @@ import {
   SF2_MOD_FLAG_CC,
   Sf2Generator as G,
   evaluateModulator,
+  sf2Convex,
 } from "./sf2-modulation.js";
 
 const TWO_PI = Math.PI * 2;
@@ -14,7 +15,6 @@ const KILL_RELEASE_SECONDS = 0.005;
 // 短い打楽器音がエンベロープの遅延中に消えないよう、FluidSynthのsynth.min-note-lengthに合わせる。
 const SF2_MIN_NOTE_SECONDS = 0.01;
 const PSG_MIN_NOTE_SECONDS = 0.005;
-const SILENCE_THRESHOLD = 1e-4;
 
 // SF2 §8.1.2 / FluidSynth fluid_act2hz
 function centsToHertz(cents) {
@@ -23,7 +23,8 @@ function centsToHertz(cents) {
 
 // FluidSynth fluid_cb2amp: centibels (0.1 dB) の減衰量をリニアゲインへ変換
 function cbToGain(centibels) {
-  if (centibels <= 0) return 1;
+  // 音量LFOは増幅方向にも振れるため、負のcBを許す。
+  if (centibels === 0) return 1;
   if (centibels >= 1440) return 0;
   return Math.pow(10, -centibels / 200);
 }
@@ -413,7 +414,7 @@ export class SynthEngine {
 
     // 逆方向の変調で相殺できるよう、初期値と変調の総和にだけ減衰の下限を適用する。
     v.targetDynGain =
-      cbToGain((spec.attenuationCb ?? 0) + offsets[G.InitialAttenuation]) *
+      cbToGain(Math.max(0, (spec.attenuationCb ?? 0) + offsets[G.InitialAttenuation])) *
       (ch.softPedal ? 0.7 : 1);
     v.targetPan = Math.max(-0.5, Math.min(0.5, (spec.pan ?? 0) + offsets[G.Pan] / 1000));
     v.targetPitchCents =
@@ -496,24 +497,6 @@ export class SynthEngine {
 
       const effectiveVelocity = spec.velocity ?? velocity;
       const baseGain = spec.source === "psg" ? concaveGain(effectiveVelocity) : 1;
-      let volSustainLevel;
-      if (typeof spec.volEnvSustainLevel === "number") {
-        volSustainLevel = Math.max(0, Math.min(1, spec.volEnvSustainLevel));
-      } else if (typeof spec.volEnvSustainGain === "number") {
-        volSustainLevel =
-          spec.volEnvSustainGain <= 0
-            ? 0
-            : Math.max(
-                0,
-                Math.min(
-                  1,
-                  1 + (200 * Math.log10(spec.volEnvSustainGain)) / FLUID_PEAK_ATTENUATION,
-                ),
-              );
-      } else {
-        volSustainLevel = 1;
-      }
-
       const initialFilterFcCents =
         typeof spec.initialFilterFcCents === "number" ? spec.initialFilterFcCents : 13500;
       const initialFilterQDb = spec.initialFilterQDb ?? 0;
@@ -600,7 +583,7 @@ export class SynthEngine {
         volAttackSec: Math.max(0.001, spec.volEnvAttack ?? 0.001),
         volHoldSec: Math.max(0, spec.volEnvHold ?? 0),
         volDecaySec: Math.max(0.001, spec.volEnvDecay ?? 0.001),
-        volSustainLevel,
+        volSustainLevel: spec.volEnvSustainLevel ?? 1,
         volReleaseSec: Math.max(0.002, spec.volEnvRelease ?? 0.05),
 
         // Modulation DAHDSR
@@ -834,7 +817,7 @@ export class SynthEngine {
     voice.releasePending = false;
     if (voice.released) return;
     if (voice.volStage === "attack") {
-      if (voice.volVal <= SILENCE_THRESHOLD) {
+      if (voice.volVal <= 0) {
         voice.volVal = 0;
       } else {
         const attenCb = -200 * Math.log10(Math.min(1, voice.volVal));
@@ -847,6 +830,8 @@ export class SynthEngine {
     voice.released = true;
     voice.volStage = "release";
     voice.volTimer = 0;
+    // アタック時の凸曲線から離鍵後の直線へ、実際に音程とカットオフに使った値でつなぐ。
+    if (voice.modStage === "attack") voice.modVal = sf2Convex(127 * voice.modVal);
     voice.modStage = "release";
     voice.modTimer = 0;
   }
@@ -1055,7 +1040,7 @@ export class SynthEngine {
     } else if (v.modStage === "release") {
       v.modVal = Math.max(0, v.modVal - dtBlock / v.modReleaseSec);
     }
-    return v.modVal;
+    return v.modStage === "attack" ? sf2Convex(127 * v.modVal) : v.modVal;
   }
 
   render(leftOut, rightOut) {
@@ -1150,21 +1135,15 @@ export class SynthEngine {
           } else if (v.volStage === "sustain") {
             v.volVal = v.volSustainLevel;
             envGain = cbToGain(FLUID_PEAK_ATTENUATION * (1 - v.volVal) + v.blockModLfoVolCb);
-            if (envGain <= SILENCE_THRESHOLD) {
-              this.removeVoice(i);
-              continue;
-            }
           } else if (v.volStage === "release") {
             v.volVal -= dt / v.volReleaseSec;
-            if (v.volVal <= 0) {
-              this.removeVoice(i);
-              continue;
-            }
             envGain = cbToGain(FLUID_PEAK_ATTENUATION * (1 - v.volVal) + v.blockModLfoVolCb);
-            if (envGain <= SILENCE_THRESHOLD) {
-              this.removeVoice(i);
-              continue;
-            }
+          }
+
+          // LFOの谷では再び音量が上がる。エンベロープ自体が終わったときだけボイスを解放する。
+          if ((v.volStage === "sustain" || v.volStage === "release") && v.volVal <= 0) {
+            this.removeVoice(i);
+            continue;
           }
 
           v.volAmp = envGain;

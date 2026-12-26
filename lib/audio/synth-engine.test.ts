@@ -54,7 +54,7 @@ describe("SynthEngine (AudioWorklet DSP core)", () => {
         volEnvAttack: 0.002,
         volEnvHold: 0,
         volEnvDecay: 0.1,
-        volEnvSustainGain: 0.8,
+        volEnvSustainLevel: 1 + (200 * Math.log10(0.8)) / 960,
         volEnvRelease: 0.05,
         initialFilterFcCents: 13500,
         initialFilterQDb: 0,

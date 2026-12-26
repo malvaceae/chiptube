@@ -1,6 +1,5 @@
 import {
   applyKeynumToTimecents,
-  centibelsToGain,
   centsToHertz,
   timecentsToSeconds,
   generatorAttenuationCb,
@@ -159,10 +158,7 @@ export function resolveVoiceParams(
         gen[G.KeynumToModEnvDecay],
       );
 
-      // FluidSynth fluid_voice.c 準拠: volEnvSustain は 0..1000 cB で、エンベロープ空間では 1 - cB/1000
-      const sustainVolRawCb = Math.max(0, Math.min(1000, gen[G.SustainVolEnv]));
-      const volEnvSustainGain = sustainVolRawCb >= 1000 ? 0 : centibelsToGain(sustainVolRawCb);
-      const sustainVolCb = Math.min(960, sustainVolRawCb);
+      const volEnvSustainLevel = Math.max(0, Math.min(1, 1 - gen[G.SustainVolEnv] / 1000));
       const modEnvSustain = Math.max(0, Math.min(1, 1 - gen[G.SustainModEnv] / 1000));
 
       if (sample.sampleType !== 1) {
@@ -195,8 +191,7 @@ export function resolveVoiceParams(
         volEnvAttack: timecentsToSeconds(gen[G.AttackVolEnv]),
         volEnvHold: timecentsToSeconds(volHoldTc),
         volEnvDecay: timecentsToSeconds(volDecayTc),
-        volEnvSustainGain,
-        volEnvSustainCb: sustainVolCb,
+        volEnvSustainLevel,
         volEnvRelease: Math.max(0.002, timecentsToSeconds(gen[G.ReleaseVolEnv])),
         modEnvDelay: timecentsToSeconds(gen[G.DelayModEnv]),
         modEnvAttack: timecentsToSeconds(gen[G.AttackModEnv]),

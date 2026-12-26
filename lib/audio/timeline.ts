@@ -3,56 +3,8 @@ import { findPreset, resolveVoiceParams, type ResolvedVoiceParams, type Sf2Bank 
 import { soundFontPreset } from "./presets";
 import type { PsgWaveform, TimelineEvent, WorkletVoiceSpec } from "./protocol";
 
-export function toWorkletVoiceSpec(bankKey: string, params: ResolvedVoiceParams): WorkletVoiceSpec {
-  return {
-    source: "sample",
-    bankKey,
-    presetId: params.presetId,
-    stereoRight: params.stereoRight,
-    sampleRate: params.sampleRate,
-    start: params.start,
-    end: params.end,
-    loopStart: params.loopStart,
-    loopEnd: params.loopEnd,
-    sampleMode: params.sampleMode,
-    keynum: params.keynum,
-    velocity: params.velocity,
-    rootKey: params.rootKey,
-    scaleTuning: params.scaleTuning,
-    coarseTune: params.coarseTune,
-    fineTuneCents: params.fineTuneCents,
-    attenuationCb: params.attenuationCb,
-    pan: params.pan,
-    reverbSend: params.reverbSend,
-    chorusSend: params.chorusSend,
-    volEnvDelay: params.volEnvDelay,
-    volEnvAttack: params.volEnvAttack,
-    volEnvHold: params.volEnvHold,
-    volEnvDecay: params.volEnvDecay,
-    volEnvSustainGain: params.volEnvSustainGain,
-    volEnvSustainLevel: Math.max(0, Math.min(1, 1 - params.volEnvSustainCb / 960)),
-    volEnvRelease: params.volEnvRelease,
-    modEnvDelay: params.modEnvDelay,
-    modEnvAttack: params.modEnvAttack,
-    modEnvHold: params.modEnvHold,
-    modEnvDecay: params.modEnvDecay,
-    modEnvSustain: params.modEnvSustain,
-    modEnvRelease: params.modEnvRelease,
-    modEnvToPitchCents: params.modEnvToPitchCents,
-    modEnvToFilterFcCents: params.modEnvToFilterFcCents,
-    initialFilterFcCents: params.initialFilterFcCents,
-    initialFilterQDb: params.initialFilterQDb,
-    vibLfoDelay: params.vibLfoDelay,
-    vibLfoFreqHz: params.vibLfoFreqHz,
-    vibLfoToPitchCents: params.vibLfoToPitchCents,
-    modLfoDelay: params.modLfoDelay,
-    modLfoFreqHz: params.modLfoFreqHz,
-    modLfoToPitchCents: params.modLfoToPitchCents,
-    modLfoToFilterFcCents: params.modLfoToFilterFcCents,
-    modLfoToVolumeCb: params.modLfoToVolumeCb,
-    exclusiveClass: params.exclusiveClass,
-    dynamicModulators: params.dynamicModulators,
-  };
+export function toWorkletVoiceSpec(bankKey: string, params: ResolvedVoiceParams) {
+  return { source: "sample", bankKey, ...params } satisfies WorkletVoiceSpec;
 }
 
 export function createPsgVoiceSpec(params: {
@@ -73,21 +25,13 @@ export function createPsgVoiceSpec(params: {
     waveform: params.waveform,
     keynum: params.pitch,
     velocity: params.velocity,
-    scaleTuning: 100,
-    coarseTune: 0,
-    fineTuneCents: 0,
-    attenuationCb: 0,
     pan: params.pan ?? 0,
     reverbSend: 0.08,
     chorusSend: 0,
-    volEnvDelay: 0,
     volEnvAttack: params.attack ?? 0.005,
-    volEnvHold: 0,
     volEnvDecay: params.decay ?? 0.12,
-    volEnvSustainGain: sustainGain,
     volEnvSustainLevel: sustainLevel,
     volEnvRelease: params.release ?? 0.06,
-    exclusiveClass: 0,
   };
 }
 
