@@ -4,6 +4,46 @@ import { Sf2Generator as G } from "@/lib/sf2";
 import { rms, sample } from "./sample-fixture";
 
 describe("SoundFont mix and effect sends", () => {
+  it("frees a muted or choked voice within five milliseconds at every output rate", () => {
+    for (const rate of [8000, 32000, 44100, 48000, 88200, 96000, 192000]) {
+      for (const mute of [true, false]) {
+        const { engine, on, render } = sample(
+          [
+            [G.ExclusiveClass, 1],
+            [G.ReleaseVolEnv, 0],
+          ],
+          [],
+          rate,
+        );
+        const first = on();
+        render(1024);
+        if (mute) engine.setChannelMuted(0, true);
+        else on(61);
+        const frames = Math.floor(rate * 0.005);
+        render(frames - 1);
+        assert.ok(engine.voices.includes(first));
+        render(1);
+        assert.equal(engine.voices.includes(first), false, `${rate} Hz, mute=${mute}`);
+        assert.equal(engine.voices.length, mute ? 0 : 1);
+      }
+    }
+  });
+
+  it("clears pending effect delays on both channels before the next song", () => {
+    const { engine, on, render } = sample([
+      [G.ReverbEffectsSend, 1000],
+      [G.ChorusEffectsSend, 1000],
+    ]);
+    on();
+    assert.ok(rms(render(256)) > 0);
+    engine.loadTimeline([], 1);
+    engine.play();
+    const left = new Float32Array(12000);
+    const right = new Float32Array(left.length);
+    engine.render(left, right);
+    assert.deepEqual([rms(left), rms(right)], [0, 0]);
+  });
+
   it("keeps quiet PCM unchanged and limits both signs continuously and monotonically", () => {
     function curve(sign: number) {
       const { engine, on, render } = sample([[G.Pan, -500]]);

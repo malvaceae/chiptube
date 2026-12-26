@@ -29,7 +29,7 @@ function setVoiceTiming(v, timing) {
   v.volume.decay = timing.volEnvDecay ?? 0.001;
   v.volume.sustain = timing.volEnvSustainLevel ?? 1;
   v.volume.release = timing.volEnvRelease ?? 0.05;
-  if (v.killed) v.volume.release = Math.min(v.volume.release, KILL_RELEASE_SECONDS);
+  if (v.killFrame !== Infinity) v.volume.release = Math.min(v.volume.release, KILL_RELEASE_SECONDS);
   v.modulation.delay = timing.modEnvDelay ?? 0;
   v.modulation.attack = timing.modEnvAttack ?? 0.001;
   v.modulation.hold = timing.modEnvHold ?? 0;
@@ -371,7 +371,7 @@ export class SynthEngine {
         controllers: null,
         revision: -1,
         canChangeSustain: resolvedDynamicMods.some((m) => m.destOper === G.SustainVolEnv),
-        killed: false,
+        killFrame: Infinity,
         baseGain,
         exclusiveClass: spec.exclusiveClass ?? 0,
         dynamicModulators: resolvedDynamicMods,
@@ -597,10 +597,12 @@ export class SynthEngine {
   }
 
   killVoice(voice) {
+    if (voice.killFrame !== Infinity) return;
     voice.sustained = false;
     voice.sostenuto = false;
     this.enterRelease(voice);
-    voice.killed = true;
+    // リリースの減算に丸め誤差が残っても5ms以内に発音枠を返す。
+    voice.killFrame = this.renderedFrames + Math.floor(this.sampleRate * KILL_RELEASE_SECONDS);
     voice.volume.release = Math.min(voice.volume.release, KILL_RELEASE_SECONDS);
   }
 
@@ -783,8 +785,9 @@ export class SynthEngine {
         volume.advance(dt);
         // LFOの谷では再び音量が上がる。エンベロープ自体が終わったときだけボイスを解放する。
         if (
-          volume.value === 0 &&
-          (v.released || (volume.stage === "sustain" && !v.canChangeSustain))
+          v.released
+            ? volume.value === 0 || this.renderedFrames + 1 >= v.killFrame
+            : volume.value === 0 && volume.stage === "sustain" && !v.canChangeSustain
         ) {
           this.removeVoice(i);
           continue;
