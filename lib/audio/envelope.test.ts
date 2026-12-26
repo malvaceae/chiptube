@@ -369,6 +369,47 @@ describe("SoundFont envelopes and oscillators", () => {
     ]);
   });
 
+  it("checks elapsed control blocks when in-flight attack, decay or release times shrink", () => {
+    for (const [vol, modEnv] of [
+      [G.AttackVolEnv, G.AttackModEnv],
+      [G.DecayVolEnv, G.DecayModEnv],
+      [G.ReleaseVolEnv, G.ReleaseModEnv],
+    ] as const) {
+      const releasing = vol === G.ReleaseVolEnv;
+      const { engine, on, render } = sample(
+        [
+          [G.DelayVolEnv, -32768],
+          [G.DelayModEnv, -32768],
+          [G.HoldVolEnv, -32768],
+          [G.HoldModEnv, -32768],
+          [G.AttackVolEnv, vol === G.AttackVolEnv ? 0 : -32768],
+          [G.AttackModEnv, vol === G.AttackVolEnv ? 0 : -32768],
+          [G.DecayVolEnv, vol === G.DecayVolEnv ? 0 : -12000],
+          [G.DecayModEnv, vol === G.DecayVolEnv ? 0 : -12000],
+          [G.SustainVolEnv, releasing ? 0 : 700],
+          [G.SustainModEnv, releasing ? 0 : 700],
+          [G.ReleaseVolEnv, 0],
+          [G.ReleaseModEnv, 0],
+        ],
+        [mod(0x94, vol, -4800), mod(0x94, modEnv, -4800)],
+        48000,
+      );
+      const v = on();
+      if (releasing) {
+        render(4800);
+        engine.noteOff(0, 60);
+      }
+      render(18432);
+      assert.ok(v.volume.value > 0.3);
+      engine.controlChange(0, 20, 64);
+      render(64);
+      if (releasing) assert.equal(engine.voices.length, 0);
+      for (const env of [v.volume, v.modulation]) {
+        assert.ok(Math.abs(env.value - (releasing ? 0 : 0.3)) < 1e-10);
+      }
+    }
+  });
+
   it("updates attack rates from their current level, including a second note with the same definition", () => {
     const { engine, specs, render } = sample(
       [

@@ -22,28 +22,41 @@ export class Envelope {
       this.ticks = 0;
     }
     if (this.stage === "attack") {
-      // 演奏中に時間が変わっても、経過時間から逆算せず到達したレベルを引き継ぐ。
-      this.value += 1 / (1 + Math.floor(this.attack * blocksPerSecond));
-      if (this.value >= 1 - 1e-10) {
-        this.value = 1;
-        this.stage = "hold";
+      // 短縮後の時間を既に過ぎていたら、次の段階に移って同じ制御区間を処理する。
+      const length = 1 + Math.floor(this.attack * blocksPerSecond);
+      if (this.ticks < length) {
+        this.ticks++;
+        this.value += 1 / length;
+        if (this.value >= 1 - 1e-10) {
+          this.value = 1;
+          this.stage = "hold";
+          this.ticks = 0;
+        }
+        return;
       }
-      return;
+      this.stage = "hold";
+      this.ticks = 0;
     }
     if (this.stage === "hold") {
       if (this.ticks++ < Math.round(this.hold * blocksPerSecond)) return;
       this.stage = "decay";
+      this.ticks = 0;
     }
     if (this.stage === "decay") {
-      this.value -= 1 / Math.max(1, Math.round(this.decay * blocksPerSecond));
-      if (this.value <= this.sustain + 1e-10) {
-        this.value = this.sustain;
-        this.stage = "sustain";
+      const length = Math.round(this.decay * blocksPerSecond);
+      if (this.ticks < length) {
+        this.ticks++;
+        this.value -= 1 / length;
+        if (this.value > this.sustain + 1e-10) return;
       }
+      this.value = this.sustain;
+      this.stage = "sustain";
     } else if (this.stage === "sustain") {
       this.value = this.sustain;
     } else {
-      this.value -= 1 / (1 + Math.floor(this.release * blocksPerSecond));
+      const length = 1 + Math.floor(this.release * blocksPerSecond);
+      if (this.ticks++ >= length) this.value = 0;
+      else this.value -= 1 / length;
       if (this.value < 1e-10) this.value = 0;
     }
   }
@@ -59,6 +72,7 @@ export class Envelope {
       this.value = volume ? gainToEnvelopeLevel(this.value) : this.modulationValue();
     }
     this.stage = "release";
+    this.ticks = 0;
   }
 
   /** @param {number} lfoCb */
