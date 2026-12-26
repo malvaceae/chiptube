@@ -527,6 +527,107 @@ describe("MIDI event order through the worklet", () => {
     }
   });
 
+  it("anchors the shortest loop to the real frame and cancels the waiting restart", () => {
+    for (const tempo of [0, 1, 2]) {
+      for (const duration of [25 / 48000, (7 * 200000) / (1200 * 1000000)]) {
+        const { engine, specs, render } = sample([], [], 48000);
+        engine.loadTimeline(
+          [
+            {
+              time: 0,
+              type: "noteOn",
+              channel: 0,
+              noteId: 1,
+              pitch: 60,
+              velocity: 127,
+              voices: specs(),
+            },
+          ],
+          duration,
+        );
+        engine.setLoop(true);
+        engine.play();
+        render(58);
+        if (tempo) engine.setTempoScale(tempo);
+        else engine.setLoop(false);
+        render(7);
+        assert.deepEqual(
+          engine.voices.map((v) => v.startFrame),
+          tempo ? [0, 64] : [0],
+        );
+        assert.equal(engine.ended, !tempo);
+      }
+    }
+  });
+
+  it("does not delay a regular loop when seeking near the end", () => {
+    const { engine, specs, render } = sample([], [], 48000);
+    engine.loadTimeline(
+      [
+        {
+          time: 0,
+          type: "noteOn",
+          channel: 0,
+          noteId: 1,
+          pitch: 60,
+          velocity: 127,
+          voices: specs(),
+        },
+      ],
+      1,
+    );
+    engine.setLoop(true);
+    engine.seek(1 - 2 / 48000);
+    engine.play();
+    render(3);
+    assert.equal(engine.voices[0]?.startFrame, 2);
+  });
+
+  it("preserves the last frame's gain, pan and tuning for a previous loop's release", () => {
+    function play(loop: boolean) {
+      const { engine, specs, render } = sample([], [], 48000);
+      engine.loadTimeline(
+        [
+          ...[
+            [7, 0],
+            [10, 0],
+            [101, 0],
+            [100, 2],
+            [6, 76],
+          ].map(([controller, value]) => ({
+            time: 0.05,
+            type: "cc",
+            controller,
+            value,
+            channel: 0,
+          })),
+          {
+            time: 0.099,
+            type: "noteOn",
+            noteId: 1,
+            channel: 0,
+            pitch: 60,
+            velocity: 127,
+            voices: specs(),
+          },
+          { time: 0.1, type: "noteOff", noteId: 1, channel: 0, pitch: 60 },
+        ],
+        0.1,
+      );
+      engine.setLoop(loop);
+      engine.play();
+      render(4800);
+      const l = new Float32Array(640),
+        r = new Float32Array(640);
+      engine.render(l, r);
+      assert.equal(engine.voices[0].step, 2);
+      assert.ok(rms(l) < 1e-5);
+      assert.equal(rms(r), 0);
+      return l;
+    }
+    assert.deepEqual(play(true), play(false));
+  });
+
   it("honors the minimum release time at tick zero even with no duration", () => {
     const { engine, specs, render } = sample([], [], 48000);
     engine.loadTimeline(

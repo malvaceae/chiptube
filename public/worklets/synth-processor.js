@@ -106,9 +106,9 @@ export class SynthEngine {
     this.ended = false;
   }
 
-  resetClock(time) {
+  resetClock(time, cycleStartFrame = this.renderedFrames) {
     this.startTime = time;
-    this.nextCycleFrame = this.renderedFrames;
+    this.cycleStartFrame = cycleStartFrame;
     this.elapsedFrames = 0;
     this.currentTime = time;
   }
@@ -172,11 +172,16 @@ export class SynthEngine {
 
   setLoop(enabled) {
     this.loop = Boolean(enabled);
+    if (!this.loop && this.renderedFrames < this.cycleStartFrame) {
+      this.resetClock(this.durationSeconds);
+      this.ended = true;
+      this.playing = false;
+    }
   }
 
   setTempoScale(scale) {
     if (Number.isFinite(scale) && scale > 0) {
-      this.resetClock(this.currentTime);
+      this.resetClock(this.currentTime, this.cycleStartFrame);
       this.tempoScale = Math.max(0.25, Math.min(4.0, scale));
     }
   }
@@ -200,11 +205,11 @@ export class SynthEngine {
     }
   }
 
-  resetControllers() {
+  resetControllers(retainedChannels = 0) {
     this.portamentoLsbSeen = false;
     for (let i = 0; i < 16; i++) {
       const ch = this.channels[i];
-      if (!ch.revision) {
+      if (!ch.revision && !(retainedChannels & (1 << i))) {
         ch.lastNotePitch = -1;
         ch.lastNoteId = undefined;
         ch.lastNoteHeld = false;
@@ -218,6 +223,27 @@ export class SynthEngine {
   stopAllImmediate() {
     this.voices.length = 0;
     this.mixer.clear();
+  }
+
+  restartLoop(excess) {
+    this.releaseAllVoices(true);
+    let retained = 0;
+    for (const voice of this.voices) {
+      if (voice.noteId === undefined || voice.tailChannel) continue;
+      // 前周末尾の音量・調律を次周のコントローラーで上書きしない。
+      voice.tailChannel = this.channels[voice.channel];
+      retained |= 1 << voice.channel;
+    }
+    this.resetControllers(retained);
+    this.eventCursor = 0;
+    // 浮動小数点の秒数から標本数を逆算せず、実際の周開始から1制御区間以上空ける。
+    const earliest = this.cycleStartFrame + BLOCK_SIZE;
+    if (
+      this.renderedFrames < earliest &&
+      this.durationSeconds < this.controlInterval * this.tempoScale
+    )
+      this.resetClock(0, earliest);
+    else this.resetClock(Math.max(0, excess) % this.durationSeconds);
   }
 
   releaseAllVoices(atEnd = false) {
@@ -435,6 +461,7 @@ export class SynthEngine {
       pitchCorrection: spec.pitchCorrection ?? 0,
       spec,
       controllers: null,
+      tailChannel: null,
       revision: -1,
       hasTimingMods: resolvedDynamicMods.some(
         (m) => m.destOper >= G.DelayModLfo && m.destOper <= G.KeynumToVolEnvDecay,
@@ -825,7 +852,7 @@ export class SynthEngine {
     this.nextControlFrame = Infinity;
     // 発音したフレームから64標本ごとに更新する。呼び出し側のバッファ境界には依存しない。
     for (const v of this.voices) {
-      const ch = this.channels[v.channel];
+      const ch = v.tailChannel ?? this.channels[v.channel];
       if (v.releasePending) {
         if (this.renderedFrames >= v.earliestRelease) this.enterRelease(v);
         else this.nextControlFrame = Math.min(this.nextControlFrame, v.earliestRelease);
@@ -869,7 +896,7 @@ export class SynthEngine {
   render(leftOut, rightOut) {
     const dt = 1 / this.sampleRate;
     for (let f = 0; f < leftOut.length; f++) {
-      const advancing = this.playing && this.renderedFrames >= this.nextCycleFrame;
+      const advancing = this.playing && this.renderedFrames >= this.cycleStartFrame;
       if (advancing) this.dispatchThrough(this.currentTime);
       if (this.renderedFrames === this.nextControlFrame) this.updateVoices();
 
@@ -977,15 +1004,7 @@ export class SynthEngine {
           // 終端tickの離鍵や制御も処理してから、次のサンプルでループする。
           this.dispatchThrough(this.durationSeconds);
           if (this.loop) {
-            this.releaseAllVoices(true);
-            this.resetControllers();
-            this.eventCursor = 0;
-            // 1標本に満たない曲でも発音や制御の再初期化は1制御区間に1回まで。
-            const frames = (this.durationSeconds * this.sampleRate) / this.tempoScale;
-            if (frames < BLOCK_SIZE) {
-              this.resetClock(0);
-              this.nextCycleFrame += BLOCK_SIZE - Math.ceil(frames);
-            } else this.resetClock(Math.max(0, excess) % this.durationSeconds);
+            this.restartLoop(excess);
           } else {
             this.resetClock(this.durationSeconds);
             this.playing = false;
