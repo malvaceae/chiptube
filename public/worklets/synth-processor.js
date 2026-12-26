@@ -667,8 +667,10 @@ export class SynthEngine {
 
   releaseKey(voice) {
     // 離鍵とペダルの判定は元の順序で済ませ、発音が短い場合だけリリースの開始を待つ。
-    if (this.renderedFrames < voice.earliestRelease && !voice.released) voice.releasePending = true;
-    else this.enterRelease(voice);
+    if (this.renderedFrames < voice.earliestRelease && !voice.released) {
+      voice.releasePending = true;
+      this.nextControlFrame = Math.min(this.nextControlFrame, voice.earliestRelease);
+    } else this.enterRelease(voice);
   }
 
   controlChange(channel, controller, value) {
@@ -968,6 +970,10 @@ export class SynthEngine {
     // 発音したフレームから64標本ごとに更新する。呼び出し側のバッファ境界には依存しない。
     for (const v of this.voices) {
       const ch = this.channels[v.channel];
+      if (v.releasePending) {
+        if (this.renderedFrames >= v.earliestRelease) this.enterRelease(v);
+        else this.nextControlFrame = Math.min(this.nextControlFrame, v.earliestRelease);
+      }
       this.evaluateVoiceDynamicModulators(v, ch);
       if (v.nextControlFrame === this.renderedFrames) {
         v.nextControlFrame += BLOCK_SIZE;
@@ -1018,7 +1024,6 @@ export class SynthEngine {
       for (let i = this.voices.length - 1; i >= 0; i--) {
         const v = this.voices[i];
 
-        if (v.releasePending && this.renderedFrames >= v.earliestRelease) this.enterRelease(v);
         const volume = v.volume;
         volume.advance(dt);
         // LFOの谷では再び音量が上がる。エンベロープ自体が終わったときだけボイスを解放する。

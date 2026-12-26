@@ -6,6 +6,7 @@ export class Envelope {
   stage = "delay";
   ticks = 0;
   sustainGain = 1;
+  tailGain = 1;
   value = 0;
   delay = 0;
   attack = 0;
@@ -44,6 +45,7 @@ export class Envelope {
       this.value -= this.decay > 0 ? dt / this.decay : 1;
       if (this.value <= this.sustain) {
         this.value = this.sustain;
+        this.tailGain = 1;
         this.stage = "sustain";
       }
     } else if (this.stage === "sustain") {
@@ -72,10 +74,12 @@ export class Envelope {
     if (this.stage === "sustain") return this.sustainGain;
     const gain = centibelsToGain(PEAK_ATTENUATION_CB * (1 - this.value));
     // LFOの増幅で末尾の−96dBが相殺されても段差を残さないよう、最後の制御区間で0につなぐ。
-    if (this.stage === "release") return gain * Math.min(1, (this.value * this.release) / fadeTime);
-    if (this.stage === "decay" && this.sustain === 0)
-      return gain * Math.min(1, (this.value * this.decay) / fadeTime);
-    return gain;
+    if (this.stage === "release" || (this.stage === "decay" && this.sustain === 0)) {
+      const time = this.stage === "release" ? this.release : this.decay;
+      // フェード中の離鍵や時間変更で残り時間が増えても、音量を戻さない。
+      this.tailGain = Math.min(this.tailGain, (this.value * time) / fadeTime);
+    }
+    return gain * this.tailGain;
   }
 }
 

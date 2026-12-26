@@ -4,6 +4,70 @@ import { Sf2Generator as G } from "@/lib/sf2";
 import { mod, rms, sample } from "./sample-fixture";
 
 describe("SoundFont envelopes and oscillators", () => {
+  it("keeps the end fade when a long release interrupts a decay to silence", () => {
+    const { engine, on, render } = sample([
+      [G.ModLfoToVolume, 960],
+      [G.DelayModLfo, -32768],
+      [G.DelayVolEnv, -32768],
+      [G.AttackVolEnv, -32768],
+      [G.HoldVolEnv, -32768],
+      [G.DecayVolEnv, -6033],
+      [G.SustainVolEnv, 1000],
+      [G.ReleaseVolEnv, 0],
+    ]);
+    engine.registerSampleBank("test", new Float32Array(110).fill(0.5));
+    on();
+    const last = render(1350).at(-1)!;
+    engine.noteOff(0, 60);
+    const next = render(16);
+    assert.ok(last > 0 && last < 0.03);
+    assert.ok(Math.max(...next) < last * 1.05, `release jumped from ${last} to ${next[0]}`);
+  });
+
+  it("applies a deferred release before modulation at the minimum note boundary", () => {
+    for (const rate of [32000, 44100, 48000, 96000]) {
+      function play(off: number) {
+        const { engine, specs, render } = sample(
+          [
+            [G.DelayVolEnv, -32768],
+            [G.AttackVolEnv, -32768],
+            [G.DelayModEnv, -32768],
+            [G.AttackModEnv, -7200],
+            [G.ModEnvToPitch, 1200],
+            [G.ReleaseModEnv, -12000],
+            [G.ReleaseVolEnv, 0],
+          ],
+          [],
+          rate,
+        );
+        engine.loadTimeline(
+          [
+            {
+              time: 0,
+              type: "noteOn",
+              channel: 0,
+              pitch: 60,
+              velocity: 127,
+              voices: specs(),
+              noteId: 2,
+            },
+            { time: off, type: "noteOff", channel: 0, pitch: 60, noteId: 2 },
+          ],
+          1,
+        );
+        engine.play();
+        return render(rate / 100 + 512);
+      }
+      const a = play(1 / rate);
+      const b = play(0.01);
+      assert.equal(
+        a.findIndex((x, i) => x !== b[i]),
+        -1,
+        `sample rate ${rate}`,
+      );
+    }
+  });
+
   it("renders the same modulation from a live note and any timeline or render offset", () => {
     function play(offset: number, slices: number[], timeline: boolean) {
       const { engine, specs, render } = sample([
@@ -247,9 +311,12 @@ describe("SoundFont envelopes and oscillators", () => {
     engine.controlChange(0, 20, 64);
     assert.ok(rms(render(512)) > 0.01);
     assert.equal(v.volume.release, 2);
+    const level = v.volAmp;
     on(61);
     engine.controlChange(0, 20, 32);
-    render(256);
+    render(1);
+    assert.ok(v.volAmp > level * 0.9);
+    render(255);
     assert.equal(engine.voices.length, 1);
     assert.equal(engine.voices[0].midiPitch, 61);
   });
