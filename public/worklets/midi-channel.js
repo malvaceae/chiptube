@@ -1,5 +1,15 @@
 // @ts-check
-import { SF2_NRPN_SCALE, Sf2Generator as G } from "./sf2-modulation.js";
+import {
+  mapModulatorSource,
+  SF2_MOD_FLAG_BIPOLAR,
+  SF2_MOD_FLAG_CC,
+  SF2_MOD_TYPE_CONCAVE,
+  SF2_NRPN_SCALE,
+  Sf2Generator as G,
+} from "./sf2-modulation.js";
+import { centibelsToGain, PEAK_ATTENUATION_CB } from "./sf2-parameters.js";
+
+const BALANCE = SF2_MOD_FLAG_CC | SF2_MOD_FLAG_BIPOLAR | SF2_MOD_TYPE_CONCAVE | 8;
 
 export function createChannelState() {
   const cc = new Uint8Array(128);
@@ -16,7 +26,8 @@ export function createChannelState() {
     keyPressure: new Uint8Array(128),
     sustain: false,
     sostenuto: false,
-    softPedal: false,
+    balanceLeft: 1,
+    balanceRight: 1,
     portamentoOn: false,
     portamentoFromKey: -1,
     lastNotePitch: -1,
@@ -58,6 +69,8 @@ export function resetChannelControllers(ch) {
   next.muted = ch.muted;
   next.pitchBendRangeSemitones = ch.pitchBendRangeSemitones;
   next.modulationDepthCents = ch.modulationDepthCents;
+  next.balanceLeft = ch.balanceLeft;
+  next.balanceRight = ch.balanceRight;
   for (const id of [0, 7, 8, 10, 32, 39, 40, 42]) next.cc[id] = ch.cc[id];
   next.cc.set(ch.cc.subarray(70, 80), 70);
   next.cc.set(ch.cc.subarray(91, 96), 91);
@@ -73,6 +86,13 @@ export function setController(ch, controller, value) {
   ch.revision++;
   const { cc } = ch;
   cc[controller] = value;
+  if (controller === 8) {
+    // FluidSynthのCC8は指定方向の反対側だけを最大96dB減衰させ、センドには掛けない。
+    const cb = Math.trunc(mapModulatorSource(BALANCE, value) * PEAK_ATTENUATION_CB);
+    ch.balanceLeft = centibelsToGain(Math.max(0, cb));
+    ch.balanceRight = centibelsToGain(Math.max(0, -cb));
+    return;
+  }
   if (controller >= 98 && controller <= 101) {
     ch.nrpnSelected = controller < 100;
     ch.nrpnGenerator = -1;

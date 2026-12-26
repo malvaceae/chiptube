@@ -215,14 +215,6 @@ export function evaluateNoteOnModulators(
   return offsets;
 }
 
-export function usesController(modulators: readonly Sf2Modulator[], cc: number, dest: number) {
-  const source = cc | SF2_MOD_FLAG_CC;
-  const uses = (m: Sf2Modulator) => (m.srcOper & 255) === source || (m.amtSrcOper & 255) === source;
-  return modulators.some(
-    (m) => m.destOper === dest && (m.link ? m.link.steps.some(uses) : uses(m)),
-  );
-}
-
 export function extractDynamicModulators(modulators: readonly Sf2Modulator[]): Sf2Modulator[] {
   return modulators.filter((m) => m.amount !== 0 && !isStatic(m) && validModulator(m));
 }

@@ -241,9 +241,9 @@ export class SynthEngine {
     }
 
     // 逆方向の変調で相殺できるよう、初期値と変調の総和にだけ減衰の下限を適用する。
-    v.targetDynGain =
-      centibelsToGain(Math.max(0, (spec.attenuationCb ?? 0) + offsets[G.InitialAttenuation])) *
-      (ch.softPedal ? 0.7 : 1);
+    v.targetDynGain = centibelsToGain(
+      Math.max(0, (spec.attenuationCb ?? 0) + offsets[G.InitialAttenuation]),
+    );
     v.targetPan = Math.max(-0.5, Math.min(0.5, (spec.pan ?? 0) + offsets[G.Pan] / 1000));
     v.targetPitchCents = offsets[G.CoarseTune] * 100 + offsets[G.FineTune];
     v.effReverbSend = Math.max(
@@ -453,7 +453,12 @@ export class SynthEngine {
       targetDynGain: 1,
       dynGainSmooth: 1,
       targetPan: spec.pan ?? 0,
-      panSmooth: spec.pan ?? 0,
+      dryTarget: { left: 0, right: 0 },
+      dryPan: NaN,
+      balance: -1,
+      dryFrames: 0,
+      dryStepLeft: 0,
+      dryStepRight: 0,
       targetPitchCents: 0,
       pitchSmoothCents: 0,
       effReverbSend: 0,
@@ -469,12 +474,11 @@ export class SynthEngine {
     this.evaluateVoiceDynamicModulators(voice, ch);
 
     voice.dynGainSmooth = voice.targetDynGain;
-    voice.panSmooth = voice.targetPan;
-    voice.panGains = computeConstantPowerPan(voice.targetPan);
+    voice.panGains = { left: 0, right: 0 };
     voice.pitchSmoothCents = voice.targetPitchCents;
     voice.pitchOffsetCents = voice.pitchSmoothCents + voice.portaCents;
     this.updateSampleStep(voice);
-    this.updateVoiceFilter(voice, ch, 0, 0);
+    this.updateVoiceFilter(voice, 0, 0);
     return voice;
   }
 
@@ -556,9 +560,6 @@ export class SynthEngine {
         ch.sostenuto = nextSost;
         break;
       }
-      case 67:
-        ch.softPedal = v >= 64;
-        break;
       case 84:
         ch.portamentoFromKey = v;
         break;
@@ -688,18 +689,12 @@ export class SynthEngine {
     if (partner) this.removeVoice(this.voices.indexOf(partner));
   }
 
-  updateVoiceFilter(voice, ch, modEnvVal, modLfoVal) {
+  updateVoiceFilter(voice, modEnvVal, modLfoVal) {
     if (!voice.filter) return;
-    // 音色がCC74・CC71に同じ宛先を指定した場合は二重適用を避ける。
-    const brightness = voice.spec.hasCc74Mod ? 0 : ((ch.cc[74] - 64) / 64) * 3600;
-    const resonance = voice.spec.hasCc71Mod ? 0 : ((ch.cc[71] - 64) / 64) * 12;
     voice.filter.set(
-      (voice.spec.initialFilterFcCents ?? 13500) +
-        voice.dynFilterFcCents +
-        brightness -
-        (ch.softPedal ? 600 : 0),
+      (voice.spec.initialFilterFcCents ?? 13500) + voice.dynFilterFcCents,
       modEnvVal * voice.modEnvToFilterFcCents + modLfoVal * voice.modLfoToFilterFcCents,
-      (voice.spec.initialFilterQDb ?? 0) + voice.dynFilterQDb + resonance,
+      (voice.spec.initialFilterQDb ?? 0) + voice.dynFilterQDb,
       voice.startFrame === this.renderedFrames ? 0 : BLOCK_SIZE,
     );
   }
@@ -778,10 +773,20 @@ export class SynthEngine {
       if (v.nextControlFrame === this.renderedFrames) {
         v.nextControlFrame += BLOCK_SIZE;
         v.dynGainSmooth += (v.targetDynGain - v.dynGainSmooth) * smooth;
-        if (v.targetPan !== v.panSmooth) {
-          v.panSmooth += (v.targetPan - v.panSmooth) * smooth;
-          if (Math.abs(v.targetPan - v.panSmooth) < 1e-9) v.panSmooth = v.targetPan;
-          computeConstantPowerPan(v.panSmooth, v.panGains);
+        if (v.dryPan !== v.targetPan || v.balance !== ch.cc[8]) {
+          v.dryPan = v.targetPan;
+          v.balance = ch.cc[8];
+          computeConstantPowerPan(v.targetPan, v.dryTarget);
+          v.dryTarget.left *= ch.balanceLeft;
+          v.dryTarget.right *= ch.balanceRight;
+          if (v.startFrame === this.renderedFrames) {
+            v.panGains.left = v.dryTarget.left;
+            v.panGains.right = v.dryTarget.right;
+          } else {
+            v.dryFrames = BLOCK_SIZE;
+            v.dryStepLeft = (v.dryTarget.left - v.panGains.left) / BLOCK_SIZE;
+            v.dryStepRight = (v.dryTarget.right - v.panGains.right) / BLOCK_SIZE;
+          }
         }
         v.pitchSmoothCents += (v.targetPitchCents - v.pitchSmoothCents) * smooth;
         if (v.portaCents !== 0 && v.portaTimeSec > 0) {
@@ -803,7 +808,7 @@ export class SynthEngine {
         this.updateSampleStep(v);
         const lfoGain = centibelsToGain(-modLfoVal * v.modLfoToVolumeCb);
         v.lfoGainStep = (lfoGain - v.lfoGain) / BLOCK_SIZE;
-        this.updateVoiceFilter(v, ch, modEnvVal, modLfoVal);
+        this.updateVoiceFilter(v, modEnvVal, modLfoVal);
       }
       this.nextControlFrame = Math.min(this.nextControlFrame, v.nextControlFrame);
     }
@@ -899,6 +904,12 @@ export class SynthEngine {
           continue;
         }
         this.mixer.add(mono, v.panGains, v.effReverbSend, v.effChorusSend);
+        if (v.dryFrames > 0) {
+          v.panGains.left = v.dryFrames === 1 ? v.dryTarget.left : v.panGains.left + v.dryStepLeft;
+          v.panGains.right =
+            v.dryFrames === 1 ? v.dryTarget.right : v.panGains.right + v.dryStepRight;
+          v.dryFrames--;
+        }
       }
 
       this.mixer.write(this.masterGain, leftOut, rightOut, f);

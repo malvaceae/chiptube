@@ -4,6 +4,53 @@ import { Sf2Generator as G } from "@/lib/sf2";
 import { rms, sample } from "./sample-fixture";
 
 describe("SoundFont mix and effect sends", () => {
+  it("uses final same-frame pan immediately and finishes later changes in one block", () => {
+    const { engine, on } = sample();
+    on();
+    engine.controlChange(0, 10, 0);
+    const left = new Float32Array(512);
+    const right = new Float32Array(512);
+    engine.render(left, right);
+    assert.ok(rms(left) > 0);
+    assert.equal(rms(right), 0);
+    engine.controlChange(0, 10, 64);
+    engine.render(left, right);
+    assert.ok(rms(right.subarray(0, 64)) > 0);
+    assert.deepEqual(left.subarray(64), right.subarray(64));
+    engine.controlChange(0, 10, 0);
+    engine.render(left, right);
+    assert.ok(rms(right.subarray(0, 64)) > 0);
+    assert.equal(rms(right.subarray(64)), 0);
+  });
+
+  it("attenuates only the opposite side with CC8, independently of pan and CC121", () => {
+    const { engine, on } = sample([[G.Pan, -150]]);
+    function levels() {
+      const left = new Float32Array(4096);
+      const right = new Float32Array(4096);
+      engine.render(left, right);
+      return [rms(left.subarray(3072)), rms(right.subarray(3072))];
+    }
+    on();
+    const reference = levels();
+    assert.ok(reference[0] > reference[1] && reference[1] > 0);
+    // FluidSynth 2.6.4の同一波形に対する左右の減衰量 (centibels)。
+    for (const [cc, left, right] of [
+      [0, 0, 960],
+      [32, 0, 121],
+      [64, 0, 0],
+      [96, 121, 0],
+      [127, 952, 0],
+    ]) {
+      engine.controlChange(0, 8, cc);
+      const attenuation = () =>
+        levels().map((x, i) => Math.round(-200 * Math.log10(x / reference[i])) || 0);
+      assert.deepEqual(attenuation(), [left, right]);
+      engine.controlChange(0, 121, 0);
+      assert.deepEqual(attenuation(), [left, right]);
+    }
+  });
+
   it("frees a muted or choked voice within five milliseconds at every output rate", () => {
     for (const rate of [8000, 32000, 44100, 48000, 88200, 96000, 192000]) {
       for (const mute of [true, false]) {
@@ -69,11 +116,12 @@ describe("SoundFont mix and effect sends", () => {
 
   it("sends the mono signal to shared effects independently of dry pan", () => {
     for (const target of [G.ReverbEffectsSend, G.ChorusEffectsSend]) {
-      function tail(pan: number) {
+      function tail(pan: number, balance = 64) {
         const { engine, on, render } = sample([
           [G.Pan, pan],
           [target, 500],
         ]);
+        engine.controlChange(0, 8, balance);
         on();
         render(4000);
         engine.controlChange(0, 120, 0);
@@ -81,8 +129,13 @@ describe("SoundFont mix and effect sends", () => {
       }
       const center = tail(0);
       assert.ok(rms(center) > 0.001);
-      for (const pan of [-500, 500]) {
-        const actual = tail(pan);
+      for (const [pan, balance] of [
+        [-500, 64],
+        [500, 64],
+        [0, 0],
+        [0, 127],
+      ]) {
+        const actual = tail(pan, balance);
         assert.equal(
           center.findIndex((x, i) => x !== actual[i]),
           -1,

@@ -139,7 +139,7 @@ describe("SoundFont resonant low-pass", () => {
     assert.equal(v.filter.targetCents, 10500);
   });
 
-  it("keeps CC74 and CC71 tone control when the soundfont uses them for other targets", () => {
+  it("routes CC74 and CC71 only to the destinations defined by the soundfont", () => {
     const { engine, on, render } = sample(
       [
         [G.InitialFilterFc, 9000],
@@ -151,7 +151,29 @@ describe("SoundFont resonant low-pass", () => {
     engine.controlChange(0, 74, 32);
     engine.controlChange(0, 71, 96);
     render();
-    assert.deepEqual([v.filter.targetCents, v.filter.targetQDb], [7200, 10]);
+    assert.deepEqual([v.filter.targetCents, v.filter.targetQDb], [9000, 4]);
+    assert.equal(v.targetPan, 0.0125);
+    assert.equal(v.targetPitchCents, 18.75);
+  });
+
+  it("applies CC67 only through explicit modulators before and after note-on", () => {
+    const { engine, on, render } = sample(
+      [[G.InitialFilterFc, 9000]],
+      [mod(0x80 | 67, G.CoarseTune, 4)],
+    );
+    const first = on();
+    const gain = first.targetDynGain;
+    engine.controlChange(0, 67, 96);
+    render();
+    for (const voice of [first, on(62)]) {
+      assert.equal(voice.filter.targetCents, 9000);
+      assert.equal(voice.targetDynGain, gain);
+      assert.equal(voice.targetPitchCents, 300);
+    }
+    engine.controlChange(0, 67, 0);
+    render();
+    assert.equal(first.targetPitchCents, 0);
+    assert.equal(first.targetDynGain, gain);
   });
 
   it("respects explicit zero amounts from either controller source", () => {
