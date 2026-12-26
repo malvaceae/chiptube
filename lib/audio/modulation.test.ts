@@ -8,6 +8,51 @@ import { compileSongTimeline } from "./timeline";
 import { mod, sample } from "./sample-fixture";
 
 describe("SoundFont modulation in the worklet", () => {
+  it("remaps a mixed key-pressure and velocity sum after transfer without sharing voice state", () => {
+    const { engine, specs, render } = sample(
+      [],
+      [mod(2, 0x8002, 100), mod(10, 0x8002, 300), mod(0x27f, G.Pan, 400)],
+    );
+    const voices = structuredClone(specs(60, 64));
+    engine.noteOn(0, 60, 64, voices);
+    engine.noteOn(1, 60, 64, voices);
+    const [a, b] = engine.voices;
+    const pan = () => [a.targetPan, b.targetPan];
+    assert.deepEqual(pan(), [-0.3, -0.3]);
+    engine.polyPressure(0, 60, 64);
+    engine.polyPressure(1, 60, 96);
+    render();
+    assert.deepEqual(pan(), [0, 0.15]);
+    engine.controlChange(1, 121, 0);
+    render();
+    assert.deepEqual(pan(), [0, -0.3]);
+  });
+
+  it("uses linked amounts for timing and avoids reapplying controllers inside a chain", () => {
+    const { engine, on, render } = sample(
+      [
+        [G.InitialFilterFc, 8000],
+        [G.AttackVolEnv, 0],
+      ],
+      [
+        mod(0x80 | 74, 0x8001, 100),
+        mod(127, 0x8002, 200, 0x94),
+        mod(127, G.InitialFilterFc, 1600),
+        mod(0, 0x8004, 100),
+        mod(127, G.AttackVolEnv, -2400, 0x95),
+      ],
+    );
+    const v = on();
+    assert.equal(v.volume.attack, 1);
+    assert.equal(v.filter.targetCents, 8000);
+    engine.controlChange(0, 74, 32);
+    engine.controlChange(0, 20, 64);
+    engine.controlChange(0, 21, 64);
+    render();
+    assert.equal(v.volume.attack, 0.5);
+    assert.equal(v.filter.targetCents, 8200);
+  });
+
   it("limits LFO and envelope depths after adding both modulation sources", () => {
     const targets = [
       G.VibLfoToPitch,

@@ -3,15 +3,7 @@ import { parseSf2, resolveVoiceParams, Sf2Generator as G, type Sf2Modulator } fr
 import { SynthEngine } from "../../public/worklets/synth-processor.js";
 import { toWorkletVoiceSpec } from "./timeline";
 
-export function mod(
-  srcOper: number,
-  destOper: number,
-  amount: number,
-  amtSrcOper = 0,
-  transOper = 0,
-): Sf2Modulator {
-  return { srcOper, destOper, amount, amtSrcOper, transOper };
-}
+export { mod } from "@/lib/sf2/fixture";
 
 export function sample(
   generators: [number, number][] = [],

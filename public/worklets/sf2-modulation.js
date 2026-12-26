@@ -66,6 +66,7 @@ export const Sf2GeneralController = /** @type {const} */ ({
   ChannelPressure: 13,
   PitchWheel: 14,
   PitchWheelSensitivity: 16,
+  Link: 127,
 });
 
 export const SF2_MOD_FLAG_CC = 1 << 7;
@@ -149,8 +150,12 @@ export function mapModulatorSource(oper, value) {
   const range = source === C.PitchWheel ? 16384 : 128;
   const raw = Math.max(0, Math.min(range - 1, value));
   const max = (range - 1) / range;
+  return applyCurve(oper, (oper & negative ? range - 1 - raw : raw) / range, max);
+}
+
+/** @param {number} oper @param {number} x @param {number} max */
+function applyCurve(oper, x, max) {
   const signed = (oper & bipolar) !== 0;
-  let x = (oper & negative ? range - 1 - raw : raw) / range;
   if (signed && x !== max) x = 2 * x - 1;
   switch (oper >>> 10) {
     case 0:
@@ -197,15 +202,51 @@ function readSource(oper, key, velocity, pitch, channel) {
   }
 }
 
+/** @param {Modulator} m @param {number} primary @param {number} secondary */
+function transform(m, primary, secondary) {
+  const amount = m.amount * primary * secondary;
+  if (m.transOper === SF2_MOD_TRANSFORM_ABSOLUTE) return Math.abs(amount);
+  return m.transOper === SF2_MOD_TRANSFORM_LINEAR ? amount : 0;
+}
+
+/**
+ * @param {readonly import("../../lib/sf2/types").Sf2LinkStep[]} steps
+ * @param {number[]} stack
+ * @param {number} key
+ * @param {number} velocity
+ * @param {number} pitch
+ * @param {Controllers} [channel]
+ */
+function evaluateLink(steps, stack, key, velocity, pitch, channel) {
+  let depth = 0;
+  for (const step of steps) {
+    let primary;
+    if (!step.inputs) {
+      primary = readSource(step.srcOper, key, velocity, pitch, channel);
+    } else {
+      let sum = 0;
+      for (let i = 0; i < step.inputs; i++) sum += stack[--depth];
+      // 連結元の出力範囲から正規化する。範囲が空なら反転や双極指定でも変調しない。
+      const x = step.span ? Math.max(0, Math.min(1, (sum - step.min) / step.span)) : 0;
+      primary = step.span ? applyCurve(step.srcOper, step.srcOper & negative ? 1 - x : x, 1) : 0;
+    }
+    const secondary = readSource(step.amtSrcOper, key, velocity, pitch, channel);
+    stack[depth++] = transform(step, primary, secondary);
+  }
+  return stack[0];
+}
+
 /**
  * @param {Modulator} m
  * @param {number} key
  * @param {number} velocity
  * @param {number} pitch
  * @param {Controllers} [channel]
+ * @param {number[]} [stack]
  */
-export function evaluateModulator(m, key, velocity, pitch, channel) {
+export function evaluateModulator(m, key, velocity, pitch, channel, stack) {
   if (m.amount === 0) return 0;
+  if (m.link) return evaluateLink(m.link.steps, stack ?? [], key, velocity, pitch, channel);
   // FluidSynthの旧式の既定変調は登録されるが評価値は0。別の副入力や2.04の明示指定は有効。
   if (
     m.destOper === G.InitialFilterFc &&
@@ -221,8 +262,5 @@ export function evaluateModulator(m, key, velocity, pitch, channel) {
   ) {
     primary *= channel.modulationDepthCents / 50;
   }
-  const secondary = readSource(m.amtSrcOper, key, velocity, pitch, channel);
-  const amount = m.amount * primary * secondary;
-  if (m.transOper === SF2_MOD_TRANSFORM_ABSOLUTE) return Math.abs(amount);
-  return m.transOper === SF2_MOD_TRANSFORM_LINEAR ? amount : 0;
+  return transform(m, primary, readSource(m.amtSrcOper, key, velocity, pitch, channel));
 }

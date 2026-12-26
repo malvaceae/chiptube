@@ -71,6 +71,7 @@ export class SynthEngine {
     /** @type {Array<ReturnType<typeof createChannelState>>} */
     this.channels = Array.from({ length: 16 }, () => createChannelState());
     this.voices = [];
+    this.linkValues = [];
     this.modOffsets = new Float64Array(G.OverridingRootKey + 1);
     this.nextVoiceAge = 1;
     this.renderedFrames = 0;
@@ -211,7 +212,14 @@ export class SynthEngine {
     const offsets = this.modOffsets;
     offsets.fill(0);
     for (const m of v.dynamicModulators) {
-      offsets[m.destOper] += evaluateModulator(m, v.keynum, v.velocity, v.midiPitch, ch);
+      offsets[m.destOper] += evaluateModulator(
+        m,
+        v.keynum,
+        v.velocity,
+        v.midiPitch,
+        ch,
+        this.linkValues,
+      );
     }
 
     if (spec.timingGenerators) {

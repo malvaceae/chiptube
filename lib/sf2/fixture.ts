@@ -1,5 +1,15 @@
 import { Sf2Generator as G, type Sf2Modulator, type Sf2SampleHeader } from "./types";
 
+export function mod(
+  srcOper: number,
+  destOper: number,
+  amount: number,
+  amtSrcOper = 0,
+  transOper = 0,
+): Sf2Modulator {
+  return { srcOper, destOper, amount, amtSrcOper, transOper };
+}
+
 export function ascii(text: string, length = text.length): number[] {
   return [...Buffer.from(text.padEnd(length, "\0").slice(0, length), "ascii")];
 }

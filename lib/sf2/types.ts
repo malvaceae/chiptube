@@ -26,10 +26,10 @@ export interface Sf2Range {
 }
 
 /** SF2 2.04 §7.4 / §7.8 モジュレーターエントリ (sfModList) */
-export interface Sf2Modulator {
+interface Sf2ModulatorFields {
   /** ソース1演算子 (index, CC flag, direction, polarity, curve type) */
   srcOper: number;
-  /** 変調先のジェネレーターID */
+  /** ジェネレーターIDまたは最上位ビットを立てたゾーン内のリンク先番号 */
   destOper: number;
   /** 変調スケール量 */
   amount: number;
@@ -37,6 +37,17 @@ export interface Sf2Modulator {
   amtSrcOper: number;
   /** 変換種別 (0 = Linear, 2 = Absolute) */
   transOper: number;
+}
+
+export interface Sf2LinkStep extends Sf2ModulatorFields {
+  inputs: number;
+  min: number;
+  span: number;
+}
+
+export interface Sf2Modulator extends Sf2ModulatorFields {
+  /** §9.5.4の連結を入力から終点まで並べたもの。音色と全ボイスで共有する。 */
+  link?: { steps: readonly Sf2LinkStep[]; dynamic: boolean };
 }
 
 export interface Sf2Zone {
@@ -85,7 +96,7 @@ export interface Sf2Diagnostic {
     | "INVALID_PRESET"
     | "INVALID_PITCH"
     | "IGNORED_MODULATOR"
-    | "UNSUPPORTED_LINK"
+    | "INVALID_LINK"
     | "IGNORED_GENERATOR"
     | "IGNORED_ZONE";
   chunk: string;
