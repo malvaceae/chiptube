@@ -51,7 +51,7 @@ describe("SoundFont mix and effect sends", () => {
     }
   });
 
-  it("frees a muted or choked voice within five milliseconds at every output rate", () => {
+  it("separates a channel mute from an exclusive release at every output rate", () => {
     for (const rate of [8000, 32000, 44100, 48000, 88200, 96000, 192000]) {
       for (const mute of [true, false]) {
         const { engine, on, render } = sample(
@@ -63,15 +63,24 @@ describe("SoundFont mix and effect sends", () => {
           rate,
         );
         const first = on();
-        render(1024);
+        render(rate / 10);
         if (mute) engine.setChannelMuted(0, true);
         else on(61);
         const frames = Math.floor(rate * 0.005);
         render(frames - 1);
         assert.ok(engine.voices.includes(first));
         render(1);
-        assert.equal(engine.voices.includes(first), false, `${rate} Hz, mute=${mute}`);
-        assert.equal(engine.voices.length, mute ? 0 : 1);
+        if (mute) assert.equal(engine.voices.length, 0);
+        else {
+          assert.equal(first.volume.release, 2 ** (-2000 / 1200));
+          assert.equal(first.exclusiveClass, 0);
+          assert.equal(engine.voices.length, 2);
+          render(Math.floor(rate * 0.28));
+          assert.ok(engine.voices.includes(first));
+          render(Math.ceil(rate * 0.06));
+          assert.equal(engine.voices.length, 1);
+          assert.equal(engine.voices[0].midiPitch, 61);
+        }
       }
     }
   });

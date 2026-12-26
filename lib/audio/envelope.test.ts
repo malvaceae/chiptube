@@ -26,6 +26,18 @@ describe("SoundFont envelopes and oscillators", () => {
     assert.ok(Math.max(...next) < last * 1.05, `release jumped from ${last} to ${next[0]}`);
   });
 
+  it("matches the minimum length of a one-block live press to the same scheduled note", () => {
+    function play(id?: number) {
+      const { engine, specs, render } = sample([], [], 48000);
+      engine.noteOn(0, 60, 127, specs(), id);
+      render(64);
+      engine.noteOff(0, 60, id);
+      assert.ok(engine.voices[0].releasePending);
+      return render(4096);
+    }
+    assert.deepEqual(play(), play(1));
+  });
+
   it("applies a deferred release before modulation at the minimum note boundary", () => {
     for (const rate of [32000, 44100, 48000, 96000]) {
       function play(off: number) {
@@ -313,7 +325,7 @@ describe("SoundFont envelopes and oscillators", () => {
     assert.equal(resolveVoiceTiming(shared[0]).volEnvAttack, 1);
   });
 
-  it("can raise the sustain level from silence and never extends a forced release", () => {
+  it("retains explicit modulation when the exclusive class replaces the release generator", () => {
     const { engine, on, render } = sample(
       [
         [G.SustainVolEnv, 1000],
@@ -329,10 +341,14 @@ describe("SoundFont envelopes and oscillators", () => {
     assert.equal(v.volume.release, 2);
     const level = v.volAmp;
     on(61);
+    assert.equal(v.volume.release, 2 ** (-800 / 1200));
     engine.controlChange(0, 20, 32);
     render(1);
+    assert.equal(v.volume.release, 2 ** (-1400 / 1200));
     assert.ok(v.volAmp > level * 0.9);
     render(255);
+    assert.equal(engine.voices.length, 2);
+    render(22050);
     assert.equal(engine.voices.length, 1);
     assert.equal(engine.voices[0].midiPitch, 61);
   });

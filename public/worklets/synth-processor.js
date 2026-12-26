@@ -22,7 +22,7 @@ import {
 import { Envelope, TriangleLfo } from "./voice-envelope.js";
 
 const BLOCK_SIZE = 64; // FluidSynth FLUID_BUFSIZE = 64
-const KILL_RELEASE_SECONDS = 0.005;
+const MUTE_FADE_SECONDS = 0.005;
 // 短い打楽器音がエンベロープの遅延中に消えないよう、FluidSynthのsynth.min-note-lengthに合わせる。
 const SF2_MIN_NOTE_SECONDS = 0.01;
 const PSG_MIN_NOTE_SECONDS = 0.005;
@@ -39,7 +39,7 @@ function setVoiceTiming(v, timing) {
   v.volume.decay = timing.volEnvDecay ?? 0.001;
   v.volume.sustain = timing.volEnvSustainLevel ?? 1;
   v.volume.release = timing.volEnvRelease ?? 0.05;
-  if (v.killFrame !== Infinity) v.volume.release = Math.min(v.volume.release, KILL_RELEASE_SECONDS);
+  if (v.killFrame !== Infinity) v.volume.release = Math.min(v.volume.release, MUTE_FADE_SECONDS);
   v.modulation.delay = timing.modEnvDelay ?? 0;
   v.modulation.attack = timing.modEnvAttack ?? 0.001;
   v.modulation.hold = timing.modEnvHold ?? 0;
@@ -199,7 +199,7 @@ export class SynthEngine {
     if (ch.muted) {
       for (const v of this.voices) {
         if (v.channel === (channel & 0x0f)) {
-          this.killVoice(v);
+          this.muteVoice(v);
         }
       }
     }
@@ -287,7 +287,7 @@ export class SynthEngine {
       (newControllers || v.hasTimingMods || v.timingRevision !== ch.timingRevision)
     ) {
       v.timingRevision = ch.timingRevision;
-      setVoiceTiming(v, resolveVoiceTiming(spec, offsets));
+      setVoiceTiming(v, resolveVoiceTiming(spec, offsets, v.exclusiveRelease));
     }
 
     // 逆方向の変調で相殺できるよう、初期値と変調の総和にだけ減衰の下限を適用する。
@@ -375,7 +375,7 @@ export class SynthEngine {
           existing.presetId === voice.presetId &&
           existing.exclusiveClass === voice.exclusiveClass
         )
-          this.killVoice(existing);
+          this.releaseExclusive(existing);
       }
     }
     while (this.voices.length + pending.length > this.maxVoices) this.stealVoice();
@@ -416,13 +416,12 @@ export class SynthEngine {
     const voice = {
       noteId,
       earliestRelease:
-        noteId === undefined
-          ? 0
-          : this.renderedFrames +
-            Math.round(
-              this.sampleRate *
-                (spec.source === "psg" ? PSG_MIN_NOTE_SECONDS : SF2_MIN_NOTE_SECONDS),
-            ),
+        this.renderedFrames +
+        (spec.source === "psg"
+          ? noteId === undefined
+            ? 0
+            : Math.round(this.sampleRate * PSG_MIN_NOTE_SECONDS)
+          : Math.floor(this.sampleRate * SF2_MIN_NOTE_SECONDS)),
       releasePending: false,
       channel: chIndex,
       midiPitch: pitch,
@@ -475,6 +474,7 @@ export class SynthEngine {
       killFrame: Infinity,
       baseGain,
       exclusiveClass: spec.exclusiveClass ?? 0,
+      exclusiveRelease: false,
       dynamicModulators: resolvedDynamicMods,
       sustained: false,
       sostenuto: false,
@@ -693,14 +693,25 @@ export class SynthEngine {
     }
   }
 
-  killVoice(voice) {
+  releaseExclusive(voice) {
+    if (voice.killFrame !== Infinity) return;
+    voice.exclusiveClass = 0;
+    voice.exclusiveRelease = true;
+    voice.sustained = false;
+    voice.sostenuto = false;
+    voice.controllers = null;
+    this.evaluateVoiceDynamicModulators(voice, voice.tailChannel ?? this.channels[voice.channel]);
+    this.releaseKey(voice);
+  }
+
+  muteVoice(voice) {
     if (voice.killFrame !== Infinity) return;
     voice.sustained = false;
     voice.sostenuto = false;
     this.enterRelease(voice);
     // リリースの減算に丸め誤差が残っても5ms以内に発音枠を返す。
-    voice.killFrame = this.renderedFrames + Math.floor(this.sampleRate * KILL_RELEASE_SECONDS);
-    voice.volume.release = Math.min(voice.volume.release, KILL_RELEASE_SECONDS);
+    voice.killFrame = this.renderedFrames + Math.floor(this.sampleRate * MUTE_FADE_SECONDS);
+    voice.volume.release = Math.min(voice.volume.release, MUTE_FADE_SECONDS);
   }
 
   updateSampleStep(voice) {
@@ -720,7 +731,7 @@ export class SynthEngine {
   }
 
   voicePriority(voice) {
-    if (voice.killFrame !== Infinity) return -Infinity;
+    if (voice.killFrame !== Infinity || voice.exclusiveRelease) return -Infinity;
     // FluidSynthの既定の優先度。発音直後の無音区間はアタック完了時の音量で比較する。
     const status =
       voice.channel === 9

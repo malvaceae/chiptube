@@ -84,25 +84,25 @@ describe("SoundFont sample playback", () => {
       toWorkletVoiceSpec("a", v),
     );
     engine.noteOn(0, 60, 100, specs);
-    engine.render(new Float32Array(137), new Float32Array(137));
+    engine.render(new Float32Array(521), new Float32Array(521));
     assert.equal(engine.voices.length, 2);
     const [left, right] = engine.voices;
     assert.ok(!left.released && !right.released);
     assert.ok(Math.abs(left.pos - left.start - (right.pos - right.start)) < 1e-9);
     engine.noteOn(
       0,
-      60,
+      61,
       100,
       specs.map((s) => ({ ...s, bankKey: "b" })),
     );
     engine.noteOn(
       0,
-      60,
+      62,
       100,
       specs.map((s) => ({ ...s, presetId: 1 })),
     );
     assert.ok(engine.voices.every((v) => !v.released));
-    engine.noteOn(0, 60, 100, specs);
+    engine.noteOn(0, 63, 100, specs);
     assert.deepEqual(
       engine.voices.map((v) => v.released),
       [true, true, false, false, false, false, false, false],
@@ -271,7 +271,7 @@ describe("SoundFont sample playback", () => {
       const spec = toWorkletVoiceSpec("a", resolveVoiceParams(b, b.presets[0], 60, 127)[0]);
       const render = (n: number) => engine.render(new Float32Array(n), new Float32Array(n));
       engine.noteOn(0, 60, 127, [spec]);
-      render(96);
+      render(512);
       assert.equal(engine.voices[0].pos, 32);
       assert.equal(engine.voices[0].hasLooped, true);
       engine.noteOff(0, 60);

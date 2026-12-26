@@ -182,6 +182,7 @@ function resolveLayer(
     modLfoToFilterFcCents: gen[G.ModLfoToFilterFc],
     modLfoToVolumeCb: gen[G.ModLfoToVolume],
     exclusiveClass: Math.max(0, gen[G.ExclusiveClass]),
+    releaseModTc: modOffsets[G.ReleaseVolEnv] ?? 0,
     dynamicModulators: extractDynamicModulators(modulators),
   };
 }

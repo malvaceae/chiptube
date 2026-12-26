@@ -453,7 +453,7 @@ describe("SoundFont modulation in the worklet", () => {
     }
     engine.pitchBend(0, 4096);
     const v = on();
-    render(256);
+    render(512);
     engine.noteOff(0, 60);
     assert.equal(v.released, false);
     engine.controlChange(0, 121, 0);

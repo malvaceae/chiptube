@@ -83,10 +83,11 @@ function lfoFrequency(cents) {
 
 /**
  * SF2 §8.1.3の範囲は各入力を合算した後、秒とHzへ変換する直前に適用する。
- * @param {Pick<import("../../lib/sf2/types").ResolvedVoiceParams, "timingGenerators" | "keynum">} voice
+ * @param {Pick<import("../../lib/sf2/types").ResolvedVoiceParams, "timingGenerators" | "keynum" | "releaseModTc">} voice
  * @param {ArrayLike<number>} [offsets]
+ * @param {boolean} [exclusive]
  */
-export function resolveVoiceTiming(voice, offsets) {
+export function resolveVoiceTiming(voice, offsets, exclusive = false) {
   const key = voice.keynum;
   /** @param {number} id */
   function value(id) {
@@ -100,8 +101,13 @@ export function resolveVoiceTiming(voice, offsets) {
       applyKeynumToTimecents(value(G.DecayVolEnv), key, value(G.KeynumToVolEnvDecay)),
     ),
     volEnvSustainLevel: sustainLevel(value(G.SustainVolEnv)),
-    // クリックを抑えるため、通常の音量リリースだけFluidSynthと同じ下限を設ける。
-    volEnvRelease: decayTime(value(G.ReleaseVolEnv), -7200),
+    // 排他時はリリースのジェネレーター値だけを置き換え、変調とNRPNを残す。
+    volEnvRelease: decayTime(
+      exclusive
+        ? -2000 + voice.releaseModTc + (offsets?.[G.ReleaseVolEnv] ?? 0)
+        : value(G.ReleaseVolEnv),
+      -7200,
+    ),
     modEnvDelay: optionalTime(value(G.DelayModEnv), 5000),
     modEnvAttack: optionalTime(value(G.AttackModEnv), 8000),
     modEnvHold: holdTime(value(G.HoldModEnv), key, value(G.KeynumToModEnvHold)),

@@ -4,6 +4,7 @@ import { parseSf2, resolveVoiceParams, Sf2Generator as G, type Sf2Modulator } fr
 import { makeSf2, mod } from "@/lib/sf2/fixture";
 import { SynthEngine } from "../../public/worklets/synth-processor.js";
 import { createPsgVoiceSpec, toWorkletVoiceSpec } from "./timeline";
+import { sample } from "./sample-fixture";
 
 const timecents = (sec: number) => Math.round(1200 * Math.log2(sec));
 
@@ -88,29 +89,35 @@ describe("SynthEngine (AudioWorklet DSP core)", () => {
     assert.equal(engine.voices.length, 8);
   });
 
-  it("chokes existing voices sharing the same exclusiveClass on the same channel", () => {
-    const engine = new SynthEngine(44100);
-    const hihatSpec = (pitch: number) => ({
-      ...createPsgVoiceSpec({ waveform: "noise", pitch, velocity: 100, release: 0.5 }),
-      exclusiveClass: 1,
-    });
-
-    engine.noteOn(9, 46, 100, [hihatSpec(46)]);
-    assert.equal(engine.voices.length, 1);
-    assert.equal(engine.voices[0].released, false);
-
-    // Closed Hi-Hat (42) triggers same exclusiveClass=1 -> Open Hi-Hat (46) enters fast kill release
-    engine.noteOn(9, 42, 100, [hihatSpec(42)]);
-    assert.equal(engine.voices.length, 2);
-    assert.equal(engine.voices[0].released, true);
+  it("applies the SF2 exclusive class once and honors the minimum note length even with sustain", () => {
+    const { engine, specs, render } = sample(
+      [
+        [G.ExclusiveClass, 1],
+        [G.ReleaseVolEnv, -7200],
+      ],
+      [mod(0, G.ReleaseVolEnv, 1200)],
+      48000,
+    );
+    engine.controlChange(9, 64, 127);
+    const hit = (pitch: number) => engine.noteOn(9, pitch, 127, specs(pitch));
+    hit(46);
+    render(64);
+    hit(42);
+    const first = engine.voices[0];
+    assert.equal(first.releasePending, true);
+    assert.equal(first.sustained, false);
+    assert.equal(first.volume.release, 2 ** (-800 / 1200));
+    render(448);
+    assert.equal(first.released, true);
     assert.equal(engine.voices[1].released, false);
-
-    // After 10ms (441 samples), choked voice should be completely gone
-    const left = new Float32Array(512);
-    const right = new Float32Array(512);
-    engine.render(left, right);
+    render(4800);
+    const level = first.volume.value;
+    hit(44);
+    render(64);
+    assert.ok(first.volume.value < level);
+    render(33000);
+    assert.equal(engine.voices[0].midiPitch, 44);
     assert.equal(engine.voices.length, 1);
-    assert.equal(engine.voices[0].midiPitch, 42);
   });
 
   it("holds notes during sustain pedal (CC64) and releases when pedal lifts", () => {
