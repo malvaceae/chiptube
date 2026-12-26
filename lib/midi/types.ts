@@ -102,6 +102,9 @@ export type MidiPitchBend = Extract<MidiChannelEvent, { type: "pitchBend" }> & {
 export type MidiChannelPressure = Extract<MidiChannelEvent, { type: "channelPressure" }> & {
   readonly time: number;
 };
+export type MidiPolyPressure = Extract<MidiChannelEvent, { type: "polyPressure" }> & {
+  readonly time: number;
+};
 
 export type MidiSequenceEvent = { readonly trackIndex: number } & (
   | {
@@ -122,6 +125,7 @@ export type MidiSequenceEvent = { readonly trackIndex: number } & (
   | MidiControlEvent
   | MidiPitchBend
   | MidiChannelPressure
+  | MidiPolyPressure
 );
 
 export interface MidiTrack {

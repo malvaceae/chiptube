@@ -25,6 +25,7 @@ export {
   type MidiControlEvent,
   type MidiNote,
   type MidiPitchBend,
+  type MidiPolyPressure,
   type MidiSong,
   type MidiSongSummary,
   type MidiTempoEvent,

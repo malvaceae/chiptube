@@ -3,7 +3,8 @@ import { describe, it } from "node:test";
 import { makeSf2 } from "@/lib/sf2/fixture";
 import { parseSf2, resolveVoiceParams, Sf2Generator as G, type Sf2Modulator } from "@/lib/sf2";
 import { SynthEngine } from "../../public/worklets/synth-processor.js";
-import { toWorkletVoiceSpec } from "./timeline";
+import { createMidiSong, encodeSmf, parseSmf } from "@/lib/midi";
+import { compileSongTimeline, toWorkletVoiceSpec } from "./timeline";
 
 function mod(
   srcOper: number,
@@ -43,6 +44,155 @@ function sample(generators: [number, number][] = [], modulators: Sf2Modulator[] 
 }
 
 describe("SoundFont modulation in the worklet", () => {
+  it("keeps pitch sensitivity and modulation depth separate across RPN and NRPN selections", () => {
+    const { engine, on, render } = sample();
+    const cc = (id: number, value: number) => engine.controlChange(0, id, value);
+    function rpn(id: number, msb: number, lsb: number) {
+      cc(101, 0);
+      cc(100, id);
+      cc(6, msb);
+      cc(38, lsb);
+    }
+    rpn(0, 48, 50);
+    cc(1, 64);
+    engine.pitchBend(0, 4096);
+    const v = on();
+    const pitch = (12700 * 0.5 * 48.5) / 128;
+    assert.equal(v.targetPitchCents, pitch);
+    cc(99, 1);
+    cc(98, 2);
+    cc(6, 9);
+    render();
+    assert.equal(v.targetPitchCents, pitch);
+    cc(101, 127);
+    cc(100, 127);
+    cc(6, 2);
+    render();
+    assert.equal(v.targetPitchCents, pitch);
+    rpn(1, 96, 0);
+    rpn(2, 76, 0);
+    rpn(5, 1, 64);
+    render();
+    assert.equal(v.targetPitchCents, pitch + 50 + 1200);
+    assert.equal(v.dynVibToPitch, 75);
+    rpn(0, 2, 50);
+    render();
+    assert.equal(v.targetPitchCents, 1250 + (12700 * 0.5 * 2.5) / 128);
+  });
+
+  it("addresses pressure by the original MIDI key even when the instrument forces another key", () => {
+    const b = parseSf2(
+      makeSf2({
+        instrument: [
+          {
+            generators: [
+              [G.Keynum, 69],
+              [G.SampleModes, 1],
+              [G.SampleID, 0],
+            ],
+            modulators: [mod(10, G.FineTune, 200)],
+          },
+        ],
+      }),
+    );
+    const song = parseSmf(
+      encodeSmf({
+        format: 0,
+        division: 480,
+        tracks: [
+          {
+            endTick: 480,
+            events: [
+              { tick: 0, type: "polyPressure", channel: 0, pitch: 62, pressure: 64 },
+              { tick: 1, type: "noteOn", channel: 0, pitch: 60, velocity: 80 },
+              { tick: 1, type: "noteOn", channel: 0, pitch: 62, velocity: 80 },
+              { tick: 240, type: "noteOff", channel: 0, pitch: 62, velocity: 0 },
+              { tick: 240, type: "noteOff", channel: 0, pitch: 60, velocity: 0 },
+            ],
+          },
+        ],
+      }),
+    );
+    const engine = new SynthEngine(48000);
+    engine.registerSampleBank("0000.sf2", b.sampleData);
+    engine.loadTimeline(
+      compileSongTimeline(song, new Map([["0000.sf2", b]])),
+      song.durationSeconds,
+    );
+    engine.seek(0.0005);
+    engine.play();
+    const render = () => engine.render(new Float32Array(128), new Float32Array(128));
+    render();
+    assert.deepEqual(
+      engine.voices.map((v) => [v.keynum, v.targetPitchCents]),
+      [
+        [69, 0],
+        [69, 100],
+      ],
+    );
+    engine.polyPressure(0, 60, 32);
+    engine.polyPressure(1, 62, 16);
+    render();
+    assert.deepEqual(
+      engine.voices.map((v) => v.targetPitchCents),
+      [50, 100],
+    );
+    engine.controlChange(0, 121, 0);
+    render();
+    assert.deepEqual(
+      engine.voices.map((v) => v.targetPitchCents),
+      [0, 0],
+    );
+  });
+
+  it("preserves volume and pan in both the initial snapshot and CC121 reset", () => {
+    const song = createMidiSong({
+      format: 0,
+      division: 480,
+      tracks: [
+        {
+          endTick: 480,
+          events: [
+            { tick: 0, type: "cc", channel: 0, controller: 7, value: 77 },
+            { tick: 0, type: "cc", channel: 0, controller: 10, value: 39 },
+            { tick: 0, type: "cc", channel: 0, controller: 121, value: 0 },
+            { tick: 0, type: "noteOn", channel: 0, pitch: 60, velocity: 100 },
+            { tick: 100, type: "noteOff", channel: 0, pitch: 60, velocity: 0 },
+          ],
+        },
+      ],
+    });
+    assert.deepEqual(song.initialChannels, [{ channel: 0, program: 0, volume: 77, pan: 39 }]);
+    const { engine, on, render } = sample();
+    for (const [id, value] of [
+      [7, 77],
+      [10, 39],
+      [11, 95],
+      [74, 75],
+      [91, 12],
+      [64, 127],
+      [101, 0],
+      [100, 0],
+      [6, 12],
+    ]) {
+      engine.controlChange(0, id, value);
+    }
+    engine.pitchBend(0, 4096);
+    const v = on();
+    render(256);
+    engine.noteOff(0, 60);
+    assert.equal(v.released, false);
+    engine.controlChange(0, 121, 0);
+    const c = engine.channels[0];
+    assert.equal(v.released, true);
+    assert.equal(c.pitchBendRangeSemitones, 12);
+    assert.equal(c.pitchBend, 0);
+    assert.deepEqual(
+      [7, 10, 11, 74, 91, 100, 101].map((k) => c.cc[k]),
+      [77, 39, 127, 75, 12, 127, 127],
+    );
+  });
+
   it("uses the same source mapping for note-on and active controllers", () => {
     const { engine, on, render } = sample();
     engine.controlChange(0, 1, 127);

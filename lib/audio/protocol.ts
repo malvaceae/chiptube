@@ -86,6 +86,13 @@ export type TimelineEvent =
     }
   | {
       time: number;
+      type: "polyPressure";
+      channel: number;
+      pitch: number;
+      value: number;
+    }
+  | {
+      time: number;
       type: "channelPressure";
       channel: number;
       value: number;
@@ -113,6 +120,7 @@ export type WorkletInboundMessage =
   | { type: "cc"; channel: number; controller: number; value: number }
   | { type: "pitchBend"; channel: number; value: number }
   | { type: "channelPressure"; channel: number; value: number }
+  | { type: "polyPressure"; channel: number; pitch: number; value: number }
   | { type: "panic" };
 
 export interface PlaybackStatus {

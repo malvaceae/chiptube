@@ -1,3 +1,4 @@
+import { createChannelState, resetChannelControllers, setController } from "./midi-channel.js";
 import {
   DEFAULT_DYNAMIC_MODULATORS,
   SF2_MOD_FLAG_CC,
@@ -14,7 +15,6 @@ const KILL_RELEASE_SECONDS = 0.005;
 const SF2_MIN_NOTE_SECONDS = 0.01;
 const PSG_MIN_NOTE_SECONDS = 0.005;
 const SILENCE_THRESHOLD = 1e-4;
-const DEFAULT_PITCH_BEND_SEMITONES = 2;
 
 // SF2 §8.1.2 / FluidSynth fluid_act2hz
 function centsToHertz(cents) {
@@ -256,34 +256,6 @@ class StereoChorusUnit {
   }
 }
 
-function createChannelState() {
-  const cc = new Uint8Array(128);
-  cc[5] = 0; // Portamento Time
-  cc[7] = 100; // Channel Volume
-  cc[10] = 64; // Pan (Center)
-  cc[11] = 127; // Expression
-  cc[71] = 64; // Filter Resonance (Center)
-  cc[74] = 64; // Filter Cutoff (Center)
-  cc[93] = 0; // Chorus
-  cc[100] = 127; // RPN LSB
-  cc[101] = 127; // RPN MSB
-
-  return {
-    cc,
-    channelPressure: 0,
-    keyPressure: new Uint8Array(128),
-    sustain: false,
-    sostenuto: false,
-    softPedal: false,
-    portamentoOn: false,
-    portamentoFromKey: -1,
-    lastNotePitch: -1,
-    pitchBend: 0, // -8192..8191
-    pitchBendRangeSemitones: DEFAULT_PITCH_BEND_SEMITONES,
-    muted: false,
-  };
-}
-
 export class SynthEngine {
   constructor(sampleRate, options = {}) {
     this.sampleRate = sampleRate > 0 ? sampleRate : 44100;
@@ -368,13 +340,7 @@ export class SynthEngine {
     let idx = 0;
     while (idx < this.timeline.length && this.timeline[idx].time < clamped) {
       const ev = this.timeline[idx];
-      if (ev.type === "cc") {
-        this.controlChange(ev.channel, ev.controller, ev.value);
-      } else if (ev.type === "pitchBend") {
-        this.pitchBend(ev.channel, ev.value);
-      } else if (ev.type === "channelPressure") {
-        this.channelPressure(ev.channel, ev.value);
-      }
+      if (ev.type !== "noteOn" && ev.type !== "noteOff") this.dispatchTimelineEvent(ev);
       idx++;
     }
     this.eventCursor = idx;
@@ -444,7 +410,8 @@ export class SynthEngine {
     v.targetDynGain =
       cbToGain(v.attenuationCb + offsets[G.InitialAttenuation]) * (ch.softPedal ? 0.7 : 1);
     v.targetPan = Math.max(-0.5, Math.min(0.5, v.voicePan + offsets[G.Pan] / 1000));
-    v.targetPitchCents = offsets[G.CoarseTune] * 100 + offsets[G.FineTune];
+    v.targetPitchCents =
+      (offsets[G.CoarseTune] + ch.coarseTune) * 100 + offsets[G.FineTune] + ch.fineTuneCents;
     v.effReverbSend = Math.max(0, Math.min(1, v.reverbSend + offsets[G.ReverbEffectsSend] / 1000));
     v.effChorusSend = Math.max(0, Math.min(1, v.chorusSend + offsets[G.ChorusEffectsSend] / 1000));
     v.dynFilterFcCents = offsets[G.InitialFilterFc];
@@ -753,15 +720,8 @@ export class SynthEngine {
     if (!ch) return;
     const ccNum = controller & 0x7f;
     const v = value & 0x7f;
-    ch.cc[ccNum] = v;
-
+    setController(ch, ccNum, v);
     switch (ccNum) {
-      case 6:
-        // RPN 0,0 = Pitch Bend Sensitivity (半音単位)
-        if (ch.cc[101] === 0 && ch.cc[100] === 0) {
-          ch.pitchBendRangeSemitones = Math.max(0, Math.min(24, v));
-        }
-        break;
       case 64: {
         const nextSustain = v >= 64;
         if (ch.sustain && !nextSustain) {
@@ -827,9 +787,7 @@ export class SynthEngine {
             this.releaseKey(voice);
           }
         }
-        const muted = ch.muted;
-        this.channels[chIndex] = createChannelState();
-        this.channels[chIndex].muted = muted;
+        this.channels[chIndex] = resetChannelControllers(ch);
         break;
       }
       case 123:
@@ -850,6 +808,10 @@ export class SynthEngine {
     const ch = this.channels[channel & 0x0f];
     if (!ch) return;
     ch.pitchBend = Math.max(-8192, Math.min(8191, value));
+  }
+
+  polyPressure(channel, pitch, value) {
+    this.channels[channel & 15].keyPressure[pitch & 127] = Math.max(0, Math.min(127, value));
   }
 
   channelPressure(channel, value) {
@@ -1014,6 +976,9 @@ export class SynthEngine {
         break;
       case "pitchBend":
         this.pitchBend(ev.channel, ev.value);
+        break;
+      case "polyPressure":
+        this.polyPressure(ev.channel, ev.pitch, ev.value);
         break;
       case "channelPressure":
         this.channelPressure(ev.channel, ev.value);
@@ -1377,6 +1342,9 @@ if (typeof AudioWorkletProcessor === "function" && typeof registerProcessor === 
             break;
           case "pitchBend":
             this.engine.pitchBend(msg.channel, msg.value);
+            break;
+          case "polyPressure":
+            this.engine.polyPressure(msg.channel, msg.pitch, msg.value);
             break;
           case "channelPressure":
             this.engine.channelPressure(msg.channel, msg.value);

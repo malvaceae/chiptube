@@ -167,7 +167,7 @@ export function mapModulatorSource(oper, value) {
 }
 
 /**
- * @typedef {{cc:Uint8Array, channelPressure:number, keyPressure:Uint8Array, pitchBend:number, pitchBendRangeSemitones:number}} Controllers
+ * @typedef {ReturnType<typeof import("./midi-channel.js").createChannelState>} Controllers
  * @param {number} oper
  * @param {number} key
  * @param {number} velocity
@@ -213,7 +213,14 @@ export function evaluateModulator(m, key, velocity, pitch, channel) {
     m.amtSrcOper === (SF2_MOD_TYPE_SWITCH | C.NoteOnVelocity)
   )
     return 0;
-  const primary = readSource(m.srcOper, key, velocity, pitch, channel);
+  let primary = readSource(m.srcOper, key, velocity, pitch, channel);
+  if (
+    channel &&
+    (m.srcOper & 255) === (cc | 1) &&
+    (m.destOper === G.VibLfoToPitch || m.destOper === G.ModLfoToPitch)
+  ) {
+    primary *= channel.modulationDepthCents / 50;
+  }
   const secondary = readSource(m.amtSrcOper, key, velocity, pitch, channel);
   const amount = m.amount * primary * secondary;
   if (m.transOper === SF2_MOD_TRANSFORM_ABSOLUTE) return Math.abs(amount);

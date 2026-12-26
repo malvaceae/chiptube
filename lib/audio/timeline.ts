@@ -160,6 +160,14 @@ export function compileSongTimeline(
         return { type: "pitchBend", time, channel: event.channel, value: event.value };
       case "channelPressure":
         return { type: "channelPressure", time, channel: event.channel, value: event.pressure };
+      case "polyPressure":
+        return {
+          type: "polyPressure",
+          time,
+          channel: event.channel,
+          pitch: event.pitch,
+          value: event.pressure,
+        };
     }
   });
 }

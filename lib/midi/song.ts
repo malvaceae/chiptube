@@ -306,10 +306,6 @@ export function createMidiSong(
         if (ev.controller === 32) state.bankLsb = ev.value;
         if (ev.controller === 7) state.volume = ev.value;
         if (ev.controller === 10) state.pan = ev.value;
-        if (ev.controller === 121) {
-          state.volume = 100;
-          state.pan = 64;
-        }
         // チャンネルモードで離鍵済みの音を次の同鍵のNote Offと結び付けない。
         const change = { ...ev, trackIndex: track.index, time };
         if (ev.controller === 120 || ev.controller >= 123) {
@@ -322,10 +318,9 @@ export function createMidiSong(
         break;
       }
       case "channelPressure":
+      case "polyPressure":
       case "pitchBend":
         sequence.push({ ...ev, trackIndex: track.index, time: map.tickToSeconds(tick) });
-        break;
-      case "polyPressure":
         break;
     }
   }
