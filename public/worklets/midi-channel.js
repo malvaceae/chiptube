@@ -86,6 +86,7 @@ function setGeneratorOffset(ch, id, offset) {
  */
 export function resetChannelControllers(ch) {
   const next = createChannelState(ch.rhythm);
+  next.revision = ch.revision + 1;
   next.lastNoteHeld = ch.lastNoteHeld;
   next.lastNotePitch = ch.lastNotePitch;
   next.lastNoteId = ch.lastNoteId;

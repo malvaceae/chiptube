@@ -108,6 +108,7 @@ export class SynthEngine {
 
   resetClock(time) {
     this.startTime = time;
+    this.nextCycleFrame = this.renderedFrames;
     this.elapsedFrames = 0;
     this.currentTime = time;
   }
@@ -202,9 +203,15 @@ export class SynthEngine {
   resetControllers() {
     this.portamentoLsbSeen = false;
     for (let i = 0; i < 16; i++) {
-      const muted = this.channels[i].muted;
+      const ch = this.channels[i];
+      if (!ch.revision) {
+        ch.lastNotePitch = -1;
+        ch.lastNoteId = undefined;
+        ch.lastNoteHeld = false;
+        continue;
+      }
       this.channels[i] = createChannelState(i === 9);
-      this.channels[i].muted = muted;
+      this.channels[i].muted = ch.muted;
     }
   }
 
@@ -862,7 +869,8 @@ export class SynthEngine {
   render(leftOut, rightOut) {
     const dt = 1 / this.sampleRate;
     for (let f = 0; f < leftOut.length; f++) {
-      if (this.playing) this.dispatchThrough(this.currentTime);
+      const advancing = this.playing && this.renderedFrames >= this.nextCycleFrame;
+      if (advancing) this.dispatchThrough(this.currentTime);
       if (this.renderedFrames === this.nextControlFrame) this.updateVoices();
 
       for (let i = this.voices.length - 1; i >= 0; i--) {
@@ -960,7 +968,7 @@ export class SynthEngine {
       this.mixer.write(this.masterGain, leftOut, rightOut, f);
       this.renderedFrames++;
 
-      if (this.playing) {
+      if (advancing) {
         // 秒をサンプルごとに加算すると端数が累積し、終端やループが1フレームずれる。
         this.currentTime =
           this.startTime + (++this.elapsedFrames * this.tempoScale) / this.sampleRate;
@@ -969,8 +977,15 @@ export class SynthEngine {
           // 終端tickの離鍵や制御も処理してから、次のサンプルでループする。
           this.dispatchThrough(this.durationSeconds);
           if (this.loop) {
-            this.seek(0);
-            this.resetClock(Math.max(0, excess) % this.durationSeconds);
+            this.releaseAllVoices(true);
+            this.resetControllers();
+            this.eventCursor = 0;
+            // 1標本に満たない曲でも発音や制御の再初期化は1制御区間に1回まで。
+            const frames = (this.durationSeconds * this.sampleRate) / this.tempoScale;
+            if (frames < BLOCK_SIZE) {
+              this.resetClock(0);
+              this.nextCycleFrame += BLOCK_SIZE - Math.ceil(frames);
+            } else this.resetClock(Math.max(0, excess) % this.durationSeconds);
           } else {
             this.resetClock(this.durationSeconds);
             this.playing = false;

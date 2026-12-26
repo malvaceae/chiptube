@@ -478,6 +478,55 @@ describe("MIDI event order through the worklet", () => {
     }
   });
 
+  it("preserves attacks across short loops and releases held keys without clearing effect tails", () => {
+    for (const frames of [0.75, 25, 100.5, 320]) {
+      const { engine, specs, on, render } = sample([], [], 48000);
+      const end = frames / 48000;
+      engine.loadTimeline(
+        [
+          {
+            time: 0,
+            type: "noteOn",
+            channel: 0,
+            noteId: 1,
+            pitch: 60,
+            velocity: 127,
+            voices: specs(),
+          },
+          { time: end, type: "noteOff", channel: 0, noteId: 1, pitch: 60 },
+          { time: end, type: "cc", channel: 0, controller: 10, value: 0 },
+        ],
+        end,
+      );
+      engine.setLoop(true);
+      engine.play();
+      const live = frames >= 25 ? on(64) : null;
+      const audio = render(640);
+      assert.ok(audio.every(Number.isFinite));
+      assert.ok(
+        engine.voices.some((v) => v.noteId === 1 && v.startFrame < 500),
+        String(frames),
+      );
+      if (frames < 64) {
+        assert.deepEqual(
+          engine.voices.filter((v) => v.noteId === 1).map((v) => v.startFrame),
+          Array.from({ length: 10 }, (_, i) => i * 64),
+        );
+      }
+      assert.ok(rms(audio) > 0.001, String(frames));
+      assert.ok(engine.voices.length <= 64);
+      if (live) {
+        assert.ok(engine.voices.includes(live));
+        engine.noteOff(0, 64);
+      }
+      assert.equal(engine.channels[0].cc[10], 64);
+      engine.setLoop(false);
+      render(8192);
+      assert.equal(engine.voices.length, 0);
+      assert.ok(engine.ended);
+    }
+  });
+
   it("honors the minimum release time at tick zero even with no duration", () => {
     const { engine, specs, render } = sample([], [], 48000);
     engine.loadTimeline(
