@@ -602,6 +602,96 @@ describe("MIDI event order through the worklet", () => {
     }
   });
 
+  it("keeps the same intra-cycle offset when a 63.5-frame duration rounds to 64 frames", () => {
+    const song = parseSmf(
+      encodeSmf({
+        format: 0,
+        division: 24000,
+        tracks: [
+          {
+            endTick: 127,
+            events: [tempoEvent(0, 250000), { ...on, tick: 3 }, { ...off, tick: 120 }],
+          },
+        ],
+      }),
+    );
+    const { engine, render } = sample([], [], 48000);
+    engine.loadTimeline(
+      compileSongTimeline(song, new Map(), { psgByChannel }),
+      song.durationSeconds,
+    );
+    engine.setLoop(true);
+    engine.play();
+    render(256);
+    assert.deepEqual(
+      engine.voices.map((v) => v.startFrame),
+      [2, 66, 130, 194],
+    );
+  });
+
+  it("cancels the unrendered loop exactly at its start while preserving initial play and seek", () => {
+    const { engine, specs, render } = sample([], [], 48000);
+    const events = [
+      { time: 0, type: "noteOn", channel: 0, noteId: 1, pitch: 60, velocity: 127, voices: specs() },
+    ];
+    engine.loadTimeline(events, 25 / 48000);
+    engine.setLoop(true);
+    engine.play();
+    engine.setLoop(false);
+    assert.equal(engine.playing, true);
+    engine.setLoop(true);
+    render(128);
+    engine.setTempoScale(2);
+    engine.setLoop(false);
+    render(1);
+    assert.deepEqual(
+      engine.voices.map((v) => v.startFrame),
+      [0, 64],
+    );
+    assert.equal(engine.ended, true);
+    engine.play();
+    engine.setLoop(true);
+    render(128);
+    engine.seek(0);
+    engine.setLoop(false);
+    assert.equal(engine.playing, true);
+    render(1);
+    assert.equal(engine.voices[0].startFrame, 257);
+  });
+
+  it("retains the final pedal-held live note's pan and tuning when the next cycle begins", () => {
+    function play(loop: boolean) {
+      const { engine, on, render } = sample([], [], 48000);
+      engine.loadTimeline(
+        [
+          [64, 127],
+          [10, 0],
+          [101, 0],
+          [100, 2],
+          [6, 76],
+        ].map(([controller, value]) => ({ time: 0.04, type: "cc", channel: 0, controller, value })),
+        0.1,
+      );
+      engine.setLoop(loop);
+      engine.play();
+      render(4320);
+      const v = on();
+      render(240);
+      engine.noteOff(0, 60);
+      assert.equal(v.sustained, true);
+      render(240);
+      const left = new Float32Array(400),
+        right = new Float32Array(400);
+      engine.render(left, right);
+      assert.equal(v.released, true);
+      assert.equal(v.step, 2);
+      assert.ok(rms(left) > 0);
+      assert.equal(rms(right), 0);
+      return left;
+    }
+    assert.deepEqual(play(true), play(false));
+  });
+
   it("does not delay a regular loop when seeking near the end", () => {
     const { engine, specs, render } = sample([], [], 48000);
     engine.loadTimeline(

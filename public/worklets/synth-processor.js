@@ -107,6 +107,7 @@ export class SynthEngine {
   }
 
   resetClock(time, cycleStartFrame = this.renderedFrames) {
+    this.repeatedCycle = false;
     this.startTime = time;
     this.cycleStartFrame = cycleStartFrame;
     this.elapsedFrames = 0;
@@ -172,7 +173,7 @@ export class SynthEngine {
 
   setLoop(enabled) {
     this.loop = Boolean(enabled);
-    if (!this.loop && this.renderedFrames < this.cycleStartFrame) {
+    if (!this.loop && this.repeatedCycle && this.renderedFrames <= this.cycleStartFrame) {
       this.resetClock(this.durationSeconds);
       this.ended = true;
       this.playing = false;
@@ -181,7 +182,8 @@ export class SynthEngine {
 
   setTempoScale(scale) {
     if (Number.isFinite(scale) && scale > 0) {
-      this.resetClock(this.currentTime, this.cycleStartFrame);
+      this.startTime = this.currentTime;
+      this.elapsedFrames = 0;
       this.tempoScale = Math.max(0.25, Math.min(4.0, scale));
     }
   }
@@ -229,7 +231,7 @@ export class SynthEngine {
     this.releaseAllVoices(true);
     let retained = 0;
     for (const voice of this.voices) {
-      if (voice.noteId === undefined || voice.tailChannel) continue;
+      if (voice.tailChannel || (!voice.released && !voice.releasePending)) continue;
       // 前周末尾の音量・調律を次周のコントローラーで上書きしない。
       voice.tailChannel = this.channels[voice.channel];
       retained |= 1 << voice.channel;
@@ -238,12 +240,10 @@ export class SynthEngine {
     this.eventCursor = 0;
     // 浮動小数点の秒数から標本数を逆算せず、実際の周開始から1制御区間以上空ける。
     const earliest = this.cycleStartFrame + BLOCK_SIZE;
-    if (
-      this.renderedFrames < earliest &&
-      this.durationSeconds < this.controlInterval * this.tempoScale
-    )
-      this.resetClock(0, earliest);
+    if (this.durationSeconds < this.controlInterval * this.tempoScale)
+      this.resetClock(0, Math.max(this.renderedFrames, earliest));
     else this.resetClock(Math.max(0, excess) % this.durationSeconds);
+    this.repeatedCycle = true;
   }
 
   releaseAllVoices(atEnd = false) {
