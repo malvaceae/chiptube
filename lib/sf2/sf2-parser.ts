@@ -11,6 +11,7 @@ import {
 } from "./types";
 
 const generators = new Set<number>(Object.values(G));
+type ZoneData = Omit<Sf2Zone, "targetIndex">;
 
 function tableCount(data: DataView, stride: number) {
   // 各表の最終レコードは終端で、参照可能なレコード数には含めない。
@@ -54,23 +55,23 @@ function readLayer(
   checkIndices(bags, 4, 0, tableCount(gens, 4));
   checkIndices(bags, 4, 2, tableCount(mods, 10));
 
-  function readZone(bag: number): Sf2Zone {
+  function readZone(bag: number, global: ZoneData | null) {
     const start = bags.getUint16(bag * 4, true);
     const end = bags.getUint16(bag * 4 + 4, true);
-    const zone: Sf2Zone = {
-      keyRange: { lo: 0, hi: 127 },
-      velRange: { lo: 0, hi: 127 },
-      generators: {},
+    const zone: ZoneData = {
+      keyRange: global?.keyRange ?? { lo: 0, hi: 127 },
+      velRange: global?.velRange ?? { lo: 0, hi: 127 },
+      generators: { ...global?.generators },
       modulators: [],
-      targetIndex: null,
     };
+    let targetIndex: number | null = null;
     for (let g = start; g < end; g++) {
       const op = gens.getUint16(4 * g, true);
       const value = gens.getUint16(4 * g + 2, true);
       if (op === target) {
         if (value >= targets)
           throw new Sf2ParseError("INVALID_REFERENCE", "Invalid instrument or sample index");
-        zone.targetIndex = value;
+        targetIndex = value;
         if (g + 1 < end)
           diagnostics.push({ code: "IGNORED_GENERATOR", chunk: genId, index: g + 1 });
         break;
@@ -113,19 +114,19 @@ function readLayer(
       };
       zone.modulators.push(mod);
     }
-    return zone;
+    return { zone, targetIndex };
   }
 
   return Array.from({ length: count }, (_, index) => {
     const off = index * stride;
     const first = heads.getUint16(off + bagField, true);
     const end = heads.getUint16(off + stride + bagField, true);
-    let globalZone: Sf2Zone | null = null;
+    let globalZone: ZoneData | null = null;
     const zones: Sf2Zone[] = [];
     for (let b = first; b < end; b++) {
-      const zone = readZone(b);
-      if (zone.targetIndex !== null) {
-        zones.push(zone);
+      const { zone, targetIndex } = readZone(b, globalZone);
+      if (targetIndex !== null) {
+        zones.push({ ...zone, targetIndex });
       } else if (
         b === first &&
         (bags.getUint16(b * 4, true) !== bags.getUint16(b * 4 + 4, true) || zone.modulators.length)
@@ -141,7 +142,12 @@ function readLayer(
     }
     if (!zones.length)
       diagnostics.push({ code: "EMPTY_HEADER", chunk: preset ? "phdr" : "inst", index });
-    return { name: readText(heads, off, 20), globalZone, zones };
+    // モジュレーター数とゾーン数の積に比例した展開を避け、共有分は発音対象の選択後に結合する。
+    return {
+      name: readText(heads, off, 20),
+      globalModulators: globalZone?.modulators ?? [],
+      zones,
+    };
   });
 }
 
@@ -175,7 +181,7 @@ export function parseSf2(input: Uint8Array | ArrayBuffer): Sf2Bank {
     const stereo = new Set<number>();
     for (const zone of instrument.zones) {
       const id = zone.targetIndex;
-      if (id !== null && samples[id].sampleType !== 1) stereo.add(id);
+      if (samples[id].sampleType !== 1) stereo.add(id);
     }
     for (const id of stereo) {
       if (!stereo.has(samples[id].sampleLink)) {

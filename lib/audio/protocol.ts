@@ -6,6 +6,8 @@ export interface WorkletVoiceSpec {
   source: "sample" | "psg";
   waveform?: PsgWaveform;
   bankKey?: string;
+  presetId?: number;
+  stereoRight?: number;
   sampleRate?: number;
   start?: number;
   end?: number;

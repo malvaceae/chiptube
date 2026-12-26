@@ -98,21 +98,20 @@ export interface Sf2Zone {
   generators: Record<number, number>;
   modulators: Sf2Modulator[];
   /** プリセットゾーンでは instrumentIndex、インストゥルメントゾーンでは sampleIndex */
-  targetIndex: number | null;
+  targetIndex: number;
 }
 
-export interface Sf2Preset {
+interface ZoneGroup {
   name: string;
+  globalModulators: Sf2Modulator[];
+  zones: Sf2Zone[];
+}
+
+export type Sf2Instrument = ZoneGroup;
+
+export interface Sf2Preset extends ZoneGroup {
   preset: number;
   bank: number;
-  globalZone: Sf2Zone | null;
-  zones: Sf2Zone[];
-}
-
-export interface Sf2Instrument {
-  name: string;
-  globalZone: Sf2Zone | null;
-  zones: Sf2Zone[];
 }
 
 export interface Sf2SampleHeader {
@@ -159,6 +158,9 @@ export type Sf2SampleMode = "no-loop" | "loop-continuous" | "loop-until-release"
 
 export interface ResolvedVoiceParams {
   sampleIndex: number;
+  presetId: number;
+  /** 同時に発音するステレオペアの右側のボイス番号 */
+  stereoRight?: number;
   sampleRate: number;
   start: number;
   end: number;

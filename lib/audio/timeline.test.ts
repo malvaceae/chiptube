@@ -159,6 +159,21 @@ function sequence(events: readonly MidiEvent[], endTick = 960) {
 }
 
 describe("MIDI event order through the worklet", () => {
+  it("keeps unmapped keys silent in loaded presets and honors explicit PSG assignments", () => {
+    const bank = parseSf2(readFileSync(resolve(process.cwd(), "public/soundfonts/0039.sf2")));
+    const song = sequence([
+      { tick: 0, type: "programChange", channel: 0, program: 57 },
+      { ...on, pitch: 104 },
+      { ...off, pitch: 104 },
+    ]);
+    const banks = new Map([["0039.sf2", bank]]);
+    assert.throws(() => compileSongTimeline(song, new Map()), /Missing required SoundFont/);
+    const sf = compileSongTimeline(song, banks).find((e) => e.type === "noteOn");
+    assert.deepEqual(sf?.voices, []);
+    const psg = compileSongTimeline(song, banks, { psgByChannel }).find((e) => e.type === "noteOn");
+    assert.equal(psg?.voices[0].source, "psg");
+  });
+
   it("selects instruments only at Note On and commits bank changes on Program Change", () => {
     const song = sequence([
       on,
@@ -293,7 +308,9 @@ describe("MIDI event order through the worklet", () => {
       assert.equal(song.diagnostics.unclosedNotes, 0);
       const engine = new SynthEngine(48000);
       engine.loadTimeline(
-        compileSongTimeline(song, new Map(), { psgByChannel }),
+        compileSongTimeline(song, new Map(), {
+          psgByChannel: new Map([...psgByChannel, [1, "pulse50"]]),
+        }),
         song.durationSeconds,
       );
       engine.play();

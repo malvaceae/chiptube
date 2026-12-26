@@ -1,4 +1,4 @@
-import { GM_DRUM_CHANNEL, type MidiSong } from "@/lib/midi";
+import type { MidiSong } from "@/lib/midi";
 import { findPreset, resolveVoiceParams, type ResolvedVoiceParams, type Sf2Bank } from "@/lib/sf2";
 import { soundFontPreset } from "./presets";
 import type { PsgWaveform, TimelineEvent, WorkletVoiceSpec } from "./protocol";
@@ -7,6 +7,8 @@ export function toWorkletVoiceSpec(bankKey: string, params: ResolvedVoiceParams)
   return {
     source: "sample",
     bankKey,
+    presetId: params.presetId,
+    stereoRight: params.stereoRight,
     sampleRate: params.sampleRate,
     start: params.start,
     end: params.end,
@@ -105,7 +107,6 @@ export function compileSongTimeline(
     pitch: number,
     velocity: number,
   ) {
-    const drum = channel === GM_DRUM_CHANNEL;
     const override = options?.psgByChannel?.get(channel);
     if (override) return [createPsgVoiceSpec({ waveform: override, pitch, velocity })];
     const requested = soundFontPreset(channel, program, bankMsb);
@@ -117,21 +118,17 @@ export function compileSongTimeline(
       ? soundFontPreset(channel, program)
       : requested;
     const bank = banks.get(bankKey);
-    if (bank) {
-      // 分割音源を追加バンクとして割り当てた場合も、同じプログラムの単一音色だけを使う。
-      const preset =
-        findPreset(bank, bankNum, requestedProgram) ??
-        (bankNum > 0 && bankNum < 128 && bank.presets.length === 1
-          ? findPreset(bank, 0, requestedProgram)
-          : null);
-      if (preset) {
-        const voices = resolveVoiceParams(bank, preset, pitch, velocity).map((params) =>
-          toWorkletVoiceSpec(bankKey, params),
-        );
-        if (voices.length) return voices;
-      }
-    }
-    return [createPsgVoiceSpec({ waveform: drum ? "noise" : "pulse50", pitch, velocity })];
+    if (!bank) throw new Error(`Missing required SoundFont: ${bankKey}`);
+    // 分割音源を追加バンクとして割り当てた場合も、同じプログラムの単一音色だけを使う。
+    const preset =
+      findPreset(bank, bankNum, requestedProgram) ??
+      (bankNum > 0 && bankNum < 128 && bank.presets.length === 1
+        ? findPreset(bank, 0, requestedProgram)
+        : null);
+    if (!preset) return [];
+    return resolveVoiceParams(bank, preset, pitch, velocity).map((params) =>
+      toWorkletVoiceSpec(bankKey, params),
+    );
   }
 
   return song.sequence.map((event): TimelineEvent => {

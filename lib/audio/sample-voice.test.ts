@@ -1,0 +1,243 @@
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+import { makeSf2 } from "@/lib/sf2/fixture";
+import { parseSf2, resolveVoiceParams, Sf2Generator as G } from "@/lib/sf2";
+import { SynthEngine } from "../../public/worklets/synth-processor.js";
+import { toWorkletVoiceSpec } from "./timeline";
+
+describe("SoundFont sample playback", () => {
+  it("confines out-of-range pitch to its own voice and keeps the mix finite", () => {
+    const b = parseSf2(
+      makeSf2({
+        instrument: [
+          {
+            generators: [
+              [G.ScaleTuning, 32767],
+              [G.CoarseTune, 32767],
+              [G.FineTune, -1000],
+              [G.SampleModes, 1],
+              [G.ReverbEffectsSend, 500],
+              [G.SampleID, 0],
+            ],
+          },
+          {
+            generators: [
+              [G.ScaleTuning, 0],
+              [G.SampleModes, 1],
+              [G.SampleID, 0],
+            ],
+          },
+        ],
+      }),
+    );
+    const params = resolveVoiceParams(b, b.presets[0], 127, 100);
+    const engine = new SynthEngine(44100);
+    engine.registerSampleBank("a", b.sampleData);
+    const specs = params.map((v) => toWorkletVoiceSpec("a", v));
+    engine.noteOn(0, 127, 100, [...specs, { ...specs[0], sampleRate: Infinity }]);
+    const left = new Float32Array(1024);
+    engine.render(left, new Float32Array(1024));
+    assert.ok(left.some((x) => Math.abs(x) > 0.01));
+    assert.ok(engine.voices.every((v) => Number.isFinite(v.pos)));
+    assert.equal(engine.voices.length, 2);
+    assert.deepEqual(
+      [params[0].scaleTuning, params[0].coarseTune, params[0].fineTuneCents],
+      [1200, 120, -94],
+    );
+  });
+
+  it("keeps stereo layers in sync and limits exclusive class to earlier notes in this preset", () => {
+    const b = parseSf2(
+      makeSf2({
+        samples: [
+          { sampleType: 4, sampleLink: 1 },
+          { sampleType: 2, sampleLink: 0 },
+        ],
+        instrument: [
+          {
+            generators: [
+              [G.ExclusiveClass, 3],
+              [G.CoarseTune, 12],
+              [G.SampleModes, 1],
+              [G.SampleID, 0],
+            ],
+          },
+          {
+            generators: [
+              [G.ExclusiveClass, 3],
+              [G.SampleModes, 1],
+              [G.SampleID, 1],
+            ],
+          },
+        ],
+      }),
+    );
+    const engine = new SynthEngine(44100);
+    engine.registerSampleBank("a", b.sampleData);
+    engine.registerSampleBank("b", b.sampleData);
+    const specs = resolveVoiceParams(b, b.presets[0], 60, 100).map((v) =>
+      toWorkletVoiceSpec("a", v),
+    );
+    engine.noteOn(0, 60, 100, specs);
+    engine.render(new Float32Array(137), new Float32Array(137));
+    assert.equal(engine.voices.length, 2);
+    const [left, right] = engine.voices;
+    assert.ok(!left.released && !right.released);
+    assert.ok(Math.abs(left.pos - left.start - (right.pos - right.start)) < 1e-9);
+    engine.noteOn(
+      0,
+      60,
+      100,
+      specs.map((s) => ({ ...s, bankKey: "b" })),
+    );
+    engine.noteOn(
+      0,
+      60,
+      100,
+      specs.map((s) => ({ ...s, presetId: 1 })),
+    );
+    assert.ok(engine.voices.every((v) => !v.released));
+    engine.noteOn(0, 60, 100, specs);
+    assert.deepEqual(
+      engine.voices.map((v) => v.released),
+      [true, true, false, false, false, false, false, false],
+    );
+  });
+
+  it("reads the attack before the first loop and wraps the previous point after crossing it", () => {
+    const engine = new SynthEngine(44100);
+    const v = {
+      sampleData: Float32Array.of(99, 0, 1, 0, 0, 0, 0, 0, 99),
+      start: 1,
+      end: 8,
+      loopStart: 3,
+      loopEnd: 7,
+      pos: 3.5,
+      hasLooped: false,
+    };
+    assert.equal(engine.sampleCubic(v, true), -0.0625);
+    v.hasLooped = true;
+    assert.equal(engine.sampleCubic(v, true), 0);
+    assert.equal(engine.sampleCubic(v, false), -0.0625);
+    v.pos = 6.5;
+    assert.equal(engine.sampleCubic(v, true), 0);
+    v.pos = 7.5;
+    assert.equal(engine.sampleCubic(v, false), 0);
+  });
+
+  it("finishes both one-shot layers on the same frame regardless of zone order", () => {
+    for (const order of [
+      [0, 1],
+      [1, 0],
+    ]) {
+      const bank = parseSf2(
+        makeSf2({
+          samples: [
+            { sampleType: 4, sampleLink: 1, pitchCorrection: 0 },
+            { sampleType: 2, sampleLink: 0, pitchCorrection: 0 },
+          ],
+          instrument: order.map((id) => ({
+            generators: [
+              [G.CoarseTune, id === 0 ? -120 : 0],
+              [G.SampleID, id],
+            ],
+          })),
+        }),
+      );
+      const engine = new SynthEngine(44100);
+      engine.registerSampleBank("a", bank.sampleData);
+      const specs = resolveVoiceParams(bank, bank.presets[0], 60, 100).map((v) =>
+        toWorkletVoiceSpec("a", v),
+      );
+      engine.noteOn(0, 60, 100, specs);
+      engine.render(new Float32Array(63), new Float32Array(63));
+      assert.deepEqual(
+        engine.voices.map((v) => v.pos - v.start),
+        [63, 63],
+      );
+      engine.render(new Float32Array(1), new Float32Array(1));
+      assert.equal(engine.voices.length, 0);
+    }
+  });
+
+  it("steals both stereo layers even if the right layer comes first", () => {
+    for (const order of [
+      [0, 1],
+      [1, 0],
+    ]) {
+      const bank = parseSf2(
+        makeSf2({
+          samples: [
+            { sampleType: 4, sampleLink: 1 },
+            { sampleType: 2, sampleLink: 0 },
+          ],
+          instrument: order.map((id) => ({
+            generators: [
+              [G.SampleModes, 1],
+              [G.SampleID, id],
+            ],
+          })),
+        }),
+      );
+      const engine = new SynthEngine(44100, { maxVoices: 8 });
+      engine.registerSampleBank("a", bank.sampleData);
+      const specs = resolveVoiceParams(bank, bank.presets[0], 60, 100).map((v) =>
+        toWorkletVoiceSpec("a", v),
+      );
+      engine.noteOn(0, 60, 100, specs);
+      const mono = { ...specs[0], stereoRight: undefined };
+      for (let i = 0; i < 7; i++) engine.noteOn(0, 61 + i, 100, [mono]);
+      assert.equal(engine.voices.length, 7);
+      assert.ok(engine.voices.every((v) => v.midiPitch !== 60 && !v.pitchSource));
+    }
+  });
+
+  it("plays past the loop only after release in mode 3", () => {
+    for (const mode of [1, 3]) {
+      const b = parseSf2(
+        makeSf2({
+          samples: [{ pitchCorrection: 0 }],
+          instrument: [
+            {
+              generators: [
+                [G.SampleModes, mode],
+                [G.ReleaseVolEnv, 0],
+                [G.SampleID, 0],
+              ],
+            },
+          ],
+        }),
+      );
+      const engine = new SynthEngine(44100);
+      engine.registerSampleBank("a", b.sampleData);
+      const spec = toWorkletVoiceSpec("a", resolveVoiceParams(b, b.presets[0], 60, 127)[0]);
+      const render = (n: number) => engine.render(new Float32Array(n), new Float32Array(n));
+      engine.noteOn(0, 60, 127, [spec]);
+      render(96);
+      assert.equal(engine.voices[0].pos, 32);
+      assert.equal(engine.voices[0].hasLooped, true);
+      engine.noteOff(0, 60);
+      render(31);
+      assert.equal(engine.voices[0].pos, mode === 3 ? 63 : 31);
+      render(1);
+      assert.equal(engine.voices.length, mode === 3 ? 0 : 1);
+    }
+  });
+
+  it("mixes the last sample before retiring a one-shot voice", () => {
+    const b = parseSf2(
+      makeSf2({
+        samples: [{ pitchCorrection: 0 }],
+        pcm: [...Array(63).fill(0), 16384, ...Array(46).fill(0)],
+      }),
+    );
+    const engine = new SynthEngine(44100);
+    engine.registerSampleBank("a", b.sampleData);
+    const spec = toWorkletVoiceSpec("a", resolveVoiceParams(b, b.presets[0], 60, 127)[0]);
+    engine.noteOn(0, 60, 127, [{ ...spec, volEnvDelay: 0, volEnvAttack: 0.001 }]);
+    const out = new Float32Array(64);
+    engine.render(out, new Float32Array(64));
+    assert.ok(Math.abs(out[63]) > 0.01);
+    assert.equal(engine.voices.length, 0);
+  });
+});
