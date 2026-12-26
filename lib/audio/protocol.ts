@@ -66,7 +66,7 @@ export type TimelineEvent =
 export type WorkletInboundMessage =
   | { type: "loadSampleBank"; bankKey: string; sampleData: Float32Array }
   | { type: "clearSampleBanks" }
-  | { type: "loadTimeline"; events: TimelineEvent[]; durationSeconds: number }
+  | { type: "loadTimeline"; timelineId: number; events: TimelineEvent[]; durationSeconds: number }
   | { type: "play" }
   | { type: "pause" }
   | { type: "seek"; time: number }
@@ -96,4 +96,4 @@ export interface PlaybackStatus {
   activeVoices: number;
 }
 
-export type WorkletOutboundMessage = { type: "status" } & PlaybackStatus;
+export type WorkletOutboundMessage = { type: "status"; timelineId: number } & PlaybackStatus;

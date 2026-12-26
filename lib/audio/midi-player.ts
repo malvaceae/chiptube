@@ -24,6 +24,9 @@ export class MidiPlayer {
   private readonly initialControls = new Map<string, WorkletInboundMessage>();
   private readonly channelMutes = new Map<number, boolean>();
   private disposed = false;
+  private loadRequest = 0;
+  private timelineId = 0;
+  private playRequest = 0;
   private readonly listeners = new Set<StatusListener>();
   private status: PlaybackStatus = {
     currentTime: 0,
@@ -92,8 +95,17 @@ export class MidiPlayer {
       });
       node.connect(ctx.destination);
       node.port.onmessage = (event: MessageEvent<WorkletOutboundMessage>) => {
-        if (event.data?.type === "status") {
+        if (
+          event.data?.type === "status" &&
+          event.data.timelineId === this.timelineId &&
+          !this.disposed
+        ) {
           const { currentTime, durationSeconds, playing, ended, activeVoices } = event.data;
+          if (!this.timelineId) {
+            if (activeVoices !== this.status.activeVoices)
+              this.emitStatus({ ...this.status, activeVoices });
+            return;
+          }
           this.emitStatus({ currentTime, durationSeconds, playing, ended, activeVoices });
         }
       };
@@ -130,27 +142,59 @@ export class MidiPlayer {
     song: MidiSong,
     options?: { psgByChannel?: ReadonlyMap<number, PsgWaveform> },
   ): Promise<void> {
-    await this.ensureInitialized();
     if (this.disposed) return;
-    const files = requiredPresets(song, options?.psgByChannel).map((p) => p.soundFontFile);
-    const banks = await this.loader.loadMany(files);
-    if (this.disposed) return;
-    const events = compileSongTimeline(song, banks, options);
-    this.pendingNotes.clear();
-    for (const [key, bank] of banks) this.sendBank(key, bank);
-    this.post({
-      type: "loadTimeline",
-      events,
+    const timelineId = ++this.loadRequest;
+    if (this.timelineId) {
+      // 一時停止はリリースと残響を残す。曲の交代では取得待ちの間も旧曲を鳴らさない。
+      this.playRequest++;
+      this.pendingNotes.clear();
+      this.timelineId = 0;
+      this.post({ type: "loadTimeline", timelineId: 0, events: [], durationSeconds: 0 });
+    }
+    this.emitStatus({
+      currentTime: 0,
       durationSeconds: song.durationSeconds,
+      playing: false,
+      ended: false,
+      activeVoices: 0,
     });
+
+    const isCurrent = () => !this.disposed && this.loadRequest === timelineId;
+    try {
+      await this.ensureInitialized();
+      if (!isCurrent()) return;
+      const files = requiredPresets(song, options?.psgByChannel).map((p) => p.soundFontFile);
+      const banks = await this.loader.loadMany(files);
+      if (!isCurrent()) return;
+      const events = compileSongTimeline(song, banks, options);
+      this.pendingNotes.clear();
+      for (const [key, bank] of banks) this.sendBank(key, bank);
+      this.post({
+        type: "loadTimeline",
+        timelineId,
+        events,
+        durationSeconds: song.durationSeconds,
+      });
+      this.timelineId = timelineId;
+    } catch (error) {
+      if (isCurrent()) throw error;
+    }
   }
 
   async play(): Promise<void> {
-    await this.resume();
-    this.post({ type: "play" });
+    if (this.disposed || !this.timelineId) return;
+    const request = ++this.playRequest;
+    try {
+      await this.resume();
+    } catch (error) {
+      if (!this.disposed && request === this.playRequest) throw error;
+      return;
+    }
+    if (request === this.playRequest) this.post({ type: "play" });
   }
 
   pause(): void {
+    this.playRequest++;
     this.pendingNotes.clear();
     this.post({ type: "pause" });
   }
@@ -244,6 +288,7 @@ export class MidiPlayer {
   }
 
   panic(): void {
+    this.playRequest++;
     this.pendingNotes.clear();
     this.post({ type: "panic" });
   }

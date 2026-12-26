@@ -932,6 +932,7 @@ if (typeof AudioWorkletProcessor === "function" && typeof registerProcessor === 
     constructor(options) {
       super();
       this.engine = new SynthEngine(sampleRate, options?.processorOptions ?? {});
+      this.timelineId = 0;
       this.samplesSinceReport = 0;
       this.reportIntervalSamples = Math.max(128, Math.floor(sampleRate / 30));
 
@@ -947,6 +948,7 @@ if (typeof AudioWorkletProcessor === "function" && typeof registerProcessor === 
             this.engine.clearSampleBanks();
             break;
           case "loadTimeline":
+            this.timelineId = msg.timelineId;
             this.engine.loadTimeline(msg.events, msg.durationSeconds);
             this.postStatus();
             break;
@@ -1006,6 +1008,7 @@ if (typeof AudioWorkletProcessor === "function" && typeof registerProcessor === 
     postStatus() {
       this.port.postMessage({
         type: "status",
+        timelineId: this.timelineId,
         currentTime: this.engine.currentTime,
         durationSeconds: this.engine.durationSeconds,
         playing: this.engine.playing,

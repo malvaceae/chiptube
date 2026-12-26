@@ -3,9 +3,12 @@ import { describe, it, type TestContext } from "node:test";
 import { createMidiSong } from "@/lib/midi";
 import { makeSf2 } from "@/lib/sf2/fixture";
 import { MidiPlayer } from "./midi-player";
-import type { WorkletInboundMessage } from "./protocol";
+import type { WorkletInboundMessage, WorkletOutboundMessage } from "./protocol";
 
-function playback(t: TestContext, close?: Promise<void>) {
+function playback(
+  t: TestContext,
+  options: { close?: Promise<void>; resume?: () => Promise<void> } = {},
+) {
   const messages: WorkletInboundMessage[] = [];
   const counts = { contexts: 0, closed: 0, nodes: 0, requests: 0 };
   const workletReady = Promise.withResolvers<void>();
@@ -13,7 +16,11 @@ function playback(t: TestContext, close?: Promise<void>) {
   const data = Promise.withResolvers<void>();
 
   class Context {
-    state = "running";
+    state = options.resume ? "suspended" : "running";
+    async resume() {
+      await options.resume?.();
+      this.state = "running";
+    }
     audioWorklet = { addModule: () => workletReady.promise };
     constructor() {
       counts.contexts++;
@@ -21,11 +28,16 @@ function playback(t: TestContext, close?: Promise<void>) {
     async close() {
       this.state = "closed";
       counts.closed++;
-      await close;
+      await options.close;
     }
   }
+  const port = {
+    onmessage: null as ((event: MessageEvent<WorkletOutboundMessage>) => void) | null,
+    postMessage: (m: WorkletInboundMessage) => messages.push(m),
+    close() {},
+  };
   class Worklet {
-    port = { postMessage: (m: WorkletInboundMessage) => messages.push(m), close() {} };
+    port = port;
     constructor() {
       counts.nodes++;
     }
@@ -48,10 +60,26 @@ function playback(t: TestContext, close?: Promise<void>) {
   });
   const player = new MidiPlayer();
   t.after(() => player.dispose());
-  return { player, counts, messages, workletReady, fetching, data };
+  return { player, port, counts, messages, workletReady, fetching, data };
 }
 
 const key = { channel: 0, pitch: 60, velocity: 100 };
+
+function oneNote(endTick: number) {
+  return createMidiSong({
+    format: 0,
+    division: 480,
+    tracks: [
+      {
+        endTick,
+        events: [
+          { type: "noteOn", tick: 0, ...key },
+          { type: "noteOff", tick: endTick, ...key, velocity: 0 },
+        ],
+      },
+    ],
+  });
+}
 
 describe("MidiPlayer while a SoundFont or worklet is loading", () => {
   it("preserves only the latest initial controls for each setting and channel", async (t) => {
@@ -249,7 +277,7 @@ describe("MidiPlayer while a SoundFont or worklet is loading", () => {
 
   it("closes a failed audio context and permits a retry", async (t) => {
     const close = Promise.withResolvers<void>();
-    const { player, workletReady, counts } = playback(t, close.promise);
+    const { player, workletReady, counts } = playback(t, { close: close.promise });
     const pending = player.ensureInitialized();
     const second = player.ensureInitialized();
     workletReady.reject(new Error("fixture module failure"));
@@ -270,5 +298,100 @@ describe("MidiPlayer while a SoundFont or worklet is loading", () => {
     workletReady.promise = Promise.resolve();
     await player.ensureInitialized();
     assert.deepEqual(counts, { contexts: 2, closed: 1, nodes: 1, requests: 0 });
+  });
+
+  it("never sends a stale SoundFont or replaces a newer timeline after a delayed fetch", async (t) => {
+    const { player, workletReady, fetching, data, messages } = playback(t);
+    workletReady.resolve();
+    const older = player.loadSong(oneNote(480));
+    await fetching.promise;
+    await player.loadSong(oneNote(960), { psgByChannel: new Map([[0, "triangle"]]) });
+    await player.play();
+    const live = player.triggerNoteOn(key);
+    data.resolve();
+    await Promise.all([older, live]);
+    assert.deepEqual(
+      messages.map((m) => m.type),
+      ["loadTimeline", "play", "loadSampleBank", "noteOn"],
+    );
+    const song = messages.find((m) => m.type === "loadTimeline");
+    assert.equal(song?.durationSeconds, 1);
+  });
+
+  it("ignores old position reports and blocks replay of the previous sound after a failed load", async (t) => {
+    const { player, port, workletReady, fetching, data, messages } = playback(t);
+    workletReady.resolve();
+    const psg = { psgByChannel: new Map([[0, "triangle" as const]]) };
+    await player.loadSong(oneNote(480), psg);
+    await player.play();
+    const first = messages.find((m) => m.type === "loadTimeline")!;
+    const report = (timelineId: number, time: number) => {
+      port.onmessage?.(
+        new MessageEvent("message", {
+          data: {
+            type: "status",
+            timelineId,
+            currentTime: time,
+            durationSeconds: 0.5,
+            playing: true,
+            ended: false,
+            activeVoices: 1,
+          } satisfies WorkletOutboundMessage,
+        }),
+      );
+    };
+    report(first.timelineId, 0.2);
+    assert.equal(player.getStatus().currentTime, 0.2);
+    const pending = player.loadSong(oneNote(960));
+    await fetching.promise;
+    report(first.timelineId, 0.4);
+    assert.equal(player.getStatus().currentTime, 0);
+    assert.equal(player.getStatus().durationSeconds, 1);
+    data.reject(new Error("fixture fetch failure"));
+    await assert.rejects(pending, /fixture fetch failure/);
+    await player.play();
+    report(first.timelineId, 0.5);
+    assert.equal(player.getStatus().playing, false);
+    assert.deepEqual(messages.at(-1), {
+      type: "loadTimeline",
+      timelineId: 0,
+      events: [],
+      durationSeconds: 0,
+    });
+    report(0, 0);
+    assert.equal(player.getStatus().activeVoices, 1);
+    assert.equal(player.getStatus().durationSeconds, 1);
+    assert.equal(player.getStatus().playing, false);
+    data.promise = Promise.resolve();
+    await player.loadSong(oneNote(480));
+    const second = messages.findLast((m) => m.type === "loadTimeline")!;
+    assert.notEqual(second.timelineId, first.timelineId);
+    report(second.timelineId, 0.1);
+    report(first.timelineId, 0.4);
+    assert.equal(player.getStatus().currentTime, 0.1);
+  });
+
+  it("keeps a pause effective while the audio context is resuming", async (t) => {
+    const resuming = Promise.withResolvers<void>();
+    const resumed = Promise.withResolvers<void>();
+    const { player, workletReady, messages } = playback(t, {
+      resume() {
+        resuming.resolve();
+        return resumed.promise;
+      },
+    });
+    workletReady.resolve();
+    await player.loadSong(oneNote(480), { psgByChannel: new Map([[0, "triangle"]]) });
+    const start = player.play();
+    await resuming.promise;
+    player.pause();
+    resumed.resolve();
+    await start;
+    assert.deepEqual(
+      messages.map((m) => m.type),
+      ["loadTimeline", "pause"],
+    );
+    await player.play();
+    assert.equal(messages.at(-1)?.type, "play");
   });
 });
