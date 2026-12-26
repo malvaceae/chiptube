@@ -321,7 +321,7 @@ export class SynthEngine {
         if (!partner) continue;
         voice.pitchSource = partner;
         partner.pitchFollower = voice;
-        voice.step = partner.step;
+        voice.step = partner.step * (voice.sampleRate / partner.sampleRate);
         pending.push(voice, partner);
       }
     }
@@ -643,6 +643,9 @@ export class SynthEngine {
     voice.released = true;
     voice.volume.startRelease(true);
     voice.modulation.startRelease(false);
+    if (voice.pitchSource && !voice.pitchSource.pitchFollower && !voice.pitchSource.released) {
+      voice.pitchSource.modulation.startRelease(false);
+    }
   }
 
   killVoice(voice) {
@@ -658,14 +661,16 @@ export class SynthEngine {
   updateSampleStep(voice) {
     if (voice.source === "psg" || voice.pitchSource) return;
     voice.step = computePlaybackRate(voice);
-    // 右が先に終端へ到達しても同じフレームの左は同じ増分で進める。
-    if (voice.pitchFollower) voice.pitchFollower.step = voice.step;
+    if (voice.pitchFollower) {
+      voice.pitchFollower.step = voice.step * (voice.pitchFollower.sampleRate / voice.sampleRate);
+    }
   }
 
   removeVoice(index) {
     const v = this.voices[index];
     if (v.pitchSource) v.pitchSource.pitchFollower = null;
-    if (v.pitchFollower) v.pitchFollower.pitchSource = null;
+    // §7.10で右の音程制御は左右共通。右だけが終了しても左からの参照は残す。
+    v.pitchFollower = null;
     this.voices.splice(index, 1);
   }
 
@@ -692,7 +697,7 @@ export class SynthEngine {
     let lowest = Infinity;
     for (let i = 0; i < this.voices.length; i++) {
       const voice = this.voices[i];
-      if (voice.pitchSource) continue;
+      if (voice.pitchSource?.pitchFollower) continue;
       // 大きい側を残せるよう、ステレオは優先度の高い側で1組として比較する。
       let priority = this.voicePriority(voice);
       if (voice.pitchFollower)
@@ -776,8 +781,27 @@ export class SynthEngine {
     return ((c3 * t + c2) * t + c1) * t + c0;
   }
 
-  updateVoices() {
+  advanceModulation(v, age) {
     const dt = this.controlInterval;
+    v.modulation.advance(dt);
+    v.modEnvValue = v.modulation.modulationValue();
+    const vib = v.vibLfo.advance(age, dt);
+    const mod = v.modLfo.advance(age, dt);
+    if (v.pitchSource) return;
+    v.pitchOffsetCents =
+      v.targetPitchCents +
+      v.portaCents +
+      vib * v.vibToPitchCents +
+      v.modEnvValue * v.modEnvToPitchCents +
+      mod * v.modLfoToPitchCents;
+    this.updateSampleStep(v);
+    if (v.portaBlocks > 0) {
+      v.portaBlocks--;
+      v.portaCents = v.portaBlocks ? v.portaBlocks * v.portaStep : 0;
+    }
+  }
+
+  updateVoices() {
     const smooth = this.smoothCoeff;
     this.nextControlFrame = Infinity;
     // 発音したフレームから64標本ごとに更新する。呼び出し側のバッファ境界には依存しない。
@@ -808,24 +832,16 @@ export class SynthEngine {
         }
 
         const age = (this.renderedFrames - v.startFrame) / this.sampleRate;
-        v.modulation.advance(dt);
-        const modEnvVal = v.modulation.modulationValue();
-        const vibVal = v.vibLfo.advance(age, dt);
-        const modLfoVal = v.modLfo.advance(age, dt);
-        v.pitchOffsetCents =
-          v.targetPitchCents +
-          v.portaCents +
-          vibVal * v.vibToPitchCents +
-          modEnvVal * v.modEnvToPitchCents +
-          modLfoVal * v.modLfoToPitchCents;
-        this.updateSampleStep(v);
-        if (v.portaBlocks > 0) {
-          v.portaBlocks--;
-          v.portaCents = v.portaBlocks ? v.portaBlocks * v.portaStep : 0;
+        this.advanceModulation(v, age);
+        const source = v.pitchSource;
+        if (source && !source.pitchFollower) {
+          this.evaluateVoiceDynamicModulators(source, ch);
+          this.advanceModulation(source, age);
+          v.step = source.step * (v.sampleRate / source.sampleRate);
         }
-        const lfoGain = centibelsToGain(-modLfoVal * v.modLfoToVolumeCb);
+        const lfoGain = centibelsToGain(-v.modLfo.val * v.modLfoToVolumeCb);
         v.lfoGainStep = (lfoGain - v.lfoGain) / BLOCK_SIZE;
-        this.updateVoiceFilter(v, modEnvVal, modLfoVal);
+        this.updateVoiceFilter(v, v.modEnvValue, v.modLfo.val);
       }
       this.nextControlFrame = Math.min(this.nextControlFrame, v.nextControlFrame);
     }

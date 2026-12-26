@@ -109,6 +109,59 @@ describe("SoundFont sample playback", () => {
     );
   });
 
+  it("keeps the right-hand pitch controls after the right sample or its envelope ends", () => {
+    for (const end of ["sample", "envelope", "release"]) {
+      const b = parseSf2(
+        makeSf2({
+          samples: [
+            { sampleType: 4, sampleLink: 1, pitchCorrection: 0, sampleRate: 22050 },
+            { sampleType: 2, sampleLink: 0, pitchCorrection: 0, sampleRate: 44100 },
+          ],
+          instrument: [
+            {
+              generators: [
+                [G.Pan, -500],
+                [G.ReleaseVolEnv, 0],
+                [G.SampleModes, 1],
+                [G.SampleID, 0],
+              ],
+            },
+            {
+              generators: [
+                [G.Pan, 500],
+                [G.SustainVolEnv, end === "envelope" ? 1000 : 0],
+                [G.CoarseTune, 12],
+                [G.SampleModes, end === "sample" ? 0 : 1],
+                [G.SampleID, 1],
+              ],
+            },
+          ],
+        }),
+      );
+      const engine = new SynthEngine(44100, { maxVoices: 8 });
+      engine.registerSampleBank("a", b.sampleData);
+      const specs = resolveVoiceParams(b, b.presets[0], 60, 127).map((v) =>
+        toWorkletVoiceSpec("a", v),
+      );
+      engine.noteOn(0, 60, 127, specs);
+      const [left, right] = engine.voices;
+      assert.equal(right.step, 2);
+      assert.equal(left.step, 1);
+      const render = (n: number) => engine.render(new Float32Array(n), new Float32Array(n));
+      render(512);
+      if (end === "release") engine.noteOff(0, 60);
+      render(1536);
+      assert.equal(engine.voices.length, 1, end);
+      assert.equal(engine.voices[0], left);
+      assert.equal(left.step, 1);
+      engine.pitchBend(0, 4096);
+      render(64);
+      assert.ok(Math.abs(left.step - 2 ** (99 / 1200)) < 1e-12);
+      engine.controlChange(0, 120, 0);
+      assert.equal(engine.voices.length, 0);
+    }
+  });
+
   it("reads the attack before the first loop and wraps the previous point after crossing it", () => {
     const engine = new SynthEngine(44100);
     const v = {

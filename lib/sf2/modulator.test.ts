@@ -148,7 +148,7 @@ describe("SF2 modulators (FluidSynth reference)", () => {
     );
   });
 
-  it("defaults stereo sample pairs (Left=4 / Right=2) to hard left/right when Pan is unset", () => {
+  it("uses the default center pan for both members of an unpanned stereo pair", () => {
     const bank = parseSf2(
       makeSf2({
         samples: [
@@ -163,8 +163,8 @@ describe("SF2 modulators (FluidSynth reference)", () => {
     );
     const voices = resolveVoiceParams(bank, bank.presets[0], 60, 100);
     assert.equal(voices.length, 2);
-    assert.equal(voices[0].pan, -0.5);
-    assert.equal(voices[1].pan, 0.5);
+    assert.equal(voices[0].pan, 0);
+    assert.equal(voices[1].pan, 0);
     assert.equal(voices[0].dynamicModulators.length, 8);
   });
 });

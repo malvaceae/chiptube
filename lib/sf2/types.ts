@@ -95,6 +95,7 @@ export interface Sf2Diagnostic {
     | "EMPTY_HEADER"
     | "INVALID_PRESET"
     | "INVALID_PITCH"
+    | "INVALID_SAMPLE_RATE"
     | "IGNORED_MODULATOR"
     | "INVALID_LINK"
     | "IGNORED_GENERATOR"

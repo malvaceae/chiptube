@@ -89,7 +89,7 @@ describe("SF2 zone resolution", () => {
     const voices = resolveVoiceParams(bank, bank.presets[0], 64, 100);
     assert.deepEqual(
       voices.map((v) => v.pan),
-      [0, 0.5, 0, 0.5],
+      [0, 0, 0, 0],
     );
     assert.deepEqual(
       voices.map((v) => v.stereoRight),

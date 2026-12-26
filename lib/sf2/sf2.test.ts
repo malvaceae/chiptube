@@ -293,7 +293,6 @@ describe("SF2 structure", () => {
       { start: 64 },
       { end: 111 },
       { endLoop: 500 },
-      { sampleRate: 0 },
       { sampleType: 0 },
       { sampleType: 8 },
       { sampleType: 0x8001 },
@@ -306,9 +305,9 @@ describe("SF2 structure", () => {
     for (const s of [
       { sampleLink: 1 },
       { sampleType: 4 },
-      { sampleRate: 22050 },
-      { startLoop: 127 },
-      { end: 173 },
+      { start: 174 },
+      { end: 221 },
+      { startLoop: 220 },
     ]) {
       assert.throws(
         () => parseSf2(makeSf2({ samples: [left, { ...right, ...s }] })),
@@ -330,6 +329,53 @@ describe("SF2 structure", () => {
     const recovered = parseSf2(makeSf2({ samples: [{ originalPitch: 255 }] }));
     assert.equal(recovered.samples[0].originalPitch, 60);
     assert.deepEqual(recovered.diagnostics, []);
+  });
+
+  it("reports an illegal zero sample rate and preserves other playable rates", () => {
+    const bank = parseSf2(makeSf2({ samples: [{ sampleRate: 0 }, { sampleRate: 96000 }] }));
+    assert.deepEqual(
+      bank.samples.map((s) => s.sampleRate),
+      [400, 96000],
+    );
+    assert.deepEqual(bank.diagnostics, [{ code: "INVALID_SAMPLE_RATE", chunk: "shdr", index: 0 }]);
+  });
+
+  it("allows independent stereo ends and loop markers corrected by the instrument", () => {
+    for (const loop of [0, 1]) {
+      const b = parseSf2(
+        makeSf2({
+          samples: [
+            { sampleType: 4, sampleLink: 1 },
+            { sampleType: 2, sampleLink: 0, startLoop: 128, endLoop: 160, end: 176 },
+          ],
+          instrument: [
+            {
+              generators: [
+                [G.Pan, -500],
+                [G.SampleModes, loop],
+                [G.SampleID, 0],
+              ],
+            },
+            {
+              generators: [
+                [G.StartLoopAddrsOffset, -2],
+                [G.EndLoopAddrsOffset, -2],
+                [G.Pan, 500],
+                [G.SampleModes, loop],
+                [G.SampleID, 1],
+              ],
+            },
+          ],
+        }),
+      );
+      const [left, right] = resolveVoiceParams(b, b.presets[0], 60, 100);
+      assert.equal(left.stereoRight, 1);
+      assert.deepEqual([left.pan, right.pan], [-0.5, 0.5]);
+      for (const voice of [left, right]) {
+        assert.deepEqual([voice.loopStart - voice.start, voice.loopEnd - voice.start], [16, 48]);
+        assert.equal(voice.sampleMode, loop ? "loop-continuous" : "no-loop");
+      }
+    }
   });
 
   it("distinguishes unsupported ROM audio from broken references and missing PCM", () => {

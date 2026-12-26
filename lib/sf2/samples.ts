@@ -4,15 +4,7 @@ import { Sf2ParseError, type Sf2Diagnostic, type Sf2SampleHeader } from "./types
 function checkPair(samples: Sf2SampleHeader[], index: number) {
   const s = samples[index];
   const other = samples[s.sampleLink];
-  if (
-    !other ||
-    other.sampleType !== (s.sampleType === 2 ? 4 : 2) ||
-    other.sampleLink !== index ||
-    other.sampleRate !== s.sampleRate ||
-    other.end - other.start !== s.end - s.start ||
-    other.startLoop - other.start !== s.startLoop - s.start ||
-    other.endLoop - other.start !== s.endLoop - s.start
-  ) {
+  if (!other || other.sampleType !== (s.sampleType === 2 ? 4 : 2) || other.sampleLink !== index) {
     throw new Sf2ParseError("INVALID_REFERENCE", "Incompatible stereo sample pair");
   }
 }
@@ -45,15 +37,11 @@ export function readSampleHeaders(
     const endLoop = data.getUint32(off + 32, true);
     const sampleRate = data.getUint32(off + 36, true);
     const pitch = data.getUint8(off + 40);
-    if (
-      start >= end ||
-      end > sampleCount ||
-      startLoop >= sampleCount ||
-      endLoop > sampleCount ||
-      !sampleRate
-    ) {
-      throw new Sf2ParseError("INVALID_SAMPLE", "Invalid sample bounds or rate");
+    if (start >= end || end > sampleCount || startLoop >= sampleCount || endLoop > sampleCount) {
+      throw new Sf2ParseError("INVALID_SAMPLE", "Invalid sample bounds");
     }
+    if (!sampleRate)
+      diagnostics.push({ code: "INVALID_SAMPLE_RATE", chunk: "shdr", index: samples.length });
     if (startLoop - start < 8 || endLoop - startLoop < 32 || end - endLoop < 8) {
       diagnostics.push({ code: "NONSTANDARD_LOOP", chunk: "shdr", index: samples.length });
     }
@@ -66,7 +54,8 @@ export function readSampleHeaders(
       end,
       startLoop,
       endLoop,
-      sampleRate,
+      // §7.10の推奨範囲の下端を0Hzの代替値にする。再生できる非ゼロの値は保持する。
+      sampleRate: sampleRate || 400,
       originalPitch: pitch <= 127 ? pitch : 60,
       pitchCorrection: data.getInt8(off + 41),
       sampleLink: data.getUint16(off + 42, true),

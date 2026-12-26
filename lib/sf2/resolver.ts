@@ -45,15 +45,11 @@ function decodeSampleMode(raw: number): Sf2SampleMode {
   return "no-loop";
 }
 
-function mergeGenerators(preset: Sf2Zone, instrument: Sf2Zone, sampleType: number) {
+function mergeGenerators(preset: Sf2Zone, instrument: Sf2Zone) {
   const gen = defaults.slice();
   const local = instrument.generators;
   const offsets = preset.generators;
   for (const id in local) gen[+id] = local[id];
-  if (local[G.Pan] === undefined && offsets[G.Pan] === undefined) {
-    if (sampleType === 4) gen[G.Pan] = -500;
-    if (sampleType === 2) gen[G.Pan] = 500;
-  }
   for (const id in offsets) gen[+id] += offsets[id];
   // ジェネレーターの範囲はベンドやサンプル固有の音程補正を加える前に適用する。
   gen[G.ScaleTuning] = Math.max(0, Math.min(1200, gen[G.ScaleTuning]));
@@ -93,7 +89,7 @@ export function resolveVoiceParams(
       }
       const sample = sf2.samples[iZone.targetIndex];
 
-      const gen = mergeGenerators(pZone, iZone, sample.sampleType);
+      const gen = mergeGenerators(pZone, iZone);
 
       // SF2 §8.1.2: keynum / velocity ジェネレーターはゾーン一致後に実効値を上書きする
       const rawKeynum = gen[G.Keynum];
