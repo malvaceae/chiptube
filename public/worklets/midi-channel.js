@@ -1,6 +1,8 @@
 // @ts-check
 import {
   mapModulatorSource,
+  sf2Concave,
+  sf2Convex,
   SF2_MOD_FLAG_BIPOLAR,
   SF2_MOD_FLAG_CC,
   SF2_MOD_TYPE_CONCAVE,
@@ -11,7 +13,7 @@ import { centibelsToGain, PEAK_ATTENUATION_CB } from "./sf2-parameters.js";
 
 const BALANCE = SF2_MOD_FLAG_CC | SF2_MOD_FLAG_BIPOLAR | SF2_MOD_TYPE_CONCAVE | 8;
 
-export function createChannelState() {
+export function createChannelState(rhythm = false) {
   const cc = new Uint8Array(128);
   cc[7] = 100;
   cc[8] = 64;
@@ -21,6 +23,7 @@ export function createChannelState() {
   cc.fill(127, 98, 102);
   return {
     cc,
+    rhythm,
     revision: 0,
     channelPressure: 0,
     keyPressure: new Uint8Array(128),
@@ -28,9 +31,9 @@ export function createChannelState() {
     sostenuto: false,
     balanceLeft: 1,
     balanceRight: 1,
-    portamentoOn: false,
     portamentoFromKey: -1,
     lastNotePitch: -1,
+    lastNoteHeld: false,
     pitchBend: 0,
     pitchBendRangeSemitones: 2,
     modulationDepthCents: 50,
@@ -46,6 +49,21 @@ export function createChannelState() {
 }
 
 /** @typedef {ReturnType<typeof createChannelState>} Channel */
+
+/**
+ * @param {Channel} ch
+ * @param {boolean} useLsb
+ * @param {number} distance
+ */
+export function portamentoMilliseconds(ch, useLsb, distance) {
+  if (!distance) return 0;
+  const msb = ch.cc[5];
+  if (useLsb) return (msb << 7) + ch.cc[37];
+  // FluidSynthのXG/GS曲線は3オクターブ分の時間を整数にしてから音程差で補正する。
+  const x = sf2Concave(msb);
+  const ms = Math.trunc(600000 * x * sf2Concave(128 * x) + 400 * sf2Convex(msb / 4));
+  return Math.round((Math.min(480000, ms) * Math.abs(distance)) / 36);
+}
 
 /**
  * FluidSynthと同じくRPN1・2とNRPN52・51はそれぞれ同じ調律値を更新する。
@@ -65,7 +83,11 @@ function setGeneratorOffset(ch, id, offset) {
  * @param {Channel} ch
  */
 export function resetChannelControllers(ch) {
-  const next = createChannelState();
+  const next = createChannelState(ch.rhythm);
+  if (ch.lastNoteHeld) {
+    next.lastNoteHeld = true;
+    next.lastNotePitch = ch.lastNotePitch;
+  }
   next.muted = ch.muted;
   next.pitchBendRangeSemitones = ch.pitchBendRangeSemitones;
   next.modulationDepthCents = ch.modulationDepthCents;
@@ -132,7 +154,7 @@ export function setController(ch, controller, value) {
       setGeneratorOffset(ch, G.CoarseTune, ch.rpnCoarseTune);
       break;
     case 5:
-      ch.modulationDepthCents = msb * 100 + (lsb * 100) / 128;
+      if (!ch.rhythm) ch.modulationDepthCents = msb * 100 + (lsb * 100) / 128;
       break;
   }
 }

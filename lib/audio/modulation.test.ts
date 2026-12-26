@@ -8,6 +8,118 @@ import { compileSongTimeline } from "./timeline";
 import { mod, sample } from "./sample-fixture";
 
 describe("SoundFont modulation in the worklet", () => {
+  it("applies channel tuning and bend without an implicit glide", () => {
+    const { engine, on, render } = sample();
+    const v = on();
+    render();
+    engine.controlChange(0, 101, 0);
+    engine.controlChange(0, 100, 2);
+    engine.controlChange(0, 6, 76);
+    render();
+    assert.equal(v.step, 2);
+    engine.controlChange(0, 100, 0);
+    engine.controlChange(0, 6, 127);
+    engine.controlChange(0, 38, 99);
+    engine.pitchBend(0, -8192);
+    render();
+    assert.equal(v.pitchOffsetCents, 1200 - (12700 * 127.99) / 128);
+    engine.pitchBend(0, 0);
+    render();
+    assert.equal(v.step, 2);
+  });
+
+  it("retains the default modulation depth on the rhythm channel only", () => {
+    const { engine, specs, render } = sample();
+    for (const ch of [0, 9]) {
+      engine.controlChange(ch, 1, 64);
+      engine.noteOn(ch, 60, 127, specs());
+      engine.controlChange(ch, 101, 0);
+      engine.controlChange(ch, 100, 5);
+      engine.controlChange(ch, 6, 12);
+    }
+    render();
+    assert.deepEqual(
+      engine.voices.map((v) => v.vibToPitchCents),
+      [600, 25],
+    );
+  });
+
+  it("consumes CC84 once, starting at the specified key without needing CC65", () => {
+    for (const [from, scale, interval] of [
+      [48, 100, -1200],
+      [72, 100, 1200],
+      [48, 50, -600],
+      [48, 0, 0],
+    ]) {
+      const { engine, on, render } = sample([[G.ScaleTuning, scale]], [], 48000);
+      engine.controlChange(0, 5, 64);
+      engine.controlChange(0, 84, from);
+      const first = on();
+      render();
+      assert.equal(first.pitchOffsetCents, interval);
+      assert.equal(on(61).pitchOffsetCents, 0);
+      // CC5=64で1オクターブは711ms。48kHzでは64標本ずつ533回で到達する。
+      render(266 * 64);
+      assert.ok(Math.abs(first.pitchOffsetCents - (interval * 267) / 533) < 1e-8);
+      render(266 * 64);
+      assert.ok(Math.abs(first.pitchOffsetCents - interval / 533) < 1e-8);
+      render();
+      assert.equal(first.pitchOffsetCents, 0);
+    }
+  });
+
+  it("consumes CC84 before evaluating the next voice even for start key zero", () => {
+    const { engine, on } = sample([], [mod(0x80 | 84, G.CoarseTune, 8)]);
+    engine.controlChange(0, 5, 32);
+    for (const from of [0, 64]) {
+      engine.controlChange(0, 84, from);
+      const v = on();
+      assert.equal(v.portaCents, (from - 60) * 100);
+      assert.equal(v.targetPitchCents, 0);
+    }
+  });
+
+  it("uses 14-bit milliseconds across channels after CC37 until the synth resets", () => {
+    const { engine, on, render } = sample([], [], 48000);
+    function note(msb: number, from: number) {
+      engine.controlChange(0, 5, msb);
+      engine.controlChange(0, 84, from);
+      return on();
+    }
+    assert.equal(note(0, 48).pitchOffsetCents, 0);
+    engine.controlChange(1, 37, 0);
+    engine.controlChange(0, 121, 0);
+    const first = note(1, 48);
+    render(49 * 64);
+    assert.equal(first.pitchOffsetCents, -600);
+    engine.controlChange(0, 37, 64);
+    const second = note(0, 72);
+    render(25 * 64);
+    assert.equal(second.pitchOffsetCents, 600);
+    engine.stopAllImmediate();
+    engine.resetControllers();
+    const afterReset = note(1, 48);
+    render(4 * 64);
+    assert.equal(afterReset.pitchOffsetCents, 0);
+  });
+
+  it("forgets a released source key when portamento was off or is turned off", () => {
+    for (const [enabled, disable, expected] of [
+      [0, 0, 0],
+      [127, 0, -1200],
+      [127, 1, 0],
+    ]) {
+      const { engine, on } = sample();
+      engine.controlChange(0, 5, 64);
+      engine.controlChange(0, 65, enabled);
+      on(48);
+      engine.noteOff(0, 48);
+      if (disable) engine.controlChange(0, 65, 0);
+      engine.controlChange(0, 65, 127);
+      assert.equal(on(60).pitchOffsetCents, expected);
+    }
+  });
+
   it("remaps a mixed key-pressure and velocity sum after transfer without sharing voice state", () => {
     const { engine, specs, render } = sample(
       [],

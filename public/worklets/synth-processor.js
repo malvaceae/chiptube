@@ -1,6 +1,11 @@
 import { createCutoffTable, LowPass } from "./sf2-filter.js";
 import { StereoMixer } from "./stereo-mixer.js";
-import { createChannelState, resetChannelControllers, setController } from "./midi-channel.js";
+import {
+  createChannelState,
+  portamentoMilliseconds,
+  resetChannelControllers,
+  setController,
+} from "./midi-channel.js";
 import {
   DEFAULT_DYNAMIC_MODULATORS,
   Sf2Generator as G,
@@ -71,7 +76,8 @@ export class SynthEngine {
     /** @type {Map<string, Float32Array>} */
     this.sampleBanks = new Map();
     /** @type {Array<ReturnType<typeof createChannelState>>} */
-    this.channels = Array.from({ length: 16 }, () => createChannelState());
+    this.channels = Array.from({ length: 16 }, (_, i) => createChannelState(i === 9));
+    this.portamentoLsbSeen = false;
     this.voices = [];
     this.linkValues = [];
     this.modOffsets = new Float64Array(G.OverridingRootKey + 1);
@@ -185,9 +191,10 @@ export class SynthEngine {
   }
 
   resetControllers() {
+    this.portamentoLsbSeen = false;
     for (let i = 0; i < 16; i++) {
       const muted = this.channels[i].muted;
-      this.channels[i] = createChannelState();
+      this.channels[i] = createChannelState(i === 9);
       this.channels[i].muted = muted;
     }
   }
@@ -277,13 +284,14 @@ export class SynthEngine {
     if (!ch || ch.muted || velocity <= 0 || !voiceSpecs.length) return;
 
     const portaStartKey =
-      ch.portamentoOn && ch.portamentoFromKey >= 0
-        ? ch.portamentoFromKey
-        : ch.portamentoOn && ch.lastNotePitch >= 0
-          ? ch.lastNotePitch
-          : -1;
-    ch.portamentoFromKey = -1;
+      ch.portamentoFromKey >= 0 ? ch.portamentoFromKey : ch.cc[65] >= 64 ? ch.lastNotePitch : -1;
+    if (ch.portamentoFromKey >= 0) {
+      ch.portamentoFromKey = -1;
+      ch.cc[84] = 0;
+      ch.revision++;
+    }
     ch.lastNotePitch = pitch;
+    ch.lastNoteHeld = true;
 
     // ペアは左右を一度に確保する。ゾーン順や上限によって片側だけが採用されるのを防ぐ。
     let rightIndices;
@@ -359,8 +367,11 @@ export class SynthEngine {
     const baseGain = spec.source === "psg" ? velocityToGain(effectiveVelocity) : 1;
 
     const keynum = spec.keynum ?? pitch;
-    const portaCents = portaStartKey >= 0 ? (portaStartKey - keynum) * 100 : 0;
-    const portaTimeSec = portaStartKey >= 0 ? 0.005 * Math.pow(300, (ch.cc[5] & 0x7f) / 127) : 0;
+    const distance = portaStartKey >= 0 ? portaStartKey - keynum : 0;
+    const ms = portamentoMilliseconds(ch, this.portamentoLsbSeen, distance);
+    const portaBlocks = Math.round((ms * this.sampleRate) / (1000 * BLOCK_SIZE));
+    const portaCents =
+      portaBlocks && spec.scaleTuning !== 0 ? distance * (spec.scaleTuning ?? 100) : 0;
 
     const resolvedDynamicMods =
       spec.source === "psg" ? DEFAULT_DYNAMIC_MODULATORS : spec.dynamicModulators;
@@ -429,9 +440,9 @@ export class SynthEngine {
       sostenuto: false,
       released: false,
 
-      // ポルタメントグライド
       portaCents,
-      portaTimeSec,
+      portaBlocks,
+      portaStep: portaBlocks ? portaCents / portaBlocks : 0,
 
       startFrame: this.renderedFrames,
       nextControlFrame: this.renderedFrames,
@@ -460,7 +471,6 @@ export class SynthEngine {
       dryStepLeft: 0,
       dryStepRight: 0,
       targetPitchCents: 0,
-      pitchSmoothCents: 0,
       effReverbSend: 0,
       effChorusSend: 0,
       dynFilterFcCents: 0,
@@ -475,8 +485,7 @@ export class SynthEngine {
 
     voice.dynGainSmooth = voice.targetDynGain;
     voice.panGains = { left: 0, right: 0 };
-    voice.pitchSmoothCents = voice.targetPitchCents;
-    voice.pitchOffsetCents = voice.pitchSmoothCents + voice.portaCents;
+    voice.pitchOffsetCents = voice.targetPitchCents + voice.portaCents;
     this.updateSampleStep(voice);
     this.updateVoiceFilter(voice, 0, 0);
     return voice;
@@ -486,6 +495,10 @@ export class SynthEngine {
     const chIndex = channel & 0x0f;
     const ch = this.channels[chIndex];
     if (!ch) return;
+    if (ch.lastNotePitch === pitch) {
+      ch.lastNoteHeld = false;
+      if (ch.cc[65] < 64) ch.lastNotePitch = -1;
+    }
 
     for (const v of this.voices) {
       if (v.channel === chIndex && v.midiPitch === pitch && v.noteId === noteId && !v.released) {
@@ -517,6 +530,10 @@ export class SynthEngine {
     this.nextControlFrame = this.renderedFrames;
     setController(ch, ccNum, v);
     switch (ccNum) {
+      case 37:
+        // 自動判定はチャンネルをまたぎ、CC121ではリセットしない。
+        this.portamentoLsbSeen = true;
+        break;
       case 64: {
         const nextSustain = v >= 64;
         if (ch.sustain && !nextSustain) {
@@ -531,7 +548,7 @@ export class SynthEngine {
         break;
       }
       case 65:
-        ch.portamentoOn = v >= 64;
+        if (v < 64 && !ch.lastNoteHeld) ch.lastNotePitch = -1;
         break;
       case 66: {
         const nextSost = v >= 64;
@@ -788,11 +805,6 @@ export class SynthEngine {
             v.dryStepRight = (v.dryTarget.right - v.panGains.right) / BLOCK_SIZE;
           }
         }
-        v.pitchSmoothCents += (v.targetPitchCents - v.pitchSmoothCents) * smooth;
-        if (v.portaCents !== 0 && v.portaTimeSec > 0) {
-          v.portaCents *= Math.exp(-dt / v.portaTimeSec);
-          if (Math.abs(v.portaCents) < 0.5) v.portaCents = 0;
-        }
 
         const age = (this.renderedFrames - v.startFrame) / this.sampleRate;
         v.modulation.advance(dt);
@@ -800,12 +812,16 @@ export class SynthEngine {
         const vibVal = v.vibLfo.advance(age, dt);
         const modLfoVal = v.modLfo.advance(age, dt);
         v.pitchOffsetCents =
-          v.pitchSmoothCents +
+          v.targetPitchCents +
           v.portaCents +
           vibVal * v.vibToPitchCents +
           modEnvVal * v.modEnvToPitchCents +
           modLfoVal * v.modLfoToPitchCents;
         this.updateSampleStep(v);
+        if (v.portaBlocks > 0) {
+          v.portaBlocks--;
+          v.portaCents = v.portaBlocks ? v.portaBlocks * v.portaStep : 0;
+        }
         const lfoGain = centibelsToGain(-modLfoVal * v.modLfoToVolumeCb);
         v.lfoGainStep = (lfoGain - v.lfoGain) / BLOCK_SIZE;
         this.updateVoiceFilter(v, modEnvVal, modLfoVal);

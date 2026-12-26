@@ -187,7 +187,8 @@ export function mapModulatorSource(oper, value) {
   const source = oper & 255;
   if (source === 0) return 1;
   const range = source === C.PitchWheel ? 16384 : 128;
-  const raw = Math.max(0, Math.min(range - 1, value));
+  // RPN0の感度は127半音にLSBのセント値を加えた実数まで取る。
+  const raw = source === C.PitchWheelSensitivity ? value : Math.max(0, Math.min(range - 1, value));
   const max = (range - 1) / range;
   return applyCurve(oper, (oper & negative ? range - 1 - raw : raw) / range, max);
 }

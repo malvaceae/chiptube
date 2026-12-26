@@ -322,10 +322,10 @@ describe("SynthEngine (AudioWorklet DSP core)", () => {
     assert.ok(Math.abs(d1 - d2) < 1e-6, `triangle LFO slope should be linear (${d1} vs ${d2})`);
   });
 
-  it("glides pitch smoothly when Portamento (CC65/CC5/CC84) is enabled", () => {
+  it("uses the same CC65 and CC5 glide for PSG voices", () => {
     const engine = new SynthEngine(44100);
     engine.controlChange(0, 65, 127); // Portamento On
-    engine.controlChange(0, 5, 64); // Portamento Time (~90ms)
+    engine.controlChange(0, 5, 64);
 
     engine.noteOn(0, 60, 100, [
       createPsgVoiceSpec({ waveform: "pulse50", pitch: 60, velocity: 100 }),
