@@ -131,32 +131,74 @@ class DattorroReverb {
   }
 }
 
+const CHORUS_INTERVAL = 5;
+const CHORUS_LENGTH = 2049;
+
+class ChorusTap {
+  index = 0;
+  fraction = 0;
+  previous = 0;
+  /** @param {number} phase @param {number} step */
+  constructor(phase, step) {
+    this.phase = phase;
+    this.step = step;
+    this.cosine = Math.cos(step);
+    this.current = Math.sin(phase);
+    this.prior = Math.sin(phase - step);
+  }
+
+  clear() {
+    this.current = Math.sin(this.phase);
+    this.prior = Math.sin(this.phase - this.step);
+    this.previous = 0;
+  }
+
+  /** @param {number} center @param {number} radius */
+  move(center, radius) {
+    // 正弦波の漸化式は倍精度で進め、極値で累積誤差を補正する。
+    const next = 2 * this.cosine * this.current - this.prior;
+    if (Math.abs(next) >= 1) {
+      this.current = Math.sign(next);
+      this.prior = this.current * this.cosine;
+    } else {
+      this.prior = this.current;
+      this.current = next;
+    }
+    const position = center + radius * this.current;
+    // 単精度の読み出し位置から小数部を求め、次の変調まで5標本保持する。
+    const rounded = Math.fround(position);
+    const integer = Math.floor(rounded);
+    this.fraction = rounded - integer;
+    this.index = (integer + CHORUS_LENGTH) % CHORUS_LENGTH;
+  }
+
+  /** @param {Float32Array} data */
+  read(data) {
+    // 1次オールパス補間では前の出力を次の標本でも使う。
+    const value = data[this.index];
+    if (++this.index === data.length) this.index = 0;
+    this.previous = Math.fround(value + this.fraction * (data[this.index] - this.previous));
+    return this.previous;
+  }
+}
+
 class Chorus {
+  buffer = new Float32Array(CHORUS_LENGTH);
+  index = 0;
+  remaining = 0;
+
   /** @param {number} sampleRate */
   constructor(sampleRate) {
-    // FluidSynth 2.6.4の正弦波3声。深さはピーク間の時間で指定する。
     this.radius = Math.floor((sampleRate * 0.00425) / 2);
-    this.increment = (2 * Math.PI * 0.2) / sampleRate;
-    this.buffer = new Float32Array(Math.ceil(2 * this.radius) + 3);
-    this.index = 0;
-    this.phase = 0;
+    const step = (2 * Math.PI * 0.2 * CHORUS_INTERVAL) / sampleRate;
+    this.taps = [0, 1, 2].map((i) => new ChorusTap(i * ((2 * Math.PI) / 3), step));
   }
 
   clear() {
     this.buffer.fill(0);
     this.index = 0;
-    this.phase = 0;
-  }
-
-  /** @param {number} phase */
-  tap(phase) {
-    const data = this.buffer;
-    const delay = 1 + this.radius * (1 - Math.sin(phase));
-    let pos = this.index - delay;
-    if (pos < 0) pos += data.length;
-    const a = Math.floor(pos);
-    const b = a + 1 === data.length ? 0 : a + 1;
-    return data[a] + (data[b] - data[a]) * (pos - a);
+    this.remaining = 0;
+    for (const tap of this.taps) tap.clear();
   }
 
   /**
@@ -164,10 +206,17 @@ class Chorus {
    * @param {Float32Array} out
    */
   processSample(mono, out) {
-    const step = (2 * Math.PI) / 3;
-    const shared = this.tap(this.phase + 2 * step);
-    const left = this.tap(this.phase) + shared;
-    const right = this.tap(this.phase + step) + shared;
+    if (!this.remaining) {
+      this.remaining = CHORUS_INTERVAL;
+      const center = (this.index + CHORUS_LENGTH - this.radius - 1) % CHORUS_LENGTH;
+      for (let i = 0; i < 3; i++) {
+        this.taps[i].move(center, this.radius);
+      }
+    }
+    this.remaining--;
+    const shared = this.taps[2].read(this.buffer);
+    const left = this.taps[0].read(this.buffer) + shared;
+    const right = this.taps[1].read(this.buffer) + shared;
     // FluidSynthの既定の幅10とレベル0.6から、中央と左右の差の利得を求める。
     const mid = (left + right) * 0.1;
     const side = left - right;
@@ -175,8 +224,6 @@ class Chorus {
     out[1] = mid - side;
     this.buffer[this.index] = mono;
     if (++this.index === this.buffer.length) this.index = 0;
-    this.phase += this.increment;
-    if (this.phase >= 2 * Math.PI) this.phase -= 2 * Math.PI;
   }
 }
 

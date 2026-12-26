@@ -47,6 +47,54 @@ describe("SoundFont mix and effect sends", () => {
     }
   });
 
+  it("matches the three modulated delays of the default FluidSynth chorus", () => {
+    for (const [pan, first, peak, level, energy] of [
+      [500, -0.03315994143, 100, 0.04483423755, 0.00035448629],
+      [-500, 0.04052881524, 16, 0.04052881524, 0.00035483022],
+    ]) {
+      const pcm = effectResponse(G.ChorusEffectsSend, pan);
+      assert.equal(
+        pcm.findIndex((x) => Math.abs(x) > 1e-7),
+        16,
+      );
+      assert.ok(Math.abs(pcm[16] - first) < 1e-8);
+      assert.equal(peakIndex(pcm), peak);
+      assert.ok(Math.abs(pcm[peak] - level) < 1e-8);
+      assert.ok(Math.abs(rms(pcm) - energy) < 1e-9);
+    }
+  });
+
+  it("keeps the chorus in phase through the half-period at 96 kHz", () => {
+    const { engine, on, render } = sample(
+      [
+        [G.Pan, 500],
+        [G.ChorusEffectsSend, 1000],
+      ],
+      [],
+      96000,
+    );
+    engine.registerSampleBank(
+      "test",
+      Float32Array.from(
+        { length: 110 },
+        (_, i) => Math.round(Math.sin((i * Math.PI) / 8) * 8192) / 32768,
+      ),
+    );
+    engine.setMasterGain(0.2);
+    engine.controlChange(0, 7, 127);
+    on();
+    const wet = render(240033);
+    for (const [offset, expected] of [
+      [-6, -0.024001725],
+      [0, 0.026865564],
+      [8, -0.027042307],
+      [13, 0.003648661],
+      [32, 0.025431052],
+    ]) {
+      assert.ok(Math.abs(wet[240000 + offset] - expected) < 1e-7);
+    }
+  });
+
   it("uses final same-frame pan immediately and finishes later changes in one block", () => {
     const { engine, on } = sample();
     on();

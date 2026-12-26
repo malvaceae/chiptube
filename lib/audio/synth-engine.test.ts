@@ -250,10 +250,10 @@ describe("SynthEngine (AudioWorklet DSP core)", () => {
     }
   });
 
-  it("applies ModEnv dynamic lowpass filter, Freeverb reverb tail, and stereo chorus", () => {
+  it("applies ModEnv dynamic lowpass filter, reverb tail, and stereo chorus", () => {
     const engine = new SynthEngine(44100);
-    engine.controlChange(0, 91, 127); // max reverb send
-    engine.controlChange(0, 93, 127); // max chorus send
+    engine.controlChange(0, 91, 127);
+    engine.controlChange(0, 93, 127);
     playSine(engine, 81, 120, [
       [G.ReverbEffectsSend, 500],
       [G.ChorusEffectsSend, 500],
@@ -274,7 +274,6 @@ describe("SynthEngine (AudioWorklet DSP core)", () => {
     engine.render(left, right);
     assert.ok(measureRms(left) > 0.02);
 
-    // Note off and let dry voice finish; Freeverb tail should remain audible and stereo
     engine.noteOff(0, 81);
     for (let i = 0; i < 4; i++) {
       engine.render(left, right);
