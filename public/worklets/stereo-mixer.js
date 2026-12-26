@@ -10,119 +10,124 @@ function softLimit(sample) {
   return sample;
 }
 
-const COMB_TUNING_44K = [1116, 1188, 1277, 1356, 1422, 1491, 1557, 1617];
-const ALLPASS_TUNING_44K = [556, 441, 341, 225];
-const STEREO_SPREAD_44K = 23;
-const FREEVERB_FIXED_GAIN = 0.015;
-const FREEVERB_SCALE_WET = 3.0;
-const FREEVERB_SCALE_DAMP = 1.0;
-const FREEVERB_SCALE_ROOM = 0.28;
-const FREEVERB_OFFSET_ROOM = 0.7;
+// Dattorroの原論文の遅延長と取り出し位置は29761Hzの標本数。
+/** @param {number} rate @param {number} length */
+function delayFrames(rate, length) {
+  return Math.max(1, Math.round(Math.fround(Math.fround(length / 29761) * rate)));
+}
 
-class FreeverbUnit {
-  /** @param {number} sampleRate */
-  constructor(sampleRate) {
-    const scale = sampleRate / 44100;
-    const length = (/** @type {number} */ n, right = false) =>
-      Math.max(1, Math.floor((n + (right ? STEREO_SPREAD_44K : 0)) * scale));
-
-    const roomSize = 0.5;
-    const damp = 0.2;
-    const width = 0.8;
-    const level = 0.7;
-
-    this.roomFeedback = roomSize * FREEVERB_SCALE_ROOM + FREEVERB_OFFSET_ROOM;
-    this.damp1 = damp * FREEVERB_SCALE_DAMP;
-    this.damp2 = 1 - this.damp1;
-    const wet = (level * FREEVERB_SCALE_WET) / (1 + width * 0.2);
-    this.wet1 = wet * (width * 0.5 + 0.5);
-    this.wet2 = wet * ((1 - width) * 0.5);
-
-    this.combsL = COMB_TUNING_44K.map((n) => ({
-      buf: new Float32Array(length(n)),
-      idx: 0,
-      filterStore: 0,
-    }));
-    this.combsR = COMB_TUNING_44K.map((n) => ({
-      buf: new Float32Array(length(n, true)),
-      idx: 0,
-      filterStore: 0,
-    }));
-    this.allpassesL = ALLPASS_TUNING_44K.map((n) => ({
-      buf: new Float32Array(length(n)),
-      idx: 0,
-    }));
-    this.allpassesR = ALLPASS_TUNING_44K.map((n) => ({
-      buf: new Float32Array(length(n, true)),
-      idx: 0,
-    }));
+class DelayLine {
+  cursor = 0;
+  /** @param {number} frames */
+  constructor(frames) {
+    this.data = new Float32Array(frames);
   }
 
   clear() {
-    for (const c of this.combsL) {
-      c.buf.fill(0);
-      c.idx = 0;
-      c.filterStore = 0;
-    }
-    for (const c of this.combsR) {
-      c.buf.fill(0);
-      c.idx = 0;
-      c.filterStore = 0;
-    }
-    for (const a of this.allpassesL) {
-      a.buf.fill(0);
-      a.idx = 0;
-    }
-    for (const a of this.allpassesR) {
-      a.buf.fill(0);
-      a.idx = 0;
-    }
+    this.data.fill(0);
+    this.cursor = 0;
   }
 
-  /**
-   * @param {number} inMono
-   * @param {Float32Array} outPair
-   */
-  processSample(inMono, outPair) {
-    // Freeverbの入力は左右の和。パン前のモノ信号を2チャンネル分使う。
-    const input = 2 * inMono * FREEVERB_FIXED_GAIN;
-    let outL = 0;
-    let outR = 0;
+  /** @param {number} offset */
+  tap(offset) {
+    const i = this.cursor + offset;
+    return this.data[i < this.data.length ? i : i - this.data.length];
+  }
 
-    for (let i = 0; i < this.combsL.length; i++) {
-      const cL = this.combsL[i];
-      const yL = cL.buf[cL.idx];
-      cL.filterStore = yL * this.damp2 + cL.filterStore * this.damp1;
-      cL.buf[cL.idx] = input + cL.filterStore * this.roomFeedback;
-      if (++cL.idx >= cL.buf.length) cL.idx = 0;
-      outL += yL;
+  /** @param {number} input @param {number} [coefficient] */
+  advance(input, coefficient = 0) {
+    const delayed = this.data[this.cursor];
+    // 係数0で単純な遅延、非0でSchroeder型オールパスとして使う。
+    const next = input + coefficient * delayed;
+    this.data[this.cursor] = next;
+    if (++this.cursor === this.data.length) this.cursor = 0;
+    return delayed - coefficient * next;
+  }
+}
 
-      const cR = this.combsR[i];
-      const yR = cR.buf[cR.idx];
-      cR.filterStore = yR * this.damp2 + cR.filterStore * this.damp1;
-      cR.buf[cR.idx] = input + cR.filterStore * this.roomFeedback;
-      if (++cR.idx >= cR.buf.length) cR.idx = 0;
-      outR += yR;
-    }
+const DECAY = 0.2 + 0.78 * 0.5;
+const WET = 0.7 / (1 + 0.2 * 0.8);
 
-    for (let i = 0; i < this.allpassesL.length; i++) {
-      const aL = this.allpassesL[i];
-      const bufL = aL.buf[aL.idx];
-      const nextL = -outL + bufL;
-      aL.buf[aL.idx] = outL + bufL * 0.5;
-      if (++aL.idx >= aL.buf.length) aL.idx = 0;
-      outL = nextL;
+class ReverbTank {
+  damped = 0;
+  feedback = 0;
+  /** @param {number} rate @param {number[]} lengths @param {number[]} positions */
+  constructor(rate, lengths, positions) {
+    this.diffuser = new DelayLine(delayFrames(rate, lengths[0]));
+    this.first = new DelayLine(delayFrames(rate, lengths[1]));
+    this.scatter = new DelayLine(delayFrames(rate, lengths[2]));
+    this.last = new DelayLine(delayFrames(rate, lengths[3]));
+    this.taps = positions.map((n) => delayFrames(rate, n));
+  }
 
-      const aR = this.allpassesR[i];
-      const bufR = aR.buf[aR.idx];
-      const nextR = -outR + bufR;
-      aR.buf[aR.idx] = outR + bufR * 0.5;
-      if (++aR.idx >= aR.buf.length) aR.idx = 0;
-      outR = nextR;
-    }
+  clear() {
+    this.diffuser.clear();
+    this.first.clear();
+    this.scatter.clear();
+    this.last.clear();
+    this.feedback = this.damped = 0;
+  }
 
-    outPair[0] = outL * this.wet1 + outR * this.wet2;
-    outPair[1] = outR * this.wet1 + outL * this.wet2;
+  /** @param {number} input */
+  advance(input) {
+    const first = this.first.advance(this.diffuser.advance(input, 0.7));
+    this.damped += 0.8 * (first - this.damped);
+    this.feedback = this.last.advance(this.scatter.advance(DECAY * this.damped, 0.5));
+  }
+
+  /** @param {ReverbTank} other */
+  read(other) {
+    const t = this.taps;
+    return (
+      other.first.tap(t[0]) +
+      other.first.tap(t[1]) -
+      other.scatter.tap(t[2]) +
+      other.last.tap(t[3]) -
+      this.first.tap(t[4]) -
+      this.scatter.tap(t[5]) -
+      this.last.tap(t[6])
+    );
+  }
+}
+
+class DattorroReverb {
+  filtered = 0;
+  /** @param {number} sampleRate */
+  constructor(sampleRate) {
+    this.predelay = new DelayLine(Math.max(1, Math.round(0.004 * sampleRate)));
+    this.diffusers = [142, 107, 379, 277].map((n) => new DelayLine(delayFrames(sampleRate, n)));
+    this.left = new ReverbTank(
+      sampleRate,
+      [672, 4453, 1800, 3720],
+      [266, 2974, 1913, 1996, 1990, 187, 1066],
+    );
+    this.right = new ReverbTank(
+      sampleRate,
+      [908, 4217, 2656, 3163],
+      [353, 3627, 1228, 2673, 2111, 335, 121],
+    );
+  }
+
+  clear() {
+    this.predelay.clear();
+    for (const line of this.diffusers) line.clear();
+    this.left.clear();
+    this.right.clear();
+    this.filtered = 0;
+  }
+
+  /** @param {number} mono @param {Float32Array} out */
+  processSample(mono, out) {
+    this.filtered += 0.9999 * (this.predelay.advance(mono * 0.6) - this.filtered);
+    let input = this.filtered;
+    for (let i = 0; i < 4; i++) input = this.diffusers[i].advance(input, i < 2 ? 0.75 : 0.625);
+    // 左側の出力は同じ標本の右側に戻し、右側の出力は次の標本で左側に戻す。
+    this.left.advance(input + DECAY * this.right.feedback);
+    this.right.advance(input + DECAY * this.left.feedback);
+    const l = this.left.read(this.right);
+    const r = this.right.read(this.left);
+    out[0] = (0.9 * l + 0.1 * r) * WET;
+    out[1] = (0.9 * r + 0.1 * l) * WET;
   }
 }
 
@@ -221,7 +226,7 @@ export class StereoMixer {
 
   /** @param {number} sampleRate */
   constructor(sampleRate) {
-    this.reverb = new FreeverbUnit(sampleRate);
+    this.reverb = new DattorroReverb(sampleRate);
     this.chorus = new Chorus(sampleRate);
   }
 

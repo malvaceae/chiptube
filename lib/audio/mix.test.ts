@@ -3,7 +3,50 @@ import { describe, it } from "node:test";
 import { Sf2Generator as G } from "@/lib/sf2";
 import { rms, sample } from "./sample-fixture";
 
+// 片側に直接音を寄せ、反対側でエフェクト単独のインパルス応答を測る。
+function effectResponse(send: number, pan: number) {
+  const { engine, specs } = sample(
+    [
+      [G.Pan, pan],
+      [send, 1000],
+    ],
+    [],
+    48000,
+  );
+  const impulse = new Float32Array(4800);
+  impulse[1024] = 0.25;
+  engine.registerSampleBank("test", impulse);
+  engine.setMasterGain(0.2);
+  engine.controlChange(0, 7, 127);
+  engine.noteOn(0, 60, 127, [{ ...specs()[0], end: impulse.length, sampleMode: "no-loop" }]);
+  const left = new Float32Array(48000),
+    right = new Float32Array(48000);
+  engine.render(left, right);
+  return (pan > 0 ? left : right).subarray(1024);
+}
+
+function peakIndex(pcm: Float32Array) {
+  return pcm.reduce((best, x, i) => (Math.abs(x) > Math.abs(pcm[best]) ? i : best), 0);
+}
+
 describe("SoundFont mix and effect sends", () => {
+  it("matches the default FluidSynth 2.6.4 Dattorro impulse on both channels", () => {
+    for (const [pan, first, peak, level, energy] of [
+      [500, -0.00022634135, 7174, 0.0022927383, 0.00017346683],
+      [-500, -0.0020370723, 3587, 0.0022656124, 0.00017353668],
+    ]) {
+      const pcm = effectResponse(G.ReverbEffectsSend, pan);
+      assert.equal(
+        pcm.findIndex((x) => Math.abs(x) > 1e-7),
+        1523,
+      );
+      assert.ok(Math.abs(pcm[1523] - first) < 1e-8);
+      assert.equal(peakIndex(pcm), peak);
+      assert.ok(Math.abs(pcm[peak] - level) < 1e-8);
+      assert.ok(Math.abs(rms(pcm) - energy) < 1e-9);
+    }
+  });
+
   it("uses final same-frame pan immediately and finishes later changes in one block", () => {
     const { engine, on } = sample();
     on();
