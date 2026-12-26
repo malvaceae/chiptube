@@ -1,4 +1,10 @@
-import { applyKeynumToTimecents, centibelsToGain, centsToHertz, timecentsToSeconds } from "./math";
+import {
+  applyKeynumToTimecents,
+  centibelsToGain,
+  centsToHertz,
+  timecentsToSeconds,
+  generatorAttenuationCb,
+} from "./math";
 import { evaluateNoteOnModulators, extractDynamicModulators, mergeModulators } from "./modulator";
 import {
   Sf2Generator as G,
@@ -109,14 +115,8 @@ export function resolveVoiceParams(
         pZone.modulators,
       );
       const modOffsets = evaluateNoteOnModulators(modulators, keynum, velocity);
-      // InitialAttenuation だけはジェネレーター値に FLUID_ATTEN_FACTOR (0.4) を掛け、
-      // モジュレーター値には掛けない (FluidSynth fluid_voice.c 準拠)
-      const modAttenuationCb = Math.max(0, modOffsets[G.InitialAttenuation] ?? 0);
-      for (const [genIdStr, delta] of Object.entries(modOffsets)) {
-        const genId = Number(genIdStr);
-        if (genId === G.InitialAttenuation) continue;
-        gen[genId] = (gen[genId] ?? 0) + delta;
-      }
+      gen[G.InitialAttenuation] = generatorAttenuationCb(gen[G.InitialAttenuation]);
+      for (const id in modOffsets) gen[+id] += modOffsets[id];
 
       const start = Math.max(
         sample.start,
@@ -187,8 +187,7 @@ export function resolveVoiceParams(
         scaleTuning: gen[G.ScaleTuning],
         coarseTune: gen[G.CoarseTune],
         fineTuneCents: gen[G.FineTune] + sample.pitchCorrection,
-        initialAttenuationCb: Math.max(0, gen[G.InitialAttenuation]),
-        modAttenuationCb,
+        attenuationCb: gen[G.InitialAttenuation],
         pan: Math.max(-0.5, Math.min(0.5, gen[G.Pan] / 1000)),
         reverbSend: Math.max(0, Math.min(1, gen[G.ReverbEffectsSend] / 1000)),
         chorusSend: Math.max(0, Math.min(1, gen[G.ChorusEffectsSend] / 1000)),

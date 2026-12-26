@@ -22,13 +22,11 @@ export {
   SF2_MOD_TYPE_LINEAR,
   SF2_MOD_TYPE_SWITCH,
   Sf2GeneralController,
-  evaluateNoteOnModulators,
-  extractDynamicModulators,
   mapModulatorSource,
-  mergeModulators,
   sf2Concave,
   sf2Convex,
-} from "./modulator";
+} from "../../public/worklets/sf2-modulation.js";
+export { evaluateNoteOnModulators, extractDynamicModulators, mergeModulators } from "./modulator";
 export { findPreset, resolveVoiceParams } from "./resolver";
 export { parseSf2 } from "./sf2-parser";
 export {

@@ -1,102 +1,20 @@
-// SoundFont 2 サンプラー (FluidSynth 挙動リファレンス準拠) + PSG チップチューン波形 +
-// 動的モジュレーター評価器 + FluidSynth 準拠 Freeverb / 3 ボイスコーラス + ポルタメントを担う AudioWorklet コア。
-// 外部依存ゼロの ES モジュールとして記述し、ブラウザの AudioWorklet と Node.js ユニットテストの両方で同一実装を使う。
+import {
+  DEFAULT_DYNAMIC_MODULATORS,
+  SF2_MOD_FLAG_CC,
+  Sf2Generator as G,
+  evaluateModulator,
+} from "./sf2-modulation.js";
 
 const TWO_PI = Math.PI * 2;
 const DEFAULT_MAX_VOICES = 64;
 const BLOCK_SIZE = 64; // FluidSynth FLUID_BUFSIZE = 64
 const FLUID_PEAK_ATTENUATION = 960; // FluidSynth 96 dB (960 cB)
-const FLUID_ATTEN_FACTOR = 0.4;
 const KILL_RELEASE_SECONDS = 0.005;
 // 短い打楽器音がエンベロープの遅延中に消えないよう、FluidSynthのsynth.min-note-lengthに合わせる。
 const SF2_MIN_NOTE_SECONDS = 0.01;
 const PSG_MIN_NOTE_SECONDS = 0.005;
 const SILENCE_THRESHOLD = 1e-4;
 const DEFAULT_PITCH_BEND_SEMITONES = 2;
-
-// SF2 ジェネレーター ID (動的モジュレーターの変調先)
-const GEN_MOD_LFO_TO_PITCH = 5;
-const GEN_VIB_LFO_TO_PITCH = 6;
-const GEN_MOD_ENV_TO_PITCH = 7;
-const GEN_INITIAL_FILTER_FC = 8;
-const GEN_INITIAL_FILTER_Q = 9;
-const GEN_MOD_LFO_TO_FILTER_FC = 10;
-const GEN_MOD_ENV_TO_FILTER_FC = 11;
-const GEN_MOD_LFO_TO_VOLUME = 13;
-const GEN_CHORUS_SEND = 15;
-const GEN_REVERB_SEND = 16;
-const GEN_PAN = 17;
-const GEN_INITIAL_ATTENUATION = 48;
-const GEN_COARSE_TUNE = 51;
-const GEN_FINE_TUNE = 52;
-
-// SF2 モジュレーター演算子フラグ
-const MOD_FLAG_CC = 1 << 7;
-const MOD_FLAG_NEGATIVE = 1 << 8;
-const MOD_FLAG_BIPOLAR = 1 << 9;
-const MOD_TYPE_LINEAR = 0 << 10;
-const MOD_TYPE_CONCAVE = 1 << 10;
-const MOD_TRANSFORM_ABSOLUTE = 2;
-
-// SF2 §8.4.3 ~ §8.4.10 / FluidSynth fluid_synth.c 既定の動的モジュレーター
-const DEFAULT_DYNAMIC_MODULATORS = [
-  {
-    srcOper: 13 | MOD_TYPE_LINEAR,
-    destOper: GEN_VIB_LFO_TO_PITCH,
-    amount: 50,
-    amtSrcOper: 0,
-    transOper: 0,
-  },
-  {
-    srcOper: 1 | MOD_FLAG_CC | MOD_TYPE_LINEAR,
-    destOper: GEN_VIB_LFO_TO_PITCH,
-    amount: 50,
-    amtSrcOper: 0,
-    transOper: 0,
-  },
-  {
-    srcOper: 7 | MOD_FLAG_CC | MOD_FLAG_NEGATIVE | MOD_TYPE_CONCAVE,
-    destOper: GEN_INITIAL_ATTENUATION,
-    amount: 960,
-    amtSrcOper: 0,
-    transOper: 0,
-  },
-  {
-    srcOper: 10 | MOD_FLAG_CC | MOD_FLAG_BIPOLAR | MOD_TYPE_LINEAR,
-    destOper: GEN_PAN,
-    amount: 500,
-    amtSrcOper: 0,
-    transOper: 0,
-  },
-  {
-    srcOper: 11 | MOD_FLAG_CC | MOD_FLAG_NEGATIVE | MOD_TYPE_CONCAVE,
-    destOper: GEN_INITIAL_ATTENUATION,
-    amount: 960,
-    amtSrcOper: 0,
-    transOper: 0,
-  },
-  {
-    srcOper: 91 | MOD_FLAG_CC | MOD_TYPE_LINEAR,
-    destOper: GEN_REVERB_SEND,
-    amount: 200,
-    amtSrcOper: 0,
-    transOper: 0,
-  },
-  {
-    srcOper: 93 | MOD_FLAG_CC | MOD_TYPE_LINEAR,
-    destOper: GEN_CHORUS_SEND,
-    amount: 200,
-    amtSrcOper: 0,
-    transOper: 0,
-  },
-  {
-    srcOper: 14 | MOD_FLAG_BIPOLAR | MOD_TYPE_LINEAR,
-    destOper: GEN_FINE_TUNE,
-    amount: 12700,
-    amtSrcOper: 16 | MOD_TYPE_LINEAR,
-    transOper: 0,
-  },
-];
 
 // SF2 §8.1.2 / FluidSynth fluid_act2hz
 function centsToHertz(cents) {
@@ -110,76 +28,12 @@ function cbToGain(centibels) {
   return Math.pow(10, -centibels / 200);
 }
 
-// SF2 §9.6 / FluidSynth fluid_concave (0..127 -> 0..1)
-function sf2Concave(x) {
-  const clamped = Math.max(0, Math.min(127, x));
-  if (clamped <= 0) return 0;
-  if (clamped >= 127) return 1;
-  const v = (-20 / 96) * Math.log10(((127 - clamped) / 127) ** 2);
-  return Math.max(0, Math.min(1, v));
-}
-
-function sf2Convex(x) {
-  const clamped = Math.max(0, Math.min(127, x));
-  if (clamped <= 0) return 0;
-  if (clamped >= 127) return 1;
-  return 1 - sf2Concave(127 - clamped);
-}
-
 // SF2 §9.6 リニアゲイン変換: (v / 127)^2
 function concaveGain(value) {
   const clamped = Math.max(0, Math.min(127, value));
   if (clamped === 0) return 0;
   const n = clamped / 127;
   return n * n;
-}
-
-function mapModSource(oper, rawValue, pitchWheelNormalized) {
-  const directionNeg = (oper & MOD_FLAG_NEGATIVE) !== 0;
-  const bipolar = (oper & MOD_FLAG_BIPOLAR) !== 0;
-  const curveType = (oper >>> 10) & 0x3f;
-
-  // PitchWheel (14-bit: -1..+1) は精度を落とさないよう専用パスで評価する
-  if (pitchWheelNormalized !== null && curveType === 0) {
-    const sign = directionNeg ? -1 : 1;
-    return bipolar
-      ? sign * pitchWheelNormalized
-      : directionNeg
-        ? 1 - (pitchWheelNormalized + 1) * 0.5
-        : (pitchWheelNormalized + 1) * 0.5;
-  }
-
-  const clamped = Math.max(0, Math.min(127, rawValue));
-  if (!bipolar) {
-    const v = directionNeg ? 127 - clamped : clamped;
-    if (curveType === 1) return sf2Concave(v);
-    if (curveType === 2) return sf2Convex(v);
-    if (curveType === 3) return v >= 64 ? 1 : 0;
-    return v / 127;
-  }
-
-  const centered = clamped - 64;
-  const sign = directionNeg ? -1 : 1;
-  const absNorm = Math.min(127, Math.abs(centered) * 2);
-  if (curveType === 1) return (centered >= 0 ? sign : -sign) * sf2Concave(absNorm);
-  if (curveType === 2) return (centered >= 0 ? sign : -sign) * sf2Convex(absNorm);
-  if (curveType === 3) return clamped >= 64 ? sign : -sign;
-  return sign * (centered / 64);
-}
-
-function readModSource(oper, ch, voice) {
-  const isCc = (oper & MOD_FLAG_CC) !== 0;
-  const idx = oper & 0x7f;
-  if (isCc) {
-    return mapModSource(oper, ch.cc[idx], null);
-  }
-  if (idx === 0) return 1; // NoController
-  if (idx === 2) return mapModSource(oper, voice.velocity, null);
-  if (idx === 3) return mapModSource(oper, voice.keynum, null);
-  if (idx === 13) return mapModSource(oper, ch.channelPressure, null);
-  if (idx === 14) return mapModSource(oper, (ch.pitchBend + 8192) / 128, ch.pitchBend / 8192);
-  if (idx === 16) return mapModSource(oper, ch.pitchBendRangeSemitones, null);
-  return 0;
 }
 
 function constantPowerPan(pan) {
@@ -410,7 +264,6 @@ function createChannelState() {
   cc[11] = 127; // Expression
   cc[71] = 64; // Filter Resonance (Center)
   cc[74] = 64; // Filter Cutoff (Center)
-  cc[91] = 40; // GM / FluidSynth 標準の初期リバーブセンド
   cc[93] = 0; // Chorus
   cc[100] = 127; // RPN LSB
   cc[101] = 127; // RPN MSB
@@ -418,6 +271,7 @@ function createChannelState() {
   return {
     cc,
     channelPressure: 0,
+    keyPressure: new Uint8Array(128),
     sustain: false,
     sostenuto: false,
     softPedal: false,
@@ -441,6 +295,7 @@ export class SynthEngine {
     /** @type {Array<ReturnType<typeof createChannelState>>} */
     this.channels = Array.from({ length: 16 }, () => createChannelState());
     this.voices = [];
+    this.modOffsets = new Float64Array(G.OverridingRootKey + 1);
     this.nextVoiceAge = 1;
     this.renderedFrames = 0;
 
@@ -579,96 +434,27 @@ export class SynthEngine {
   }
 
   evaluateVoiceDynamicModulators(v, ch) {
-    let attenCb = 0;
-    let panOffset = 0;
-    let revOffset = 0;
-    let choOffset = 0;
-    let filterFcCents = 0;
-    let filterQDb = 0;
-    let vibToPitch = 0;
-    let modLfoToPitch = 0;
-    let modLfoToFc = 0;
-    let modLfoToVol = 0;
-    let modEnvToPitch = 0;
-    let modEnvToFc = 0;
-    let pitchCents = 0;
-
-    const mods = v.dynamicModulators;
-    for (let i = 0; i < mods.length; i++) {
-      const m = mods[i];
-      if (m.amount === 0) continue;
-      const s1 = readModSource(m.srcOper, ch, v);
-      if (s1 === 0) continue;
-      const s2 = m.amtSrcOper === 0 ? 1 : readModSource(m.amtSrcOper, ch, v);
-      if (s2 === 0) continue;
-
-      let delta = m.amount * s1 * s2;
-      if (m.transOper === MOD_TRANSFORM_ABSOLUTE) {
-        delta = Math.abs(delta);
-      }
-
-      switch (m.destOper) {
-        case GEN_INITIAL_ATTENUATION:
-          attenCb += delta;
-          break;
-        case GEN_PAN:
-          panOffset += delta / 1000;
-          break;
-        case GEN_REVERB_SEND:
-          revOffset += delta / 1000;
-          break;
-        case GEN_CHORUS_SEND:
-          choOffset += delta / 1000;
-          break;
-        case GEN_INITIAL_FILTER_FC:
-          filterFcCents += delta;
-          break;
-        case GEN_INITIAL_FILTER_Q:
-          filterQDb += delta / 10;
-          break;
-        case GEN_VIB_LFO_TO_PITCH:
-          vibToPitch += delta;
-          break;
-        case GEN_MOD_LFO_TO_PITCH:
-          modLfoToPitch += delta;
-          break;
-        case GEN_MOD_LFO_TO_FILTER_FC:
-          modLfoToFc += delta;
-          break;
-        case GEN_MOD_LFO_TO_VOLUME:
-          modLfoToVol += delta;
-          break;
-        case GEN_MOD_ENV_TO_PITCH:
-          modEnvToPitch += delta;
-          break;
-        case GEN_MOD_ENV_TO_FILTER_FC:
-          modEnvToFc += delta;
-          break;
-        case GEN_COARSE_TUNE:
-          pitchCents += delta * 100;
-          break;
-        case GEN_FINE_TUNE:
-          pitchCents += delta;
-          break;
-        default:
-          break;
-      }
+    const offsets = this.modOffsets;
+    offsets.fill(0);
+    for (const m of v.dynamicModulators) {
+      offsets[m.destOper] += evaluateModulator(m, v.keynum, v.velocity, v.midiPitch, ch);
     }
 
-    const softGain = ch.softPedal ? 0.7 : 1;
-    v.targetDynGain = cbToGain(Math.max(0, attenCb)) * softGain;
-    v.targetPan = v.voicePan + panOffset;
-    v.targetPitchCents = pitchCents;
-    v.effReverbSend = Math.max(0, Math.min(1, v.reverbSend + revOffset));
-    v.effChorusSend = Math.max(0, Math.min(1, v.chorusSend + choOffset));
-    v.dynFilterFcCents = filterFcCents;
-    v.dynFilterQDb = filterQDb;
-    v.dynVibToPitch = vibToPitch;
-    v.dynModLfoToPitch = modLfoToPitch;
-    v.dynModLfoToFc = modLfoToFc;
-    v.dynModLfoToVol = modLfoToVol;
-    v.dynModEnvToPitch = modEnvToPitch;
-    v.dynModEnvToFc = modEnvToFc;
+    // 逆方向の変調で相殺できるよう、初期値と変調の総和にだけ減衰の下限を適用する。
+    v.targetDynGain =
+      cbToGain(v.attenuationCb + offsets[G.InitialAttenuation]) * (ch.softPedal ? 0.7 : 1);
+    v.targetPan = Math.max(-0.5, Math.min(0.5, v.voicePan + offsets[G.Pan] / 1000));
+    v.targetPitchCents = offsets[G.CoarseTune] * 100 + offsets[G.FineTune];
+    v.effReverbSend = Math.max(0, Math.min(1, v.reverbSend + offsets[G.ReverbEffectsSend] / 1000));
+    v.effChorusSend = Math.max(0, Math.min(1, v.chorusSend + offsets[G.ChorusEffectsSend] / 1000));
+    v.dynFilterFcCents = offsets[G.InitialFilterFc];
+    v.dynFilterQDb = offsets[G.InitialFilterQ] / 10;
+    v.dynVibToPitch = offsets[G.VibLfoToPitch];
+    v.dynModLfoToPitch = offsets[G.ModLfoToPitch];
+    v.dynModLfoToFc = offsets[G.ModLfoToFilterFc];
+    v.dynModLfoToVol = offsets[G.ModLfoToVolume];
+    v.dynModEnvToPitch = offsets[G.ModEnvToPitch];
+    v.dynModEnvToFc = offsets[G.ModEnvToFilterFc];
   }
 
   noteOn(channel, pitch, velocity, voiceSpecs, noteId) {
@@ -723,19 +509,7 @@ export class SynthEngine {
       }
 
       const effectiveVelocity = spec.velocity ?? velocity;
-      let baseAttenuationCb;
-      if (typeof spec.modAttenuationCb === "number") {
-        baseAttenuationCb =
-          Math.max(0, spec.initialAttenuationCb ?? 0) * FLUID_ATTEN_FACTOR +
-          Math.max(0, spec.modAttenuationCb);
-      } else {
-        const velGain = concaveGain(effectiveVelocity);
-        const velCb = velGain <= 0 ? FLUID_PEAK_ATTENUATION : -200 * Math.log10(velGain);
-        baseAttenuationCb =
-          Math.max(0, spec.initialAttenuationCb ?? 0) * FLUID_ATTEN_FACTOR + velCb;
-      }
-      const baseGain = cbToGain(baseAttenuationCb);
-
+      const baseGain = spec.source === "psg" ? concaveGain(effectiveVelocity) : 1;
       let volSustainLevel;
       if (typeof spec.volEnvSustainLevel === "number") {
         volSustainLevel = Math.max(0, Math.min(1, spec.volEnvSustainLevel));
@@ -765,13 +539,13 @@ export class SynthEngine {
       const resolvedDynamicMods = Array.isArray(spec.dynamicModulators)
         ? spec.dynamicModulators
         : DEFAULT_DYNAMIC_MODULATORS;
-      const hasCc74Mod = resolvedDynamicMods.some(
-        (m) => (m.srcOper & MOD_FLAG_CC) !== 0 && (m.srcOper & 0x7f) === 74,
-      );
-      const hasCc71Mod = resolvedDynamicMods.some(
-        (m) => (m.srcOper & MOD_FLAG_CC) !== 0 && (m.srcOper & 0x7f) === 71,
-      );
-
+      const usesController = (id, dest) =>
+        resolvedDynamicMods.some(
+          (m) =>
+            m.destOper === dest &&
+            ((m.srcOper & 255) === (id | SF2_MOD_FLAG_CC) ||
+              (m.amtSrcOper & 255) === (id | SF2_MOD_FLAG_CC)),
+        );
       const voice = {
         age: this.nextVoiceAge++,
         noteId,
@@ -818,13 +592,14 @@ export class SynthEngine {
         coarseTune: spec.coarseTune ?? 0,
         fineTuneCents: spec.fineTuneCents ?? 0,
         baseGain,
+        attenuationCb: spec.attenuationCb ?? 0,
         voicePan: spec.pan ?? 0,
         reverbSend: Math.max(0, Math.min(1, spec.reverbSend ?? 0)),
         chorusSend: Math.max(0, Math.min(1, spec.chorusSend ?? 0)),
         exclusiveClass: spec.exclusiveClass ?? 0,
         dynamicModulators: resolvedDynamicMods,
-        hasCc74Mod,
-        hasCc71Mod,
+        hasCc74Mod: usesController(74, G.InitialFilterFc),
+        hasCc71Mod: usesController(71, G.InitialFilterQ),
         sustained: false,
         sostenuto: false,
         released: false,

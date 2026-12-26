@@ -28,8 +28,11 @@ export function centibelsToGain(centibels: number): number {
  * FluidSynth と同様に 0.4 を掛けてリニアゲインを求める。
  */
 export function initialAttenuationToGain(centibels: number): number {
-  if (centibels <= 0) return 1;
-  return centibelsToGain(centibels * 0.4);
+  return centibelsToGain(generatorAttenuationCb(centibels));
+}
+
+export function generatorAttenuationCb(centibels: number) {
+  return centibels * 0.4;
 }
 
 /**

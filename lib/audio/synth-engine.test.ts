@@ -48,7 +48,7 @@ describe("SynthEngine (AudioWorklet DSP core)", () => {
         scaleTuning: 100,
         coarseTune: 0,
         fineTuneCents: 0,
-        initialAttenuationCb: 0,
+        attenuationCb: 0,
         pan: 0,
         volEnvDelay: 0,
         volEnvAttack: 0.002,
@@ -349,13 +349,13 @@ describe("SynthEngine (AudioWorklet DSP core)", () => {
     const openRms = measureRms(left);
     assert.ok(openRms > 0.05, `expected audible output with disabled CC7, got ${openRms}`);
 
-    // CC20=127 でフィルタカットオフが -4800 cents (≈ 165 Hz) へ下がり、440 Hz サイン波が減衰する
+    // CC20の最大値は127/128なのでカットオフの変化は−4762.5セント。
     engine.controlChange(0, 20, 127);
     engine.render(left, right); // 過渡応答を通過させる
     engine.render(left, right);
     const filteredRms = measureRms(left);
-    assert.ok(Math.abs(engine.voices[0].dynFilterFcCents - -4800) < 1e-3);
-    assert.ok(Math.abs(engine.voices[0].lastFilterFcCents - 5200) < 10);
+    assert.equal(engine.voices[0].dynFilterFcCents, -4762.5);
+    assert.equal(engine.voices[0].lastFilterFcCents, 5237.5);
     assert.ok(
       filteredRms < openRms * 0.3,
       `expected LPF attenuation (${filteredRms} vs ${openRms})`,

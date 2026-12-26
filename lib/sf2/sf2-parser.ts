@@ -1,3 +1,4 @@
+import { readModulators } from "./modulator";
 import { readSoundFontChunks, readText } from "./riff";
 import { decodeSampleData, readSampleHeaders, requirePcm } from "./samples";
 import {
@@ -6,7 +7,6 @@ import {
   Sf2ParseError,
   type Sf2Bank,
   type Sf2Diagnostic,
-  type Sf2Modulator,
   type Sf2Zone,
 } from "./types";
 
@@ -103,17 +103,7 @@ function readLayer(
     }
     const modStart = bags.getUint16(bag * 4 + 2, true);
     const modEnd = bags.getUint16(bag * 4 + 6, true);
-    for (let m = modStart; m < modEnd; m++) {
-      const off = m * 10;
-      const mod: Sf2Modulator = {
-        srcOper: mods.getUint16(off, true),
-        destOper: mods.getUint16(off + 2, true),
-        amount: mods.getInt16(off + 4, true),
-        amtSrcOper: mods.getUint16(off + 6, true),
-        transOper: mods.getUint16(off + 8, true),
-      };
-      zone.modulators.push(mod);
-    }
+    zone.modulators = readModulators(mods, modStart, modEnd, preset ? "pmod" : "imod", diagnostics);
     return { zone, targetIndex };
   }
 

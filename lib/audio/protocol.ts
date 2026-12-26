@@ -20,10 +20,7 @@ export interface WorkletVoiceSpec {
   scaleTuning?: number;
   coarseTune?: number;
   fineTuneCents?: number;
-  /** ジェネレーター由来の減衰量 (cB、FluidSynth の 0.4 補正前) */
-  initialAttenuationCb?: number;
-  /** Note-On モジュレーター由来の減衰量 (cB、0.4 補正は掛けない) */
-  modAttenuationCb?: number;
+  attenuationCb: number;
   pan?: number;
   reverbSend?: number;
   chorusSend?: number;
