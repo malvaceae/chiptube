@@ -14,7 +14,9 @@ import { centibelsToGain, PEAK_ATTENUATION_CB } from "./sf2-parameters.js";
 
 const BALANCE = SF2_MOD_FLAG_CC | SF2_MOD_FLAG_BIPOLAR | SF2_MOD_TYPE_CONCAVE | 8;
 
-export function createChannelState(rhythm = false) {
+export const defaultMaster = { volume: 1, balance: 0, pan: 0, fineTune: 0, coarseTune: 0 };
+
+export function createChannelState(rhythm = false, master = defaultMaster) {
   const cc = new Uint8Array(128);
   cc[7] = 100;
   cc[8] = 64;
@@ -25,6 +27,7 @@ export function createChannelState(rhythm = false) {
   return {
     cc,
     rhythm,
+    master,
     retained: false,
     revision: 0,
     channelPressure: 0,
@@ -90,7 +93,7 @@ function setGeneratorOffset(ch, id, offset) {
  * @param {Channel} ch
  */
 export function resetChannelControllers(ch) {
-  const next = createChannelState(ch.rhythm);
+  const next = createChannelState(ch.rhythm, ch.master);
   next.revision = ch.revision + 1;
   next.mono = ch.mono;
   next.songKeys = ch.songKeys;

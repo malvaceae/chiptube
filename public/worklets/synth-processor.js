@@ -3,6 +3,7 @@ import { createCutoffTable, LowPass } from "./sf2-filter.js";
 import { StereoMixer, VoiceMix } from "./stereo-mixer.js";
 import {
   createChannelState,
+  defaultMaster,
   portamentoMilliseconds,
   resetChannelControllers,
   setController,
@@ -95,6 +96,7 @@ export class SynthEngine {
     this.channelIndices = this.channels.map((_, i) => i);
     this.portamentoLsbSeen = new Uint8Array(256);
     this.portModes = [];
+    this.masters = [];
     this.channelModes = [];
     this.voices = [];
     this.linkValues = [];
@@ -210,7 +212,7 @@ export class SynthEngine {
     if (!Number.isInteger(channel) || channel < 0 || channel >= 4096) return;
     let state = this.channels[channel];
     if (!state) {
-      state = createChannelState(channel % 16 === 9);
+      state = createChannelState(channel % 16 === 9, this.masters[channel >>> 4]);
       this.setInitialBank(state, this.portModes[channel >>> 4]);
       state.mono = this.channelModes[channel >>> 4]?.mono ?? false;
       this.channels[channel] = state;
@@ -281,14 +283,40 @@ export class SynthEngine {
       next.muted = ch.muted;
       ch = this.channels[i] = next;
     }
+    ch.master = defaultMaster;
     this.setInitialBank(ch, mode);
   }
 
   resetControllers() {
     this.portamentoLsbSeen.fill(0);
     this.portModes.length = 0;
+    this.masters.length = 0;
     this.channelModes.length = 0;
     for (const i of this.channelIndices) this.resetChannel(i, undefined);
+  }
+
+  masterControl(port, parameter, value) {
+    if (
+      !Number.isInteger(port) ||
+      port < 0 ||
+      port > 255 ||
+      !Number.isFinite(value) ||
+      !Object.hasOwn(defaultMaster, parameter)
+    )
+      return;
+    const current = this.masters[port] ?? defaultMaster;
+    if (current[parameter] === value) return;
+    // 同一ポートで共有する。前周のリリース音が参照するオブジェクトは上書きしない。
+    const next = { ...current, [parameter]: value };
+    this.masters[port] = next;
+    for (let i = port * 16; i < port * 16 + 16; i++) {
+      const ch = this.channels[i];
+      if (ch) {
+        ch.master = next;
+        ch.revision++;
+      }
+    }
+    this.nextControlFrame = this.renderedFrames;
   }
 
   systemReset(port, mode) {
@@ -299,6 +327,7 @@ export class SynthEngine {
       this.effectPort = -1;
     }
     this.portModes[port] = mode;
+    this.masters[port] = undefined;
     this.channelModes[port] = defaultChannelMode;
     this.portamentoLsbSeen[port] = 0;
     for (let i = this.voices.length - 1; i >= 0; i--) {
@@ -386,8 +415,15 @@ export class SynthEngine {
     v.targetDynGain = centibelsToGain(
       Math.max(0, (spec.attenuationCb ?? 0) + offsets[G.InitialAttenuation]),
     );
-    v.targetPan = Math.max(-0.5, Math.min(0.5, (spec.pan ?? 0) + offsets[G.Pan] / 1000));
-    v.targetPitchCents = offsets[G.CoarseTune] * 100 + offsets[G.FineTune];
+    v.targetPan = Math.max(
+      -0.5,
+      Math.min(0.5, (spec.pan ?? 0) + offsets[G.Pan] / 1000 + ch.master.pan),
+    );
+    v.targetPitchCents =
+      offsets[G.CoarseTune] * 100 +
+      offsets[G.FineTune] +
+      ch.master.fineTune +
+      (v.rhythm ? 0 : ch.master.coarseTune * 100);
     v.effReverbSend = Math.max(
       0,
       Math.min(1, (spec.reverbSend ?? 0) + offsets[G.ReverbEffectsSend] / 1000),
@@ -1030,6 +1066,9 @@ export class SynthEngine {
 
   dispatchTimelineEvent(ev) {
     switch (ev.type) {
+      case "master":
+        this.masterControl(ev.port, ev.parameter, ev.value);
+        break;
       case "systemReset":
         this.systemReset(ev.port, ev.mode);
         break;
@@ -1108,7 +1147,8 @@ export class SynthEngine {
     v.volAmp = envelope.volumeGain(-v.modLfo.val * v.modLfoToVolumeCb);
     if (v.endFrame === Infinity) {
       v.gain = v.targetGain;
-      v.targetGain = v.baseGain * v.targetDynGain * v.volAmp;
+      // MIDIのマスター音量はチャンネル音量と同じ二乗則で、利用者の出力音量とは独立させる。
+      v.targetGain = v.baseGain * v.targetDynGain * v.volAmp * ch.master.volume ** 2;
       v.gainStep = (v.targetGain - v.gain) / BLOCK_SIZE;
       if (
         envelope.value === 0 &&

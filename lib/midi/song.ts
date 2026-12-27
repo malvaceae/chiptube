@@ -299,7 +299,16 @@ export function createMidiSong(
           }
         }
         sequence.push({ ...command, ...at });
-      } else if (command.mode === (modes[target] ?? "gs")) {
+      } else if (command.mode === undefined || command.mode === (modes[target] ?? "gs")) {
+        if (command.type === "master") {
+          sequence.push({
+            ...at,
+            type: "master",
+            parameter: command.parameter,
+            value: command.value,
+          });
+          return;
+        }
         const { channel, isDrum } = command;
         const state = channelState(channel, target);
         state.isDrum = state.nextDrum = isDrum;

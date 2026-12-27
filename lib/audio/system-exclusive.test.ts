@@ -265,6 +265,110 @@ describe("SMF playback system messages", () => {
     );
     assert.equal(engine.masterGain, 0.33);
   });
+  it("changes volume, tuning and balance on a held sound without modifying player volume or CC7", () => {
+    const master = (tick: number, id: number, lsb: number, msb: number) =>
+      sx(tick, 127, 127, 4, id, lsb, msb);
+    const input = read([
+      cc(0, 7, 110),
+      note(0),
+      master(100, 1, 0, 64),
+      master(100, 2, 0, 0),
+      master(100, 3, 0, 96),
+      master(100, 4, 0, 76),
+      cc(140, 121, 0),
+      master(200, 1, 0, 0),
+      master(300, 1, 127, 127),
+    ]);
+    const engine = new SynthEngine(48000, { masterGain: 0.45 });
+    engine.loadTimeline(
+      compileSongTimeline(input, new Map(), { psgByChannel: new Map([[0, "triangle"]]) }),
+      1,
+    );
+    engine.play();
+    render(engine, 4800);
+    const v = engine.voices[0];
+    const gain = v.targetGain;
+    render(engine, 3200);
+    assert.equal(v.targetPitchCents, 1250);
+    assert.equal(v.mix.right, 0);
+    assert.ok(v.mix.left > 0);
+    assert.equal(engine.channels[0].cc[7], 110);
+    assert.equal(engine.masterGain, 0.45);
+    render(engine, 1500);
+    assert.ok(Math.abs(v.targetGain / gain - (8192 / 16383) ** 2) < 1e-6);
+    render(engine, 1300);
+    assert.equal(v.targetGain, 0);
+    render(engine, 4800);
+    assert.ok(v.targetGain > 0);
+    engine.seek(0.12);
+    assert.equal(engine.channels[0].master.balance, -1);
+    engine.seek(0.02);
+    assert.equal(engine.channels[0].master.balance, 0);
+  });
+
+  it("restores GS and XG master controls per port, accepts a split tune and leaves drum kits untransposed", () => {
+    const input = read(
+      [
+        gs(0, 64, 0, 4, 96),
+        gs(0, 64, 0, 5, 66),
+        gs(0, 64, 0, 6, 127),
+        {
+          tick: 0,
+          type: "sysex",
+          status: 0xf0,
+          data: Uint8Array.of(65, 16, 66, 18, 64, 0, 0, 0, 4),
+        },
+        { tick: 1, type: "sysex", status: 0xf7, data: Uint8Array.of(6, 4, 50, 247) },
+        note(2),
+        note(2, 9),
+        gm(250),
+      ],
+      [
+        { tick: 0, type: "meta", metaType: 0x21, data: Uint8Array.of(255) },
+        xg(0, 0, 0, 126, 0),
+        xg(0, 0, 0, 0, 0, 3, 9, 12),
+        xg(0, 0, 0, 4, 32),
+        xg(0, 0, 0, 6, 63),
+        gs(0, 64, 0, 5, 76),
+        gs(0, 64, 0, 4, 104),
+        note(2),
+      ],
+    );
+    const engine = new SynthEngine(48000);
+    engine.loadTimeline(compileSongTimeline(input, banks), 1);
+    engine.registerSampleBank("0000.sf2", piano.sampleData);
+    engine.registerSampleBank("8000.sf2", kit.sampleData);
+    engine.play();
+    render(engine, 384);
+    assert.equal(engine.channels[0].master.volume, 96 / 127);
+    assert.equal(engine.channels[0].master.pan, 0.5);
+    assert.equal(engine.channels[4080].master.volume, 32 / 127);
+    assert.equal(engine.voices.find((v) => v.channel === 0)?.targetPitchCents, 210);
+    assert.equal(engine.voices.find((v) => v.channel === 9)?.targetPitchCents, 10);
+    assert.equal(engine.voices.find((v) => v.channel === 4080)?.targetPitchCents, -110);
+    engine.seek(0.5);
+    assert.equal(engine.channels[0].master.volume, 1);
+    assert.equal(engine.channels[4080].master.volume, 32 / 127);
+  });
+
+  it("ignores out-of-range or incomplete master commands", () => {
+    const input = read([
+      gs(0, 64, 0, 5, 39),
+      gs(0, 64, 0, 6, 0),
+      gs(0, 64, 0, 0, 0, 0, 1, 0),
+      gs(0, 64, 0, 0, 0, 4, 16, 0),
+      gs(0, 64, 0, 0, 0, 4, 0),
+      sx(0, 127, 127, 4, 4, 0, 120),
+      sx(0, 127, 127, 4, 1, 0),
+      xg(0, 0, 0, 126, 0),
+      xg(0, 0, 0, 0, 0, 8, 0, 0),
+    ]);
+    assert.deepEqual(
+      input.sequence.map((e) => e.type),
+      ["systemReset"],
+    );
+  });
+
   it("retains but never executes stray escapes, long packets, invalid addresses, checksums, lengths and device IDs", () => {
     const input = read([
       pc(0, 44),

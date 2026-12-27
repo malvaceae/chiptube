@@ -239,6 +239,7 @@ export class VoiceMix {
   chorusStep = 0;
   pan = NaN;
   balance = -1;
+  masterBalance = 0;
   /**
    * @param {number} pan
    * @param {ReturnType<typeof import("./midi-channel.js").createChannelState>} channel
@@ -249,12 +250,17 @@ export class VoiceMix {
   set(pan, channel, reverb, chorus, frames) {
     const left = this.left;
     const right = this.right;
-    if (this.pan !== pan || this.balance !== channel.cc[8]) {
+    if (
+      this.pan !== pan ||
+      this.balance !== channel.cc[8] ||
+      this.masterBalance !== channel.master.balance
+    ) {
       this.pan = pan;
       this.balance = channel.cc[8];
       computeConstantPowerPan(pan, this);
-      this.left *= channel.balanceLeft;
-      this.right *= channel.balanceRight;
+      this.masterBalance = channel.master.balance;
+      this.left *= channel.balanceLeft * (1 - Math.max(0, this.masterBalance));
+      this.right *= channel.balanceRight * (1 + Math.min(0, this.masterBalance));
     }
     this.leftStep = (this.left - left) / frames;
     this.rightStep = (this.right - right) / frames;

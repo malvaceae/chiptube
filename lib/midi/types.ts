@@ -74,6 +74,12 @@ export interface MidiTimeSignatureEvent {
   readonly thirtySecondNotesPerQuarter: number;
 }
 
+export type MidiMasterControl = {
+  readonly type: "master";
+  readonly parameter: "volume" | "balance" | "pan" | "fineTune" | "coarseTune";
+  readonly value: number;
+};
+
 export type MidiSystemMode = "gm" | "gm2" | "gs" | "xg";
 
 export interface MidiNote {
@@ -113,6 +119,7 @@ export type MidiPolyPressure = Extract<MidiChannelEvent, { type: "polyPressure" 
 };
 
 export type MidiSequenceEvent = { readonly trackIndex: number; readonly port: number } & (
+  | (MidiMasterControl & { readonly tick: number; readonly time: number })
   | {
       readonly type: "systemReset";
       readonly tick: number;
