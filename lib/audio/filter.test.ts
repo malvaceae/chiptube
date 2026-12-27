@@ -67,12 +67,26 @@ describe("SoundFont resonant low-pass", () => {
     engine.controlChange(0, 20, 64);
     render(64);
     assert.equal(filter.cents, 6480);
-    for (let block = 2; block <= 5; block++) {
+    // FluidSynthは残差の1/5を64標本に分け、1標本進むごとに単精度に丸める。
+    for (const cents of [6864, 7171.1875, 7416.9375, 7613.5625]) {
       render(64);
-      assert.ok(Math.abs(filter.cents - (8400 - 2400 * 0.8 ** block)) < 1e-8);
+      assert.equal(filter.cents, cents);
     }
     render(64 * 32);
     assert.equal(filter.cents, 8400);
+  });
+
+  it("carries the single precision cutoff across a lookup boundary and resolves the remainder", () => {
+    const filter = new LowPass(createCutoffTable(48000));
+    filter.set(9500, 0, 0, 0);
+    filter.set(8401, -0.001, 0, 64);
+    for (let i = 0; i < 64; i++) filter.process(0);
+    assert.equal(filter.cents, 8401);
+    filter.set(8401, -0.001, 0, 64);
+    assert.equal(filter.cents, 8400.9990234375);
+    assert.equal(filter.cutoffRemaining, 0);
+    filter.set(8401, -0.00011, 0, 64);
+    assert.equal(filter.cents, 8401);
   });
 
   it("preserves the direct form II history on falling and rising cutoff ramps", () => {

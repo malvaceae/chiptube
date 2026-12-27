@@ -792,7 +792,8 @@ export class SynthEngine {
     if (!voice.filter) return;
     voice.filter.set(
       (voice.spec.initialFilterFcCents ?? 13500) + voice.dynFilterFcCents,
-      modEnvVal * voice.modEnvToFilterFcCents + modLfoVal * voice.modLfoToFilterFcCents,
+      Math.fround(modEnvVal * voice.modEnvToFilterFcCents) +
+        Math.fround(modLfoVal * voice.modLfoToFilterFcCents),
       (voice.spec.initialFilterQDb ?? 0) + voice.dynFilterQDb,
       voice.startFrame === this.renderedFrames ? 0 : BLOCK_SIZE,
     );

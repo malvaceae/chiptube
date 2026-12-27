@@ -49,19 +49,21 @@ export class LowPass {
    */
   set(cutoff, modulation, resonanceDb, frames) {
     // ジェネレーターとコントローラーの和を先に制限し、その周波数を中心にLFOと包絡で動かす。
-    const base = Math.max(MIN_CENTS, Math.min(MAX_CENTS, cutoff));
-    const cents = Math.max(MIN_CENTS, Math.min(this.maxCents, base + modulation));
+    const base = Math.max(MIN_CENTS, Math.min(MAX_CENTS, Math.fround(cutoff)));
+    this.targetCents = Math.max(
+      MIN_CENTS,
+      Math.min(this.maxCents, Math.fround(base + Math.fround(modulation))),
+    );
     const qDb = Math.max(0, Math.min(96, resonanceDb));
-    if (cents === this.targetCents && qDb === this.targetQDb && !this.cutoffRemaining) return;
-    this.targetCents = cents;
-    const difference = cents - this.cents;
+    if (this.cents === this.targetCents && qDb === this.targetQDb && !this.cutoffRemaining) return;
+    const difference = Math.fround(this.targetCents - this.cents);
     // 共振が強いほど移動を遅くする。目標が同じでも、各制御区間の先頭で残差から傾きを再計算する。
     if (frames && Math.abs(difference) > 1) {
-      const duration = frames * Math.max(1, Math.min(5, this.q));
-      this.cutoffStep = difference / duration;
+      const duration = Math.fround(frames * Math.max(1, Math.min(5, this.q)));
+      this.cutoffStep = Math.fround(difference / duration);
       this.cutoffRemaining = Math.round(duration);
     } else {
-      this.cents = cents;
+      this.cents = this.targetCents;
       this.cutoffRemaining = 0;
     }
     if (qDb !== this.targetQDb) {
@@ -115,7 +117,12 @@ export class LowPass {
     const output = low * this.gain;
     if (this.cutoffRemaining || this.qRemaining) {
       if (this.cutoffRemaining) {
-        this.cents = --this.cutoffRemaining ? this.cents + this.cutoffStep : this.targetCents;
+        // FluidSynthでは最終標本も単精度で加算し、1セント以下の残差は次の区間で解消する。
+        this.cutoffRemaining--;
+        this.cents = Math.max(
+          MIN_CENTS,
+          Math.min(this.maxCents, Math.fround(this.cents + this.cutoffStep)),
+        );
       }
       let gain = this.gain;
       if (this.qRemaining) {
