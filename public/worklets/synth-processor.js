@@ -249,8 +249,9 @@ export class SynthEngine {
       ch.mono = next.mono;
     }
     for (const voice of this.voices) {
-      if (voice.channel >>> 4 !== port || voice.tailChannel || voice.sustained) continue;
-      voice.sostenuto = false;
+      // 無効なチャンネルにはペダル解除が届かないため、保持中の音もここで離す。
+      if (voice.channel >>> 4 !== port || voice.tailChannel) continue;
+      voice.sustained = voice.sostenuto = false;
       this.releaseKey(voice);
     }
   }

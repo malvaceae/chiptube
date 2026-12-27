@@ -39,6 +39,24 @@ function setup() {
 }
 
 describe("MIDI channel modes", () => {
+  it("releases sustained and sostenuto voices even when the new group cannot receive pedal up", () => {
+    for (const pedal of [64, 66]) {
+      const { e, play, render } = setup();
+      play(60, 1, 1);
+      play(60, 2, 17);
+      render(4800);
+      e.controlChange(1, pedal, 127);
+      e.noteOff(1, 60, 1);
+      assert.equal(e.voices[0].sustained, true);
+      e.controlChange(0, 124, 0);
+      e.controlChange(1, pedal, 0);
+      render(48000);
+      assert.deepEqual(
+        e.voices.map((v) => v.channel),
+        [17],
+      );
+    }
+  });
   it("honors the port's basic channel, remembers Mono M across Omni and ignores an invalid group", () => {
     const input = song([
       on(0, 2),
