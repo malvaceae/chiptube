@@ -549,6 +549,69 @@ describe("MidiPlayer while a SoundFont or worklet is loading", () => {
     assert.equal(player.getStatus().currentTime, 0.1);
   });
 
+  it("does not replay a newer paused song when an older autoplay load completes", async (t) => {
+    const { player, workletReady, messages, fetching, data } = playback(t);
+    workletReady.resolve();
+    const old = player.loadSong(oneNote(480), { autoplay: true });
+    await fetching.promise;
+    await player.loadSong(oneNote(960), {
+      psgByChannel: new Map([[0, "triangle"]]),
+      autoplay: true,
+    });
+    player.pause();
+    data.resolve();
+    await old;
+    assert.deepEqual(
+      messages.map((m) => m.type),
+      ["loadTimeline", "play", "pause"],
+    );
+    assert.equal(player.getStatus().durationSeconds, 1);
+  });
+
+  it("cancels autoplay on pause or panic during a fetch without disturbing a newer live note", async (t) => {
+    for (const stop of ["pause", "panic"] as const) {
+      await t.test(stop, async (t) => {
+        const { player, workletReady, messages, fetching, data } = playback(t);
+        workletReady.resolve();
+        const old = player.loadSong(oneNote(480), { autoplay: true });
+        await fetching.promise;
+        player[stop]();
+        const live = player.pressNote({ ...key, psgWaveform: "triangle" });
+        await live.ready;
+        data.resolve();
+        await old;
+        live.release();
+        assert.deepEqual(
+          messages.map((m) => m.type),
+          [stop, "noteOn", "noteOff"],
+        );
+      });
+    }
+  });
+
+  it("applies the latest loop setting during autoplay loading and propagates a failed resume", async (t) => {
+    const { player, workletReady, messages, fetching, data } = playback(t, {
+      resume: async () => {
+        throw new Error("fixture resume failure");
+      },
+    });
+    workletReady.resolve();
+    player.setLoop(true);
+    const pending = player.loadSong(oneNote(480), { autoplay: true });
+    await fetching.promise;
+    player.setLoop(false);
+    data.resolve();
+    await assert.rejects(pending, /fixture resume failure/);
+    assert.deepEqual(
+      messages.filter((m) => m.type === "setLoop"),
+      [
+        { type: "setLoop", loop: true },
+        { type: "setLoop", loop: false },
+      ],
+    );
+    assert.equal(messages.at(-1)?.type, "loadTimeline");
+  });
+
   it("keeps a pause effective while the audio context is resuming", async (t) => {
     const resuming = Promise.withResolvers<void>();
     const resumed = Promise.withResolvers<void>();

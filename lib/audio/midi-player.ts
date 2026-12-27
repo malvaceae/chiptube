@@ -149,14 +149,15 @@ export class MidiPlayer {
 
   async loadSong(
     song: MidiSong,
-    options?: { psgByChannel?: ReadonlyMap<number, PsgWaveform> },
+    options?: { psgByChannel?: ReadonlyMap<number, PsgWaveform>; autoplay?: boolean },
   ): Promise<void> {
     if (this.disposed) return;
     const timelineId = ++this.loadRequest;
+    const request = ++this.playRequest;
+    const autoplay = options?.autoplay;
     this.liveNotes.clear();
     if (this.timelineId || this.liveSinceLoad) {
       // 初回読み込み前の試奏も含め、曲を取得している間に前の発音や残響を残さない。
-      this.playRequest++;
       this.timelineId = 0;
       this.post({ type: "loadTimeline", timelineId: 0, events: [], durationSeconds: 0 });
     }
@@ -168,7 +169,10 @@ export class MidiPlayer {
       activeVoices: 0,
     });
 
-    const isCurrent = () => !this.disposed && this.loadRequest === timelineId;
+    const isCurrent = () =>
+      !this.disposed &&
+      this.loadRequest === timelineId &&
+      (!autoplay || this.playRequest === request);
     try {
       await this.ensureInitialized();
       if (!isCurrent()) return;
@@ -187,7 +191,9 @@ export class MidiPlayer {
       this.timelineId = timelineId;
     } catch (error) {
       if (isCurrent()) throw error;
+      return;
     }
+    if (autoplay) await this.play();
   }
 
   async play(): Promise<void> {

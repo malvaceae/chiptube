@@ -290,9 +290,13 @@ export function StudioWorkspace({ initialTuneId = null }: StudioWorkspaceProps) 
       return;
     }
 
-    await player.loadSong(compiledSong, { psgByChannel });
+    setPreviewError(null);
     player.setLoop(loop);
-    await player.play();
+    try {
+      await player.loadSong(compiledSong, { psgByChannel, autoplay: true });
+    } catch (error: unknown) {
+      setPreviewError(error instanceof Error ? error.message : "Failed to play song.");
+    }
   }, [compiledSong, loop, psgByChannel, status.playing]);
 
   // キーボードショートカット: Space (再生/停止), Ctrl+Z (Undo), Ctrl+Shift+Z / Ctrl+Y (Redo), Del/Backspace (選択ノート削除)
