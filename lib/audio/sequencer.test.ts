@@ -427,6 +427,33 @@ describe("transport boundaries", () => {
     assert.equal(engine.voices[1].startFrame, 0);
   });
 
+  it("counts restored frames toward the minimum loop period, including a seek to the very end", () => {
+    for (const [length, offset, speed] of [
+      [24, 12, 1],
+      [24, 24, 1],
+      [63, 63, 2],
+      [7, 3, 0.5],
+    ]) {
+      const engine = new SynthEngine(rate);
+      const duration = (length * speed) / rate;
+      engine.loadTimeline([on(), off(duration)], duration);
+      engine.setTempoScale(speed);
+      engine.setLoop(true);
+      engine.seek((offset * speed) / rate);
+      engine.play();
+      render(engine, 64 - offset);
+      assert.deepEqual(
+        engine.voices.map((v) => v.startFrame),
+        [-offset],
+      );
+      render(engine, 1);
+      assert.deepEqual(
+        engine.voices.map((v) => v.startFrame),
+        [-offset, 64 - offset],
+      );
+    }
+  });
+
   it("applies live pedal and channel commands to paused song voices on the song clock", () => {
     for (const [pedal, command] of [
       [64, 64],

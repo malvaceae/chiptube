@@ -55,9 +55,9 @@ export class MidiSequencer {
     this.ended = false;
     this.cursor = 0;
     this.repeatedCycle = false;
-    this.cycleFrames = 0;
     this.waitFrames = 0;
     this.currentTime = Math.max(0, Math.min(this.durationSeconds, seconds));
+    this.cycleFrames = this.framesBeforePosition(0);
     this.startTime = this.currentTime;
     this.elapsedFrames = 0;
   }
@@ -82,6 +82,7 @@ export class MidiSequencer {
     const gap = this.durationSeconds < (BLOCK_SIZE / this.sampleRate) * this.tempoScale;
     const wait = gap ? Math.max(0, BLOCK_SIZE - this.cycleFrames) : 0;
     this.seek(gap ? 0 : Math.max(0, excess) % this.durationSeconds);
+    this.cycleFrames = 0;
     this.waitFrames = wait;
     this.repeatedCycle = true;
   }
