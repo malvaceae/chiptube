@@ -31,6 +31,40 @@ const octave = (rt: boolean, mask: number, cents: number) =>
   );
 
 describe("MIDI tuning changes", () => {
+  it("clears a silent channel's tuning selection on reset, seek, load and loop", () => {
+    for (const kind of ["system", "seek", "load", "loop"]) {
+      const { engine: e, on } = sample();
+      e.loadTimeline([], 1);
+      e.dispatchTimelineEvent(commands([octave(false, 1, 30)])[0]);
+      if (kind === "system") e.dispatchTimelineEvent(commands([sx(126, 127, 9, 1)])[0]);
+      if (kind === "seek") e.seek(0);
+      if (kind === "load") e.loadTimeline([], 1);
+      if (kind === "loop") e.restartLoop(0);
+      e.dispatchTimelineEvent(commands([octave(true, 2, 45)])[0]);
+      assert.equal(on().targetPitchCents, 0, kind);
+    }
+  });
+
+  it("keeps pending tuning separate from independent part scale changes", () => {
+    const { engine: e, on, render } = sample();
+    const v = on(60);
+    for (const event of commands([octave(false, 1, 30), sx(65, 16, 66, 18, 64, 17, 65, 59, 51)]))
+      e.dispatchTimelineEvent(event);
+    render();
+    assert.equal(v.targetPitchCents, 0);
+    assert.equal(on(61).targetPitchCents, -5);
+    assert.equal(on(72).targetPitchCents, 30);
+  });
+
+  it("does not let a non-realtime command overwrite a realtime change at the same tick", () => {
+    const { engine: e, on, render } = sample();
+    const v = on(60);
+    for (const event of commands([octave(true, 1, 30), octave(false, 1, -45)]))
+      e.dispatchTimelineEvent(event);
+    render();
+    assert.equal(v.targetPitchCents, 30);
+    assert.equal(on(72).targetPitchCents, -45);
+  });
   it("keeps non-realtime tuning out of held notes even after controller changes and applies realtime tuning immediately", () => {
     for (const realtime of [false, true]) {
       const { engine: e, on, render, specs } = sample([], [], 48000);

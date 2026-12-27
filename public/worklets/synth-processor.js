@@ -1,5 +1,5 @@
 import { changeChannelMode, defaultChannelMode } from "./channel-mode.js";
-import { tuningOffset, TuningTable } from "./midi-tuning.js";
+import { keyOffset, tuningOffset, TuningTable } from "./midi-tuning.js";
 import { createCutoffTable, LowPass } from "./sf2-filter.js";
 import { StereoMixer, VoiceMix } from "./stereo-mixer.js";
 import {
@@ -306,7 +306,6 @@ export class SynthEngine {
       if (!ch) return;
       ch.partScale ??= new Int8Array(12);
       ch.partScale.set(tuning.cents, tuning.start);
-      ch.tuningRevision++;
       ch.revision++;
     } else {
       const table = (this.tunings[port] ??= new TuningTable());
@@ -317,21 +316,31 @@ export class SynthEngine {
         const ch = selected ? this.channelState(channel) : this.channels[channel];
         if (!ch) continue;
         if (selected) ch.tuningProgram = program;
-        if (tuning.realtime && ch.tuningProgram === program) {
-          ch.tuningRevision++;
-          ch.revision++;
+        if (selected || (tuning.realtime && ch.tuningProgram === program)) ch.revision++;
+      }
+      if (tuning.realtime) {
+        for (const v of this.voices) {
+          if (v.tailChannel || v.channel >>> 4 !== port) continue;
+          const ch = this.channels[v.channel];
+          if (ch.tuningProgram === program) this.captureTuning(v, ch);
         }
       }
     }
     this.nextControlFrame = this.renderedFrames;
   }
 
-  noteTuning(v, ch, key) {
-    const program =
-      ch.tuningProgram < 0
-        ? undefined
-        : this.tunings[v.channel >>> 4]?.programs.get(ch.tuningProgram);
-    return tuningOffset(program, ch.partScale, v.rootKey, v.scaleTuning, key);
+  tuningProgram(channel, ch) {
+    return ch.tuningProgram < 0
+      ? undefined
+      : this.tunings[channel >>> 4]?.programs.get(ch.tuningProgram);
+  }
+
+  captureTuning(v, ch) {
+    // 非リアルタイム調律が発音中の声へ漏れないように、発音・再調律の時点で値を確定する。
+    const program = this.tuningProgram(v.channel, ch);
+    v.keyTuning = keyOffset(program, v.keynum);
+    v.rootTuning = keyOffset(program, v.rootKey);
+    if (v.pitchSource && !v.pitchSource.pitchFollower) this.captureTuning(v.pitchSource, ch);
   }
 
   masterControl(port, parameter, value) {
@@ -463,13 +472,8 @@ export class SynthEngine {
       -0.5,
       Math.min(0.5, (spec.pan ?? 0) + offsets[G.Pan] / 1000 + ch.master.pan + notePan),
     );
-    // 非リアルタイム調律は次の押鍵まで保留し、別のCCを受けても現在の音には適用しない。
-    if (v.tuningRevision !== ch.tuningRevision) {
-      v.tuningRevision = ch.tuningRevision;
-      v.tuningCents = this.noteTuning(v, ch, v.keynum);
-    }
     v.targetPitchCents =
-      v.tuningCents +
+      tuningOffset(v.keyTuning, v.rootTuning, ch.partScale, v.rootKey, v.scaleTuning, v.keynum) +
       offsets[G.CoarseTune] * 100 +
       offsets[G.FineTune] +
       ch.master.fineTune +
@@ -644,7 +648,7 @@ export class SynthEngine {
     v.keynum = spec.keynum ?? pitch;
     v.velocity = spec.velocity ?? velocity;
     v.spec = spec;
-    v.tuningRevision = -1;
+    this.captureTuning(v, ch);
     v.controllers = null;
     if (v.source === "psg") {
       v.baseGain = velocityToGain(v.velocity);
@@ -673,7 +677,10 @@ export class SynthEngine {
     if (!blocks || !v.scaleTuning) return;
     // グライドが終わる前のレガートでは次の区間に残っている差も引き継ぐ。
     if (!v.portaInitial && v.portaCents !== 0) this.stepPortamento(v);
-    const delta = this.noteTuning(v, ch, from) - this.noteTuning(v, ch, v.keynum);
+    const source = keyOffset(this.tuningProgram(v.channel, ch), from);
+    const delta =
+      tuningOffset(source, v.rootTuning, ch.partScale, v.rootKey, v.scaleTuning, from) -
+      tuningOffset(v.keyTuning, v.rootTuning, ch.partScale, v.rootKey, v.scaleTuning, v.keynum);
     v.portaCents = Math.fround(v.portaCents + Math.fround(distance * v.scaleTuning + delta));
     v.portaStep = Math.fround(v.portaCents / blocks);
     v.portaInitial = true;
@@ -761,8 +768,8 @@ export class SynthEngine {
         (m) => m.destOper >= G.DelayModLfo && m.destOper <= G.KeynumToVolEnvDecay,
       ),
       timingRevision: 0,
-      tuningRevision: -1,
-      tuningCents: 0,
+      keyTuning: 0,
+      rootTuning: 0,
       // NRPNで一時的に無音になった声は保持し、音色本来の減衰が終わった声は解放する。
       canChangeSustain:
         spec.source === "sample" &&
@@ -813,6 +820,7 @@ export class SynthEngine {
       filter: spec.source === "psg" ? null : new LowPass(this.cutoffTable),
     };
 
+    this.captureTuning(voice, ch);
     this.setPortamento(voice, ch, portaStartKey);
     if (spec.source === "psg") setVoiceTiming(voice, spec);
     this.evaluateVoiceDynamicModulators(voice, ch);
@@ -875,7 +883,11 @@ export class SynthEngine {
     const v = value & 0x7f;
     this.nextControlFrame = this.renderedFrames;
     if (ccNum >= 124) return this.changeMode(channel, ccNum, v);
-    setController(ch, ccNum, v);
+    if (setController(ch, ccNum, v) === "tuning") {
+      for (const voice of this.voices) {
+        if (voice.channel === channel && !voice.tailChannel) this.captureTuning(voice, ch);
+      }
+    }
     switch (ccNum) {
       case 37:
         // 同じポートの全チャンネルで共有し、CC121ではリセットしない。

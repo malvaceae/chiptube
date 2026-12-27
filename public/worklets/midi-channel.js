@@ -48,7 +48,6 @@ export function createChannelState(rhythm = false, master = defaultMaster) {
     partScale: /** @type {Int8Array|null} */ (null),
     tuningBank: 0,
     tuningProgram: -1,
-    tuningRevision: 0,
     randomPan: false,
     pitchBend: 0,
     pitchBendRangeSemitones: 2,
@@ -106,7 +105,6 @@ export function resetChannelControllers(ch) {
   next.partScale = ch.partScale;
   next.tuningBank = ch.tuningBank;
   next.tuningProgram = ch.tuningProgram;
-  next.tuningRevision = ch.tuningRevision;
   next.randomPan = ch.randomPan;
   next.songKeys = ch.songKeys;
   next.liveKeys = ch.liveKeys;
@@ -185,8 +183,7 @@ export function setController(ch, controller, value) {
       break;
     case 3:
       ch.tuningProgram = ch.tuningBank * 128 + msb;
-      ch.tuningRevision++;
-      break;
+      return "tuning";
     case 4:
       ch.tuningBank = msb;
       break;

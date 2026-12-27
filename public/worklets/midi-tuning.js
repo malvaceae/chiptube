@@ -3,18 +3,18 @@
 /** @typedef {import("../../lib/midi/types").MidiTuning} MidiTuning */
 /** @typedef {{octave?:readonly number[],notes?:Map<number,number>}} Program */
 
-/** @param {Program|undefined} program @param {Int8Array|null} part @param {number} key */
-function pitch(program, part, key) {
-  const cents = program?.notes?.get(key) ?? program?.octave?.[key % 12] ?? 0;
-  return Math.fround(key * 100 + cents + (part?.[key % 12] ?? 0));
+/** @param {Program|undefined} program @param {number} key */
+export function keyOffset(program, key) {
+  return program?.notes?.get(key) ?? program?.octave?.[key % 12] ?? 0;
 }
 
-/** @param {Program|undefined} program @param {Int8Array|null} part @param {number} root @param {number} scale @param {number} key */
-export function tuningOffset(program, part, root, scale, key) {
-  if (!program && !part) return 0;
+/** @param {number} keyCents @param {number} rootCents @param {Int8Array|null} part @param {number} root @param {number} scale @param {number} key */
+export function tuningOffset(keyCents, rootCents, part, root, scale, key) {
+  if (!keyCents && !rootCents && !part) return 0;
   // FluidSynthは原音の鍵も調律し、その音程を基準にscaleTuningを掛ける。
-  const origin = pitch(program, part, root);
-  const distance = Math.fround(pitch(program, part, key) - origin);
+  const origin = Math.fround(root * 100 + rootCents + (part?.[root % 12] ?? 0));
+  const pitch = Math.fround(key * 100 + keyCents + (part?.[key % 12] ?? 0));
+  const distance = Math.fround(pitch - origin);
   const adjusted = Math.fround(origin + Math.fround(Math.fround(scale / 100) * distance));
   return adjusted - (root * 100 + (key - root) * scale);
 }
