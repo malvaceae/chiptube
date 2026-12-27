@@ -405,8 +405,69 @@ describe("SoundFont envelopes and oscillators", () => {
       render(64);
       if (releasing) assert.equal(engine.voices.length, 0);
       for (const env of [v.volume, v.modulation]) {
-        assert.ok(Math.abs(env.value - (releasing ? 0 : 0.3)) < 1e-10);
+        assert.equal(env.value, releasing ? 0 : 0.2999999523162842);
       }
+    }
+  });
+
+  it("selects the measured centibel steps during a one-second decay", () => {
+    const { on, render, engine } = sample(
+      [
+        [G.DelayVolEnv, -32768],
+        [G.AttackVolEnv, -32768],
+        [G.HoldVolEnv, -32768],
+        [G.DecayVolEnv, 0],
+        [G.SustainVolEnv, 1000],
+      ],
+      [],
+      48000,
+    );
+    engine.registerSampleBank("test", new Float32Array(110).fill(0.25));
+    on();
+    const pcm = render(502 * 64);
+    // FluidSynth 2.6.4で一定値の標本を鳴らし、最初の64標本の立ち上がり後から測定。
+    for (const [block, cb] of [
+      [10, 12],
+      [24, 30],
+      [25, 32],
+      [26, 33],
+      [50, 64],
+      [100, 128],
+      [500, 640],
+    ]) {
+      assert.ok(Math.abs(200 * Math.log10(pcm[(block + 1) * 64] / pcm[64]) + cb) < 0.002);
+    }
+  });
+
+  it("uses the centibel steps of the minimum and 31.25ms releases", () => {
+    for (const [release, steps] of [
+      [-12000, [79, 159, 239, 319, 399, 479, 559, 639, 719, 799]],
+      [-6000, [40, 80, 120, 160, 200, 240, 280, 320, 360, 400]],
+    ] as const) {
+      const { on, engine, render } = sample([[G.ReleaseVolEnv, release]], [], 48000);
+      const v = on();
+      render(640);
+      engine.noteOff(0, 60);
+      for (const step of steps) {
+        render();
+        assert.equal(v.volAmp, 10 ** (-step / 200));
+      }
+    }
+  });
+
+  it("keeps the single-precision boundaries of the sustain attenuation", () => {
+    for (const [amount, cb] of [
+      [100, 96],
+      [200, 191],
+      [300, 288],
+      [400, 383],
+      [450, 432],
+      [500, 480],
+    ]) {
+      const { on, render } = sample([[G.SustainVolEnv, amount]], [], 48000);
+      const v = on();
+      render(384);
+      assert.equal(v.volAmp, 10 ** (-cb / 200));
     }
   });
 
@@ -426,15 +487,16 @@ describe("SoundFont envelopes and oscillators", () => {
     render(12000);
     const a = engine.voices[0];
     // 1秒は751区間。12000標本の最後で188区間目の目標値が設定されている。
-    assert.ok(Math.abs(a.volume.value - 188 / 751) < 1e-10);
+    const initial = 0.2503325045108795;
+    assert.equal(a.volume.value, initial);
     engine.controlChange(0, 20, 64);
     engine.noteOn(1, 60, 127, shared);
     render(12000);
     const b = engine.voices[1];
-    const after = 188 / 751 + 187 / 1501;
-    assert.ok(Math.abs(a.volume.value - after) < 1e-10);
-    assert.ok(Math.abs(a.modulation.value - after) < 1e-10);
-    assert.ok(Math.abs(b.volume.value - 188 / 751) < 1e-10);
+    const after = 0.3749176859855652;
+    assert.equal(a.volume.value, after);
+    assert.equal(a.modulation.value, after);
+    assert.equal(b.volume.value, initial);
     assert.equal(resolveVoiceTiming(shared[0]).volEnvAttack, 1);
   });
 

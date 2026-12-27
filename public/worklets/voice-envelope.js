@@ -26,8 +26,9 @@ export class Envelope {
       const length = 1 + Math.floor(this.attack * blocksPerSecond);
       if (this.ticks < length) {
         this.ticks++;
-        this.value += 1 / length;
-        if (this.value >= 1 - 1e-10) {
+        // FluidSynthは傾きと区間ごとの値を単精度で保持する。累積誤差で減衰表の添字も変わる。
+        this.value = Math.fround(this.value + Math.fround(1 / length));
+        if (this.value >= 1) {
           this.value = 1;
           this.stage = "hold";
           this.ticks = 0;
@@ -46,8 +47,9 @@ export class Envelope {
       const length = Math.round(this.decay * blocksPerSecond);
       if (this.ticks < length) {
         this.ticks++;
-        this.value -= 1 / length;
-        if (this.value > this.sustain + 1e-10) return;
+        this.value = Math.fround(this.value - Math.fround(1 / length));
+        // 単精度の残差で無音への移行が1区間遅れると、強いLFOで終端が再び増幅される。
+        if (this.ticks < length && this.value > this.sustain) return;
       }
       this.value = this.sustain;
       this.stage = "sustain";
@@ -55,9 +57,8 @@ export class Envelope {
       this.value = this.sustain;
     } else {
       const length = 1 + Math.floor(this.release * blocksPerSecond);
-      if (this.ticks++ >= length) this.value = 0;
-      else this.value -= 1 / length;
-      if (this.value < 1e-10) this.value = 0;
+      if (++this.ticks >= length) this.value = 0;
+      else this.value = Math.max(0, Math.fround(this.value - Math.fround(1 / length)));
     }
   }
 
@@ -69,7 +70,7 @@ export class Envelope {
   startRelease(volume) {
     // アタックの途中なら、離鍵直前の振幅や音程をリリースの直線上の位置に換算する。
     if (this.stage === "attack") {
-      this.value = volume ? gainToEnvelopeLevel(this.value) : this.modulationValue();
+      this.value = Math.fround(volume ? gainToEnvelopeLevel(this.value) : this.modulationValue());
     }
     this.stage = "release";
     this.ticks = 0;
@@ -79,7 +80,8 @@ export class Envelope {
   volumeGain(lfoCb) {
     if (this.value === 0) return 0;
     if (this.stage === "attack") return this.value * centibelsToGain(lfoCb);
-    return centibelsToGain(PEAK_ATTENUATION_CB * (1 - this.value) + lfoCb);
+    const cb = Math.fround(PEAK_ATTENUATION_CB * Math.fround(1 - this.value));
+    return centibelsToGain(Math.fround(cb + Math.fround(lfoCb)));
   }
 }
 

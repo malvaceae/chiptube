@@ -74,7 +74,8 @@ function decayTime(tc, min = -12000) {
 
 /** @param {number} raw */
 function sustainLevel(raw) {
-  return Math.max(0, Math.min(1, 1 - raw / 1000));
+  const amount = Math.fround(Math.fround(0.001) * Math.fround(raw));
+  return Math.max(0, Math.min(1, Math.fround(1 - amount)));
 }
 
 /** @param {number} cents */
