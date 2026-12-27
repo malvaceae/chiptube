@@ -875,7 +875,7 @@ describe("MIDI event order through the worklet", () => {
     engine.play();
     engine.render(new Float32Array(24000), new Float32Array(24000));
     assert.equal(engine.channels[0].cc[7], 21);
-    assert.equal(engine.eventCursor, events.length);
+    assert.equal(engine.sequencer.cursor, events.length);
     assert.equal(engine.ended, true);
     engine.loadTimeline([{ time: 0, type: "cc", channel: 0, controller: 7, value: 12 }], 0);
     engine.setLoop(true);
@@ -885,6 +885,6 @@ describe("MIDI event order through the worklet", () => {
     assert.equal(engine.ended, true);
     assert.equal(engine.currentTime, 0);
     assert.equal(engine.channels[0].cc[7], 12);
-    assert.equal(engine.eventCursor, 1);
+    assert.equal(engine.sequencer.cursor, 1);
   });
 });

@@ -211,6 +211,7 @@ export class MidiPlayer {
   }
 
   seek(timeSeconds: number): void {
+    if (!Number.isFinite(timeSeconds)) return;
     this.liveNotes.clear();
     this.post({ type: "seek", time: timeSeconds });
   }

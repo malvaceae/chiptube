@@ -1,3 +1,4 @@
+import { MidiSequencer } from "./midi-sequencer.js";
 import { changeChannelMode, defaultChannelMode } from "./channel-mode.js";
 import { keyOffset, tuningOffset, TuningTable } from "./midi-tuning.js";
 import { createCutoffTable, LowPass } from "./sf2-filter.js";
@@ -29,11 +30,6 @@ const MUTE_FADE_SECONDS = 0.005;
 // 短い打楽器音がエンベロープの遅延中に消えないよう、FluidSynthのsynth.min-note-lengthに合わせる。
 const SF2_MIN_NOTE_SECONDS = 0.01;
 const PSG_MIN_NOTE_SECONDS = 0.005;
-
-// tick換算とシーク・速度変更を経た時計との浮動小数点の差だけを許容する。
-function clockTolerance(seconds) {
-  return Number.EPSILON * Math.max(1, seconds) * 4;
-}
 
 function setVoiceTiming(v, timing) {
   v.volume.delay = timing.volEnvDelay ?? 0;
@@ -113,24 +109,23 @@ export class SynthEngine {
     this.cutoffTable = createCutoffTable(this.sampleRate);
     this.mixer = new StereoMixer(this.sampleRate);
     this.effectPort = -1;
-
-    // タイムライン再生状態
-    this.timeline = [];
-    this.durationSeconds = 0;
-    this.eventCursor = 0;
-    this.playing = false;
-    this.loop = false;
-    this.tempoScale = 1.0;
-    this.resetClock(0);
-    this.ended = false;
+    this.sequencer = new MidiSequencer(this.sampleRate);
   }
 
-  resetClock(time, cycleStartFrame = this.renderedFrames) {
-    this.repeatedCycle = false;
-    this.startTime = time;
-    this.cycleStartFrame = cycleStartFrame;
-    this.elapsedFrames = 0;
-    this.currentTime = time;
+  get currentTime() {
+    return this.sequencer.currentTime;
+  }
+
+  get durationSeconds() {
+    return this.sequencer.durationSeconds;
+  }
+
+  get playing() {
+    return this.sequencer.playing;
+  }
+
+  get ended() {
+    return this.sequencer.ended;
   }
 
   registerSampleBank(bankKey, sampleData) {
@@ -140,12 +135,7 @@ export class SynthEngine {
   loadTimeline(events, durationSeconds) {
     this.stopAllImmediate();
     this.resetControllers();
-    this.playing = false;
-    this.timeline = Array.isArray(events) ? events : [];
-    this.durationSeconds = Math.max(0, durationSeconds ?? 0);
-    this.resetClock(0);
-    this.eventCursor = 0;
-    this.ended = false;
+    this.sequencer.load(events, durationSeconds);
   }
 
   play() {
@@ -153,51 +143,32 @@ export class SynthEngine {
     if (this.durationSeconds === 0) {
       this.dispatchThrough(0);
       this.releaseAllVoices(true);
-      this.playing = false;
-      this.ended = true;
+      this.sequencer.finish();
       return;
     }
-    this.ended = false;
-    this.playing = true;
+    this.sequencer.playing = true;
   }
 
   pause() {
-    this.playing = false;
+    this.sequencer.playing = false;
     this.releaseAllVoices();
   }
 
   seek(timeSeconds) {
-    const clamped = Math.max(0, Math.min(this.durationSeconds, timeSeconds));
+    if (!Number.isFinite(timeSeconds)) return;
     this.stopAllImmediate();
     this.resetControllers();
-    this.resetClock(clamped);
-    this.ended = false;
-
-    let idx = 0;
-    while (
-      idx < this.timeline.length &&
-      this.timeline[idx].time < clamped - clockTolerance(clamped)
-    ) {
-      this.dispatchTimelineEvent(this.timeline[idx++], true);
-    }
-    this.eventCursor = idx;
+    this.sequencer.seek(timeSeconds);
+    let event;
+    while ((event = this.sequencer.takeBeforePosition())) this.dispatchTimelineEvent(event, true);
   }
 
   setLoop(enabled) {
-    this.loop = Boolean(enabled);
-    if (!this.loop && this.repeatedCycle && this.renderedFrames <= this.cycleStartFrame) {
-      this.resetClock(this.durationSeconds);
-      this.ended = true;
-      this.playing = false;
-    }
+    this.sequencer.setLoop(Boolean(enabled));
   }
 
   setTempoScale(scale) {
-    if (Number.isFinite(scale) && scale > 0) {
-      this.startTime = this.currentTime;
-      this.elapsedFrames = 0;
-      this.tempoScale = Math.max(0.25, Math.min(4.0, scale));
-    }
+    this.sequencer.setTempoScale(scale);
   }
 
   setMasterGain(gain) {
@@ -405,13 +376,7 @@ export class SynthEngine {
       voice.tailChannel.retained = true;
     }
     this.resetControllers();
-    this.eventCursor = 0;
-    // 浮動小数点の秒数から標本数を逆算せず、実際の周開始から1制御区間以上空ける。
-    const earliest = this.cycleStartFrame + BLOCK_SIZE;
-    if (this.durationSeconds < this.controlInterval * this.tempoScale)
-      this.resetClock(0, Math.max(this.renderedFrames, earliest));
-    else this.resetClock(Math.max(0, excess) % this.durationSeconds);
-    this.repeatedCycle = true;
+    this.sequencer.restartLoop(excess);
   }
 
   releaseAllVoices(atEnd = false) {
@@ -1127,13 +1092,8 @@ export class SynthEngine {
   }
 
   dispatchThrough(time) {
-    const through = time + clockTolerance(time);
-    while (
-      this.eventCursor < this.timeline.length &&
-      this.timeline[this.eventCursor].time <= through
-    ) {
-      this.dispatchTimelineEvent(this.timeline[this.eventCursor++]);
-    }
+    let event;
+    while ((event = this.sequencer.takeThrough(time))) this.dispatchTimelineEvent(event);
   }
 
   dispatchTimelineEvent(ev, silent = false) {
@@ -1292,9 +1252,27 @@ export class SynthEngine {
   }
 
   render(leftOut, rightOut) {
-    for (let f = 0; f < leftOut.length; f++) {
-      const advancing = this.playing && this.renderedFrames >= this.cycleStartFrame;
-      if (advancing) this.dispatchThrough(this.currentTime);
+    const seq = this.sequencer;
+    let offset = 0;
+    while (offset < leftOut.length) {
+      if (seq.playing && !seq.waitFrames) this.dispatchThrough(seq.currentTime);
+      const count = seq.span(leftOut.length - offset);
+      this.renderFrames(leftOut, rightOut, offset, offset + count);
+      offset += count;
+      if (seq.advance(count)) {
+        // 終端tickの離鍵や制御も処理してから、次の標本でループする。
+        this.dispatchThrough(seq.durationSeconds);
+        if (seq.loop) this.restartLoop(seq.currentTime - seq.durationSeconds);
+        else {
+          seq.finish();
+          this.releaseAllVoices(true);
+        }
+      }
+    }
+  }
+
+  renderFrames(leftOut, rightOut, start, end) {
+    for (let f = start; f < end; f++) {
       if (this.renderedFrames === this.nextControlFrame) this.updateVoices();
 
       for (let i = this.voices.length - 1; i >= 0; i--) {
@@ -1379,25 +1357,6 @@ export class SynthEngine {
 
       this.mixer.write(this.masterGain, leftOut, rightOut, f);
       this.renderedFrames++;
-
-      if (advancing) {
-        // 秒をサンプルごとに加算すると端数が累積し、終端やループが1フレームずれる。
-        this.currentTime =
-          this.startTime + (++this.elapsedFrames * this.tempoScale) / this.sampleRate;
-        const excess = this.currentTime - this.durationSeconds;
-        if (excess >= -clockTolerance(this.durationSeconds)) {
-          // 終端tickの離鍵や制御も処理してから、次のサンプルでループする。
-          this.dispatchThrough(this.durationSeconds);
-          if (this.loop) {
-            this.restartLoop(excess);
-          } else {
-            this.resetClock(this.durationSeconds);
-            this.playing = false;
-            this.ended = true;
-            this.releaseAllVoices(true);
-          }
-        }
-      }
     }
   }
 }
