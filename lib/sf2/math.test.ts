@@ -105,10 +105,10 @@ describe("SF2 unit conversion math (FluidSynth reference)", () => {
       [99.21875, 1.0588512420654297],
       [-99.21875, 0.9438742399215698],
     ]) {
-      assert.equal(computePlaybackRate({ ...p, pitchOffsetCents: offset }), rate);
+      assert.equal(computePlaybackRate({ ...p, targetPitchCents: offset }), rate);
     }
     assert.equal(
-      computePlaybackRate({ ...p, sampleRate: 44100, pitchOffsetCents: 99.21875 }),
+      computePlaybackRate({ ...p, sampleRate: 44100, targetPitchCents: 99.21875 }),
       0.9728196263313293,
     );
     assert.equal(
@@ -116,13 +116,13 @@ describe("SF2 unit conversion math (FluidSynth reference)", () => {
         ...p,
         keynum: 0,
         rootKey: 0,
-        pitchOffsetCents: -0.75,
+        targetPitchCents: -0.75,
         pitchCorrection: 5,
       }),
       1.002892255783081,
     );
     assert.equal(
-      computePlaybackRate({ ...p, fineTuneCents: 0.75, pitchOffsetCents: 0.5 }),
+      computePlaybackRate({ ...p, fineTuneCents: 0.75, targetPitchCents: 0.5 }),
       1.000577688217163,
     );
   });
@@ -143,7 +143,7 @@ describe("SF2 unit conversion math (FluidSynth reference)", () => {
     for (const sampleRate of [0, -1, Infinity, NaN]) {
       assert.equal(computePlaybackRate({ ...p, sampleRate }), 0);
     }
-    assert.equal(computePlaybackRate({ ...p, pitchOffsetCents: Infinity }), 0);
+    assert.equal(computePlaybackRate({ ...p, targetPitchCents: Infinity }), 0);
   });
 
   it("uses FluidSynth's 1001-entry pan scale and exact endpoints", () => {

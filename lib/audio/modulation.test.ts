@@ -8,6 +8,27 @@ import { compileSongTimeline } from "./timeline";
 import { mod, sample } from "./sample-fixture";
 
 describe("SoundFont modulation in the worklet", () => {
+  it("rounds each pitch modulation product before adding it to the absolute cents", () => {
+    for (const [mod, vib] of [
+      [566, 0],
+      [0, 566],
+      [101, 465],
+    ]) {
+      const { on, render } = sample(
+        [
+          [G.ModLfoToPitch, mod],
+          [G.VibLfoToPitch, vib],
+        ],
+        [],
+        48000,
+      );
+      const v = on();
+      render(26 * 64);
+      // 25回目の変調量を単精度で掛けると、絶対音程は6514セントから6515セントになる。
+      assert.equal(v.step, 1.3464555740356445);
+    }
+  });
+
   it("applies channel tuning and bend without an implicit glide", () => {
     const { engine, on, render } = sample();
     const v = on();
@@ -22,7 +43,8 @@ describe("SoundFont modulation in the worklet", () => {
     engine.controlChange(0, 38, 99);
     engine.pitchBend(0, -8192);
     render();
-    assert.equal(v.pitchOffsetCents, 1200 - (12700 * 127.99) / 128);
+    assert.equal(v.targetPitchCents, 1200 - (12700 * 127.99) / 128);
+    assert.equal(v.step, 0.0013043077196925879);
     engine.pitchBend(0, 0);
     render();
     assert.equal(v.step, 2);
@@ -45,26 +67,28 @@ describe("SoundFont modulation in the worklet", () => {
   });
 
   it("consumes CC84 once, starting at the specified key without needing CC65", () => {
-    for (const [from, scale, interval] of [
-      [48, 100, -1200],
-      [72, 100, 1200],
-      [48, 50, -600],
-      [48, 0, 0],
+    for (const [from, scale, interval, step] of [
+      [48, 100, -1200, 0.7062903046607971],
+      [72, 100, 1200, 1.415030598640442],
+      [48, 50, -600, 0.8404107689857483],
+      [48, 0, 0, 1],
     ]) {
       const { engine, on, render } = sample([[G.ScaleTuning, scale]], [], 48000);
       engine.controlChange(0, 5, 64);
       engine.controlChange(0, 84, from);
       const first = on();
       render();
-      assert.equal(first.pitchOffsetCents, interval);
-      assert.equal(on(61).pitchOffsetCents, 0);
+      assert.equal(first.portaCents, interval);
+      assert.equal(on(61).portaCents, 0);
       // CC5=64で1オクターブは711ms。48kHzでは64標本ずつ533回で到達する。
       render(266 * 64);
-      assert.ok(Math.abs(first.pitchOffsetCents - (interval * 267) / 533) < 1e-8);
+      assert.equal(first.portaCents, (interval / 1200) * 601.121826171875);
+      assert.equal(first.step, step);
       render(266 * 64);
-      assert.ok(Math.abs(first.pitchOffsetCents - interval / 533) < 1e-8);
+      assert.equal(first.portaCents, (interval / 1200) * 2.248307704925537);
       render();
-      assert.equal(first.pitchOffsetCents, 0);
+      assert.equal(first.portaCents, 0);
+      assert.equal(first.step, 1);
     }
   });
 
@@ -108,7 +132,7 @@ describe("SoundFont modulation in the worklet", () => {
           engine.setChannelMuted(0, false);
         }
         assert.equal(engine.voices.length, 0);
-        assert.equal(on().pitchOffsetCents, enabled ? 1200 : 0, mode);
+        assert.equal(on().portaCents, enabled ? 1200 : 0, mode);
       }
     }
   });
@@ -123,7 +147,7 @@ describe("SoundFont modulation in the worklet", () => {
       if (cc !== 121) engine.controlChange(0, 65, 0);
       engine.controlChange(0, 65, 127);
       engine.controlChange(0, 5, 64);
-      assert.equal(on().pitchOffsetCents, cc === 121 ? -1200 : 0);
+      assert.equal(on().portaCents, cc === 121 ? -1200 : 0);
     }
   });
 
@@ -134,7 +158,7 @@ describe("SoundFont modulation in the worklet", () => {
     engine.noteOff(0, 48);
     engine.controlChange(0, 65, 127);
     engine.controlChange(0, 5, 64);
-    assert.equal(on(60).pitchOffsetCents, -1200);
+    assert.equal(on(60).portaCents, -1200);
   });
 
   it("uses 14-bit milliseconds across channels after CC37 until the synth resets", () => {
@@ -144,21 +168,21 @@ describe("SoundFont modulation in the worklet", () => {
       engine.controlChange(0, 84, from);
       return on();
     }
-    assert.equal(note(0, 48).pitchOffsetCents, 0);
+    assert.equal(note(0, 48).portaCents, 0);
     engine.controlChange(1, 37, 0);
     engine.controlChange(0, 121, 0);
     const first = note(1, 48);
     render(49 * 64);
-    assert.equal(first.pitchOffsetCents, -600);
+    assert.equal(first.portaCents, -600);
     engine.controlChange(0, 37, 64);
     const second = note(0, 72);
     render(25 * 64);
-    assert.equal(second.pitchOffsetCents, 600);
+    assert.equal(second.portaCents, 600);
     engine.stopAllImmediate();
     engine.resetControllers();
     const afterReset = note(1, 48);
     render(4 * 64);
-    assert.equal(afterReset.pitchOffsetCents, 0);
+    assert.equal(afterReset.portaCents, 0);
   });
 
   it("forgets a released source key when portamento was off or is turned off", () => {
@@ -174,7 +198,7 @@ describe("SoundFont modulation in the worklet", () => {
       engine.noteOff(0, 48);
       if (disable) engine.controlChange(0, 65, 0);
       engine.controlChange(0, 65, 127);
-      assert.equal(on(60).pitchOffsetCents, expected);
+      assert.equal(on(60).portaCents, expected);
     }
   });
 

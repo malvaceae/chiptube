@@ -314,7 +314,7 @@ describe("MIDI event order through the worklet", () => {
           const out = new Float32Array(seek ? 1 : 9601);
           engine.render(out, new Float32Array(out.length));
           const target = engine.voices.find((v) => v.midiPitch === 60)!;
-          assert.equal(target.portaBlocks > 0, pitch === null);
+          assert.equal(target.portaCents !== 0, pitch === null);
         }
       }
     }

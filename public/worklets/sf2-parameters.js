@@ -137,16 +137,24 @@ function playbackHertz(cents) {
 /**
  * @param {Pick<import("../../lib/sf2/types").ResolvedVoiceParams,
  *   "sampleRate" | "keynum" | "rootKey" | "scaleTuning" | "coarseTune" | "fineTuneCents" | "pitchCorrection"> &
- *   {outputSampleRate: number, pitchOffsetCents?: number}} p
+ *   {outputSampleRate: number, targetPitchCents?: number, portaCents?: number}} p
+ * @param {number} modLfoCents
+ * @param {number} vibLfoCents
+ * @param {number} modEnvCents
  */
-export function computePlaybackRate(p) {
+export function computePlaybackRate(p, modLfoCents = 0, vibLfoCents = 0, modEnvCents = 0) {
   const root = p.rootKey * 100;
-  const pitch =
+  const base =
     root +
     (p.keynum - p.rootKey) * p.scaleTuning +
     p.coarseTune * 100 +
     p.fineTuneCents +
-    (p.pitchOffsetCents ?? 0);
+    (p.targetPitchCents ?? 0);
+  // fluid_rvoice_writeの順で各積と和を丸める。まとめて丸めると境界で1セントずれる。
+  let pitch = Math.fround(Math.fround(base) + (p.portaCents ?? 0));
+  pitch = Math.fround(pitch + Math.fround(modLfoCents));
+  pitch = Math.fround(pitch + Math.fround(vibLfoCents));
+  pitch = Math.fround(pitch + Math.fround(modEnvCents));
   // 周波数の比を取る前の丸めも、長い音では補間位置の差として累積する。
   const original = Math.fround(
     playbackHertz(root - p.pitchCorrection) * Math.fround(p.outputSampleRate / p.sampleRate),

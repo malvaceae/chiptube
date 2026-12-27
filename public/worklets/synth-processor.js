@@ -416,7 +416,9 @@ export class SynthEngine {
     const keynum = spec.keynum ?? pitch;
     const distance = portaStartKey >= 0 ? portaStartKey - keynum : 0;
     const ms = portamentoMilliseconds(ch, this.portamentoLsbSeen, distance);
-    const portaBlocks = Math.round((ms * this.sampleRate) / (1000 * BLOCK_SIZE));
+    const portaBlocks = Math.round(
+      Math.fround(Math.fround(this.sampleRate * Math.fround(0.001)) * ms) / BLOCK_SIZE,
+    );
     const portaCents =
       portaBlocks && spec.scaleTuning !== 0 ? distance * (spec.scaleTuning ?? 100) : 0;
 
@@ -490,8 +492,7 @@ export class SynthEngine {
       released: false,
 
       portaCents,
-      portaBlocks,
-      portaStep: portaBlocks ? portaCents / portaBlocks : 0,
+      portaStep: portaBlocks ? Math.fround(portaCents / portaBlocks) : 0,
 
       startFrame: this.renderedFrames,
       nextControlFrame: this.renderedFrames,
@@ -519,7 +520,7 @@ export class SynthEngine {
       effChorusSend: 0,
       dynFilterFcCents: 0,
       dynFilterQDb: 0,
-      pitchOffsetCents: 0,
+      modEnvValue: 0,
 
       filter: spec.source === "psg" ? null : new LowPass(this.cutoffTable),
     };
@@ -527,7 +528,6 @@ export class SynthEngine {
     if (spec.source === "psg") setVoiceTiming(voice, spec);
     this.evaluateVoiceDynamicModulators(voice, ch);
 
-    voice.pitchOffsetCents = voice.targetPitchCents + voice.portaCents;
     this.updateSampleStep(voice);
     this.updateVoiceFilter(voice, 0, 0);
     return voice;
@@ -723,8 +723,24 @@ export class SynthEngine {
   }
 
   updateSampleStep(voice) {
-    if (voice.source === "psg" || voice.pitchSource) return;
-    voice.step = computePlaybackRate(voice);
+    if (voice.pitchSource) return;
+    const mod = voice.modLfo.val * voice.modLfoToPitchCents;
+    const vib = voice.vibLfo.val * voice.vibToPitchCents;
+    const env = Math.fround(voice.modEnvValue) * voice.modEnvToPitchCents;
+    if (voice.source === "psg") {
+      const cents =
+        (voice.keynum - 69) * voice.scaleTuning +
+        voice.coarseTune * 100 +
+        voice.fineTuneCents +
+        voice.targetPitchCents +
+        voice.portaCents +
+        vib +
+        env +
+        mod;
+      voice.step = Math.min(0.45, (440 * 2 ** (cents / 1200)) / this.sampleRate);
+      return;
+    }
+    voice.step = computePlaybackRate(voice, mod, vib, env);
     if (voice.pitchFollower) {
       voice.pitchFollower.step = voice.step * (voice.pitchFollower.sampleRate / voice.sampleRate);
     }
@@ -849,20 +865,15 @@ export class SynthEngine {
   advanceModulation(v, ageFrames) {
     v.modulation.advance(this.blocksPerSecond);
     v.modEnvValue = v.modulation.modulationValue();
-    const vib = v.vibLfo.advance(ageFrames, this.sampleRate, this.controlInterval);
-    const mod = v.modLfo.advance(ageFrames, this.sampleRate, this.controlInterval);
+    v.vibLfo.advance(ageFrames, this.sampleRate, this.controlInterval);
+    v.modLfo.advance(ageFrames, this.sampleRate, this.controlInterval);
     if (v.pitchSource) return;
-    v.pitchOffsetCents =
-      v.targetPitchCents +
-      v.portaCents +
-      vib * v.vibToPitchCents +
-      v.modEnvValue * v.modEnvToPitchCents +
-      mod * v.modLfoToPitchCents;
-    this.updateSampleStep(v);
-    if (v.portaBlocks > 0) {
-      v.portaBlocks--;
-      v.portaCents = v.portaBlocks ? v.portaBlocks * v.portaStep : 0;
+    // 最初の区間では開始鍵を使う。以後はFluidSynthと同じく単精度の差分を積み上げる。
+    if (ageFrames > 0 && v.portaCents !== 0) {
+      const next = Math.fround(v.portaCents - v.portaStep);
+      v.portaCents = next * v.portaStep > 0 ? next : 0;
     }
+    this.updateSampleStep(v);
   }
 
   updateGain(v, ch) {
@@ -926,17 +937,10 @@ export class SynthEngine {
           continue;
         }
         const quiet = v.gain === 0 && v.gainStep === 0;
-        const totalPitchOffset = v.pitchOffsetCents;
 
         let sample = 0;
         if (v.source === "psg") {
-          const totalCents =
-            (v.keynum - 69) * v.scaleTuning +
-            v.coarseTune * 100 +
-            v.fineTuneCents +
-            totalPitchOffset;
-          const freq = 440 * Math.pow(2, totalCents / 1200);
-          const phaseInc = Math.min(0.45, freq / this.sampleRate);
+          const phaseInc = v.step;
           v.phase += phaseInc;
           if (v.phase >= 1) {
             v.phase -= Math.floor(v.phase);
