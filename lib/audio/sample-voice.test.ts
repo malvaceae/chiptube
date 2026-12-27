@@ -3,6 +3,7 @@ import { describe, it } from "node:test";
 import { makeSf2 } from "@/lib/sf2/fixture";
 import { parseSf2, resolveVoiceParams, Sf2Generator as G } from "@/lib/sf2";
 import { SynthEngine } from "../../public/worklets/synth-processor.js";
+import { sample } from "./sample-fixture";
 import { toWorkletVoiceSpec } from "./timeline";
 
 describe("SoundFont sample playback", () => {
@@ -89,6 +90,7 @@ describe("SoundFont sample playback", () => {
     const [left, right] = engine.voices;
     assert.ok(!left.released && !right.released);
     assert.ok(Math.abs(left.pos - left.start - (right.pos - right.start)) < 1e-9);
+    assert.equal(left.phase, right.phase);
     engine.noteOn(
       0,
       61,
@@ -162,6 +164,35 @@ describe("SoundFont sample playback", () => {
     }
   });
 
+  it("keeps matching stereo samples in phase across large absolute sample addresses", () => {
+    const { engine, specs } = sample([[G.CoarseTune, -90]], [], 48000);
+    const [voice] = specs();
+    // 2²³をまたぐと、倍精度の絶対位置では小数部の下位3bitを保持できない。
+    const offset = 2 ** 23;
+    const pcm = new Float32Array(offset + 64);
+    for (let i = 0; i < 64; i++) pcm[i] = pcm[offset + i] = i % 2 ? 0.5 : -0.5;
+    engine.registerSampleBank("test", pcm);
+    engine.noteOn(0, 60, 127, [
+      { ...voice, pan: -0.5, stereoLeft: true },
+      {
+        ...voice,
+        pan: 0.5,
+        start: offset,
+        end: offset + 64,
+        loopStart: offset + voice.loopStart,
+        loopEnd: offset + voice.loopEnd,
+      },
+    ]);
+    const left = new Float32Array(2048);
+    const right = new Float32Array(2048);
+    engine.render(left, right);
+    assert.ok(left.some((x) => Math.abs(x) > 0.01));
+    assert.equal(
+      left.findIndex((x, i) => x !== right[i]),
+      -1,
+    );
+  });
+
   it("indexes the cubic interpolator with the upper eight bits of the fractional position", () => {
     const engine = new SynthEngine(48000);
     const v = {
@@ -169,10 +200,11 @@ describe("SoundFont sample playback", () => {
       start: 0,
       end: 4,
       pos: 1,
+      phase: 0,
     };
     for (let i = 0; i < 256; i++) {
       for (const fraction of [0, 0.5, 1 - 2 ** -24]) {
-        v.pos = 1 + (i + fraction) / 256;
+        v.phase = (i + fraction) / 256;
         assert.equal(engine.sampleCubic(v, false), i / 512);
       }
     }
@@ -186,16 +218,17 @@ describe("SoundFont sample playback", () => {
       end: 8,
       loopStart: 3,
       loopEnd: 7,
-      pos: 3.5,
+      pos: 3,
+      phase: 0.5,
       hasLooped: false,
     };
     assert.equal(engine.sampleCubic(v, true), -0.0625);
     v.hasLooped = true;
     assert.equal(engine.sampleCubic(v, true), 0);
     assert.equal(engine.sampleCubic(v, false), -0.0625);
-    v.pos = 6.5;
+    v.pos = 6;
     assert.equal(engine.sampleCubic(v, true), 0);
-    v.pos = 7.5;
+    v.pos = 7;
     assert.equal(engine.sampleCubic(v, false), 0);
   });
 
