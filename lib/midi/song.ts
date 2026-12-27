@@ -1,3 +1,4 @@
+import { changeChannelMode, defaultChannelMode } from "../../public/worklets/channel-mode.js";
 import { decodeTrackName } from "./meta";
 import {
   readTempo,
@@ -204,6 +205,7 @@ export function createMidiSong(
   };
   const ports = new Uint8Array(tracks.length);
   const modes: MidiSystemMode[] = [];
+  const channelModes: (typeof defaultChannelMode)[] = [];
   const sysex = new SystemExclusiveReader();
   const initialChannels = new Map<number, MidiInitialChannel>();
   function createChannel(channel: number, mode: MidiSystemMode) {
@@ -287,6 +289,7 @@ export function createMidiSong(
       const at = { tick, trackIndex: track.index, port: target, time: map.tickToSeconds(tick) };
       if (command.type === "systemReset") {
         modes[target] = command.mode;
+        channelModes[target] = defaultChannelMode;
         for (let i = 0; i < 16; i++) {
           const index = midiChannelIndex(i, target);
           const state = channels.get(index);
@@ -314,6 +317,22 @@ export function createMidiSong(
       return;
     }
     const { channel } = ev;
+    const group = channelModes[port] ?? defaultChannelMode;
+    if (channel >= group.count) return;
+    // 1ポートを先頭チャンネルから始まる1グループとして扱う。
+    if (ev.type === "cc" && ev.controller >= 124) {
+      if (channel !== 0) return;
+      const next = changeChannelMode(group, ev.controller, ev.value);
+      if (!next) return;
+      const change = { ...ev, trackIndex: track.index, port, time: map.tickToSeconds(tick) };
+      for (let i = 0; i < group.count; i++) {
+        const state = channels.get(midiChannelIndex(i, port));
+        if (state) closeChannel(state, change);
+      }
+      channelModes[port] = next;
+      sequence.push(change);
+      return;
+    }
     const mode = modes[port] ?? "gs";
     const index = midiChannelIndex(channel, port);
     const state = channelState(channel, port);
@@ -429,7 +448,7 @@ export function createMidiSong(
         if (ev.controller === 10) state.pan = ev.value;
         // チャンネルモードで離鍵済みの音を次の同鍵のNote Offと結び付けない。
         const change = { ...ev, trackIndex: track.index, port, time };
-        if (ev.controller === 120 || ev.controller >= 123) {
+        if (ev.controller === 120 || ev.controller === 123) {
           closeChannel(state, change);
         }
         sequence.push(change);

@@ -1,4 +1,5 @@
 // @ts-check
+import { HeldKeys } from "./channel-mode.js";
 import {
   mapModulatorSource,
   sf2Concave,
@@ -37,6 +38,9 @@ export function createChannelState(rhythm = false) {
     lastNotePitch: -1,
     lastNoteId: /** @type {number | undefined} */ (undefined),
     lastNoteHeld: false,
+    songKeys: new HeldKeys(),
+    liveKeys: new HeldKeys(),
+    mono: false,
     pitchBend: 0,
     pitchBendRangeSemitones: 2,
     modulationDepthCents: 50,
@@ -88,6 +92,13 @@ function setGeneratorOffset(ch, id, offset) {
 export function resetChannelControllers(ch) {
   const next = createChannelState(ch.rhythm);
   next.revision = ch.revision + 1;
+  next.mono = ch.mono;
+  next.songKeys = ch.songKeys;
+  next.liveKeys = ch.liveKeys;
+  if (!next.mono) {
+    next.songKeys.keepLast();
+    next.liveKeys.keepLast();
+  }
   next.lastNoteHeld = ch.lastNoteHeld;
   next.lastNotePitch = ch.lastNotePitch;
   next.lastNoteId = ch.lastNoteId;

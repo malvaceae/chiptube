@@ -1,3 +1,4 @@
+import { changeChannelMode, defaultChannelMode } from "./channel-mode.js";
 import { createCutoffTable, LowPass } from "./sf2-filter.js";
 import { StereoMixer, VoiceMix } from "./stereo-mixer.js";
 import {
@@ -83,6 +84,7 @@ export class SynthEngine {
     this.channelIndices = this.channels.map((_, i) => i);
     this.portamentoLsbSeen = new Uint8Array(256);
     this.portModes = [];
+    this.channelModes = [];
     this.voices = [];
     this.linkValues = [];
     this.modOffsets = new Float64Array(G.OverridingRootKey + 1);
@@ -199,10 +201,43 @@ export class SynthEngine {
     if (!state) {
       state = createChannelState(channel % 16 === 9);
       this.setInitialBank(state, this.portModes[channel >>> 4]);
+      state.mono = this.channelModes[channel >>> 4]?.mono ?? false;
       this.channels[channel] = state;
       this.channelIndices.push(channel);
     }
     return state;
+  }
+
+  performanceChannel(channel) {
+    const mode = this.channelModes[channel >>> 4];
+    if (mode && channel % 16 >= mode.count) return;
+    return this.channelState(channel);
+  }
+
+  clearKeys(ch) {
+    ch.songKeys.clear();
+    ch.liveKeys.clear();
+    ch.lastNoteHeld = false;
+  }
+
+  changeMode(channel, controller, value) {
+    if (channel % 16 !== 0) return;
+    const port = channel >>> 4;
+    const current = this.channelModes[port] ?? defaultChannelMode;
+    const next = changeChannelMode(current, controller, value);
+    if (!next) return;
+    this.channelModes[port] = next;
+    for (let i = channel; i < channel + Math.max(current.count, next.count); i++) {
+      const ch = this.channels[i];
+      if (!ch) continue;
+      this.clearKeys(ch);
+      ch.mono = next.mono;
+    }
+    for (const voice of this.voices) {
+      if (voice.channel >>> 4 !== port || voice.tailChannel || voice.sustained) continue;
+      voice.sostenuto = false;
+      this.releaseKey(voice);
+    }
   }
 
   setChannelMuted(channel, muted) {
@@ -210,6 +245,7 @@ export class SynthEngine {
     if (!ch) return;
     ch.muted = Boolean(muted);
     if (ch.muted) {
+      this.clearKeys(ch);
       for (const v of this.voices) {
         if (v.channel === channel) {
           this.muteVoice(v);
@@ -227,7 +263,8 @@ export class SynthEngine {
     if (!ch.revision && !ch.retained) {
       ch.lastNotePitch = -1;
       ch.lastNoteId = undefined;
-      ch.lastNoteHeld = false;
+      this.clearKeys(ch);
+      ch.mono = false;
     } else {
       const next = createChannelState(i % 16 === 9);
       next.muted = ch.muted;
@@ -239,6 +276,7 @@ export class SynthEngine {
   resetControllers() {
     this.portamentoLsbSeen.fill(0);
     this.portModes.length = 0;
+    this.channelModes.length = 0;
     for (const i of this.channelIndices) this.resetChannel(i, undefined);
   }
 
@@ -250,6 +288,7 @@ export class SynthEngine {
       this.effectPort = -1;
     }
     this.portModes[port] = mode;
+    this.channelModes[port] = defaultChannelMode;
     this.portamentoLsbSeen[port] = 0;
     for (let i = this.voices.length - 1; i >= 0; i--) {
       if (this.voices[i].channel >>> 4 === port) this.removeVoice(i);
@@ -284,6 +323,11 @@ export class SynthEngine {
   }
 
   releaseAllVoices(atEnd = false) {
+    for (const i of this.channelIndices) {
+      const ch = this.channels[i];
+      if (atEnd) ch.songKeys.clear();
+      else this.clearKeys(ch);
+    }
     for (const v of this.voices) {
       v.sostenuto = false;
       if (atEnd && v.noteId === undefined && !v.sustained) continue;
@@ -373,11 +417,45 @@ export class SynthEngine {
   }
 
   noteOn(channel, pitch, velocity, voiceSpecs, noteId) {
-    const ch = this.channelState(channel);
+    const ch = this.performanceChannel(channel);
     if (!ch) return;
     if (velocity <= 0) return this.noteOff(channel, pitch, noteId);
+    const mono = ch.mono || ch.cc[68] >= 64;
+    const keys = noteId === undefined ? ch.liveKeys : ch.songKeys;
+    const previous = ch.muted ? undefined : keys.press(mono, pitch, velocity, voiceSpecs, noteId);
+    if (mono && !previous) {
+      for (const v of this.voices) {
+        if (
+          v.channel === channel &&
+          !v.tailChannel &&
+          v.sustained &&
+          (v.noteId === undefined) === (noteId === undefined)
+        ) {
+          v.sustained = v.sostenuto = false;
+          this.releaseKey(v);
+        }
+      }
+    }
+    this.playKey(ch, channel, pitch, velocity, voiceSpecs, noteId, previous);
+  }
+
+  playKey(ch, channel, pitch, velocity, voiceSpecs, noteId, from) {
     // CC84は音域外の鍵やミュート中の押鍵でも消費する。
     const portaStartKey = this.beginKey(ch, pitch, noteId);
+    if (from) {
+      for (const voice of this.voices) {
+        if (
+          voice.channel === channel &&
+          voice.midiPitch === from.pitch &&
+          voice.noteId === from.noteId &&
+          !voice.tailChannel &&
+          !voice.released
+        ) {
+          voice.sustained = voice.sostenuto = false;
+          this.releaseKey(voice);
+        }
+      }
+    }
     // タイムラインと試奏は互いの同鍵を離さず、今回のレイヤーを追加する前に再打鍵を処理する。
     for (const previous of this.voices) {
       if (
@@ -573,11 +651,26 @@ export class SynthEngine {
   }
 
   noteOff(channel, pitch, noteId) {
-    const ch = this.channelState(channel);
+    const ch = this.performanceChannel(channel);
     if (!ch) return;
     if (ch.lastNotePitch === pitch && ch.lastNoteId === noteId) ch.lastNoteHeld = false;
     if (!ch.lastNoteHeld && ch.cc[65] < 64) ch.lastNotePitch = -1;
     if (noteId === null) return;
+    const keys = noteId === undefined ? ch.liveKeys : ch.songKeys;
+    const previous = keys.release(pitch, noteId);
+    if (previous && (ch.mono || ch.cc[68] >= 64)) {
+      if (ch.cc[65] >= 64) ch.lastNotePitch = pitch;
+      this.playKey(
+        ch,
+        channel,
+        previous.pitch,
+        previous.velocity,
+        previous.voices,
+        previous.noteId,
+        { pitch, noteId },
+      );
+      return;
+    }
 
     for (const v of this.voices) {
       if (v.channel === channel && v.midiPitch === pitch && v.noteId === noteId && !v.released) {
@@ -604,11 +697,12 @@ export class SynthEngine {
   }
 
   controlChange(channel, controller, value, fromTimeline = false) {
-    const ch = this.channelState(channel);
+    const ch = this.performanceChannel(channel);
     if (!ch) return;
     const ccNum = controller & 0x7f;
     const v = value & 0x7f;
     this.nextControlFrame = this.renderedFrames;
+    if (ccNum >= 124) return this.changeMode(channel, ccNum, v);
     setController(ch, ccNum, v);
     switch (ccNum) {
       case 37:
@@ -659,11 +753,17 @@ export class SynthEngine {
         ch.sostenuto = nextSost;
         break;
       }
+      case 68:
+        if (v < 64 && !ch.mono) {
+          ch.songKeys.keepLast();
+          ch.liveKeys.keepLast();
+        }
+        break;
       case 84:
         ch.portamentoFromKey = v;
         break;
       case 120:
-        ch.lastNoteHeld = false;
+        this.clearKeys(ch);
         for (let i = this.voices.length - 1; i >= 0; i--) {
           if (this.voices[i].channel === channel) {
             this.removeVoice(i);
@@ -683,11 +783,7 @@ export class SynthEngine {
         break;
       }
       case 123:
-      case 124:
-      case 125:
-      case 126:
-      case 127:
-        ch.lastNoteHeld = false;
+        this.clearKeys(ch);
         for (const voice of this.voices) {
           if (voice.channel === channel) this.keyUp(voice, ch);
         }
@@ -698,7 +794,7 @@ export class SynthEngine {
   }
 
   pitchBend(channel, value) {
-    const ch = this.channelState(channel);
+    const ch = this.performanceChannel(channel);
     if (!ch) return;
     this.nextControlFrame = this.renderedFrames;
     ch.revision++;
@@ -706,7 +802,7 @@ export class SynthEngine {
   }
 
   polyPressure(channel, pitch, value) {
-    const ch = this.channelState(channel);
+    const ch = this.performanceChannel(channel);
     if (!ch) return;
     this.nextControlFrame = this.renderedFrames;
     ch.revision++;
@@ -714,7 +810,7 @@ export class SynthEngine {
   }
 
   channelPressure(channel, value) {
-    const ch = this.channelState(channel);
+    const ch = this.performanceChannel(channel);
     if (!ch) return;
     this.nextControlFrame = this.renderedFrames;
     ch.revision++;

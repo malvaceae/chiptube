@@ -334,8 +334,9 @@ describe("MIDI event order through the worklet", () => {
     assert.equal(engine.channels[0].lastNoteHeld, true);
   });
 
-  it("closes only the addressed channel on sound-off and note-off commands", () => {
+  it("releases a single channel on CC120/123 and the port group on a basic channel mode change", () => {
     for (const controller of [120, 123, 124, 125, 126, 127]) {
+      const groupChange = controller >= 124;
       const song = sequence([
         { ...on, tick: 0 },
         { ...on, tick: 0, channel: 1 },
@@ -346,7 +347,7 @@ describe("MIDI event order through the worklet", () => {
       ]);
       assert.deepEqual(
         song.tracks[0].notes.map((n) => n.durationTicks),
-        [120, 840, 120],
+        [120, groupChange ? 120 : 840, 120],
       );
       assert.equal(song.diagnostics.unclosedNotes, 0);
       const engine = new SynthEngine(48000);
@@ -360,7 +361,7 @@ describe("MIDI event order through the worklet", () => {
       engine.render(new Float32Array(33000), new Float32Array(33000));
       assert.deepEqual(
         engine.voices.map((v) => v.channel),
-        [1],
+        groupChange ? [] : [1],
       );
     }
   });
