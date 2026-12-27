@@ -2,11 +2,17 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { SynthEngine } from "../../public/worklets/synth-processor.js";
 import type { TimelineEvent } from "./protocol";
+import { rms, sample } from "./sample-fixture";
 import { createPsgVoiceSpec } from "./timeline";
 
 const rate = 48000;
 
-function on(time = 0, pitch = 60, noteId = 1, channel = 0): TimelineEvent {
+function on(
+  time = 0,
+  pitch = 60,
+  noteId = 1,
+  channel = 0,
+): Extract<TimelineEvent, { type: "noteOn" }> {
   const velocity = 100;
   const voices = [createPsgVoiceSpec({ waveform: "triangle", pitch, velocity })];
   return { type: "noteOn", time, channel, noteId, pitch, velocity, voices, isDrum: false };
@@ -81,5 +87,111 @@ describe("MIDI sequencer clock", () => {
     }
     render(engine, 12000);
     assert.equal(engine.currentTime, 0.5);
+  });
+});
+
+describe("pause and resume", () => {
+  it("freezes the envelopes, phase, pedals and effect tails across live input", () => {
+    function play(pause: boolean) {
+      const { engine, specs, on: live } = sample([], [], rate);
+      engine.loadTimeline(
+        [
+          cc(0, 91, 100),
+          cc(0, 93, 100),
+          { ...on(), voices: specs() },
+          cc(0.04, 66, 127),
+          off(0.05),
+          on(0.06, 67, 2, 17),
+          cc(0.08, 84, 55),
+          on(0.11, 64, 3),
+          cc(0.12, 66, 0),
+          off(0.16, 64, 3),
+          off(0.17, 67, 2, 17),
+        ],
+        0.4,
+      );
+      engine.play();
+      render(engine, 4501);
+      if (pause) {
+        engine.pause();
+        engine.pause();
+        assert.equal(engine.voices.length, 0);
+        assert.equal(rms(render(engine, 3123).left), 0);
+        live(72);
+        assert.ok(rms(render(engine, 2011).left) > 0);
+        engine.noteOff(0, 72);
+        render(engine, rate);
+        assert.equal(engine.currentTime, 4501 / rate);
+        assert.equal(engine.channels[0].portamentoFromKey, 55);
+        engine.play();
+      }
+      assert.equal(engine.voices.length, 2);
+      assert.ok(engine.voices[0].sostenuto && engine.voices[0].sustained);
+      const output = render(engine, 13000);
+      assert.ok(rms(output.left) > 0);
+      return output;
+    }
+    const uninterrupted = play(false);
+    const resumed = play(true);
+    assert.deepEqual(resumed, uninterrupted);
+  });
+
+  it("keeps a pending minimum-length release on the song clock", () => {
+    const engine = new SynthEngine(rate);
+    engine.loadTimeline([on(), off(1 / rate)], 1);
+    engine.play();
+    render(engine, 67);
+    engine.pause();
+    render(engine, 5500);
+    engine.play();
+    render(engine, 173);
+    assert.equal(engine.voices[0].released, false);
+    render(engine, 1);
+    assert.equal(engine.voices[0].released, true);
+  });
+
+  it("accepts live keys held across resume within the voice limit", () => {
+    const engine = new SynthEngine(rate, { maxVoices: 8 });
+    engine.loadTimeline(
+      Array.from({ length: 8 }, (_, i) => on(0, 60 + i, i + 1)),
+      1,
+    );
+    engine.play();
+    render(engine, 4800);
+    engine.pause();
+    engine.noteOn(0, 72, 100, on(0, 72).voices);
+    render(engine, 34);
+    engine.play();
+    assert.equal(engine.voices.length, 8);
+    const live = engine.voices.find((v) => v.noteId === undefined);
+    assert.ok(live && !live.released);
+    engine.noteOff(0, 72);
+    render(engine, 4800);
+    assert.equal(engine.voices.length, 7);
+  });
+
+  it("keeps muted keys, old live notes and discarded songs silent on resume", () => {
+    for (const action of ["mute", "panic", "replace"]) {
+      const { engine, on: live } = sample([], [], rate);
+      engine.loadTimeline([on(), on(0, 67, 2, 17)], 1);
+      engine.play();
+      live(70);
+      render(engine, 768);
+      engine.pause();
+      if (action === "mute") {
+        engine.setChannelMuted(0, true);
+        engine.setChannelMuted(0, false);
+      } else if (action === "panic") {
+        engine.stopAllImmediate();
+        engine.resetControllers();
+      } else engine.loadTimeline([], 1);
+      engine.play();
+      render(engine, 1024);
+      assert.deepEqual(
+        engine.voices.map((v) => v.noteId),
+        action === "mute" ? [2] : [],
+        action,
+      );
+    }
   });
 });

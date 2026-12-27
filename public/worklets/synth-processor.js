@@ -108,6 +108,8 @@ export class SynthEngine {
 
     this.cutoffTable = createCutoffTable(this.sampleRate);
     this.mixer = new StereoMixer(this.sampleRate);
+    this.liveMixer = null;
+    this.pausedSong = null;
     this.effectPort = -1;
     this.sequencer = new MidiSequencer(this.sampleRate);
   }
@@ -142,16 +144,59 @@ export class SynthEngine {
     if (this.ended) this.seek(0);
     if (this.durationSeconds === 0) {
       this.dispatchThrough(0);
-      this.releaseAllVoices(true);
+      this.releaseSongVoices();
       this.sequencer.finish();
       return;
     }
+    if (this.pausedSong) this.resumeSong();
     this.sequencer.playing = true;
   }
 
   pause() {
-    this.sequencer.playing = false;
-    this.releaseAllVoices();
+    if (this.playing) {
+      this.sequencer.playing = false;
+      this.pausedSong = {
+        frame: this.renderedFrames,
+        voices: this.voices.filter((v) => v.noteId !== undefined),
+        mixer: this.mixer,
+        effectPort: this.effectPort,
+      };
+    }
+    for (const i of this.channelIndices) {
+      const ch = this.channels[i];
+      if (this.pausedSong) {
+        ch.liveKeys.clear();
+        if (ch.lastNoteId === undefined) ch.lastNoteHeld = false;
+      } else this.silenceKeys(ch);
+    }
+    this.voices.length = 0;
+    this.nextControlFrame = Infinity;
+    if (this.mixer !== this.pausedSong?.mixer) {
+      this.mixer.clear();
+      this.effectPort = -1;
+    }
+  }
+
+  resumeSong() {
+    const song = this.pausedSong;
+    this.pausedSong = null;
+    if (this.mixer !== song.mixer) {
+      this.liveMixer = this.mixer;
+      this.liveMixer.clear();
+      this.mixer = song.mixer;
+    }
+    this.effectPort = song.effectPort;
+    // 試奏中も音声時計は進むため、曲の制御区間と離鍵予定を同じ標本数だけずらす。
+    const elapsed = this.renderedFrames - song.frame;
+    for (const voice of song.voices) {
+      voice.startFrame += elapsed;
+      voice.nextControlFrame += elapsed;
+      voice.earliestRelease += elapsed;
+      voice.endFrame += elapsed;
+    }
+    this.voices = song.voices.concat(this.voices);
+    while (this.voices.length > this.maxVoices) this.stealVoice();
+    this.nextControlFrame = this.renderedFrames;
   }
 
   seek(timeSeconds) {
@@ -236,6 +281,9 @@ export class SynthEngine {
     ch.muted = Boolean(muted);
     if (ch.muted) {
       this.silenceKeys(ch);
+      if (this.pausedSong) {
+        this.pausedSong.voices = this.pausedSong.voices.filter((v) => v.channel !== channel);
+      }
       for (const v of this.voices) {
         if (v.channel === channel) {
           this.muteVoice(v);
@@ -362,13 +410,15 @@ export class SynthEngine {
   }
 
   stopAllImmediate() {
+    this.pausedSong = null;
     this.voices.length = 0;
+    this.nextControlFrame = Infinity;
     this.mixer.clear();
     this.effectPort = -1;
   }
 
   restartLoop(excess) {
-    this.releaseAllVoices(true);
+    this.releaseSongVoices();
     for (const voice of this.voices) {
       if (voice.tailChannel || (!voice.released && !voice.releasePending)) continue;
       // 前周末尾の音量・調律を次周のコントローラーで上書きしない。
@@ -379,18 +429,13 @@ export class SynthEngine {
     this.sequencer.restartLoop(excess);
   }
 
-  releaseAllVoices(atEnd = false) {
-    for (const i of this.channelIndices) {
-      const ch = this.channels[i];
-      if (atEnd) ch.songKeys.clear();
-      else this.silenceKeys(ch);
-    }
+  releaseSongVoices() {
+    for (const i of this.channelIndices) this.channels[i].songKeys.clear();
     for (const v of this.voices) {
       v.sostenuto = false;
-      if (atEnd && v.noteId === undefined && !v.sustained) continue;
+      if (v.noteId === undefined && !v.sustained) continue;
       v.sustained = false;
-      if (atEnd) this.releaseKey(v);
-      else this.enterRelease(v);
+      this.releaseKey(v);
     }
   }
 
@@ -473,6 +518,11 @@ export class SynthEngine {
 
   beginKey(ch, pitch, noteId) {
     const keys = noteId === undefined ? ch.liveKeys : ch.songKeys;
+    if (this.pausedSong && noteId === undefined) {
+      const prior = keys.lastPitch;
+      keys.lastPitch = pitch;
+      return ch.cc[65] >= 64 ? prior : -1;
+    }
     const prior = ch.mono || ch.cc[68] >= 64 ? keys.lastPitch : ch.lastNotePitch;
     const portaStartKey =
       ch.portamentoFromKey >= 0 ? ch.portamentoFromKey : ch.cc[65] >= 64 ? prior : -1;
@@ -515,7 +565,14 @@ export class SynthEngine {
   playKey(ch, channel, key, from) {
     const { pitch, voices: voiceSpecs, noteId } = key;
     // CC84は音域外の鍵やミュート中の押鍵でも消費する。
-    const fromPitch = from?.pitch ?? ch.portamentoFromKey;
+    const audition = this.pausedSong && noteId === undefined;
+    if (audition && this.mixer === this.pausedSong.mixer) {
+      // 停止中の試奏だけ別の残響を使い、曲のディレイラインはそのまま保存する。
+      this.mixer = this.liveMixer ?? new StereoMixer(this.sampleRate);
+      this.liveMixer = null;
+      this.effectPort = -1;
+    }
+    const fromPitch = from?.pitch ?? (audition ? -1 : ch.portamentoFromKey);
     const portaStartKey = this.beginKey(ch, pitch, noteId);
     // 試奏と曲は別々に再打鍵し、CC84は同じ入力元の指定鍵にもレガートを適用する。
     let legato = false;
@@ -808,8 +865,10 @@ export class SynthEngine {
   noteOff(channel, pitch, noteId) {
     const ch = this.performanceChannel(channel);
     if (!ch) return;
-    if (ch.lastNotePitch === pitch && ch.lastNoteId === noteId) ch.lastNoteHeld = false;
-    if (!ch.lastNoteHeld && ch.cc[65] < 64) ch.lastNotePitch = -1;
+    if (!this.pausedSong || noteId !== undefined) {
+      if (ch.lastNotePitch === pitch && ch.lastNoteId === noteId) ch.lastNoteHeld = false;
+      if (!ch.lastNoteHeld && ch.cc[65] < 64) ch.lastNotePitch = -1;
+    }
     if (noteId === null) return;
     const keys = noteId === undefined ? ch.liveKeys : ch.songKeys;
     const previous = keys.release(pitch, noteId);
@@ -1252,6 +1311,12 @@ export class SynthEngine {
   }
 
   render(leftOut, rightOut) {
+    if (this.mixer === this.pausedSong?.mixer) {
+      leftOut.fill(0);
+      rightOut.fill(0);
+      this.renderedFrames += leftOut.length;
+      return;
+    }
     const seq = this.sequencer;
     let offset = 0;
     while (offset < leftOut.length) {
@@ -1265,7 +1330,7 @@ export class SynthEngine {
         if (seq.loop) this.restartLoop(seq.currentTime - seq.durationSeconds);
         else {
           seq.finish();
-          this.releaseAllVoices(true);
+          this.releaseSongVoices();
         }
       }
     }
