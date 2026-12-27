@@ -45,6 +45,10 @@ export function createChannelState(rhythm = false, master = defaultMaster) {
     liveKeys: new HeldKeys(),
     mono: false,
     partShift: 0,
+    partScale: /** @type {Int8Array|null} */ (null),
+    tuningBank: 0,
+    tuningProgram: -1,
+    tuningRevision: 0,
     randomPan: false,
     pitchBend: 0,
     pitchBendRangeSemitones: 2,
@@ -99,6 +103,10 @@ export function resetChannelControllers(ch) {
   next.revision = ch.revision + 1;
   next.mono = ch.mono;
   next.partShift = ch.partShift;
+  next.partScale = ch.partScale;
+  next.tuningBank = ch.tuningBank;
+  next.tuningProgram = ch.tuningProgram;
+  next.tuningRevision = ch.tuningRevision;
   next.randomPan = ch.randomPan;
   next.songKeys = ch.songKeys;
   next.liveKeys = ch.liveKeys;
@@ -174,6 +182,13 @@ export function setController(ch, controller, value) {
     case 2:
       ch.rpnCoarseTune = msb - 64;
       setGeneratorOffset(ch, G.CoarseTune, ch.rpnCoarseTune);
+      break;
+    case 3:
+      ch.tuningProgram = ch.tuningBank * 128 + msb;
+      ch.tuningRevision++;
+      break;
+    case 4:
+      ch.tuningBank = msb;
       break;
     case 5:
       if (!ch.rhythm) ch.modulationDepthCents = msb * 100 + (lsb * 100) / 128;

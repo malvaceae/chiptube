@@ -75,6 +75,7 @@ export function compileSongTimeline(
 
   return song.sequence.map((event): TimelineEvent => {
     const { time, port } = event;
+    if (event.type === "tuning") return { type: "tuning", port, time, tuning: event.tuning };
     if (event.type === "master")
       return { type: event.type, time, port, parameter: event.parameter, value: event.value };
     if (event.type === "systemReset") return { type: "systemReset", time, port, mode: event.mode };

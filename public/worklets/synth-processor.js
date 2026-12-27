@@ -1,4 +1,5 @@
 import { changeChannelMode, defaultChannelMode } from "./channel-mode.js";
+import { tuningOffset, TuningTable } from "./midi-tuning.js";
 import { createCutoffTable, LowPass } from "./sf2-filter.js";
 import { StereoMixer, VoiceMix } from "./stereo-mixer.js";
 import {
@@ -97,6 +98,7 @@ export class SynthEngine {
     this.portamentoLsbSeen = new Uint8Array(256);
     this.portModes = [];
     this.masters = [];
+    this.tunings = [];
     this.channelModes = [];
     this.voices = [];
     this.linkValues = [];
@@ -291,8 +293,44 @@ export class SynthEngine {
     this.portamentoLsbSeen.fill(0);
     this.portModes.length = 0;
     this.masters.length = 0;
+    this.tunings.length = 0;
     this.channelModes.length = 0;
     for (const i of this.channelIndices) this.resetChannel(i, undefined);
+  }
+
+  applyTuning(port, tuning) {
+    if (!Number.isInteger(port) || port < 0 || port > 255) return;
+    if (tuning.kind === "part") {
+      const ch = this.performanceChannel(port * 16 + tuning.channel);
+      if (!ch) return;
+      ch.partScale ??= new Int8Array(12);
+      ch.partScale.set(tuning.cents, tuning.start);
+      ch.tuningRevision++;
+      ch.revision++;
+    } else {
+      const table = (this.tunings[port] ??= new TuningTable());
+      const program = table.update(tuning);
+      for (let i = 0; i < 16; i++) {
+        const selected = tuning.kind === "octave" && tuning.channels & (1 << i);
+        const channel = port * 16 + i;
+        const ch = selected ? this.channelState(channel) : this.channels[channel];
+        if (!ch) continue;
+        if (selected) ch.tuningProgram = program;
+        if (tuning.realtime && ch.tuningProgram === program) {
+          ch.tuningRevision++;
+          ch.revision++;
+        }
+      }
+    }
+    this.nextControlFrame = this.renderedFrames;
+  }
+
+  noteTuning(v, ch, key) {
+    const program =
+      ch.tuningProgram < 0
+        ? undefined
+        : this.tunings[v.channel >>> 4]?.programs.get(ch.tuningProgram);
+    return tuningOffset(program, ch.partScale, v.rootKey, v.scaleTuning, key);
   }
 
   masterControl(port, parameter, value) {
@@ -328,6 +366,7 @@ export class SynthEngine {
     }
     this.portModes[port] = mode;
     this.masters[port] = undefined;
+    this.tunings[port] = undefined;
     this.channelModes[port] = defaultChannelMode;
     this.portamentoLsbSeen[port] = 0;
     for (let i = this.voices.length - 1; i >= 0; i--) {
@@ -423,7 +462,13 @@ export class SynthEngine {
       -0.5,
       Math.min(0.5, (spec.pan ?? 0) + offsets[G.Pan] / 1000 + ch.master.pan + notePan),
     );
+    // 非リアルタイム調律は次の押鍵まで保留し、別のCCを受けても現在の音には適用しない。
+    if (v.tuningRevision !== ch.tuningRevision) {
+      v.tuningRevision = ch.tuningRevision;
+      v.tuningCents = this.noteTuning(v, ch, v.keynum);
+    }
     v.targetPitchCents =
+      v.tuningCents +
       offsets[G.CoarseTune] * 100 +
       offsets[G.FineTune] +
       ch.master.fineTune +
@@ -598,6 +643,7 @@ export class SynthEngine {
     v.keynum = spec.keynum ?? pitch;
     v.velocity = spec.velocity ?? velocity;
     v.spec = spec;
+    v.tuningRevision = -1;
     v.controllers = null;
     if (v.source === "psg") {
       v.baseGain = velocityToGain(v.velocity);
@@ -626,7 +672,8 @@ export class SynthEngine {
     if (!blocks || !v.scaleTuning) return;
     // グライドが終わる前のレガートでは次の区間に残っている差も引き継ぐ。
     if (!v.portaInitial && v.portaCents !== 0) this.stepPortamento(v);
-    v.portaCents = Math.fround(v.portaCents + distance * v.scaleTuning);
+    const delta = this.noteTuning(v, ch, from) - this.noteTuning(v, ch, v.keynum);
+    v.portaCents = Math.fround(v.portaCents + Math.fround(distance * v.scaleTuning + delta));
     v.portaStep = Math.fround(v.portaCents / blocks);
     v.portaInitial = true;
   }
@@ -713,6 +760,8 @@ export class SynthEngine {
         (m) => m.destOper >= G.DelayModLfo && m.destOper <= G.KeynumToVolEnvDecay,
       ),
       timingRevision: 0,
+      tuningRevision: -1,
+      tuningCents: 0,
       // NRPNで一時的に無音になった声は保持し、音色本来の減衰が終わった声は解放する。
       canChangeSustain:
         spec.source === "sample" &&
@@ -1070,6 +1119,9 @@ export class SynthEngine {
 
   dispatchTimelineEvent(ev) {
     switch (ev.type) {
+      case "tuning":
+        this.applyTuning(ev.port, ev.tuning);
+        break;
       case "master":
         this.masterControl(ev.port, ev.parameter, ev.value);
         break;

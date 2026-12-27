@@ -74,6 +74,26 @@ export interface MidiTimeSignatureEvent {
   readonly thirtySecondNotesPerQuarter: number;
 }
 
+export type MidiTuning =
+  | {
+      readonly kind: "octave";
+      readonly realtime: boolean;
+      readonly channels: number;
+      readonly cents: readonly number[];
+    }
+  | {
+      readonly kind: "notes";
+      readonly realtime: boolean;
+      readonly program: number;
+      readonly changes: readonly { key: number; cents: number }[];
+    }
+  | {
+      readonly kind: "part";
+      readonly channel: number;
+      readonly start: number;
+      readonly cents: readonly number[];
+    };
+
 export type MidiPartControl = {
   readonly type: "part";
   readonly channel: number;
@@ -126,6 +146,12 @@ export type MidiPolyPressure = Extract<MidiChannelEvent, { type: "polyPressure" 
 };
 
 export type MidiSequenceEvent = { readonly trackIndex: number; readonly port: number } & (
+  | {
+      readonly type: "tuning";
+      readonly tick: number;
+      readonly time: number;
+      readonly tuning: MidiTuning;
+    }
   | (MidiPartControl & { readonly tick: number; readonly time: number })
   | (MidiMasterControl & { readonly tick: number; readonly time: number })
   | {

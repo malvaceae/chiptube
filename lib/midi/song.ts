@@ -302,6 +302,10 @@ export function createMidiSong(
       return;
     }
     if (command.mode !== undefined && command.mode !== (modes[port] ?? "gs")) return;
+    if (command.type === "tuning") {
+      sequence.push({ ...at, type: "tuning", tuning: command.tuning });
+      return;
+    }
     if (command.type === "master") {
       sequence.push({ ...at, type: "master", parameter: command.parameter, value: command.value });
       return;

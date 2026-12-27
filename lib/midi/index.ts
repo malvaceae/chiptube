@@ -30,6 +30,7 @@ export {
   type MidiPolyPressure,
   type MidiSong,
   type MidiSystemMode,
+  type MidiTuning,
   type MidiMasterControl,
   type MidiPartControl,
   type MidiSongSummary,
