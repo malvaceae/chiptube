@@ -17,13 +17,13 @@ export class Envelope {
   advance(blocksPerSecond) {
     // FluidSynthは遅延を切り捨て、ホールドとディケイを四捨五入し、アタックとリリースは切り捨てた区間数に1を足す。
     if (this.stage === "delay") {
-      if (this.ticks++ < Math.floor(this.delay * blocksPerSecond)) return;
+      if (this.ticks++ < Math.floor(Math.fround(this.delay * blocksPerSecond))) return;
       this.stage = "attack";
       this.ticks = 0;
     }
     if (this.stage === "attack") {
       // 短縮後の時間を既に過ぎていたら、次の段階に移って同じ制御区間を処理する。
-      const length = 1 + Math.floor(this.attack * blocksPerSecond);
+      const length = 1 + Math.floor(Math.fround(this.attack * blocksPerSecond));
       if (this.ticks < length) {
         this.ticks++;
         // FluidSynthは傾きと区間ごとの値を単精度で保持する。累積誤差で減衰表の添字も変わる。
@@ -39,12 +39,12 @@ export class Envelope {
       this.ticks = 0;
     }
     if (this.stage === "hold") {
-      if (this.ticks++ < Math.round(this.hold * blocksPerSecond)) return;
+      if (this.ticks++ < Math.round(Math.fround(this.hold * blocksPerSecond))) return;
       this.stage = "decay";
       this.ticks = 0;
     }
     if (this.stage === "decay") {
-      const length = Math.round(this.decay * blocksPerSecond);
+      const length = Math.round(Math.fround(this.decay * blocksPerSecond));
       if (this.ticks < length) {
         this.ticks++;
         this.value = Math.fround(this.value - Math.fround(1 / length));
@@ -56,7 +56,7 @@ export class Envelope {
     } else if (this.stage === "sustain") {
       this.value = this.sustain;
     } else {
-      const length = 1 + Math.floor(this.release * blocksPerSecond);
+      const length = 1 + Math.floor(Math.fround(this.release * blocksPerSecond));
       if (++this.ticks >= length) this.value = 0;
       else this.value = Math.max(0, Math.fround(this.value - Math.fround(1 / length)));
     }
@@ -98,7 +98,7 @@ export class TriangleLfo {
    */
   advance(frames, sampleRate, dt) {
     // 発音中に遅延を延ばしたときはFluidSynthと同じく現在の位相で待つ。
-    if (frames < Math.floor(this.delaySec * sampleRate)) return this.val;
+    if (frames < Math.floor(Math.fround(this.delaySec * sampleRate))) return this.val;
     const increment = Math.fround(4 * this.freqHz * dt);
     this.val = Math.fround(this.val + this.direction * increment);
     if (Math.abs(this.val) > 1) {

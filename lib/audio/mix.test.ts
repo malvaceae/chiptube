@@ -187,7 +187,7 @@ describe("SoundFont mix and effect sends", () => {
         render(1);
         if (mute) assert.equal(engine.voices.length, 0);
         else {
-          assert.equal(first.volume.release, 2 ** (-2000 / 1200));
+          assert.equal(first.volume.release, 0.31498026847839355);
           assert.equal(first.exclusiveClass, 0);
           assert.equal(engine.voices.length, 2);
           render(Math.floor(rate * 0.28));

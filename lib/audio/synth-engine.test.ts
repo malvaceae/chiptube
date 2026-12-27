@@ -149,7 +149,7 @@ describe("SynthEngine (AudioWorklet DSP core)", () => {
     const first = engine.voices[0];
     assert.equal(first.releasePending, true);
     assert.equal(first.sustained, false);
-    assert.equal(first.volume.release, 2 ** (-800 / 1200));
+    assert.equal(first.volume.release, 0.6299605369567871);
     render(448);
     assert.equal(first.released, true);
     assert.equal(engine.voices[1].released, false);

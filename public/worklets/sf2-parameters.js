@@ -7,7 +7,8 @@ export const DEFAULT_MAX_VOICES = 64;
 /** @param {number} tc */
 export function timecentsToSeconds(tc) {
   if (tc <= -32768) return 0;
-  return Math.min(100, 2 ** (tc / 1200));
+  // fluid_tc2secは指数と秒数の両方を単精度で求める。
+  return Math.min(100, Math.fround(2 ** Math.fround(Math.fround(tc) / 1200)));
 }
 
 /** @param {number} cents */

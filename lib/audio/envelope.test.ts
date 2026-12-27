@@ -35,6 +35,48 @@ describe("SoundFont envelopes and oscillators", () => {
     }
   });
 
+  it("rounds long timecents and sample counts before choosing a control block", () => {
+    // 48kHzで単精度に丸めると遅延は6119区間、ホールドは3059.5区間になる。
+    for (const [generators, boundary, before, after] of [
+      [[[G.DelayVolEnv, 3634]], 6119, 0, 1],
+      [
+        [
+          [G.HoldVolEnv, 2434],
+          [G.SustainVolEnv, 350],
+        ],
+        3061,
+        1,
+        10 ** (-336 / 200),
+      ],
+      [
+        [
+          [G.AttackVolEnv, 3634],
+          [G.SustainVolEnv, 400],
+        ],
+        6121,
+        1,
+        10 ** (-383 / 200),
+      ],
+      [
+        [
+          [G.DelayModLfo, 3981],
+          [G.FreqModLfo, 3600],
+          [G.ModLfoToVolume, 200],
+        ],
+        7478,
+        1,
+        2.232719236074824,
+      ],
+    ] satisfies [[number, number][], number, number, number][]) {
+      const { on, render } = sample(generators, [], 48000);
+      const v = on();
+      render(boundary * 64);
+      assert.equal(v.volAmp, before);
+      render(1);
+      assert.equal(v.volAmp, after);
+    }
+  });
+
   it("begins the LFO when its whole-sample delay has elapsed", () => {
     for (const [delay, start] of [
       [-11450, 64],
@@ -300,7 +342,7 @@ describe("SoundFont envelopes and oscillators", () => {
       [G.FreqVibLfo, 32000],
     ]);
     const p = resolveVoiceTiming(specs(74)[0]);
-    const maxDelay = 2 ** (5000 / 1200);
+    const maxDelay = 17.95939064025879;
     assert.deepEqual([p.volEnvDelay, p.volEnvAttack, p.volEnvHold], [0, 0, 0]);
     assert.deepEqual([p.volEnvDecay, p.volEnvRelease], [2, 1 / 64]);
     assert.deepEqual([p.modEnvDelay, p.modEnvAttack, p.modEnvHold], [maxDelay, 100, maxDelay]);
@@ -400,7 +442,7 @@ describe("SoundFont envelopes and oscillators", () => {
       1,
       1,
       1,
-      2 ** (5000 / 1200),
+      17.95939064025879,
       cMinusOneHz,
       cMinusOneHz,
       1,
@@ -555,10 +597,10 @@ describe("SoundFont envelopes and oscillators", () => {
     assert.equal(v.volume.release, 2);
     const level = v.volAmp;
     on(61);
-    assert.equal(v.volume.release, 2 ** (-800 / 1200));
+    assert.equal(v.volume.release, 0.6299605369567871);
     engine.controlChange(0, 20, 32);
     render(1);
-    assert.equal(v.volume.release, 2 ** (-1400 / 1200));
+    assert.equal(v.volume.release, 0.4454493820667267);
     assert.ok(v.volAmp > level * 0.9);
     render(255);
     assert.equal(engine.voices.length, 2);
