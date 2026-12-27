@@ -491,6 +491,27 @@ describe("SoundFont envelopes and oscillators", () => {
     }
   });
 
+  it("keeps the final modulation block even when its residual moves the pitch by one cent", () => {
+    const { on, render } = sample(
+      [
+        [G.DelayModEnv, -32768],
+        [G.AttackModEnv, -32768],
+        [G.HoldModEnv, -32768],
+        [G.DecayModEnv, -2247],
+        [G.SustainModEnv, 1000],
+        [G.ModEnvToPitch, -237],
+      ],
+      [],
+      32000,
+    );
+    const v = on();
+    // アタック1区間とディケイ137区間。単精度の残差で5999セントになり、次の区間で6000へ戻る。
+    render(138 * 64);
+    assert.equal(v.step, 0.9994224905967712);
+    render();
+    assert.equal(v.step, 1);
+  });
+
   it("selects the measured centibel steps during a one-second decay", () => {
     const { on, render, engine } = sample(
       [

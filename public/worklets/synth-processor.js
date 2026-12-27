@@ -495,8 +495,8 @@ export class SynthEngine {
 
       startFrame: this.renderedFrames,
       nextControlFrame: this.renderedFrames,
-      volume: new Envelope(),
-      modulation: new Envelope(),
+      volume: new Envelope("volume"),
+      modulation: new Envelope("modulation"),
       volAmp: 0,
       modEnvToPitchCents: 0,
       modEnvToFilterFcCents: 0,
@@ -687,10 +687,10 @@ export class SynthEngine {
     voice.releasePending = false;
     if (voice.released) return;
     voice.released = true;
-    voice.volume.startRelease(true);
-    voice.modulation.startRelease(false);
+    voice.volume.startRelease();
+    voice.modulation.startRelease();
     if (voice.pitchSource && !voice.pitchSource.pitchFollower && !voice.pitchSource.released) {
-      voice.pitchSource.modulation.startRelease(false);
+      voice.pitchSource.modulation.startRelease();
     }
   }
 

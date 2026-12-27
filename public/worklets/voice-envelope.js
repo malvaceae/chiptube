@@ -13,6 +13,11 @@ export class Envelope {
   sustain = 1;
   release = 0;
 
+  /** @param {"volume" | "modulation"} kind */
+  constructor(kind) {
+    this.volume = kind === "volume";
+  }
+
   /** @param {number} blocksPerSecond */
   advance(blocksPerSecond) {
     // FluidSynthは遅延を切り捨て、ホールドとディケイを四捨五入し、アタックとリリースは切り捨てた区間数に1を足す。
@@ -48,8 +53,9 @@ export class Envelope {
       if (this.ticks < length) {
         this.ticks++;
         this.value = Math.fround(this.value - Math.fround(1 / length));
-        // 単精度の残差で無音への移行が1区間遅れると、強いLFOで終端が再び増幅される。
-        if (this.ticks < length && this.value > this.sustain) return;
+        // 強いLFOで消音が遅れるのを防ぐ。変調用には最終区間の残差も音程に必要。
+        const fadingOut = this.volume && this.sustain === 0 && this.ticks === length;
+        if (!fadingOut && this.value > this.sustain) return;
       }
       this.value = this.sustain;
       this.stage = "sustain";
@@ -57,7 +63,8 @@ export class Envelope {
       this.value = this.sustain;
     } else {
       const length = 1 + Math.floor(Math.fround(this.release * blocksPerSecond));
-      if (++this.ticks >= length) this.value = 0;
+      this.ticks++;
+      if (this.ticks > length || (this.volume && this.ticks === length)) this.value = 0;
       else this.value = Math.max(0, Math.fround(this.value - Math.fround(1 / length)));
     }
   }
@@ -66,11 +73,12 @@ export class Envelope {
     return this.stage === "attack" ? sf2Convex(127 * this.value) : this.value;
   }
 
-  /** @param {boolean} volume */
-  startRelease(volume) {
+  startRelease() {
     // アタックの途中なら、離鍵直前の振幅や音程をリリースの直線上の位置に換算する。
     if (this.stage === "attack") {
-      this.value = Math.fround(volume ? gainToEnvelopeLevel(this.value) : this.modulationValue());
+      this.value = Math.fround(
+        this.volume ? gainToEnvelopeLevel(this.value) : this.modulationValue(),
+      );
     }
     this.stage = "release";
     this.ticks = 0;
