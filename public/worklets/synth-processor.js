@@ -33,6 +33,14 @@ const MUTE_FADE_SECONDS = 0.005;
 const SF2_MIN_NOTE_SECONDS = 0.01;
 const PSG_MIN_NOTE_SECONDS = 0.005;
 
+// AudioWorkletには単調時計を前提にせず、命令数とボイスの制御区間数で処理を分割する。
+function spent(budget, cost) {
+  budget.left -= cost;
+  if (budget.left > 0) return false;
+  budget.left = budget.limit;
+  return true;
+}
+
 function setVoiceTiming(v, timing) {
   v.volume.delay = timing.volEnvDelay ?? 0;
   v.volume.attack = timing.volEnvAttack ?? 0.001;
@@ -237,27 +245,50 @@ export class SynthEngine {
   }
 
   seek(timeSeconds) {
+    this.beginSeek(timeSeconds, Infinity)?.next();
+  }
+
+  beginSeek(timeSeconds, limit) {
     if (!Number.isFinite(timeSeconds)) return;
+    const seq = this.sequencer;
+    seq.seek(timeSeconds);
+    seq.cursor = seq.lowerBound(seq.currentTime);
+    return this.restoreNotes({ limit, left: limit });
+  }
+
+  *restoreNotes(budget) {
     this.stopAllImmediate();
     this.resetControllers();
     const seq = this.sequencer;
-    seq.seek(timeSeconds);
+    const end = seq.cursor;
     const start = seq.seekStart(Math.max(SF2_MIN_NOTE_SECONDS, PSG_MIN_NOTE_SECONDS));
-    const end = seq.lowerBound(seq.currentTime);
-    let event;
-    while ((event = seq.takeHistory(start))) this.dispatchTimelineEvent(event, true);
     const frame = this.renderedFrames;
-    if (start < end) {
-      this.renderedFrames = frame - seq.framesBeforePosition(seq.events[start].time);
-      this.nextControlFrame = this.renderedFrames;
-      while (seq.cursor < end) {
-        const next = seq.events[seq.cursor++];
-        this.skipTo(frame - seq.framesBeforePosition(next.time), frame - FILTER_PREROLL);
-        this.dispatchTimelineEvent(next);
+    seq.cursor = 0;
+    try {
+      let event;
+      while ((event = seq.takeHistory(start))) {
+        this.dispatchTimelineEvent(event, true);
+        if (spent(budget, 1)) yield;
       }
-      this.skipTo(frame, frame - FILTER_PREROLL);
+      if (start < end) {
+        this.renderedFrames = frame - seq.framesBeforePosition(seq.events[start].time);
+        this.nextControlFrame = this.renderedFrames;
+        while (seq.cursor < end) {
+          const next = seq.events[seq.cursor++];
+          const at = frame - seq.framesBeforePosition(next.time);
+          if (at > this.renderedFrames) yield* this.skipTo(at, frame - FILTER_PREROLL, budget);
+          this.dispatchTimelineEvent(next);
+          const cost = next.type === "noteOn" ? 32 * (1 + next.voices.length) : 4;
+          if (spent(budget, cost + this.voices.length)) yield;
+        }
+        yield* this.skipTo(frame, frame - FILTER_PREROLL, budget);
+      }
+      if (!this.playing) this.suspendSong();
+    } finally {
+      // 別のシークや全音停止が割り込んでも仮の時計や途中の命令位置を残さない。
+      this.renderedFrames = frame;
+      seq.cursor = end;
     }
-    if (!this.playing) this.suspendSong();
   }
 
   setLoop(enabled) {
@@ -1365,7 +1396,7 @@ export class SynthEngine {
     for (const v of this.voices) this.updateVoice(v, true);
   }
 
-  skipSteadyBlocks(v, right, available, longSpan) {
+  skipSteadyBlocks(v, right, available, longSpan, budget) {
     // 終点直前の2区間は実際の制御値から音量の傾きと音程を決め直す。
     let blocks = Math.floor(available / BLOCK_SIZE) - 2;
     const source = v.pitchSource ?? v;
@@ -1386,6 +1417,7 @@ export class SynthEngine {
     if (modulated && (!longSpan || blocks <= 1024)) {
       // 変調中の音程は制御区間ごとに違う。波形を読まずに各区間の位相増分を合算する。
       blocks = Math.min(256, blocks);
+      budget.left -= blocks;
       let total = source.step;
       for (let i = 0; i < blocks; i++) {
         const at = age + BLOCK_SIZE * i;
@@ -1436,7 +1468,7 @@ export class SynthEngine {
     return true;
   }
 
-  skipTo(frame, warmFrom) {
+  *skipTo(frame, warmFrom, budget) {
     const start = this.renderedFrames;
     if (frame <= start) return;
     const longSpan = frame - start > 65536 * BLOCK_SIZE;
@@ -1453,7 +1485,7 @@ export class SynthEngine {
         this.updateVoice(v, warm);
         if (right) this.updateVoice(right, warm);
         if (!warm && this.nextControlFrame === this.renderedFrames + BLOCK_SIZE) {
-          this.skipSteadyBlocks(v, right, until - this.renderedFrames, longSpan);
+          this.skipSteadyBlocks(v, right, until - this.renderedFrames, longSpan, budget);
         }
         const end = Math.min(this.nextControlFrame, until);
         if (right && !this.skipSamples(right, end, warm)) {
@@ -1466,6 +1498,7 @@ export class SynthEngine {
           right = null;
         }
         this.renderedFrames = end;
+        if (spent(budget, (right ? 2 : 1) * (warm ? 16 : 2))) yield;
       }
       if (v) {
         next = Math.min(next, this.nextControlFrame);
@@ -1581,80 +1614,113 @@ if (typeof AudioWorkletProcessor === "function" && typeof registerProcessor === 
       this.samplesSinceReport = 0;
       this.reportIntervalSamples = Math.max(128, Math.floor(sampleRate / 30));
 
-      this.port.onmessage = (event) => {
-        const msg = event.data;
-        if (!msg || typeof msg.type !== "string") return;
+      this.seekJob = null;
+      this.deferred = [];
+      this.port.onmessage = (event) => this.receive(event.data);
+    }
 
-        switch (msg.type) {
-          case "loadSampleBank":
-            this.engine.registerSampleBank(msg.bankKey, msg.sampleData);
-            break;
-          case "loadTimeline":
-            this.timelineId = msg.timelineId;
-            this.engine.loadTimeline(msg.events, msg.durationSeconds, msg.seekIndex);
-            this.postStatus();
-            break;
-          case "play":
-            this.engine.play();
-            this.postStatus();
-            break;
-          case "pause":
-            this.engine.pause();
-            this.postStatus();
-            break;
-          case "seek":
-            this.engine.seek(msg.time);
-            this.postStatus();
-            break;
-          case "setLoop":
-            this.engine.setLoop(msg.loop);
-            break;
-          case "setTempoScale":
-            this.engine.setTempoScale(msg.tempoScale);
-            break;
-          case "setMasterGain":
-            this.engine.setMasterGain(msg.gain);
-            break;
-          case "setChannelMuted":
-            this.engine.setChannelMuted(msg.channel, msg.muted);
-            break;
-          case "noteOn":
-            this.engine.noteOn(
-              msg.channel,
-              msg.pitch,
-              msg.velocity,
-              msg.voices,
-              undefined,
-              msg.isDrum,
-            );
-            break;
-          case "noteOff":
-            this.engine.noteOff(msg.channel, msg.pitch);
-            break;
-          case "cc":
-            this.engine.controlChange(msg.channel, msg.controller, msg.value);
-            break;
-          case "pitchBend":
-            this.engine.pitchBend(msg.channel, msg.value);
-            break;
-          case "polyPressure":
-            this.engine.polyPressure(msg.channel, msg.pitch, msg.value);
-            break;
-          case "channelPressure":
-            this.engine.channelPressure(msg.channel, msg.value);
-            break;
-          case "panic":
-            this.engine.stopAllImmediate();
-            this.engine.resetControllers();
-            this.postStatus();
-            break;
-          default:
-            break;
+    receive(msg) {
+      if (!msg || typeof msg.type !== "string") return;
+      if (msg.type === "seek" && !Number.isFinite(msg.time)) return;
+      if (this.seekJob) {
+        if (msg.type !== "seek" && msg.type !== "loadTimeline" && msg.type !== "panic") {
+          this.deferred.push(msg);
+          return;
         }
-      };
+        this.seekJob.return();
+        this.finishSeek(true);
+      }
+      if (msg.type === "seek") {
+        this.seekJob = this.engine.beginSeek(msg.time, 2048);
+        return;
+      }
+      this.dispatch(msg);
+    }
+
+    finishSeek(cancelled) {
+      // 上書きされたシークでも、再生・一時停止や音量、ミュートの指定は次の要求に引き継ぐ。
+      for (const msg of this.deferred) {
+        if (
+          !cancelled ||
+          msg.type.startsWith("set") ||
+          msg.type === "play" ||
+          msg.type === "pause" ||
+          msg.type === "loadSampleBank"
+        )
+          this.dispatch(msg);
+      }
+      this.deferred.length = 0;
+      this.seekJob = null;
+      if (!cancelled) this.postStatus();
+    }
+
+    dispatch(msg) {
+      switch (msg.type) {
+        case "loadSampleBank":
+          this.engine.registerSampleBank(msg.bankKey, msg.sampleData);
+          break;
+        case "loadTimeline":
+          this.timelineId = msg.timelineId;
+          this.engine.loadTimeline(msg.events, msg.durationSeconds, msg.seekIndex);
+          this.postStatus();
+          break;
+        case "play":
+          this.engine.play();
+          this.postStatus();
+          break;
+        case "pause":
+          this.engine.pause();
+          this.postStatus();
+          break;
+        case "setLoop":
+          this.engine.setLoop(msg.loop);
+          break;
+        case "setTempoScale":
+          this.engine.setTempoScale(msg.tempoScale);
+          break;
+        case "setMasterGain":
+          this.engine.setMasterGain(msg.gain);
+          break;
+        case "setChannelMuted":
+          this.engine.setChannelMuted(msg.channel, msg.muted);
+          break;
+        case "noteOn":
+          this.engine.noteOn(
+            msg.channel,
+            msg.pitch,
+            msg.velocity,
+            msg.voices,
+            undefined,
+            msg.isDrum,
+          );
+          break;
+        case "noteOff":
+          this.engine.noteOff(msg.channel, msg.pitch);
+          break;
+        case "cc":
+          this.engine.controlChange(msg.channel, msg.controller, msg.value);
+          break;
+        case "pitchBend":
+          this.engine.pitchBend(msg.channel, msg.value);
+          break;
+        case "polyPressure":
+          this.engine.polyPressure(msg.channel, msg.pitch, msg.value);
+          break;
+        case "channelPressure":
+          this.engine.channelPressure(msg.channel, msg.value);
+          break;
+        case "panic":
+          this.engine.stopAllImmediate();
+          this.engine.resetControllers();
+          this.postStatus();
+          break;
+        default:
+          break;
+      }
     }
 
     postStatus() {
+      if (this.seekJob) return;
       this.port.postMessage({
         type: "status",
         timelineId: this.timelineId,
@@ -1672,6 +1738,14 @@ if (typeof AudioWorkletProcessor === "function" && typeof registerProcessor === 
       const left = output[0];
       const right = output[1] ?? left;
 
+      if (this.seekJob) {
+        if (!this.seekJob.next().done) {
+          left.fill(0);
+          right.fill(0);
+          return true;
+        }
+        this.finishSeek(false);
+      }
       const wasPlaying = this.engine.playing;
       this.engine.render(left, right);
 

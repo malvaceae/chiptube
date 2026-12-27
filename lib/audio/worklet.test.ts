@@ -1,0 +1,124 @@
+import assert from "node:assert/strict";
+import { after, before, describe, it } from "node:test";
+import type { TimelineEvent, WorkletInboundMessage, WorkletOutboundMessage } from "./protocol";
+import { createPsgVoiceSpec } from "./timeline";
+
+class Worklet {
+  reports: WorkletOutboundMessage[] = [];
+  port = {
+    postMessage: (message: WorkletOutboundMessage) => this.reports.push(message),
+    onmessage: null as ((event: { data: WorkletInboundMessage }) => void) | null,
+  };
+}
+
+let Processor: new () => Worklet & { process(inputs: never[], outputs: Float32Array[][]): boolean };
+
+before(async () => {
+  Object.assign(globalThis, {
+    sampleRate: 48000,
+    AudioWorkletProcessor: Worklet,
+    registerProcessor: (name: string, ctor: typeof Processor) => {
+      assert.equal(name, "chiptube-synth");
+      Processor = ctor;
+    },
+  });
+  await import("../../public/worklets/synth-processor.js");
+});
+after(() => {
+  for (const key of ["sampleRate", "AudioWorkletProcessor", "registerProcessor"])
+    Reflect.deleteProperty(globalThis, key);
+});
+
+function setup() {
+  const worklet = new Processor();
+  const send = (data: WorkletInboundMessage) => worklet.port.onmessage!({ data });
+  const process = () => {
+    const left = new Float32Array(128).fill(NaN);
+    const right = new Float32Array(128).fill(NaN);
+    assert.ok(worklet.process([], [[left, right]]));
+    assert.ok(left.every(Number.isFinite) && right.every(Number.isFinite));
+    return left;
+  };
+  const pitch = 60;
+  const velocity = 96;
+  const voices = [createPsgVoiceSpec({ waveform: "triangle", pitch, velocity })];
+  const events: TimelineEvent[] = [
+    { type: "noteOn", time: 0, channel: 0, noteId: 1, pitch, velocity, isDrum: false, voices },
+  ];
+  for (let i = 1; i < 5000; i++)
+    events.push({ type: "cc", controller: 64, value: i % 128, time: i / 10000, channel: 0 });
+  send({ type: "loadTimeline", timelineId: 1, events, durationSeconds: 4 });
+  worklet.reports.length = 0;
+  function finish() {
+    for (let i = 0; i < 100; i++) {
+      const samples = process();
+      if (worklet.reports.length) return samples;
+      assert.ok(samples.every((v) => v === 0));
+    }
+    assert.fail("seek not completed");
+  }
+  return { send, process, finish, reports: worklet.reports };
+}
+
+describe("AudioWorklet seek messages", () => {
+  it("spreads a dense seek across render calls without playing or reporting a partial history", () => {
+    const { send, process, finish, reports } = setup();
+    send({ type: "seek", time: 1 });
+    send({ type: "play" });
+    assert.ok(process().every((v) => v === 0));
+    assert.equal(reports.length, 0);
+    assert.ok(finish().some((v) => v !== 0));
+    assert.deepEqual(reports[0], {
+      type: "status",
+      timelineId: 1,
+      currentTime: 1,
+      durationSeconds: 4,
+      playing: true,
+      ended: false,
+      activeVoices: 1,
+    });
+  });
+
+  it("cancels superseded seeks and keeps the play, pause and mute commands in order", () => {
+    const { send, process, finish, reports } = setup();
+    send({ type: "seek", time: 1 });
+    process();
+    send({ type: "play" });
+    send({ type: "setChannelMuted", channel: 0, muted: true });
+    send({ type: "seek", time: 2 });
+    process();
+    send({ type: "pause" });
+    send({ type: "seek", time: 3 });
+    assert.ok(finish().every((v) => v === 0));
+    assert.equal(reports.length, 1);
+    assert.equal(reports[0].currentTime, 3);
+    assert.equal(reports[0].playing, false);
+    send({ type: "play" });
+    assert.ok(process().every((v) => v === 0));
+    assert.equal(reports.at(-1)?.activeVoices, 0);
+  });
+
+  it("abandons in-flight playback and pending live notes on song replacement or panic", () => {
+    for (const replace of [true, false]) {
+      const { send, process, reports } = setup();
+      send({ type: "play" });
+      reports.length = 0;
+      send({ type: "seek", time: 1 });
+      process();
+      send({
+        type: "noteOn",
+        pitch: 62,
+        velocity: 99,
+        channel: 0,
+        isDrum: false,
+        voices: [createPsgVoiceSpec({ waveform: "triangle", pitch: 62, velocity: 99 })],
+      });
+      if (replace) send({ type: "loadTimeline", timelineId: 2, events: [], durationSeconds: 4 });
+      else send({ type: "panic" });
+      for (let i = 0; i < 24; i++) assert.ok(process().every((v) => v === 0));
+      assert.ok(reports.length > 0);
+      assert.ok(reports.every((m) => m.timelineId === (replace ? 2 : 1) && m.activeVoices === 0));
+      assert.equal(reports[0].currentTime, replace ? 0 : 1);
+    }
+  });
+});
