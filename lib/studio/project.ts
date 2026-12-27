@@ -33,6 +33,7 @@ export interface StudioTrack {
   channel: number;
   isDrum: boolean;
   synthMode: StudioSynthMode;
+  bank: number;
   program: number;
   psgWaveform: PsgWaveform;
   volume: number;
@@ -177,6 +178,7 @@ export function createDefaultStudioProject(): StudioProject {
         channel: 0,
         isDrum: false,
         synthMode: "sf2",
+        bank: 0,
         program: 80,
         psgWaveform: "pulse50",
         volume: 105,
@@ -200,6 +202,7 @@ export function createDefaultStudioProject(): StudioProject {
         channel: 1,
         isDrum: false,
         synthMode: "sf2",
+        bank: 0,
         program: 38,
         psgWaveform: "triangle",
         volume: 100,
@@ -219,6 +222,7 @@ export function createDefaultStudioProject(): StudioProject {
         channel: GM_DRUM_CHANNEL,
         isDrum: true,
         synthMode: "sf2",
+        bank: 0,
         program: 0,
         psgWaveform: "noise",
         volume: 110,
@@ -270,6 +274,14 @@ export function studioProjectToMidiSong(project: StudioProject): MidiSong {
         { type: "cc", tick: 0, channel, controller: 7, value: studioMidiValue(track.volume) },
         { type: "cc", tick: 0, channel, controller: 10, value: studioMidiValue(track.pan) },
       );
+      if (!track.isDrum && track.bank !== 0)
+        events.push({
+          type: "cc",
+          tick: 0,
+          channel,
+          controller: 0,
+          value: studioMidiValue(track.bank),
+        });
       if (!track.isDrum || track.program !== 0) {
         events.push({
           type: "programChange",
@@ -329,14 +341,7 @@ export function midiSongToStudioProject(song: MidiSong, title = "Imported MIDI")
   );
   const groupedByChannel = new Map<
     number,
-    {
-      name: string;
-      isDrum: boolean;
-      program: number;
-      volume: number;
-      pan: number;
-      notes: StudioNote[];
-    }
+    Pick<StudioTrack, "name" | "isDrum" | "bank" | "program" | "volume" | "pan" | "notes">
   >();
 
   for (const track of song.tracks) {
@@ -349,6 +354,7 @@ export function midiSongToStudioProject(song: MidiSong, title = "Imported MIDI")
         entry = {
           name: track.name || (initial.isDrum ? "GM Drums" : `Channel ${note.channel + 1}`),
           isDrum: initial.isDrum,
+          bank: initial.bank,
           program: initial.program,
           volume: initial.volume,
           pan: initial.pan,
@@ -375,6 +381,7 @@ export function midiSongToStudioProject(song: MidiSong, title = "Imported MIDI")
     groupedByChannel.set(0, {
       name: "Track 1",
       isDrum: false,
+      bank: 0,
       program: 0,
       volume: 100,
       pan: 64,
@@ -392,6 +399,7 @@ export function midiSongToStudioProject(song: MidiSong, title = "Imported MIDI")
         channel,
         isDrum: entry.isDrum,
         synthMode: "sf2",
+        bank: entry.bank,
         program: entry.program,
         psgWaveform: entry.isDrum ? "noise" : "pulse50",
         volume: entry.volume,

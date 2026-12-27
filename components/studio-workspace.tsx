@@ -414,6 +414,7 @@ export function StudioWorkspace({ initialTuneId = null }: StudioWorkspaceProps) 
       channel: availableMelodicChannel(project.tracks),
       isDrum: false,
       synthMode: "psg",
+      bank: 0,
       program: 80,
       psgWaveform: "pulse25",
       volume: 100,
@@ -870,6 +871,7 @@ export function StudioWorkspace({ initialTuneId = null }: StudioWorkspaceProps) 
                       if (!opt) return;
                       handleUpdateTrack(track.id, {
                         synthMode: opt.synthMode,
+                        bank: 0,
                         program: opt.program,
                         psgWaveform: opt.psgWaveform,
                         isDrum: Boolean(opt.isDrum),

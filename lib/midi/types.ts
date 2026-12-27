@@ -127,6 +127,7 @@ export interface MidiInitialChannel {
   readonly port: number;
   readonly channel: number;
   readonly isDrum: boolean;
+  readonly bank: number;
   readonly program: number;
   readonly volume: number;
   readonly pan: number;

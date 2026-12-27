@@ -41,6 +41,44 @@ describe("StudioProject conversion & quantization", () => {
     );
   });
 
+  it("retains the first committed GS or GM2 variation through Studio playback and SMF export", () => {
+    for (const gm2 of [false, true]) {
+      const input = createMidiSong({
+        format: 0,
+        division: 480,
+        tracks: [
+          {
+            endTick: 480,
+            events: [
+              ...(gm2
+                ? [
+                    {
+                      type: "sysex" as const,
+                      status: 0xf0 as const,
+                      tick: 0,
+                      data: Uint8Array.of(0x7e, 0x7f, 9, 3, 0xf7),
+                    },
+                  ]
+                : []),
+              { type: "cc", channel: 1, controller: 0, value: gm2 ? 121 : 4, tick: 0 },
+              { type: "cc", channel: 1, controller: 32, value: 7, tick: 0 },
+              { type: "programChange", channel: 1, program: 10, tick: 0 },
+              { type: "cc", channel: 1, controller: gm2 ? 32 : 0, value: 3, tick: 0 },
+              { type: "noteOn", channel: 1, pitch: 60, velocity: 90, tick: 0 },
+              { type: "programChange", channel: 1, program: 20, tick: 1 },
+              { type: "noteOff", channel: 1, pitch: 60, velocity: 0, tick: 240 },
+            ],
+          },
+        ],
+      });
+      const playback = studioProjectToMidiSong(midiSongToStudioProject(input));
+      for (const song of [input, playback, parseSmf(encodeSmf(playback))]) {
+        const note = song.sequence.find((e) => e.type === "noteOn");
+        assert.deepEqual([note?.bank, note?.program], [gm2 ? 7 : 4, 10]);
+      }
+    }
+  });
+
   it("keeps matching channels on different ports separate through import and export", () => {
     const project = createDefaultStudioProject();
     project.tracks = project.tracks.slice(0, 2);

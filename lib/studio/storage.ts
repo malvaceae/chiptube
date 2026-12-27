@@ -1,3 +1,4 @@
+import { GM_DRUM_CHANNEL } from "@/lib/midi";
 import type { StudioProject } from "./project";
 
 const DB_NAME = "chiptube-studio-v1";
@@ -22,12 +23,21 @@ export async function loadStudioProjectFromDb(): Promise<StudioProject | null> {
   if (typeof indexedDB === "undefined") return null;
   try {
     const db = await openStudioDb();
-    return await new Promise<StudioProject | null>((resolve, reject) => {
+    const project = await new Promise<StudioProject | null>((resolve, reject) => {
       const tx = db.transaction(STORE_NAME, "readonly");
       const req = tx.objectStore(STORE_NAME).get(DEFAULT_KEY);
       req.onsuccess = () => resolve((req.result as StudioProject | undefined) ?? null);
       req.onerror = () => reject(req.error ?? new Error("IndexedDB read failed"));
     });
+    if (project) {
+      // ポートやバンクを保存していない下書きでは、10チャンネルだけがドラムだった。
+      for (const track of project.tracks) {
+        track.port ??= 0;
+        track.bank ??= 0;
+        track.isDrum ??= track.channel === GM_DRUM_CHANNEL;
+      }
+    }
+    return project;
   } catch {
     return null;
   }

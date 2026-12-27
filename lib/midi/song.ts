@@ -395,6 +395,7 @@ export function createMidiSong(
             initialChannels.set(index, {
               port,
               channel,
+              bank: state.bank,
               program: state.program,
               volume: state.volume,
               pan: state.pan,
