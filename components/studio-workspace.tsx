@@ -17,7 +17,7 @@ import { useLocale } from "@/components/use-preferences";
 import { MidiPlayer, type PlaybackStatus, type PsgWaveform } from "@/lib/audio";
 import { formatSeconds, getTrackColor } from "@/lib/format";
 import { t } from "@/lib/i18n";
-import { midiChannelIndex, encodeSmf, parseSmfBlob } from "@/lib/midi";
+import { midiChannelIndex, encodeSmf, getGmInstrumentName, parseSmfBlob } from "@/lib/midi";
 import {
   MAX_STUDIO_BARS,
   MIN_STUDIO_BARS,
@@ -799,7 +799,9 @@ export function StudioWorkspace({ initialTuneId = null }: StudioWorkspaceProps) 
                   opt.synthMode === track.synthMode &&
                   (opt.synthMode === "psg"
                     ? opt.psgWaveform === track.psgWaveform
-                    : Boolean(opt.isDrum) === track.isDrum && opt.program === track.program),
+                    : track.bank === 0 &&
+                      Boolean(opt.isDrum) === track.isDrum &&
+                      opt.program === track.program),
               );
 
               return (
@@ -865,7 +867,7 @@ export function StudioWorkspace({ initialTuneId = null }: StudioWorkspaceProps) 
 
                   <select
                     aria-label={`${track.name} instrument`}
-                    value={presetIdx >= 0 ? presetIdx : 0}
+                    value={presetIdx}
                     onChange={(e) => {
                       const opt = STUDIO_PRESET_OPTIONS[Number(e.target.value)];
                       if (!opt) return;
@@ -880,6 +882,12 @@ export function StudioWorkspace({ initialTuneId = null }: StudioWorkspaceProps) 
                     }}
                     className="w-full rounded-control border border-border bg-canvas px-2 py-1 text-[11px] text-text"
                   >
+                    {presetIdx < 0 && (
+                      <option value={-1} disabled>
+                        SF2: {getGmInstrumentName(track.program, track.isDrum)} ({track.program})
+                        {track.bank !== 0 && ` · Bank ${track.bank}`}
+                      </option>
+                    )}
                     {STUDIO_PRESET_OPTIONS.map((opt, idx) => (
                       <option key={opt.label} value={idx}>
                         {opt.label}
