@@ -268,7 +268,7 @@ describe("SoundFont NRPN", () => {
     assert.equal(v.volume.attack, 2);
     assert.equal(v.volume.hold, 0.5);
     assert.equal(v.volume.value, 0.3749176859855652);
-    assert.ok(Math.abs(v.modLfo.freqHz - 16.351597831287414) < 1e-10);
+    assert.equal(v.modLfo.freqHz, 16.351598739624023);
     nrpn(engine, G.AttackVolEnv, 0);
     render();
     assert.equal(v.volume.attack, 1);

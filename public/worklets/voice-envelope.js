@@ -88,7 +88,7 @@ export class Envelope {
 export class TriangleLfo {
   delaySec = 0;
   freqHz = 0;
-  phase = 0.25;
+  direction = 1;
   val = 0;
 
   /**
@@ -99,9 +99,14 @@ export class TriangleLfo {
   advance(frames, sampleRate, dt) {
     // 発音中に遅延を延ばしたときはFluidSynthと同じく現在の位相で待つ。
     if (frames < Math.floor(this.delaySec * sampleRate)) return this.val;
-    this.phase += this.freqHz * dt;
-    this.phase -= Math.floor(this.phase);
-    this.val = 1 - 4 * Math.abs(this.phase - 0.5);
+    const increment = Math.fround(4 * this.freqHz * dt);
+    this.val = Math.fround(this.val + this.direction * increment);
+    if (Math.abs(this.val) > 1) {
+      // 8kHzで110Hzまで変調すると、64標本の間に両方の折り返し点を通過し得る。
+      const excess = (Math.abs(this.val) - 1) % 4;
+      if (excess <= 2) this.direction *= -1;
+      this.val = Math.sign(this.val) * (Math.abs(excess - 2) - 1);
+    }
     return this.val;
   }
 }

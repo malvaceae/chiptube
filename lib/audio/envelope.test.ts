@@ -3,7 +3,7 @@ import { describe, it } from "node:test";
 import { resolveVoiceTiming, Sf2Generator as G } from "@/lib/sf2";
 import { mod, rms, sample } from "./sample-fixture";
 
-const cMinusOneHz = 440 * 2 ** (-69 / 12);
+const cMinusOneHz = Math.fround(440 * 2 ** (-69 / 12));
 
 describe("SoundFont envelopes and oscillators", () => {
   it("matches the two 64-frame gain ramps and continues reading PCM during delay", () => {
@@ -52,8 +52,47 @@ describe("SoundFont envelopes and oscillators", () => {
       render(start);
       assert.deepEqual([v.modLfo.val, v.vibLfo.val], [0, 0]);
       render(1);
-      assert.ok(Math.abs(v.modLfo.val - (cMinusOneHz * 4 * 64) / 48000) < 1e-12);
+      assert.equal(v.modLfo.val, 0.04360426217317581);
       assert.equal(v.vibLfo.val, v.modLfo.val);
+    }
+  });
+
+  it("converts modulated LFO pitches to whole cents before accumulating the triangle", () => {
+    for (const direction of [1, -1]) {
+      const { engine, on, render } = sample(
+        [
+          [G.FreqVibLfo, -260 * direction],
+          [G.FreqModLfo, -260 * direction],
+        ],
+        [mod(0x94, G.FreqVibLfo, 1277 * direction), mod(0x94, G.FreqModLfo, 1277 * direction)],
+        48000,
+      );
+      engine.controlChange(0, 20, 30);
+      const v = on();
+      // ±39.296875セント。遅延は1区間で、2秒後には1499回進む。
+      render(96000);
+      assert.equal(v.vibLfo.freqHz, direction > 0 ? 8.362067222595215 : 7.993679523468018);
+      assert.equal(v.modLfo.freqHz, v.vibLfo.freqHz);
+      assert.equal(v.vibLfo.val, direction > 0 ? -0.8519326448440552 : -0.0932077169418335);
+      assert.equal(v.modLfo.val, v.vibLfo.val);
+    }
+  });
+
+  it("keeps the triangle bounded if one control block crosses two extrema", () => {
+    const { on, render } = sample(
+      [
+        [G.FreqModLfo, 4500],
+        [G.DelayModLfo, -32768],
+      ],
+      [],
+      8000,
+    );
+    const v = on();
+    for (let i = 1; i <= 125; i++) {
+      render(64);
+      const phase = (0.25 + (i * 110 * 64) / 8000) % 1;
+      assert.ok(Math.abs(v.modLfo.val) <= 1);
+      assert.ok(Math.abs(v.modLfo.val - (1 - 4 * Math.abs(phase - 0.5))) < 0.00003);
     }
   });
 
@@ -230,13 +269,13 @@ describe("SoundFont envelopes and oscillators", () => {
     const v = on();
     render(19 * 64);
     const level = v.modLfo.val;
-    assert.ok(Math.abs(level - (18 * 64 * 4 * cMinusOneHz) / 48000) < 1e-9);
+    assert.equal(level, 0.7848766446113586);
     engine.controlChange(0, 20, 64);
     render(4096);
     assert.equal(v.modLfo.val, level);
     engine.controlChange(0, 121, 0);
     render(64);
-    assert.ok(Math.abs(v.modLfo.val - level - (64 * 4 * cMinusOneHz) / 48000) < 1e-9);
+    assert.equal(v.modLfo.val, 0.8284808993339539);
   });
 
   it("uses generator-specific ranges, fixed key scaling and explicit zero times", () => {
@@ -267,7 +306,7 @@ describe("SoundFont envelopes and oscillators", () => {
     assert.deepEqual([p.modEnvDelay, p.modEnvAttack, p.modEnvHold], [maxDelay, 100, maxDelay]);
     assert.deepEqual([p.modEnvDecay, p.modEnvRelease], [1 / 1024, 1 / 1024]);
     assert.deepEqual([p.modLfoDelay, p.vibLfoDelay], [maxDelay, 1 / 1024]);
-    assert.equal(p.modLfoFreqHz, 440 * 2 ** (-22900 / 1200));
+    assert.equal(p.modLfoFreqHz, Math.fround(440 * 2 ** (-22900 / 1200)));
     assert.equal(p.vibLfoFreqHz, 110);
     const v = on(74);
     render(1);

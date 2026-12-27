@@ -80,7 +80,7 @@ function sustainLevel(raw) {
 
 /** @param {number} cents */
 function lfoFrequency(cents) {
-  return centsToHertz(Math.max(-16000, Math.min(4500, cents)));
+  return playbackHertz(Math.max(-16000, Math.min(4500, cents)));
 }
 
 /**
