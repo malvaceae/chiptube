@@ -455,3 +455,60 @@ describe("transport boundaries", () => {
     }
   });
 });
+
+describe("voices affected by earlier MIDI events", () => {
+  it("ignores pedal changes received while the channel is disabled during a seek", () => {
+    const engine = new SynthEngine(rate);
+    engine.loadTimeline(
+      [
+        cc(0, 64, 127, 17),
+        cc(0.1, 124, 0, 16),
+        cc(0.2, 64, 0, 17),
+        cc(0.3, 125, 0, 16),
+        on(0.4, 60, 1, 17),
+        off(0.5, 60, 1, 17),
+        cc(1.1, 64, 0, 17),
+      ],
+      1.5,
+    );
+    engine.play();
+    render(engine, rate);
+    assert.ok(engine.voices[0].sustained);
+    engine.seek(1);
+    assert.ok(engine.channels[17].sustain);
+    assert.equal(engine.voices.length, 1);
+    assert.ok(engine.voices[0].sustained);
+    render(engine, rate / 4);
+    assert.equal(engine.voices.length, 0);
+  });
+
+  it("does not resurrect a voice stolen by an attack while earlier drums were still sounding", () => {
+    for (const limit of [8, 64]) {
+      const engine = new SynthEngine(rate, { maxVoices: limit });
+      const drums = Array.from({ length: limit - 1 }, (_, i) => ({
+        ...on(0, 30 + i, i + 1, 9),
+        isDrum: true,
+      }));
+      engine.loadTimeline(
+        [
+          ...drums,
+          on(0.1, 60, limit),
+          on(1, 64, limit + 1),
+          ...drums.map((note) => off(1.1, note.pitch, note.noteId, 9)),
+        ],
+        2,
+      );
+      engine.play();
+      render(engine, rate * 1.5);
+      assert.deepEqual(
+        engine.voices.map((v) => v.noteId),
+        [limit + 1],
+      );
+      engine.seek(1.5);
+      assert.deepEqual(
+        engine.voices.map((v) => v.noteId),
+        [limit + 1],
+      );
+    }
+  });
+});

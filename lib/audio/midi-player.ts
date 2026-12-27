@@ -71,6 +71,7 @@ export class MidiPlayer {
           index.overwritten.buffer,
           index.pages.buffer,
           index.first.buffer,
+          index.layers.buffer,
         ]);
       else this.node.port.postMessage(message);
       if (message.type === "noteOn") this.liveSinceLoad = true;

@@ -16,6 +16,11 @@ export function changeChannelMode(current, controller, value) {
   if (count <= 16) return { omni, mono, monoChannels, count };
 }
 
+/** @param {typeof defaultChannelMode | undefined} mode @param {number} channel */
+export function isChannelEnabled(mode, channel) {
+  return !mode || channel % 16 < mode.count;
+}
+
 /** @typedef {{pitch:number, velocity:number,isDrum:boolean, noteId:number|undefined, voices:import("../../lib/audio/protocol").WorkletVoiceSpec[]}} HeldKey */
 
 export class HeldKeys {

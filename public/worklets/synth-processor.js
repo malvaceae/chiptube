@@ -1,5 +1,5 @@
-import { MidiSequencer } from "./midi-sequencer.js";
-import { changeChannelMode, defaultChannelMode } from "./channel-mode.js";
+import { MidiSequencer, spent } from "./midi-sequencer.js";
+import { changeChannelMode, defaultChannelMode, isChannelEnabled } from "./channel-mode.js";
 import { keyOffset, tuningOffset, TuningTable } from "./midi-tuning.js";
 import { createCutoffTable, LowPass } from "./sf2-filter.js";
 import { StereoMixer, VoiceMix } from "./stereo-mixer.js";
@@ -32,14 +32,6 @@ const MUTE_FADE_SECONDS = 0.005;
 // 短い打楽器音がエンベロープの遅延中に消えないよう、FluidSynthのsynth.min-note-lengthに合わせる。
 const SF2_MIN_NOTE_SECONDS = 0.01;
 const PSG_MIN_NOTE_SECONDS = 0.005;
-
-// AudioWorkletには単調時計を前提にせず、命令数とボイスの制御区間数で処理を分割する。
-function spent(budget, cost) {
-  budget.left -= cost;
-  if (budget.left > 0) return false;
-  budget.left = budget.limit;
-  return true;
-}
 
 function setVoiceTiming(v, timing) {
   v.volume.delay = timing.volEnvDelay ?? 0;
@@ -272,7 +264,11 @@ export class SynthEngine {
     this.resetControllers();
     const seq = this.sequencer;
     const end = seq.cursor;
-    const start = seq.seekStart(Math.max(SF2_MIN_NOTE_SECONDS, PSG_MIN_NOTE_SECONDS));
+    const start = yield* seq.seekStart(
+      Math.max(SF2_MIN_NOTE_SECONDS, PSG_MIN_NOTE_SECONDS),
+      this.maxVoices,
+      budget,
+    );
     const frame = this.renderedFrames;
     seq.cursor = 0;
     try {
@@ -331,7 +327,7 @@ export class SynthEngine {
 
   performanceChannel(channel) {
     const mode = this.channelModes[channel >>> 4];
-    if (mode && channel % 16 >= mode.count) return;
+    if (!isChannelEnabled(mode, channel)) return;
     return this.channelState(channel);
   }
 
