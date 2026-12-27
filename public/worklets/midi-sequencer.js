@@ -1,4 +1,5 @@
 // @ts-check
+import { createSeekIndex, nextHistoryEvent } from "./midi-seek.js";
 import { BLOCK_SIZE } from "./sf2-parameters.js";
 
 /** @typedef {import("../../lib/audio/protocol").TimelineEvent} TimelineEvent */
@@ -12,6 +13,7 @@ function clockTolerance(seconds) {
 export class MidiSequencer {
   /** @type {TimelineEvent[]} */
   events = [];
+  index = createSeekIndex([]);
   cursor = 0;
   durationSeconds = 0;
   currentTime = 0;
@@ -30,9 +32,10 @@ export class MidiSequencer {
     this.sampleRate = sampleRate;
   }
 
-  /** @param {TimelineEvent[]} events @param {number} duration */
-  load(events, duration) {
+  /** @param {TimelineEvent[]} events @param {number} duration @param {ReturnType<typeof createSeekIndex>} [index] */
+  load(events, duration, index) {
     this.events = events;
+    this.index = index ?? createSeekIndex(events);
     this.durationSeconds = Number.isFinite(duration) ? Math.max(0, duration) : 0;
     this.playing = false;
     this.seek(0);
@@ -91,12 +94,23 @@ export class MidiSequencer {
     }
   }
 
-  takeBeforePosition() {
-    const event = this.events[this.cursor];
-    if (event && event.time < this.currentTime - clockTolerance(this.currentTime)) {
-      this.cursor++;
-      return event;
+  /** @param {number} seconds */
+  lowerBound(seconds) {
+    const time = seconds - clockTolerance(seconds);
+    let lo = 0,
+      hi = this.events.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >>> 1;
+      if (this.events[mid].time < time) lo = mid + 1;
+      else hi = mid;
     }
+    return lo;
+  }
+
+  /** @param {number} end */
+  takeHistory(end) {
+    this.cursor = Math.min(end, nextHistoryEvent(this.index, this.cursor, end));
+    if (this.cursor < end) return this.events[this.cursor++];
   }
 
   /** @param {number} frames */

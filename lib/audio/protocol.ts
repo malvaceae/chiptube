@@ -1,5 +1,6 @@
 import type { MidiTuning, MidiMasterControl, MidiPartControl, MidiSystemMode } from "@/lib/midi";
 import type { ResolvedVoiceParams } from "@/lib/sf2";
+import type { createSeekIndex } from "../../public/worklets/midi-seek.js";
 
 export type PsgWaveform = "pulse50" | "pulse25" | "pulse125" | "triangle" | "noise";
 
@@ -72,7 +73,13 @@ export type TimelineEvent =
 
 export type WorkletInboundMessage =
   | { type: "loadSampleBank"; bankKey: string; sampleData: Float32Array }
-  | { type: "loadTimeline"; timelineId: number; events: TimelineEvent[]; durationSeconds: number }
+  | {
+      type: "loadTimeline";
+      timelineId: number;
+      events: TimelineEvent[];
+      seekIndex?: ReturnType<typeof createSeekIndex>;
+      durationSeconds: number;
+    }
   | { type: "play" }
   | { type: "pause" }
   | { type: "seek"; time: number }

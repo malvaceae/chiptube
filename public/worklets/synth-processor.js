@@ -134,10 +134,10 @@ export class SynthEngine {
     this.sampleBanks.set(bankKey, sampleData);
   }
 
-  loadTimeline(events, durationSeconds) {
+  loadTimeline(events, durationSeconds, index) {
     this.stopAllImmediate();
     this.resetControllers();
-    this.sequencer.load(events, durationSeconds);
+    this.sequencer.load(events, durationSeconds, index);
   }
 
   play() {
@@ -204,8 +204,9 @@ export class SynthEngine {
     this.stopAllImmediate();
     this.resetControllers();
     this.sequencer.seek(timeSeconds);
+    const end = this.sequencer.lowerBound(this.currentTime);
     let event;
-    while ((event = this.sequencer.takeBeforePosition())) this.dispatchTimelineEvent(event, true);
+    while ((event = this.sequencer.takeHistory(end))) this.dispatchTimelineEvent(event, true);
   }
 
   setLoop(enabled) {
@@ -1445,7 +1446,7 @@ if (typeof AudioWorkletProcessor === "function" && typeof registerProcessor === 
             break;
           case "loadTimeline":
             this.timelineId = msg.timelineId;
-            this.engine.loadTimeline(msg.events, msg.durationSeconds);
+            this.engine.loadTimeline(msg.events, msg.durationSeconds, msg.seekIndex);
             this.postStatus();
             break;
           case "play":

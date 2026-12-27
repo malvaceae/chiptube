@@ -550,6 +550,8 @@ describe("MidiPlayer while a SoundFont or worklet is loading", () => {
     );
     const song = messages.find((m) => m.type === "loadTimeline");
     assert.equal(song?.durationSeconds, 1);
+    assert.ok(song?.seekIndex);
+    assert.equal(song.seekIndex.overwritten.length, song.events.length);
   });
 
   it("ignores old position reports and blocks replay of the previous sound after a failed load", async (t) => {

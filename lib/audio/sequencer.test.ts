@@ -195,3 +195,56 @@ describe("pause and resume", () => {
     }
   });
 });
+
+describe("indexed MIDI history", () => {
+  it("matches a full replay on both sides of events across ports, RPN, pedals and channel modes", () => {
+    const events: TimelineEvent[] = [];
+    for (let i = 0; i < 500; i++) {
+      const time = i / 20;
+      const channel = [0, 17, 32, 49][i % 4];
+      const pitch = 48 + (i % 19);
+      if (i === 0) events.push(cc(time, 126, 1, 32), cc(time, 68, 127, 17));
+      if (i === 125) events.push(cc(time, 124, 0, 48));
+      if (i === 230) events.push({ type: "systemReset", time, port: 3, mode: "gm2" });
+      if (i % 17 === 0) events.push(cc(time, 84, 69, channel));
+      if (i % 23 === 0) events.push(cc(time, 121, 0, channel));
+      if (i % 9 === 0)
+        events.push(
+          cc(time, 101, 0, channel),
+          cc(time, 100, 0, channel),
+          cc(time, 6, i % 10, channel),
+        );
+      events.push(
+        cc(time, 65, i % 128, channel),
+        cc(time, 64, i % 128, channel),
+        cc(time, 7, i % 120, channel),
+        { type: "pitchBend", time, channel, value: i },
+        { type: "polyPressure", time, channel, pitch, value: i % 128 },
+        { ...on(time, pitch, i, channel), voices: [] },
+      );
+      if (i >= 8) events.push(off(time, 48 + ((i - 8) % 19), i - 8, channel));
+    }
+    const reference = new SynthEngine(rate);
+    const indexed = new SynthEngine(rate);
+    indexed.loadTimeline(events, 26);
+    const states = (engine: SynthEngine) =>
+      [0, 17, 32, 49].map((ch) => ({
+        ...engine.channels[ch],
+        revision: 0,
+      }));
+    let cursor = 0;
+    for (const t of [0, 0.001, 4, 6.25, 6.251, 11.5, 12, 24.999]) {
+      while (cursor < events.length && events[cursor].time < t) {
+        reference.dispatchTimelineEvent(events[cursor++]);
+      }
+      indexed.seek(t);
+      assert.equal(indexed.sequencer.cursor, cursor);
+      assert.deepEqual(states(indexed), states(reference));
+    }
+    indexed.seek(6.25);
+    assert.equal(indexed.sequencer.events[indexed.sequencer.cursor].time, 6.25);
+    const empty = new SynthEngine(rate);
+    empty.seek(1);
+    assert.equal(empty.currentTime, 0);
+  });
+});

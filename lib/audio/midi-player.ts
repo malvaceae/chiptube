@@ -1,5 +1,6 @@
 import { GM_DRUM_CHANNEL, midiChannelIndex, type MidiSong } from "@/lib/midi";
 import { findPreset, resolveVoiceParams, type Sf2Bank } from "@/lib/sf2";
+import { createSeekIndex } from "../../public/worklets/midi-seek.js";
 import { requiredPresets, soundFontPreset } from "./presets";
 import type {
   PlaybackStatus,
@@ -64,7 +65,10 @@ export class MidiPlayer {
   private post(message: WorkletInboundMessage): void {
     if (this.disposed) return;
     if (this.node) {
-      this.node.port.postMessage(message);
+      const index = message.type === "loadTimeline" && message.seekIndex;
+      if (index)
+        this.node.port.postMessage(message, [index.overwritten.buffer, index.pages.buffer]);
+      else this.node.port.postMessage(message);
       if (message.type === "noteOn") this.liveSinceLoad = true;
       else if (message.type === "loadTimeline" || message.type === "panic")
         this.liveSinceLoad = false;
@@ -182,6 +186,7 @@ export class MidiPlayer {
         type: "loadTimeline",
         timelineId,
         events,
+        seekIndex: createSeekIndex(events),
         durationSeconds: song.durationSeconds,
       });
       this.timelineId = timelineId;
