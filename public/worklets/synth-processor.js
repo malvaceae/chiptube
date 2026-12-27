@@ -116,10 +116,6 @@ export class SynthEngine {
     this.sampleBanks.set(bankKey, sampleData);
   }
 
-  clearSampleBanks() {
-    this.sampleBanks.clear();
-  }
-
   loadTimeline(events, durationSeconds) {
     this.stopAllImmediate();
     this.resetControllers();
@@ -1050,9 +1046,6 @@ if (typeof AudioWorkletProcessor === "function" && typeof registerProcessor === 
         switch (msg.type) {
           case "loadSampleBank":
             this.engine.registerSampleBank(msg.bankKey, msg.sampleData);
-            break;
-          case "clearSampleBanks":
-            this.engine.clearSampleBanks();
             break;
           case "loadTimeline":
             this.timelineId = msg.timelineId;

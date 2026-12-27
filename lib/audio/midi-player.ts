@@ -10,7 +10,7 @@ import type {
 import { SoundFontLoader } from "./soundfont-loader";
 import { compileSongTimeline, createPsgVoiceSpec, toWorkletVoiceSpec } from "./timeline";
 
-export type StatusListener = (status: PlaybackStatus) => void;
+type StatusListener = (status: PlaybackStatus) => void;
 
 const WORKLET_URL = "/worklets/synth-processor.js";
 
@@ -44,10 +44,6 @@ export class MidiPlayer {
 
   constructor(options?: { soundFontBaseUrl?: string }) {
     this.loader = new SoundFontLoader(options?.soundFontBaseUrl);
-  }
-
-  getStatus(): PlaybackStatus {
-    return this.status;
   }
 
   subscribe(listener: StatusListener): () => void {

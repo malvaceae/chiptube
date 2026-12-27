@@ -65,7 +65,6 @@ export type TimelineEvent =
 
 export type WorkletInboundMessage =
   | { type: "loadSampleBank"; bankKey: string; sampleData: Float32Array }
-  | { type: "clearSampleBanks" }
   | { type: "loadTimeline"; timelineId: number; events: TimelineEvent[]; durationSeconds: number }
   | { type: "play" }
   | { type: "pause" }
