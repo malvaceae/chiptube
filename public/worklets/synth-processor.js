@@ -1,4 +1,5 @@
-import { MidiSequencer, spent } from "./midi-sequencer.js";
+import { MidiSequencer } from "./midi-sequencer.js";
+import { spent } from "./midi-seek.js";
 import { changeChannelMode, defaultChannelMode, isChannelEnabled } from "./channel-mode.js";
 import { keyOffset, tuningOffset, TuningTable } from "./midi-tuning.js";
 import { createCutoffTable, LowPass } from "./sf2-filter.js";

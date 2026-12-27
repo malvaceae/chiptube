@@ -1,5 +1,5 @@
 // @ts-check
-import { createSeekIndex, nextHistoryEvent } from "./midi-seek.js";
+import { createSeekIndex, nextHistoryEvent, seekStart } from "./midi-seek.js";
 import { BLOCK_SIZE } from "./sf2-parameters.js";
 
 /** @typedef {import("../../lib/audio/protocol").TimelineEvent} TimelineEvent */
@@ -8,15 +8,6 @@ import { BLOCK_SIZE } from "./sf2-parameters.js";
 /** @param {number} seconds */
 function clockTolerance(seconds) {
   return Number.EPSILON * Math.max(1, seconds) * 4;
-}
-
-// AudioWorkletには単調時計を前提にせず、命令数とボイスの制御区間数で処理を分割する。
-/** @param {{limit: number, left:number}} budget @param {number} cost */
-export function spent(budget, cost) {
-  budget.left -= cost;
-  if (budget.left > 0) return false;
-  budget.left = budget.limit;
-  return true;
 }
 
 export class MidiSequencer {
@@ -44,7 +35,7 @@ export class MidiSequencer {
   /** @param {TimelineEvent[]} events @param {number} duration @param {ReturnType<typeof createSeekIndex>} [index] */
   load(events, duration, index) {
     this.events = events;
-    this.index = index ?? createSeekIndex(events);
+    this.index = index ?? createSeekIndex(events, this.sampleRate);
     this.durationSeconds = Number.isFinite(duration) ? Math.max(0, duration) : 0;
     this.playing = false;
     this.seek(0);
@@ -118,36 +109,22 @@ export class MidiSequencer {
   }
 
   /**
-   * @param {number} minimumLength
-   * @param {number} maxVoices
+   * @param {number} minimumLength @param {number} maxVoices
    * @param {{limit:number,left:number}} budget
    */
-  *seekStart(minimumLength, maxVoices, budget) {
-    // 最短発音の後にリリースが始まり、制御区間の端数と最後のフェードが続く。
-    const tail = this.index.release + minimumLength + (3 * BLOCK_SIZE) / this.sampleRate;
-    const lookback = tail * this.tempoScale;
-    const { first, layers } = this.index;
-    let start = first[this.lowerBound(this.currentTime - lookback)];
-    // 今は消えた声でも、当時の発音枠を使って別の声を打ち切った可能性がある。
-    // 発音数の上限を超え得る押鍵だけ、その時点で重なっていた範囲までさかのぼる。
-    let end = this.cursor;
-    while (start > 0) {
-      let earlier = start;
-      for (let i = start; i < end; i++) {
-        if (spent(budget, 4)) yield;
-        if (layers[i + 1] === layers[i]) continue;
-        const overlap = first[this.lowerBound(this.events[i].time - lookback)];
-        if (overlap >= start) break;
-        if (layers[i + 1] - layers[overlap] > maxVoices) {
-          earlier = overlap;
-          break;
-        }
-      }
-      if (earlier === start) break;
-      end = start;
-      start = earlier;
-    }
-    return start;
+  seekStart(minimumLength, maxVoices, budget) {
+    // 最短発音に加え、リリースの制御区間の端数と終了時のフェードを含める。
+    const margin = (minimumLength + (3 * BLOCK_SIZE) / this.sampleRate) * this.tempoScale;
+    return seekStart(
+      this.index,
+      this.events,
+      this.cursor,
+      this.currentTime,
+      this.tempoScale,
+      margin,
+      maxVoices,
+      budget,
+    );
   }
 
   /** @param {number} time */

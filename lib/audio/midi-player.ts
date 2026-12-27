@@ -67,12 +67,10 @@ export class MidiPlayer {
     if (this.node) {
       const index = message.type === "loadTimeline" && message.seekIndex;
       if (index)
-        this.node.port.postMessage(message, [
-          index.overwritten.buffer,
-          index.pages.buffer,
-          index.first.buffer,
-          index.layers.buffer,
-        ]);
+        this.node.port.postMessage(
+          message,
+          Object.values(index).map((array) => array.buffer),
+        );
       else this.node.port.postMessage(message);
       if (message.type === "noteOn") this.liveSinceLoad = true;
       else if (message.type === "loadTimeline" || message.type === "panic")
@@ -191,7 +189,7 @@ export class MidiPlayer {
         type: "loadTimeline",
         timelineId,
         events,
-        seekIndex: createSeekIndex(events),
+        seekIndex: createSeekIndex(events, this.ctx?.sampleRate),
         durationSeconds: song.durationSeconds,
       });
       this.timelineId = timelineId;

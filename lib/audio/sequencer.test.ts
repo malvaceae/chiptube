@@ -538,4 +538,40 @@ describe("voices affected by earlier MIDI events", () => {
       );
     }
   });
+
+  it("skips expired one-shots with long releases while keeping pitch-shifted samples", () => {
+    const { engine, specs } = sample([[G.ReleaseVolEnv, 8000]], [], rate);
+    const voices = specs().map((v) => ({ ...v, sampleMode: "no-loop" as const }));
+    const events: TimelineEvent[] = [];
+    for (let i = 0; i < 256; i++) {
+      events.push({ ...on(i / 10, 60, i, 9), voices }, off(i / 10 + 0.05, 60, i, 9));
+    }
+    events.push(on(25.6, 64, 257));
+    engine.loadTimeline(events, 30);
+    engine.play();
+    const job = engine.beginSeek(25.65, 2048);
+    assert.ok(job?.next().done);
+    assert.deepEqual(
+      engine.voices.map((v) => v.noteId),
+      [257],
+    );
+
+    engine.loadTimeline(
+      [
+        cc(0, 101, 0),
+        cc(0, 100, 0),
+        cc(0, 6, 48),
+        { type: "pitchBend", channel: 0, time: 0, value: -8192 },
+        { ...on(), voices },
+      ],
+      1,
+    );
+    engine.play();
+    render(engine, 900);
+    assert.equal(engine.voices.length, 1);
+    const pos = engine.voices[0].pos;
+    engine.seek(900 / rate);
+    assert.equal(engine.voices.length, 1);
+    assert.equal(engine.voices[0].pos, pos);
+  });
 });
