@@ -150,7 +150,7 @@ describe("MidiPlayer while a SoundFont or worklet is loading", () => {
     assert.deepEqual(messages, [{ type: "noteOn", ...key, voices: [] }]);
   });
 
-  it("treats zero velocity as a release during a fetch", async (t) => {
+  it("cancels a fetch on zero velocity without releasing an unstarted note", async (t) => {
     const { player, workletReady, fetching, messages, data } = playback(t);
     workletReady.resolve();
     const first = player.pressNote(key).ready;
@@ -158,9 +158,12 @@ describe("MidiPlayer while a SoundFont or worklet is loading", () => {
     await player.pressNote({ ...key, velocity: 0 }).ready;
     data.resolve();
     await first;
+    assert.equal(messages.length, 0);
+    await player.pressNote(key).ready;
+    await player.pressNote({ ...key, velocity: 0 }).ready;
     assert.deepEqual(
       messages.map((m) => m.type),
-      ["noteOff"],
+      ["loadSampleBank", "noteOn", "noteOff"],
     );
   });
 
@@ -174,10 +177,7 @@ describe("MidiPlayer while a SoundFont or worklet is loading", () => {
     data.reject(new Error("fixture fetch failure"));
     await Promise.all([released.ready, assert.rejects(active, /fixture fetch failure/)]);
     assert.equal(counts.requests, 1);
-    assert.deepEqual(
-      messages.map((m) => m.type),
-      ["noteOff"],
-    );
+    assert.equal(messages.length, 0);
     data.promise = Promise.resolve();
     await player.pressNote(key).ready;
     assert.equal(counts.requests, 2);
@@ -250,20 +250,44 @@ describe("MidiPlayer while a SoundFont or worklet is loading", () => {
     );
   });
 
-  it("only the newest press can cancel pending work and releases a previous voice on failure", async (t) => {
+  it("lets a preview end while a new press of the same key is fetching its SoundFont", async (t) => {
+    const { player, workletReady, messages, fetching, data } = playback(t);
+    workletReady.resolve();
+    const preview = player.pressNote({ ...key, psgWaveform: "triangle" });
+    await preview.ready;
+    const current = player.pressNote(key);
+    await fetching.promise;
+    preview.release();
+    preview.release();
+    assert.deepEqual(
+      messages.map((m) => m.type),
+      ["noteOn", "noteOff"],
+    );
+    data.resolve();
+    await current.ready;
+    preview.release();
+    assert.equal(messages.at(-1)?.type, "noteOn");
+    current.release();
+    assert.deepEqual(
+      messages.map((m) => m.type),
+      ["noteOn", "noteOff", "loadSampleBank", "noteOn", "noteOff"],
+    );
+  });
+
+  it("releases a previous voice if a replacement fails before its own timer fires", async (t) => {
     const { player, workletReady, messages, fetching, data } = playback(t);
     workletReady.resolve();
     const old = player.pressNote({ ...key, psgWaveform: "triangle" });
     await old.ready;
     const current = player.pressNote(key);
     await fetching.promise;
-    old.release();
     assert.deepEqual(
       messages.map((m) => m.type),
       ["noteOn"],
     );
     data.reject(new Error("fixture unavailable"));
     await assert.rejects(current.ready, /fixture unavailable/);
+    old.release();
     current.release();
     assert.deepEqual(
       messages.map((m) => m.type),

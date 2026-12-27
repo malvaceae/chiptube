@@ -69,7 +69,9 @@ export function StudioWorkspace({ initialTuneId = null }: StudioWorkspaceProps) 
   const [future, setFuture] = useState<StudioProject[]>([]);
   const [hydrated, setHydrated] = useState(false);
   const [loadedFromTitle, setLoadedFromTitle] = useState<string | null>(null);
-  const [loadNoticeError, setLoadNoticeError] = useState<string | null>(null);
+  const [tuneLoadError, setTuneLoadError] = useState<string | null>(null);
+  const [previewError, setPreviewError] = useState<string | null>(null);
+  const loadNoticeError = tuneLoadError ?? previewError;
   const [saveState, setSaveState] = useState<"saved" | "saving">("saved");
   const [activeTrackId, setActiveTrackId] = useState<string>("trk_lead");
   const [selectedNoteId, setSelectedNoteId] = useState<string | null>(null);
@@ -159,7 +161,7 @@ export function StudioWorkspace({ initialTuneId = null }: StudioWorkspaceProps) 
           const detail = await tunes.get(initialTuneId);
           if (cancelled) return;
           if (!detail) {
-            setLoadNoticeError("Tune could not be loaded into Studio.");
+            setTuneLoadError("Tune could not be loaded into Studio.");
           } else {
             const blob = await detail.midiFileHandle.download();
             if (cancelled) return;
@@ -174,7 +176,7 @@ export function StudioWorkspace({ initialTuneId = null }: StudioWorkspaceProps) 
           }
         } catch (err: unknown) {
           if (!cancelled) {
-            setLoadNoticeError(
+            setTuneLoadError(
               err instanceof Error ? err.message : "Failed to load tune into Studio.",
             );
           }
@@ -229,12 +231,13 @@ export function StudioWorkspace({ initialTuneId = null }: StudioWorkspaceProps) 
         psgWaveform: track.synthMode === "psg" ? track.psgWaveform : undefined,
       });
       if (!note) return;
+      setPreviewError(null);
       void note.ready.then(
         () => {
           if (durationMs !== undefined) setTimeout(note.release, durationMs);
         },
         (error: unknown) => {
-          setLoadNoticeError(error instanceof Error ? error.message : "Failed to play note.");
+          setPreviewError(error instanceof Error ? error.message : "Failed to play note.");
         },
       );
       return note.release;

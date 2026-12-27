@@ -14,13 +14,18 @@ export type StatusListener = (status: PlaybackStatus) => void;
 
 const WORKLET_URL = "/worklets/synth-processor.js";
 
+interface LiveKey {
+  current: () => void;
+  sounding: (() => void) | undefined;
+}
+
 export class MidiPlayer {
   private ctx: AudioContext | null = null;
   private node: AudioWorkletNode | null = null;
   private initPromise: Promise<void> | null = null;
   private readonly loader: SoundFontLoader;
   private readonly sentBankKeys = new Set<string>();
-  private readonly liveNotes = new Map<number, () => void>();
+  private readonly liveNotes = new Map<number, LiveKey>();
   private liveSinceLoad = false;
   private readonly initialControls = new Map<string, WorkletInboundMessage>();
   private readonly channelMutes = new Map<number, boolean>();
@@ -242,10 +247,14 @@ export class MidiPlayer {
   }) {
     const { channel, pitch, velocity, psgWaveform, program: programNumber } = params;
     const key = channel * 128 + pitch;
-    // 同じ鍵を別の機器や試奏で押し直したら、古い離鍵や音源取得の完了は無視する。
+    // 再打鍵の音源を取得している間は、前の発音だけを離すことができる。
     const release = () => {
-      if (this.liveNotes.get(key) !== release) return;
-      this.liveNotes.delete(key);
+      const held = this.liveNotes.get(key);
+      if (!held) return;
+      if (held.current === release) this.liveNotes.delete(key);
+      else if (held.sounding !== release) return;
+      if (!held.sounding) return;
+      held.sounding = undefined;
       this.post({ type: "noteOff", channel, pitch });
     };
     const start = async () => {
@@ -263,14 +272,14 @@ export class MidiPlayer {
       )
         return;
       if (velocity === 0) {
-        this.liveNotes.get(key)?.();
+        this.liveNotes.get(key)?.current();
         return;
       }
-      const replaced = this.liveNotes.has(key);
-      this.liveNotes.set(key, release);
+      const held = { current: release, sounding: this.liveNotes.get(key)?.sounding };
+      this.liveNotes.set(key, held);
       try {
         await this.resume();
-        if (this.liveNotes.get(key) !== release) return;
+        if (this.liveNotes.get(key) !== held) return;
         if (psgWaveform) {
           this.post({
             type: "noteOn",
@@ -279,6 +288,7 @@ export class MidiPlayer {
             velocity,
             voices: [createPsgVoiceSpec({ waveform: psgWaveform, pitch, velocity })],
           });
+          held.sounding = release;
           return;
         }
 
@@ -288,7 +298,7 @@ export class MidiPlayer {
           program,
         } = soundFontPreset(channel, programNumber ?? 0);
         const bank = await this.loader.load(bankKey);
-        if (this.liveNotes.get(key) !== release) return;
+        if (this.liveNotes.get(key) !== held) return;
         const preset = findPreset(bank, bankNumber, program);
         const voices = preset
           ? resolveVoiceParams(bank, preset, pitch, velocity).map((v) =>
@@ -297,11 +307,10 @@ export class MidiPlayer {
           : [];
         if (voices.length) this.sendBank(bankKey, bank);
         this.post({ type: "noteOn", channel, pitch, velocity, voices });
+        held.sounding = release;
       } catch (error) {
-        if (this.liveNotes.get(key) !== release) return;
-        // 再打鍵の失敗時も前の発音が残らないようにする。
-        if (replaced) release();
-        else this.liveNotes.delete(key);
+        if (this.liveNotes.get(key) !== held) return;
+        release();
         throw error;
       }
     };
