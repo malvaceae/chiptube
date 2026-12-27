@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useResolvedTheme } from "@/components/use-preferences";
 import { getTrackColor } from "@/lib/format";
-import { GM_DRUM_CHANNEL, type MidiNote, type MidiSong } from "@/lib/midi";
+import { GM_DRUM_CHANNEL, midiChannelIndex, type MidiNote, type MidiSong } from "@/lib/midi";
 
 interface PianoRollCanvasProps {
   song: MidiSong | null;
@@ -179,7 +179,7 @@ export function PianoRollCanvas({
       const key = KEY_BY_PITCH.get(note.pitch);
       if (!key) continue;
 
-      const isMuted = mutedChannels.has(note.channel);
+      const isMuted = mutedChannels.has(midiChannelIndex(note.channel, note.port));
       const isDrum = note.channel === GM_DRUM_CHANNEL;
       const color = getTrackColor(isDrum ? 2 : note.channel % 8);
       const isActive = !isMuted && currentTime >= note.startTime && currentTime <= noteEnd;

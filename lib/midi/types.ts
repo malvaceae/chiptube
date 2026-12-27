@@ -77,6 +77,7 @@ export interface MidiTimeSignatureEvent {
 export interface MidiNote {
   readonly id: number;
   readonly trackIndex: number;
+  readonly port: number;
   readonly channel: number;
   readonly pitch: number;
   readonly velocity: number;
@@ -87,6 +88,7 @@ export interface MidiNote {
 }
 
 export interface MidiInitialChannel {
+  readonly port: number;
   readonly channel: number;
   readonly program: number;
   readonly volume: number;
@@ -106,7 +108,7 @@ export type MidiPolyPressure = Extract<MidiChannelEvent, { type: "polyPressure" 
   readonly time: number;
 };
 
-export type MidiSequenceEvent = { readonly trackIndex: number } & (
+export type MidiSequenceEvent = { readonly trackIndex: number; readonly port: number } & (
   | {
       readonly type: "noteOn";
       readonly tick: number;
@@ -148,7 +150,7 @@ export interface MidiSong {
   readonly ppq: number | null;
   readonly tracks: readonly MidiTrack[];
   readonly sequence: readonly MidiSequenceEvent[];
-  /** 最初の発音時点の各チャンネルの状態。チャンネル番号順。 */
+  /** 最初の発音時点の状態。ポート、チャンネル番号の順。 */
   readonly initialChannels: readonly MidiInitialChannel[];
   readonly tempos: readonly MidiTempoEvent[];
   readonly timeSignatures: readonly MidiTimeSignatureEvent[];
@@ -191,6 +193,11 @@ export const DEFAULT_SMF_LIMITS: Readonly<SmfParseLimits> = {
 
 export const DEFAULT_MICROSECONDS_PER_QUARTER = 500_000;
 export const GM_DRUM_CHANNEL = 9;
+
+/** 演奏先を1つの番号で扱う。SMFのチャンネル番号はポートごとに0 ~ 15。 */
+export function midiChannelIndex(channel: number, port = 0): number {
+  return port * 16 + channel;
+}
 
 export type SmfParseErrorCode =
   | "FILE_TOO_LARGE"

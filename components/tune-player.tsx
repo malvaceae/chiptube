@@ -10,7 +10,13 @@ import { useLocale } from "@/components/use-preferences";
 import { MidiPlayer, type PlaybackStatus } from "@/lib/audio";
 import { formatRelativeDate, formatSeconds, getTrackColor } from "@/lib/format";
 import { t } from "@/lib/i18n";
-import { GM_DRUM_CHANNEL, getGmInstrumentName, parseSmfBlob, type MidiSong } from "@/lib/midi";
+import {
+  GM_DRUM_CHANNEL,
+  midiChannelIndex,
+  getGmInstrumentName,
+  parseSmfBlob,
+  type MidiSong,
+} from "@/lib/midi";
 import {
   MAX_DESCRIPTION_LENGTH,
   MAX_TAGS_PER_TUNE,
@@ -27,6 +33,7 @@ interface TunePlayerProps {
 
 interface ChannelMeta {
   channel: number;
+  label: string;
   isDrum: boolean;
   instrumentName: string;
 }
@@ -79,10 +86,11 @@ export function TunePlayer({ tuneId, initialTune }: TunePlayerProps) {
 
   const channelMetas = useMemo<ChannelMeta[]>(() => {
     if (!song) return [];
-    return song.initialChannels.map(({ channel, program }) => {
+    return song.initialChannels.map(({ port, channel, program }) => {
       const isDrum = channel === GM_DRUM_CHANNEL;
       return {
-        channel,
+        channel: midiChannelIndex(channel, port),
+        label: (port ? `P${port + 1} ` : "") + (isDrum ? "DRUM" : `CH${channel + 1}`),
         isDrum,
         instrumentName: getGmInstrumentName(program, isDrum),
       };
@@ -147,10 +155,10 @@ export function TunePlayer({ tuneId, initialTune }: TunePlayerProps) {
   useEffect(() => {
     const player = playerRef.current;
     if (!player || !ready) return;
-    for (let ch = 0; ch < 16; ch++) {
+    for (const { channel: ch } of channelMetas) {
       player.setChannelMuted(ch, effectiveMutedChannels.has(ch));
     }
-  }, [effectiveMutedChannels, ready]);
+  }, [channelMetas, effectiveMutedChannels, ready]);
 
   useEffect(() => {
     const onFullscreenChange = () => {
@@ -547,9 +555,7 @@ export function TunePlayer({ tuneId, initialTune }: TunePlayerProps) {
                   style={{ backgroundColor: color, opacity: isMuted ? 0.25 : 1 }}
                   aria-hidden="true"
                 />
-                <span className="font-mono text-[10px] text-text-muted">
-                  {meta.isDrum ? "DRUM" : `CH${meta.channel + 1}`}
-                </span>
+                <span className="font-mono text-[10px] text-text-muted">{meta.label}</span>
                 <span
                   className={`max-w-32 truncate text-[11px] ${
                     isMuted ? "text-text-muted line-through" : "text-text"
@@ -560,7 +566,7 @@ export function TunePlayer({ tuneId, initialTune }: TunePlayerProps) {
                 <button
                   type="button"
                   onClick={() => handleToggleMute(meta.channel)}
-                  aria-label={`Mute channel ${meta.channel + 1}`}
+                  aria-label={`Mute ${meta.label}`}
                   className={`cursor-pointer rounded-[3px] border px-1.5 py-0.5 font-mono text-[10px] ${
                     mutedChannels.has(meta.channel)
                       ? "border-danger bg-elevated text-danger"
@@ -572,7 +578,7 @@ export function TunePlayer({ tuneId, initialTune }: TunePlayerProps) {
                 <button
                   type="button"
                   onClick={() => handleToggleSolo(meta.channel)}
-                  aria-label={`Solo channel ${meta.channel + 1}`}
+                  aria-label={`Solo ${meta.label}`}
                   className={`cursor-pointer rounded-[3px] border px-1.5 py-0.5 font-mono text-[10px] ${
                     isSolo
                       ? "border-track-2 bg-elevated text-track-2"

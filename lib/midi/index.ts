@@ -10,6 +10,7 @@ export {
   DEFAULT_MICROSECONDS_PER_QUARTER,
   DEFAULT_SMF_LIMITS,
   GM_DRUM_CHANNEL,
+  midiChannelIndex,
   SmfParseError,
   type MidiChannelEvent,
   type MidiDivision,

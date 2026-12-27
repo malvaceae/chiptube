@@ -1,4 +1,4 @@
-import { GM_DRUM_CHANNEL, type MidiSong } from "@/lib/midi";
+import { GM_DRUM_CHANNEL, midiChannelIndex, type MidiSong } from "@/lib/midi";
 import type { PsgWaveform } from "./protocol";
 
 const SF2_DRUM_BANK = 128;
@@ -32,7 +32,7 @@ export function requiredPresets(song: MidiSong, psgByChannel?: ReadonlyMap<numbe
   for (const event of song.sequence) {
     if (event.type !== "noteOn") continue;
     const { channel } = event.note;
-    if (psgByChannel?.has(channel)) continue;
+    if (psgByChannel?.has(midiChannelIndex(channel, event.port))) continue;
     const key = channel === GM_DRUM_CHANNEL ? SF2_DRUM_BANK : event.program;
     if (!presets.has(key)) presets.set(key, soundFontPreset(channel, event.program));
   }

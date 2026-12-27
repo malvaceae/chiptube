@@ -1,4 +1,4 @@
-import type { MidiSong } from "@/lib/midi";
+import { midiChannelIndex, type MidiSong } from "@/lib/midi";
 import { findPreset, resolveVoiceParams, type Sf2Bank } from "@/lib/sf2";
 import { requiredPresets, soundFontPreset } from "./presets";
 import type {
@@ -230,7 +230,7 @@ export class MidiPlayer {
   }
 
   setChannelMuted(channel: number, muted: boolean): void {
-    if (this.disposed) return;
+    if (this.disposed || !Number.isInteger(channel) || channel < 0 || channel >= 4096) return;
     this.channelMutes.set(channel, muted);
     if (muted) {
       for (const key of this.liveNotes.keys()) {
@@ -241,13 +241,22 @@ export class MidiPlayer {
   }
 
   pressNote(params: {
+    port?: number;
     channel: number;
     pitch: number;
     velocity: number;
     program?: number;
     psgWaveform?: PsgWaveform;
   }) {
-    const { channel, pitch, velocity, psgWaveform, program: programNumber } = params;
+    const {
+      port = 0,
+      channel: localChannel,
+      pitch,
+      velocity,
+      psgWaveform,
+      program: programNumber,
+    } = params;
+    const channel = midiChannelIndex(localChannel, port);
     const key = channel * 128 + pitch;
     // 再打鍵の音源を取得している間は、前の発音だけを離すことができる。
     const release = () => {
@@ -262,9 +271,12 @@ export class MidiPlayer {
     const start = async () => {
       if (this.disposed || this.channelMutes.get(channel)) return;
       if (
-        !Number.isInteger(channel) ||
-        channel < 0 ||
-        channel > 15 ||
+        !Number.isInteger(port) ||
+        port < 0 ||
+        port > 255 ||
+        !Number.isInteger(localChannel) ||
+        localChannel < 0 ||
+        localChannel > 15 ||
         !Number.isInteger(pitch) ||
         pitch < 0 ||
         pitch > 127 ||
@@ -298,7 +310,7 @@ export class MidiPlayer {
           soundFontFile: bankKey,
           bank: bankNumber,
           program,
-        } = soundFontPreset(channel, programNumber ?? 0);
+        } = soundFontPreset(localChannel, programNumber ?? 0);
         const bank = await this.loader.load(bankKey);
         if (this.liveNotes.get(key) !== held) return;
         const preset = findPreset(bank, bankNumber, program);

@@ -17,7 +17,7 @@ import { useLocale } from "@/components/use-preferences";
 import { MidiPlayer, type PlaybackStatus, type PsgWaveform } from "@/lib/audio";
 import { formatSeconds, getTrackColor } from "@/lib/format";
 import { t } from "@/lib/i18n";
-import { GM_DRUM_CHANNEL, encodeSmf, parseSmfBlob } from "@/lib/midi";
+import { GM_DRUM_CHANNEL, midiChannelIndex, encodeSmf, parseSmfBlob } from "@/lib/midi";
 import {
   MAX_STUDIO_BARS,
   MIN_STUDIO_BARS,
@@ -109,7 +109,7 @@ export function StudioWorkspace({ initialTuneId = null }: StudioWorkspaceProps) 
     const map = new Map<number, PsgWaveform>();
     for (const track of audibleStudioTracks(project.tracks)) {
       if (track.synthMode === "psg") {
-        map.set(track.channel, track.psgWaveform);
+        map.set(midiChannelIndex(track.channel, track.port), track.psgWaveform);
       }
     }
     return map;
@@ -224,6 +224,7 @@ export function StudioWorkspace({ initialTuneId = null }: StudioWorkspaceProps) 
   const pressNote = useCallback(
     (track: StudioTrack, pitch: number, velocity: number, durationMs?: number) => {
       const note = playerRef.current?.pressNote({
+        port: track.port,
         channel: track.channel,
         pitch,
         velocity,
@@ -871,7 +872,7 @@ export function StudioWorkspace({ initialTuneId = null }: StudioWorkspaceProps) 
                         channel: opt.isDrum
                           ? GM_DRUM_CHANNEL
                           : track.channel === GM_DRUM_CHANNEL
-                            ? availableMelodicChannel(project.tracks)
+                            ? availableMelodicChannel(project.tracks, track.port)
                             : track.channel,
                       });
                     }}
@@ -886,6 +887,7 @@ export function StudioWorkspace({ initialTuneId = null }: StudioWorkspaceProps) 
 
                   <div className="flex items-center justify-between gap-2 font-mono text-[10px] text-text-muted">
                     <span>
+                      {track.port ? `P${track.port + 1} ` : ""}
                       {track.channel === GM_DRUM_CHANNEL
                         ? "CH10"
                         : `CH${String(track.channel + 1).padStart(2, "0")}`}{" "}

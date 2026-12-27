@@ -10,6 +10,8 @@ import {
 import { TempoMap, type RawTempoChange } from "./tempo";
 import {
   SmfParseError,
+  midiChannelIndex,
+  type MidiEvent,
   type MidiChannelEvent,
   type MidiDocument,
   type MidiEventTrack,
@@ -130,13 +132,13 @@ function projectTrack(track: MidiEventTrack, index: number) {
 
 type PendingNote = MidiNote & { duration: number; durationTicks: number };
 
-function visitChannelEvents(
+function visitEvents(
   tracks: readonly MidiEventTrack[],
-  visit: (event: MidiChannelEvent, trackIndex: number) => void,
+  visit: (event: MidiEvent, trackIndex: number) => void,
 ) {
   if (tracks.length === 1) {
     for (const e of tracks[0].events) {
-      if (e.type !== "meta" && e.type !== "sysex") visit(e, 0);
+      visit(e, 0);
     }
     return;
   }
@@ -163,7 +165,7 @@ function visitChannelEvents(
   while (heap.length) {
     const cursor = heap[0];
     const e = cursor.events[cursor.index++];
-    if (e.type !== "meta" && e.type !== "sysex") visit(e, cursor.trackIndex);
+    visit(e, cursor.trackIndex);
     if (cursor.index === cursor.events.length) {
       const last = heap.pop();
       if (!last || !heap.length) break;
@@ -197,7 +199,8 @@ export function createMidiSong(
     misplacedTempoEvents,
     misplacedMetaEvents,
   };
-  const channels = Array.from({ length: 16 }, () => ({
+  const ports = new Uint8Array(tracks.length);
+  const createChannel = () => ({
     pending: new Map<number | string, { notes: PendingNote[]; head: number }>(),
     program: 0,
     bankMsb: 0,
@@ -207,7 +210,8 @@ export function createMidiSong(
     volume: 100,
     pan: 64,
     initial: undefined as MidiInitialChannel | undefined,
-  }));
+  });
+  const channels = new Map<number, ReturnType<typeof createChannel>>();
   let nextId = 1;
 
   function finishNote(note: PendingNote, tick: number, time: number) {
@@ -231,14 +235,25 @@ export function createMidiSong(
     }
     const time = map.tickToSeconds(tick);
     finishNote(note, tick, time);
-    sequence.push({ type: "noteOff", trackIndex, tick, time, note });
+    sequence.push({ type: "noteOff", trackIndex, port: note.port, tick, time, note });
     diagnostics.unclosedNotes++;
   }
 
-  function handle(ev: MidiChannelEvent, trackIndex: number) {
+  function handle(ev: MidiEvent, trackIndex: number) {
+    if (ev.type === "meta") {
+      if (ev.metaType === 0x21) ports[trackIndex] = ev.data[0];
+      return;
+    }
+    if (ev.type === "sysex") return;
     const { tick, channel } = ev;
     const track = tracks[trackIndex];
-    const state = channels[channel];
+    const port = ports[trackIndex];
+    const index = midiChannelIndex(channel, port);
+    let state = channels.get(index);
+    if (!state) {
+      state = createChannel();
+      channels.set(index, state);
+    }
     switch (ev.type) {
       case "noteOn":
       case "noteOff": {
@@ -247,6 +262,7 @@ export function createMidiSong(
         let queue = state.pending.get(key);
         if (ev.type === "noteOn" && ev.velocity > 0) {
           state.initial ??= {
+            port,
             channel,
             program: state.program,
             volume: state.volume,
@@ -259,6 +275,7 @@ export function createMidiSong(
           const note = {
             id: nextId++,
             trackIndex: track.index,
+            port,
             channel,
             pitch: ev.pitch,
             velocity: ev.velocity,
@@ -272,6 +289,7 @@ export function createMidiSong(
           sequence.push({
             type: "noteOn",
             trackIndex: track.index,
+            port,
             tick,
             time,
             note,
@@ -282,7 +300,7 @@ export function createMidiSong(
         } else if (queue && queue.head < queue.notes.length) {
           const note = queue.notes[queue.head++];
           finishNote(note, tick, time);
-          sequence.push({ type: "noteOff", trackIndex: track.index, tick, time, note });
+          sequence.push({ type: "noteOff", trackIndex: track.index, port, tick, time, note });
           if (queue.head === queue.notes.length) {
             if (typeof key === "string") state.pending.delete(key);
             else {
@@ -295,7 +313,8 @@ export function createMidiSong(
           // 一斉離鍵後の明示的な離鍵も、ポルタメントの開始鍵を更新する。
           sequence.push({
             type: "unmatchedNoteOff",
-            trackIndex,
+            trackIndex: track.index,
+            port,
             tick,
             time,
             channel,
@@ -316,7 +335,7 @@ export function createMidiSong(
         if (ev.controller === 7) state.volume = ev.value;
         if (ev.controller === 10) state.pan = ev.value;
         // チャンネルモードで離鍵済みの音を次の同鍵のNote Offと結び付けない。
-        const change = { ...ev, trackIndex: track.index, time };
+        const change = { ...ev, trackIndex: track.index, port, time };
         if (ev.controller === 120 || ev.controller >= 123) {
           for (const { notes, head } of state.pending.values()) {
             for (let i = head; i < notes.length; i++) closePendingNote(notes[i], change);
@@ -329,14 +348,14 @@ export function createMidiSong(
       case "channelPressure":
       case "polyPressure":
       case "pitchBend":
-        sequence.push({ ...ev, trackIndex: track.index, time: map.tickToSeconds(tick) });
+        sequence.push({ ...ev, trackIndex: track.index, port, time: map.tickToSeconds(tick) });
         break;
     }
   }
 
-  visitChannelEvents(sources, handle);
+  visitEvents(sources, handle);
 
-  for (const { pending } of channels) {
+  for (const { pending } of channels.values()) {
     for (const { notes, head } of pending.values()) {
       for (let i = head; i < notes.length; i++) closePendingNote(notes[i]);
     }
@@ -349,7 +368,9 @@ export function createMidiSong(
     ppq: map.ppq,
     tracks,
     sequence,
-    initialChannels: channels.flatMap(({ initial }) => (initial ? [initial] : [])),
+    initialChannels: [...channels.values()]
+      .flatMap(({ initial }) => (initial ? [initial] : []))
+      .sort((a, b) => a.port - b.port || a.channel - b.channel),
     tempos: map.events,
     timeSignatures,
     durationTicks,

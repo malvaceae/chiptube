@@ -12,6 +12,28 @@ import {
 } from "./project";
 
 describe("StudioProject conversion & quantization", () => {
+  it("keeps matching channels on different ports separate through import and export", () => {
+    const project = createDefaultStudioProject();
+    project.tracks = project.tracks.slice(0, 2);
+    const [first, second] = project.tracks;
+    first.channel = second.channel = 0;
+    first.program = 5;
+    second.program = 42;
+    second.port = 255;
+    const reloaded = midiSongToStudioProject(parseSmf(encodeSmf(studioProjectToMidiSong(project))));
+    assert.deepEqual(
+      reloaded.tracks.map((t) => [t.port, t.channel, t.program, t.notes.length]),
+      [
+        [0, 0, 5, first.notes.length],
+        [255, 0, 42, second.notes.length],
+      ],
+    );
+    assert.equal(availableMelodicChannel(reloaded.tracks, 1), 0);
+    assert.equal(availableMelodicChannel(reloaded.tracks, 255), 1);
+    second.port = 256;
+    assert.throws(() => studioProjectToMidiSong(project), RangeError);
+  });
+
   it("retains authored pairs for nested notes without inventing note IDs in the SMF", () => {
     const project = createDefaultStudioProject();
     project.tracks = project.tracks.slice(0, 1);

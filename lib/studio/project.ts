@@ -4,6 +4,7 @@ import {
   SmfParseError,
   bpmToMicroseconds,
   createMidiSong,
+  midiChannelIndex,
   trackNameEvent,
   tempoEvent,
   timeSignatureEvent,
@@ -27,6 +28,7 @@ export interface StudioNote {
 export interface StudioTrack {
   id: string;
   name: string;
+  port?: number;
   channel: number;
   synthMode: StudioSynthMode;
   program: number;
@@ -103,8 +105,10 @@ export const DEFAULT_PPQ = 480;
 export const MIN_STUDIO_BARS = 2;
 export const MAX_STUDIO_BARS = 32;
 
-export function availableMelodicChannel(tracks: readonly StudioTrack[]): number {
-  const used = new Set(tracks.map((track) => track.channel));
+export function availableMelodicChannel(tracks: readonly StudioTrack[], port = 0): number {
+  const used = new Set(
+    tracks.filter((track) => (track.port ?? 0) === port).map((track) => track.channel),
+  );
   for (let channel = 0; channel < 16; channel++) {
     if (channel !== GM_DRUM_CHANNEL && !used.has(channel)) return channel;
   }
@@ -235,6 +239,10 @@ export function studioProjectToMidiSong(project: StudioProject): MidiSong {
     const channel = track.channel;
     const events: MidiEvent[] = [];
     if (track.name) events.push(trackNameEvent(track.name));
+    const port = track.port ?? 0;
+    if (!Number.isInteger(port) || port < 0 || port > 255)
+      throw new RangeError("Invalid MIDI port");
+    if (port) events.push({ type: "meta", metaType: 0x21, tick: 0, data: Uint8Array.of(port) });
     if (audible.has(track)) {
       events.push(
         { type: "cc", tick: 0, channel, controller: 7, value: studioMidiValue(track.volume) },
@@ -294,6 +302,9 @@ export function midiSongToStudioProject(song: MidiSong, title = "Imported MIDI")
   const bpm = Math.max(40, Math.min(240, Math.round(song.tempos[0]?.bpm ?? 120)));
   const beatsPerBar: 3 | 4 = song.timeSignatures[0]?.numerator === 3 ? 3 : 4;
 
+  const initialChannels = new Map(
+    song.initialChannels.map((c) => [midiChannelIndex(c.channel, c.port), c]),
+  );
   const groupedByChannel = new Map<
     number,
     { name: string; program: number; volume: number; pan: number; notes: StudioNote[] }
@@ -301,13 +312,15 @@ export function midiSongToStudioProject(song: MidiSong, title = "Imported MIDI")
 
   for (const track of song.tracks) {
     for (const note of track.notes) {
-      const ch = note.channel;
+      const ch = midiChannelIndex(note.channel, note.port);
       let entry = groupedByChannel.get(ch);
       if (!entry) {
-        const initial = song.initialChannels.find((c) => c.channel === ch);
+        const initial = initialChannels.get(ch);
         if (!initial) throw new Error("Missing MIDI channel settings");
         entry = {
-          name: track.name || (ch === GM_DRUM_CHANNEL ? "GM Drums" : `Channel ${ch + 1}`),
+          name:
+            track.name ||
+            (note.channel === GM_DRUM_CHANNEL ? "GM Drums" : `Channel ${note.channel + 1}`),
           program: initial.program,
           volume: initial.volume,
           pan: initial.pan,
@@ -335,20 +348,24 @@ export function midiSongToStudioProject(song: MidiSong, title = "Imported MIDI")
   }
   const tracks: StudioTrack[] = [...groupedByChannel.entries()]
     .slice(0, 8)
-    .map(([channel, entry], idx) => ({
-      id: createStudioId("trk"),
-      name: entry.name.slice(0, 32),
-      channel,
-      synthMode: "sf2",
-      program: entry.program,
-      psgWaveform: channel === GM_DRUM_CHANNEL ? "noise" : "pulse50",
-      volume: entry.volume,
-      pan: entry.pan,
-      muted: false,
-      solo: false,
-      colorIndex: channel === GM_DRUM_CHANNEL ? 2 : idx % 8,
-      notes: entry.notes,
-    }));
+    .map(([index, entry], idx) => {
+      const channel = index % 16;
+      return {
+        id: createStudioId("trk"),
+        name: entry.name.slice(0, 32),
+        port: index >>> 4,
+        channel,
+        synthMode: "sf2",
+        program: entry.program,
+        psgWaveform: channel === GM_DRUM_CHANNEL ? "noise" : "pulse50",
+        volume: entry.volume,
+        pan: entry.pan,
+        muted: false,
+        solo: false,
+        colorIndex: channel === GM_DRUM_CHANNEL ? 2 : idx % 8,
+        notes: entry.notes,
+      };
+    });
 
   const maxEndTick = tracks.reduce(
     (max, t) => t.notes.reduce((m, n) => Math.max(m, n.startTick + n.durationTicks), max),

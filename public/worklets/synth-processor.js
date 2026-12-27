@@ -80,7 +80,8 @@ export class SynthEngine {
     this.sampleBanks = new Map();
     /** @type {Array<ReturnType<typeof createChannelState>>} */
     this.channels = Array.from({ length: 16 }, (_, i) => createChannelState(i === 9));
-    this.portamentoLsbSeen = false;
+    this.channelIndices = this.channels.map((_, i) => i);
+    this.portamentoLsbSeen = new Uint8Array(256);
     this.voices = [];
     this.linkValues = [];
     this.modOffsets = new Float64Array(G.OverridingRootKey + 1);
@@ -158,8 +159,10 @@ export class SynthEngine {
       this.timeline[idx].time < clamped - clockTolerance(clamped)
     ) {
       const ev = this.timeline[idx];
-      if (ev.type === "noteOn") this.beginKey(this.channels[ev.channel], ev.pitch, ev.noteId);
-      else this.dispatchTimelineEvent(ev);
+      if (ev.type === "noteOn") {
+        const ch = this.channelState(ev.channel);
+        if (ch) this.beginKey(ch, ev.pitch, ev.noteId);
+      } else this.dispatchTimelineEvent(ev);
       idx++;
     }
     this.eventCursor = idx;
@@ -188,30 +191,41 @@ export class SynthEngine {
     }
   }
 
+  channelState(channel) {
+    if (!Number.isInteger(channel) || channel < 0 || channel >= 4096) return;
+    let state = this.channels[channel];
+    if (!state) {
+      state = createChannelState(channel % 16 === 9);
+      this.channels[channel] = state;
+      this.channelIndices.push(channel);
+    }
+    return state;
+  }
+
   setChannelMuted(channel, muted) {
-    const ch = this.channels[channel & 0x0f];
+    const ch = this.channelState(channel);
     if (!ch) return;
     ch.muted = Boolean(muted);
     if (ch.muted) {
       for (const v of this.voices) {
-        if (v.channel === (channel & 0x0f)) {
+        if (v.channel === channel) {
           this.muteVoice(v);
         }
       }
     }
   }
 
-  resetControllers(retainedChannels = 0) {
-    this.portamentoLsbSeen = false;
-    for (let i = 0; i < 16; i++) {
+  resetControllers() {
+    this.portamentoLsbSeen.fill(0);
+    for (const i of this.channelIndices) {
       const ch = this.channels[i];
-      if (!ch.revision && !(retainedChannels & (1 << i))) {
+      if (!ch.revision && !ch.retained) {
         ch.lastNotePitch = -1;
         ch.lastNoteId = undefined;
         ch.lastNoteHeld = false;
         continue;
       }
-      this.channels[i] = createChannelState(i === 9);
+      this.channels[i] = createChannelState(i % 16 === 9);
       this.channels[i].muted = ch.muted;
     }
   }
@@ -223,14 +237,13 @@ export class SynthEngine {
 
   restartLoop(excess) {
     this.releaseAllVoices(true);
-    let retained = 0;
     for (const voice of this.voices) {
       if (voice.tailChannel || (!voice.released && !voice.releasePending)) continue;
       // 前周末尾の音量・調律を次周のコントローラーで上書きしない。
       voice.tailChannel = this.channels[voice.channel];
-      retained |= 1 << voice.channel;
+      voice.tailChannel.retained = true;
     }
-    this.resetControllers(retained);
+    this.resetControllers();
     this.eventCursor = 0;
     // 浮動小数点の秒数から標本数を逆算せず、実際の周開始から1制御区間以上空ける。
     const earliest = this.cycleStartFrame + BLOCK_SIZE;
@@ -330,16 +343,15 @@ export class SynthEngine {
   }
 
   noteOn(channel, pitch, velocity, voiceSpecs, noteId) {
-    const chIndex = channel & 0x0f;
-    const ch = this.channels[chIndex];
+    const ch = this.channelState(channel);
     if (!ch) return;
-    if (velocity <= 0) return this.noteOff(chIndex, pitch, noteId);
+    if (velocity <= 0) return this.noteOff(channel, pitch, noteId);
     // CC84は音域外の鍵やミュート中の押鍵でも消費する。
     const portaStartKey = this.beginKey(ch, pitch, noteId);
     // タイムラインと試奏は互いの同鍵を離さず、今回のレイヤーを追加する前に再打鍵を処理する。
     for (const previous of this.voices) {
       if (
-        previous.channel === chIndex &&
+        previous.channel === channel &&
         previous.midiPitch === pitch &&
         !previous.tailChannel &&
         (previous.noteId === undefined) === (noteId === undefined)
@@ -355,12 +367,12 @@ export class SynthEngine {
       const spec = voiceSpecs[i];
       const right = spec.stereoLeft ? voiceSpecs[++i] : undefined;
       if (spec.stereoLeft && (pending.length + 2 > this.maxVoices || !right)) continue;
-      const voice = this.createVoice(chIndex, pitch, velocity, spec, noteId, portaStartKey);
+      const voice = this.createVoice(channel, pitch, velocity, spec, noteId, portaStartKey);
       if (!voice) continue;
       if (right === undefined) {
         pending.push(voice);
       } else {
-        const partner = this.createVoice(chIndex, pitch, velocity, right, noteId, portaStartKey);
+        const partner = this.createVoice(channel, pitch, velocity, right, noteId, portaStartKey);
         if (!partner) continue;
         voice.pitchSource = partner;
         partner.pitchFollower = voice;
@@ -375,7 +387,7 @@ export class SynthEngine {
       if (!voice.exclusiveClass) continue;
       for (const existing of this.voices) {
         if (
-          existing.channel === chIndex &&
+          existing.channel === channel &&
           existing.bankKey === voice.bankKey &&
           existing.presetId === voice.presetId &&
           existing.exclusiveClass === voice.exclusiveClass
@@ -389,8 +401,8 @@ export class SynthEngine {
     this.nextControlFrame = this.renderedFrames;
   }
 
-  createVoice(chIndex, pitch, velocity, spec, noteId, portaStartKey) {
-    const ch = this.channels[chIndex];
+  createVoice(channel, pitch, velocity, spec, noteId, portaStartKey) {
+    const ch = this.channels[channel];
     let sampleData = null;
     if (spec.source !== "psg") {
       sampleData = this.sampleBanks.get(spec.bankKey) ?? null;
@@ -411,7 +423,7 @@ export class SynthEngine {
 
     const keynum = spec.keynum ?? pitch;
     const distance = portaStartKey >= 0 ? portaStartKey - keynum : 0;
-    const ms = portamentoMilliseconds(ch, this.portamentoLsbSeen, distance);
+    const ms = portamentoMilliseconds(ch, Boolean(this.portamentoLsbSeen[channel >>> 4]), distance);
     const portaBlocks = Math.round(
       Math.fround(Math.fround(this.sampleRate * Math.fround(0.001)) * ms) / BLOCK_SIZE,
     );
@@ -430,7 +442,7 @@ export class SynthEngine {
             : Math.round(this.sampleRate * PSG_MIN_NOTE_SECONDS)
           : Math.floor(this.sampleRate * SF2_MIN_NOTE_SECONDS)),
       releasePending: false,
-      channel: chIndex,
+      channel,
       midiPitch: pitch,
       velocity: effectiveVelocity,
       source: spec.source ?? "sample",
@@ -530,15 +542,14 @@ export class SynthEngine {
   }
 
   noteOff(channel, pitch, noteId) {
-    const chIndex = channel & 0x0f;
-    const ch = this.channels[chIndex];
+    const ch = this.channelState(channel);
     if (!ch) return;
     if (ch.lastNotePitch === pitch && ch.lastNoteId === noteId) ch.lastNoteHeld = false;
     if (!ch.lastNoteHeld && ch.cc[65] < 64) ch.lastNotePitch = -1;
     if (noteId === null) return;
 
     for (const v of this.voices) {
-      if (v.channel === chIndex && v.midiPitch === pitch && v.noteId === noteId && !v.released) {
+      if (v.channel === channel && v.midiPitch === pitch && v.noteId === noteId && !v.released) {
         this.keyUp(v, ch);
       }
     }
@@ -562,8 +573,7 @@ export class SynthEngine {
   }
 
   controlChange(channel, controller, value, fromTimeline = false) {
-    const chIndex = channel & 0x0f;
-    const ch = this.channels[chIndex];
+    const ch = this.channelState(channel);
     if (!ch) return;
     const ccNum = controller & 0x7f;
     const v = value & 0x7f;
@@ -571,15 +581,15 @@ export class SynthEngine {
     setController(ch, ccNum, v);
     switch (ccNum) {
       case 37:
-        // 自動判定はチャンネルをまたぎ、CC121ではリセットしない。
-        this.portamentoLsbSeen = true;
+        // 同じポートの全チャンネルで共有し、CC121ではリセットしない。
+        this.portamentoLsbSeen[channel >>> 4] = 1;
         break;
       case 64: {
         ch.timelineSustain = fromTimeline;
         const nextSustain = v >= 64;
         if (ch.sustain && !nextSustain) {
           for (const voice of this.voices) {
-            if (voice.channel === chIndex && voice.sustained && !voice.sostenuto) {
+            if (voice.channel === channel && voice.sustained && !voice.sostenuto) {
               voice.sustained = false;
               this.releaseKey(voice);
             }
@@ -596,7 +606,7 @@ export class SynthEngine {
         if (!ch.sostenuto && nextSost) {
           for (const voice of this.voices) {
             if (
-              voice.channel === chIndex &&
+              voice.channel === channel &&
               !voice.released &&
               !voice.releasePending &&
               !voice.sustained
@@ -606,7 +616,7 @@ export class SynthEngine {
           }
         } else if (ch.sostenuto && !nextSost) {
           for (const voice of this.voices) {
-            if (voice.channel === chIndex && voice.sostenuto) {
+            if (voice.channel === channel && voice.sostenuto) {
               voice.sostenuto = false;
               if (voice.sustained && !ch.sustain) {
                 voice.sustained = false;
@@ -624,21 +634,21 @@ export class SynthEngine {
       case 120:
         ch.lastNoteHeld = false;
         for (let i = this.voices.length - 1; i >= 0; i--) {
-          if (this.voices[i].channel === chIndex) {
+          if (this.voices[i].channel === channel) {
             this.removeVoice(i);
           }
         }
         break;
       case 121: {
         for (const voice of this.voices) {
-          if (voice.channel !== chIndex) continue;
+          if (voice.channel !== channel) continue;
           voice.sostenuto = false;
           if (voice.sustained) {
             voice.sustained = false;
             this.releaseKey(voice);
           }
         }
-        this.channels[chIndex] = resetChannelControllers(ch);
+        this.channels[channel] = resetChannelControllers(ch);
         break;
       }
       case 123:
@@ -648,7 +658,7 @@ export class SynthEngine {
       case 127:
         ch.lastNoteHeld = false;
         for (const voice of this.voices) {
-          if (voice.channel === chIndex) this.keyUp(voice, ch);
+          if (voice.channel === channel) this.keyUp(voice, ch);
         }
         break;
       default:
@@ -657,7 +667,7 @@ export class SynthEngine {
   }
 
   pitchBend(channel, value) {
-    const ch = this.channels[channel & 0x0f];
+    const ch = this.channelState(channel);
     if (!ch) return;
     this.nextControlFrame = this.renderedFrames;
     ch.revision++;
@@ -665,14 +675,15 @@ export class SynthEngine {
   }
 
   polyPressure(channel, pitch, value) {
-    const ch = this.channels[channel & 15];
+    const ch = this.channelState(channel);
+    if (!ch) return;
     this.nextControlFrame = this.renderedFrames;
     ch.revision++;
     ch.keyPressure[pitch & 127] = Math.max(0, Math.min(127, value));
   }
 
   channelPressure(channel, value) {
-    const ch = this.channels[channel & 0x0f];
+    const ch = this.channelState(channel);
     if (!ch) return;
     this.nextControlFrame = this.renderedFrames;
     ch.revision++;
@@ -754,7 +765,7 @@ export class SynthEngine {
     if (voice.endFrame !== Infinity || voice.exclusiveRelease) return -Infinity;
     // FluidSynthの既定の優先度。発音直後の無音区間はアタック完了時の音量で比較する。
     const status =
-      voice.channel === 9
+      voice.channel % 16 === 9
         ? 4000
         : voice.released || voice.releasePending
           ? -2000

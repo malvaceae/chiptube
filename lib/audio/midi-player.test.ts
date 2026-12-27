@@ -199,6 +199,28 @@ describe("MidiPlayer while a SoundFont or worklet is loading", () => {
     assert.equal(messages[0].type === "noteOn" && messages[0].velocity, 76);
   });
 
+  it("sends live presses, mutes and releases to the chosen MIDI port", async (t) => {
+    const { player, workletReady, messages } = playback(t);
+    workletReady.resolve();
+    const params = { ...key, psgWaveform: "triangle" as const };
+    const a = player.pressNote(params);
+    await a.ready;
+    const b = player.pressNote({ ...params, port: 255 });
+    await b.ready;
+    player.setChannelMuted(4080, true);
+    b.release();
+    a.release();
+    assert.deepEqual(
+      messages.map((m) => [m.type, "channel" in m ? m.channel : null]),
+      [
+        ["noteOn", 0],
+        ["noteOn", 4080],
+        ["setChannelMuted", 4080],
+        ["noteOff", 0],
+      ],
+    );
+  });
+
   it("ignores invalid live input even when it aliases the index of a valid press", async (t) => {
     const { player, workletReady, messages } = playback(t);
     workletReady.resolve();
@@ -210,6 +232,9 @@ describe("MidiPlayer while a SoundFont or worklet is loading", () => {
       { channel: 2, pitch: -128, velocity: 0 },
       { channel: 0.5, pitch: 64 },
       { channel: 16 },
+      { port: -1 },
+      { port: 256 },
+      { port: 0.5 },
       { velocity: NaN },
       { velocity: 128 },
       { velocity: -1 },

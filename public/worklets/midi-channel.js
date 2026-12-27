@@ -24,6 +24,7 @@ export function createChannelState(rhythm = false) {
   return {
     cc,
     rhythm,
+    retained: false,
     revision: 0,
     channelPressure: 0,
     keyPressure: new Uint8Array(128),

@@ -1,4 +1,4 @@
-import type { MidiSong } from "@/lib/midi";
+import { midiChannelIndex, type MidiSong } from "@/lib/midi";
 import { findPreset, resolveVoiceParams, type ResolvedVoiceParams, type Sf2Bank } from "@/lib/sf2";
 import { gainToEnvelopeLevel } from "../../public/worklets/sf2-parameters.js";
 import { soundFontPreset } from "./presets";
@@ -50,13 +50,13 @@ export function compileSongTimeline(
   ) {
     const override = options?.psgByChannel?.get(channel);
     if (override) return [createPsgVoiceSpec({ waveform: override, pitch, velocity })];
-    const requested = soundFontPreset(channel, program, bankMsb);
+    const requested = soundFontPreset(channel % 16, program, bankMsb);
     const {
       bank: bankNum,
       program: requestedProgram,
       soundFontFile: bankKey,
     } = bankMsb && !banks.has(requested.soundFontFile)
-      ? soundFontPreset(channel, program)
+      ? soundFontPreset(channel % 16, program)
       : requested;
     const bank = banks.get(bankKey);
     if (!bank) throw new Error(`Missing required SoundFont: ${bankKey}`);
@@ -73,11 +73,12 @@ export function compileSongTimeline(
   }
 
   return song.sequence.map((event): TimelineEvent => {
-    const { time } = event;
+    const { time, port } = event;
+    const channel = midiChannelIndex("note" in event ? event.note.channel : event.channel, port);
     switch (event.type) {
       case "noteOn": {
         const { note, program, bankMsb } = event;
-        const { channel, pitch, velocity, id } = note;
+        const { pitch, velocity, id } = note;
         const key = (((channel * 128 + bankMsb) * 128 + program) * 128 + pitch) * 128 + velocity;
         let voices = specs.get(key);
         if (!voices) {
@@ -87,28 +88,28 @@ export function compileSongTimeline(
         return { type: "noteOn", time, channel, pitch, velocity, noteId: id, voices };
       }
       case "noteOff": {
-        const { channel, pitch, id } = event.note;
+        const { pitch, id } = event.note;
         return { type: "noteOff", time, channel, pitch, noteId: id };
       }
       case "unmatchedNoteOff":
-        return { type: "noteOff", time, channel: event.channel, pitch: event.pitch, noteId: null };
+        return { type: "noteOff", time, channel, pitch: event.pitch, noteId: null };
       case "cc":
         return {
           type: "cc",
           time,
-          channel: event.channel,
+          channel,
           controller: event.controller,
           value: event.value,
         };
       case "pitchBend":
-        return { type: "pitchBend", time, channel: event.channel, value: event.value };
+        return { type: "pitchBend", time, channel, value: event.value };
       case "channelPressure":
-        return { type: "channelPressure", time, channel: event.channel, value: event.pressure };
+        return { type: "channelPressure", time, channel, value: event.pressure };
       case "polyPressure":
         return {
           type: "polyPressure",
           time,
-          channel: event.channel,
+          channel,
           pitch: event.pitch,
           value: event.pressure,
         };
