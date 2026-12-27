@@ -1,5 +1,5 @@
 // @ts-check
-import { centsToHertz } from "./sf2-parameters.js";
+import { BLOCK_SIZE, centsToHertz } from "./sf2-parameters.js";
 
 const MIN_CENTS = 1500;
 const MAX_CENTS = 13500;
@@ -27,11 +27,13 @@ export class LowPass {
   qStep = 0;
   qRemaining = 0;
   gain = 1;
+  g = 0;
   a1 = 0;
   a2 = 0;
   a3 = 0;
   band = 0;
   low = 0;
+  inputEnergy = 0;
 
   /** @param {Float64Array} table */
   constructor(table) {
@@ -69,20 +71,42 @@ export class LowPass {
       if (frames) this.qStep = (this.targetQ - this.q) / frames;
       else this.q = this.targetQ;
     }
-    if (!frames) this.gain = 1 / Math.sqrt(this.q);
-    if (!this.cutoffRemaining) this.updateCoefficients();
+    if (!this.cutoffRemaining) this.updateCoefficients(frames ? this.gain : 1 / Math.sqrt(this.q));
   }
 
-  updateCoefficients() {
+  /** @param {number} gain */
+  updateCoefficients(gain) {
     const g = this.table[Math.trunc(this.cents) - MIN_CENTS];
+    if (g === this.g && gain === this.gain) return;
+    this.g = g;
     this.a1 = 1 / (1 + g * (g + 1 / this.q));
-    this.a2 = g * this.a1;
-    this.a3 = g * this.a2;
+    const a2 = g * this.a1;
+    const a3 = g * a2;
+    if (this.a2) {
+      // 直接形IIの履歴をw1、w2とすると、積分器の状態は2a2(w1-w2)と2a3(w1+w2)。
+      const bandRatio = a2 / this.a2;
+      const lowRatio = a3 / this.a3;
+      const band = this.band * bandRatio;
+      const low = this.low * lowRatio;
+      if (band * band + low * low <= this.q * this.inputEnergy) {
+        this.band = band;
+        this.low = low;
+      } else {
+        // 共振中の周期的な係数変更で履歴が発散しないよう、Q補正後の増幅も止める。
+        const limit = Math.min(1, this.gain / gain);
+        this.band *= Math.min(limit, bandRatio);
+        this.low *= Math.min(limit, lowRatio);
+      }
+    }
+    this.gain = gain;
+    this.a2 = a2;
+    this.a3 = a3;
   }
 
   /** @param {number} sample */
   process(sample) {
-    // 2次ローパスを台形積分の状態変数フィルターで実現し、カットオフ変更時も積分器の状態を引き継ぐ。
+    // 係数変更によって増幅できる範囲の基準に、制御1区間相当の入力の二乗和を使う。
+    this.inputEnergy += sample * sample - this.inputEnergy / BLOCK_SIZE;
     const delta = sample - this.low;
     const band = this.a1 * this.band + this.a2 * delta;
     const low = this.low + this.a2 * this.band + this.a3 * delta;
@@ -93,11 +117,12 @@ export class LowPass {
       if (this.cutoffRemaining) {
         this.cents = --this.cutoffRemaining ? this.cents + this.cutoffStep : this.targetCents;
       }
+      let gain = this.gain;
       if (this.qRemaining) {
         this.q = --this.qRemaining ? this.q + this.qStep : this.targetQ;
-        this.gain = 1 / Math.sqrt(this.q);
+        gain = 1 / Math.sqrt(this.q);
       }
-      this.updateCoefficients();
+      this.updateCoefficients(gain);
     }
     return output;
   }

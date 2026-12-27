@@ -12,6 +12,7 @@ import {
   evaluateModulator,
 } from "./sf2-modulation.js";
 import {
+  BLOCK_SIZE,
   centibelsToGain,
   DEFAULT_MAX_VOICES,
   computePlaybackRate,
@@ -20,7 +21,6 @@ import {
 } from "./sf2-parameters.js";
 import { Envelope, TriangleLfo } from "./voice-envelope.js";
 
-const BLOCK_SIZE = 64; // FluidSynth FLUID_BUFSIZE = 64
 const MUTE_FADE_SECONDS = 0.005;
 // 短い打楽器音がエンベロープの遅延中に消えないよう、FluidSynthのsynth.min-note-lengthに合わせる。
 const SF2_MIN_NOTE_SECONDS = 0.01;

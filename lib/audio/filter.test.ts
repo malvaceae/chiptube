@@ -75,6 +75,58 @@ describe("SoundFont resonant low-pass", () => {
     assert.equal(filter.cents, 8400);
   });
 
+  it("preserves the direct form II history on falling and rising cutoff ramps", () => {
+    const rate = 48000;
+    const filter = new LowPass(createCutoffTable(rate));
+    const q = 10 ** (-3.01 / 20);
+    let previous = 0;
+    let older = 0;
+    let start = 12000;
+    let n = 0;
+    filter.set(start, 0, 0, 0);
+    for (const end of [start, start, 6000, 12000, 6000, 12000]) {
+      filter.set(end, 0, 0, 64);
+      let maxError = 0;
+      for (let i = 0; i < 64; i++) {
+        // FluidSynthと同じ直接形IIの差分方程式で、係数の変化中も過去2標本を引き継ぐ。
+        const cents = Math.trunc(start + ((end - start) * i) / 64);
+        const angle = (2 * Math.PI * 440 * 2 ** ((cents - 6900) / 1200)) / rate;
+        const alpha = Math.sin(angle) / (2 * q);
+        const cos = Math.cos(angle);
+        const input = Math.sin((2 * Math.PI * n++) / 48) / 8;
+        const current = input + (2 * cos * previous - (1 - alpha) * older) / (1 + alpha);
+        const expected =
+          ((1 - cos) * (current + 2 * previous + older)) / (2 * (1 + alpha) * Math.sqrt(q));
+        older = previous;
+        previous = current;
+        maxError = Math.max(maxError, Math.abs(filter.process(input) - expected));
+      }
+      assert.ok(maxError < 1e-9, `${start} to ${end} cents: ${maxError}`);
+      start = end;
+    }
+  });
+
+  it("bounds resonant sweeps and the transition back to zero resonance before mixing", () => {
+    for (const [rate, interval] of [
+      [44100, 8],
+      [96000, 3],
+    ]) {
+      const filter = new LowPass(createCutoffTable(rate));
+      filter.set(1500, 0, 96, 0);
+      let peak = 0;
+      for (let block = 0; block < 520; block++) {
+        const sweeping = block < 512;
+        const high = Math.floor(block / interval) % 2;
+        filter.set(sweeping ? (high ? 13500 : 1500) : 9000, 0, sweeping ? 96 : 0, 64);
+        for (let i = 0; i < 64; i++) {
+          const input = sweeping ? Math.sin((Math.PI * (64 * block + i)) / 24) / 128 : 0;
+          peak = Math.max(peak, Math.abs(filter.process(input)));
+        }
+      }
+      assert.ok(peak < 0.125, `${rate} Hz: ${peak}`);
+    }
+  });
+
   it("attenuates the passband by half the resonance change in dB", () => {
     const flat = response(48000, 0, 0, 9000);
     assert.ok(Math.abs(20 * Math.log10(flat) - 1.505) < 0.001);
