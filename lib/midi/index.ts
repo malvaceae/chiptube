@@ -31,6 +31,7 @@ export {
   type MidiSong,
   type MidiSystemMode,
   type MidiMasterControl,
+  type MidiPartControl,
   type MidiSongSummary,
   type MidiTempoEvent,
   type MidiTimeSignatureEvent,

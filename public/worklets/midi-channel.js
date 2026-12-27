@@ -44,6 +44,8 @@ export function createChannelState(rhythm = false, master = defaultMaster) {
     songKeys: new HeldKeys(),
     liveKeys: new HeldKeys(),
     mono: false,
+    partShift: 0,
+    randomPan: false,
     pitchBend: 0,
     pitchBendRangeSemitones: 2,
     modulationDepthCents: 50,
@@ -96,6 +98,8 @@ export function resetChannelControllers(ch) {
   const next = createChannelState(ch.rhythm, ch.master);
   next.revision = ch.revision + 1;
   next.mono = ch.mono;
+  next.partShift = ch.partShift;
+  next.randomPan = ch.randomPan;
   next.songKeys = ch.songKeys;
   next.liveKeys = ch.liveKeys;
   if (!next.mono) {
@@ -125,6 +129,7 @@ export function setController(ch, controller, value) {
   ch.revision++;
   const { cc } = ch;
   cc[controller] = value;
+  if (controller === 10) ch.randomPan = false;
   if (controller === 8) {
     // FluidSynthのCC8は指定方向の反対側だけを最大96dB減衰させ、センドには掛けない。
     const cb = mapModulatorSource(BALANCE, value) * PEAK_ATTENUATION_CB;

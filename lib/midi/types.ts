@@ -74,6 +74,13 @@ export interface MidiTimeSignatureEvent {
   readonly thirtySecondNotesPerQuarter: number;
 }
 
+export type MidiPartControl = {
+  readonly type: "part";
+  readonly channel: number;
+  readonly parameter: "mono" | "shift" | "randomPan";
+  readonly value: number;
+};
+
 export type MidiMasterControl = {
   readonly type: "master";
   readonly parameter: "volume" | "balance" | "pan" | "fineTune" | "coarseTune";
@@ -119,6 +126,7 @@ export type MidiPolyPressure = Extract<MidiChannelEvent, { type: "polyPressure" 
 };
 
 export type MidiSequenceEvent = { readonly trackIndex: number; readonly port: number } & (
+  | (MidiPartControl & { readonly tick: number; readonly time: number })
   | (MidiMasterControl & { readonly tick: number; readonly time: number })
   | {
       readonly type: "systemReset";

@@ -1,4 +1,4 @@
-import type { MidiMasterControl, MidiSystemMode } from "@/lib/midi";
+import type { MidiMasterControl, MidiPartControl, MidiSystemMode } from "@/lib/midi";
 import type { ResolvedVoiceParams } from "@/lib/sf2";
 
 export type PsgWaveform = "pulse50" | "pulse25" | "pulse125" | "triangle" | "noise";
@@ -21,6 +21,7 @@ export type WorkletVoiceSpec =
   | PsgVoiceSpec;
 
 export type TimelineEvent =
+  | (MidiPartControl & { time: number })
   | (MidiMasterControl & { time: number; port: number })
   | { time: number; type: "systemReset"; mode: MidiSystemMode; port: number }
   | { time: number; type: "partMode"; channel: number; isDrum: boolean; resetControllers: boolean }

@@ -2,12 +2,16 @@ import {
   GM_DRUM_CHANNEL,
   type MidiEvent,
   type MidiMasterControl,
+  type MidiPartControl,
   type MidiSystemMode,
 } from "./types";
 
 type SystemCommand =
   | (MidiMasterControl & { mode?: "gs" | "xg" })
   | { type: "systemReset"; mode: MidiSystemMode }
+  | (MidiPartControl & { mode: "gs" | "xg" })
+  | { type: "cc"; mode: "gs" | "xg"; channel: number; controller: number; value: number }
+  | { type: "programChange"; mode: "gs" | "xg"; channel: number; program: number; msb?: number }
   | { type: "partMode"; mode: "gs" | "xg"; channel: number; isDrum: boolean };
 
 type Packet = Extract<MidiEvent, { type: "sysex" }>;
@@ -78,6 +82,37 @@ function vendorMaster(
     return { type: "master", mode, parameter: "pan", value: (value - 64) / 126 };
 }
 
+const GS_PART_CC: Readonly<Record<number, number>> = { 0x19: 7, 0x1c: 10, 0x21: 93, 0x22: 91 };
+const XG_PART_CC: Readonly<Record<number, number>> = {
+  0x01: 0,
+  0x02: 32,
+  0x0b: 7,
+  0x0e: 10,
+  0x12: 93,
+  0x13: 91,
+};
+
+function partCommand(
+  mode: "gs" | "xg",
+  channel: number,
+  parameter: number,
+  value: number,
+): SystemCommand | undefined {
+  const gs = mode === "gs";
+  const controller = (gs ? GS_PART_CC : XG_PART_CC)[parameter];
+  if (controller !== undefined) {
+    if (controller === 10 && value === 0)
+      return { type: "part", mode, channel, parameter: "randomPan", value };
+    return { type: "cc", mode, channel, controller, value };
+  }
+  if (parameter === (gs ? 0x13 : 0x05) && value <= 1)
+    return { type: "part", mode, channel, parameter: "mono", value: 1 - value };
+  if (parameter === (gs ? 0x15 : 0x07) && value <= (gs ? 2 : 3))
+    return { type: "partMode", mode, channel, isDrum: value !== 0 };
+  if (parameter === (gs ? 0x16 : 0x08) && value >= 40 && value <= 88)
+    return { type: "part", mode, channel, parameter: "shift", value: value - 64 };
+}
+
 function gsCommand(bytes: Uint8Array): SystemCommand | undefined {
   if (bytes.length < 10 || bytes[2] !== 0x42 || bytes[3] !== 0x12) return;
   let sum = 0;
@@ -90,12 +125,12 @@ function gsCommand(bytes: Uint8Array): SystemCommand | undefined {
     if (high === 0 && value <= 1) return { type: "systemReset", mode: "gs" };
   }
   if (high === 0x40 && block === 0) return vendorMaster("gs", parameter, bytes);
-  if (bytes.length !== 10) return;
   if (high !== 0x40 || block < 0x10 || block > 0x1f) return;
   const part = block & 15;
   const channel = part === 0 ? GM_DRUM_CHANNEL : part <= 9 ? part - 1 : part;
-  if (parameter === 0x15 && value <= 2)
-    return { type: "partMode", mode: "gs", channel, isDrum: value !== 0 };
+  if (parameter === 0 && bytes.length === 11)
+    return { type: "programChange", mode: "gs", channel, msb: value, program: bytes[8] };
+  if (bytes.length === 10) return partCommand("gs", channel, parameter, value);
 }
 
 function xgCommand(bytes: Uint8Array): SystemCommand | undefined {
@@ -111,8 +146,8 @@ function xgCommand(bytes: Uint8Array): SystemCommand | undefined {
     return { type: "systemReset", mode: "xg" };
   if (high === 0 && channel === 0) return vendorMaster("xg", parameter, bytes);
   if (bytes.length !== 8 || high !== 8 || channel >= 16) return;
-  if (parameter === 7 && value <= 3)
-    return { type: "partMode", mode: "xg", channel, isDrum: value !== 0 };
+  if (parameter === 3) return { type: "programChange", mode: "xg", channel, program: value };
+  return partCommand("xg", channel, parameter, value);
 }
 
 function decode(bytes: Uint8Array): SystemCommand | undefined {

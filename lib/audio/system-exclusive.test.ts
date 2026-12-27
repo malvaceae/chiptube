@@ -369,6 +369,99 @@ describe("SMF playback system messages", () => {
     );
   });
 
+  it("applies GS tone and XG part commands in track order, including bank changes at the same tick", () => {
+    const input = read([
+      gs(0, 64, 17, 0, 1, 0),
+      gs(0, 64, 17, 25, 46),
+      gs(0, 64, 17, 28, 9),
+      gs(0, 64, 17, 33, 51),
+      gs(0, 64, 17, 34, 53),
+      gs(0, 64, 17, 22, 67),
+      note(0),
+      cc(1, 7, 65),
+      xg(2, 8, 0, 11, 44),
+      xg(100, 0, 0, 126, 0),
+      xg(100, 8, 1, 1, 0),
+      xg(100, 8, 1, 2, 2),
+      note(100, 1),
+      xg(100, 8, 1, 3, 0),
+      xg(100, 8, 1, 11, 66),
+      xg(100, 8, 1, 14, 108),
+      xg(100, 8, 1, 18, 43),
+      xg(100, 8, 1, 19, 48),
+      xg(100, 8, 1, 8, 62),
+      note(100, 1, 61),
+    ]);
+    assert.deepEqual(
+      input.initialChannels.map((c) => [c.channel, c.volume, c.pan]),
+      [
+        [0, 46, 9],
+        [1, 100, 64],
+      ],
+    );
+    const events = compileSongTimeline(input, banks);
+    assert.deepEqual(
+      events.filter((e) => e.type === "noteOn").map((e) => e.voices[0].bankKey),
+      ["0100.sf2", "0000.sf2", "0200.sf2"],
+    );
+    const e = new SynthEngine(48000);
+    for (const [key, bank] of banks) e.registerSampleBank(key, bank.sampleData);
+    e.loadTimeline(events, 1);
+    e.play();
+    render(e, 512);
+    assert.deepEqual(
+      [7, 10, 93, 91].map((i) => e.channels[0].cc[i]),
+      [65, 9, 51, 53],
+    );
+    assert.equal(e.voices[0].targetPitchCents, 300);
+    render(e, 5000);
+    assert.deepEqual(
+      [7, 10, 93, 91].map((i) => e.channels[1].cc[i]),
+      [66, 108, 43, 48],
+    );
+    assert.equal(e.voices[0].targetPitchCents, -200);
+  });
+  it("applies part mono and random pan locally, with reproducible pan until CC10", () => {
+    const input = read([
+      note(0),
+      note(0, 1),
+      gs(12, 64, 18, 19, 0),
+      gs(12, 64, 18, 28, 0),
+      note(15, 1, 61),
+      note(30, 1, 63),
+      cc(50, 10, 64, 1),
+      note(60, 0, 64),
+    ]);
+    assert.deepEqual(
+      input.tracks[0].notes.slice(0, 2).map((n) => n.durationTicks),
+      [960, 12],
+    );
+    const e = new SynthEngine(48000);
+    e.loadTimeline(
+      compileSongTimeline(input, new Map(), {
+        psgByChannel: new Map([
+          [0, "triangle"],
+          [1, "triangle"],
+        ]),
+      }),
+      1,
+    );
+    e.play();
+    render(e, 1200);
+    const part = () => e.voices.filter((v) => v.channel === 1 && !v.released);
+    assert.equal(e.channels[0].mono, false);
+    assert.equal(e.channels[1].mono, true);
+    const position = part()[0].targetPan;
+    render(e, 1000);
+    assert.equal(part().length, 1);
+    assert.notEqual(part()[0].targetPan, position);
+    render(e, 1024);
+    assert.equal(part()[0].targetPan, 0);
+    assert.equal(e.voices.filter((v) => v.channel === 0).length, 2);
+    e.seek(0);
+    render(e, 1200);
+    assert.equal(part()[0].targetPan, position);
+  });
   it("retains but never executes stray escapes, long packets, invalid addresses, checksums, lengths and device IDs", () => {
     const input = read([
       pc(0, 44),

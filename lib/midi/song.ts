@@ -279,53 +279,88 @@ export function createMidiSong(
       if (ev.metaType === 0x21) ports[trackIndex] = ev.data[0];
       return;
     }
-    const { tick } = ev;
-    const track = tracks[trackIndex];
-    const port = ports[trackIndex];
-    if (ev.type === "sysex") {
-      const message = sysex.read(ev, trackIndex, port);
-      if (!message) return;
-      const { command, port: target } = message;
-      const at = { tick, trackIndex: track.index, port: target, time: map.tickToSeconds(tick) };
-      if (command.type === "systemReset") {
-        modes[target] = command.mode;
-        channelModes[target] = defaultChannelMode;
-        for (let i = 0; i < 16; i++) {
-          const index = midiChannelIndex(i, target);
-          const state = channels.get(index);
-          if (state) {
-            closeChannel(state, at);
-            channels.delete(index);
-          }
-        }
-        sequence.push({ ...command, ...at });
-      } else if (command.mode === undefined || command.mode === (modes[target] ?? "gs")) {
-        if (command.type === "master") {
-          sequence.push({
-            ...at,
-            type: "master",
-            parameter: command.parameter,
-            value: command.value,
-          });
-          return;
-        }
-        const { channel, isDrum } = command;
-        const state = channelState(channel, target);
-        state.isDrum = state.nextDrum = isDrum;
-        state.bank = state.variation = state.bankLsb = state.activeLsb = 0;
-        state.bankMsb = state.activeMsb = command.mode === "xg" && isDrum ? 127 : 0;
-        state.program = 0;
-        sequence.push({
-          ...at,
-          type: "partMode",
-          channel,
-          isDrum,
-          resetControllers: command.mode === "gs",
-        });
-      }
+    if (ev.type !== "sysex") {
+      handleChannel(ev, trackIndex, ports[trackIndex]);
       return;
     }
-    const { channel } = ev;
+    const message = sysex.read(ev, trackIndex, ports[trackIndex]);
+    if (!message) return;
+    const { command, port } = message;
+    const { tick } = ev;
+    const at = { tick, trackIndex: tracks[trackIndex].index, port, time: map.tickToSeconds(tick) };
+    if (command.type === "systemReset") {
+      modes[port] = command.mode;
+      channelModes[port] = defaultChannelMode;
+      for (let i = 0; i < 16; i++) {
+        const index = midiChannelIndex(i, port);
+        const state = channels.get(index);
+        if (!state) continue;
+        closeChannel(state, at);
+        channels.delete(index);
+      }
+      sequence.push({ ...command, ...at });
+      return;
+    }
+    if (command.mode !== undefined && command.mode !== (modes[port] ?? "gs")) return;
+    if (command.type === "master") {
+      sequence.push({ ...at, type: "master", parameter: command.parameter, value: command.value });
+      return;
+    }
+    const { channel } = command;
+    if (channel >= (channelModes[port] ?? defaultChannelMode).count) return;
+    // 対応するチャンネルメッセージがある場合はバンクの確定も含めて同じ順序で処理する。
+    if (command.type === "cc") {
+      handleChannel(
+        { type: "cc", tick, channel, controller: command.controller, value: command.value },
+        trackIndex,
+        port,
+      );
+      return;
+    }
+    if (command.type === "programChange") {
+      if (command.msb !== undefined)
+        handleChannel(
+          { type: "cc", tick, channel, controller: 0, value: command.msb },
+          trackIndex,
+          port,
+        );
+      handleChannel(
+        { type: "programChange", tick, channel, program: command.program },
+        trackIndex,
+        port,
+      );
+      return;
+    }
+    const state = channelState(channel, port);
+    if (command.type === "part") {
+      if (command.parameter === "mono") closeChannel(state, at);
+      if (command.parameter === "randomPan") state.pan = 64;
+      sequence.push({
+        ...at,
+        channel,
+        type: "part",
+        parameter: command.parameter,
+        value: command.value,
+      });
+      return;
+    }
+    const { isDrum } = command;
+    state.isDrum = state.nextDrum = isDrum;
+    state.bank = state.variation = state.bankLsb = state.activeLsb = 0;
+    state.bankMsb = state.activeMsb = command.mode === "xg" && isDrum ? 127 : 0;
+    state.program = 0;
+    sequence.push({
+      ...at,
+      type: "partMode",
+      channel,
+      isDrum,
+      resetControllers: command.mode === "gs",
+    });
+  }
+
+  function handleChannel(ev: MidiChannelEvent, trackIndex: number, port: number) {
+    const { tick, channel } = ev;
+    const track = tracks[trackIndex];
     const group = channelModes[port] ?? defaultChannelMode;
     if (channel >= group.count) return;
     // 1ポートを先頭チャンネルから始まる1グループとして扱う。

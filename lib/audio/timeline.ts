@@ -80,6 +80,8 @@ export function compileSongTimeline(
     if (event.type === "systemReset") return { type: "systemReset", time, port, mode: event.mode };
     const channel = midiChannelIndex("note" in event ? event.note.channel : event.channel, port);
     switch (event.type) {
+      case "part":
+        return { type: "part", time, channel, parameter: event.parameter, value: event.value };
       case "partMode":
         return {
           type: "partMode",

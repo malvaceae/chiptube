@@ -415,15 +415,19 @@ export class SynthEngine {
     v.targetDynGain = centibelsToGain(
       Math.max(0, (spec.attenuationCb ?? 0) + offsets[G.InitialAttenuation]),
     );
+    // ランダムパンは同じ押鍵の全レイヤーで共有し、シークやループでも位置を再現する。
+    const notePan = ch.randomPan
+      ? (Math.imul(v.noteId ?? v.midiPitch, 0x9e3779b1) >>> 0) / 4294967296 - 0.5
+      : 0;
     v.targetPan = Math.max(
       -0.5,
-      Math.min(0.5, (spec.pan ?? 0) + offsets[G.Pan] / 1000 + ch.master.pan),
+      Math.min(0.5, (spec.pan ?? 0) + offsets[G.Pan] / 1000 + ch.master.pan + notePan),
     );
     v.targetPitchCents =
       offsets[G.CoarseTune] * 100 +
       offsets[G.FineTune] +
       ch.master.fineTune +
-      (v.rhythm ? 0 : ch.master.coarseTune * 100);
+      (v.rhythm ? 0 : (ch.master.coarseTune + ch.partShift) * 100);
     v.effReverbSend = Math.max(
       0,
       Math.min(1, (spec.reverbSend ?? 0) + offsets[G.ReverbEffectsSend] / 1000),
@@ -1072,6 +1076,21 @@ export class SynthEngine {
       case "systemReset":
         this.systemReset(ev.port, ev.mode);
         break;
+      case "part": {
+        const ch = this.performanceChannel(ev.channel);
+        if (!ch) break;
+        if (ev.parameter === "shift") ch.partShift = ev.value;
+        else if (ev.parameter === "mono") {
+          this.controlChange(ev.channel, 123, 0, true);
+          ch.mono = Boolean(ev.value);
+        } else if (ev.parameter === "randomPan") {
+          setController(ch, 10, 64);
+          ch.randomPan = true;
+        }
+        ch.revision++;
+        this.nextControlFrame = this.renderedFrames;
+        break;
+      }
       case "partMode": {
         if (ev.resetControllers) this.controlChange(ev.channel, 121, 0, true);
         const ch = this.channelState(ev.channel);
