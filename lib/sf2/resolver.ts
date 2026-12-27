@@ -69,6 +69,7 @@ export function findPreset(bank: Sf2Bank, bankNumber: number, program: number): 
 
 interface Layer {
   zone: Sf2Zone;
+  index: number;
   start: number;
   end: number;
   right?: Layer;
@@ -78,7 +79,8 @@ interface Layer {
 function selectLayers(sf2: Sf2Bank, zones: Sf2Zone[], key: number, velocity: number) {
   const layers: Layer[] = [];
   let stereo: Map<number, Layer[]> | undefined;
-  for (const zone of zones) {
+  for (let index = 0; index < zones.length; index++) {
+    const zone = zones[index];
     if (!matchesZone(zone, key, velocity)) continue;
     const sample = sf2.samples[zone.targetIndex];
     // §8.1.1、§9.4で再生区間のオフセットは楽器のジェネレーターだけに依存する。
@@ -90,7 +92,7 @@ function selectLayers(sf2: Sf2Bank, zones: Sf2Zone[], key: number, velocity: num
       sample.end +
       Math.min(0, (g[G.EndAddrsOffset] ?? 0) + (g[G.EndAddrsCoarseOffset] ?? 0) * 32768);
     if (end <= start) continue;
-    const layer: Layer = { zone, start, end };
+    const layer: Layer = { zone, index, start, end };
     layers.push(layer);
     if (sample.sampleType === 1) continue;
     stereo ??= new Map();
@@ -116,11 +118,12 @@ function selectLayers(sf2: Sf2Bank, zones: Sf2Zone[], key: number, velocity: num
 function resolveLayer(
   sf2: Sf2Bank,
   preset: Sf2Preset,
-  pZone: Sf2Zone,
+  presetZoneIndex: number,
   layer: Layer,
   midiKey: number,
   midiVelocity: number,
 ): ResolvedVoiceParams {
+  const pZone = preset.zones[presetZoneIndex];
   const { zone: iZone, start, end } = layer;
   const instrument = sf2.instruments[pZone.targetIndex];
   const sample = sf2.samples[iZone.targetIndex];
@@ -155,6 +158,8 @@ function resolveLayer(
   return {
     sampleIndex: iZone.targetIndex,
     presetId: preset.bank * 128 + preset.preset,
+    // pbagとibagの添字はどちらも16bit。同じ標本を使う別ゾーンを区別する。
+    zoneId: presetZoneIndex * 65536 + layer.index,
     sampleRate: sample.sampleRate,
     start,
     end,
@@ -200,7 +205,8 @@ export function resolveVoiceParams(
   // 同じ楽器を参照するプリセットゾーン間で無音の結果も共有する。
   const cache =
     preset.zones.length > 1 ? new Map<number, ReturnType<typeof selectLayers>>() : undefined;
-  for (const pZone of preset.zones) {
+  for (let i = 0; i < preset.zones.length; i++) {
+    const pZone = preset.zones[i];
     if (!matchesZone(pZone, midiKey, midiVelocity)) continue;
     const id = pZone.targetIndex;
     let selection = cache?.get(id);
@@ -211,11 +217,11 @@ export function resolveVoiceParams(
     if (voices.length + 1 === maxVoices && !selection.hasSingle) continue;
     for (const layer of selection.layers) {
       if (layer.pairedRight || (layer.right && voices.length + 2 > maxVoices)) continue;
-      const voice = resolveLayer(sf2, preset, pZone, layer, midiKey, midiVelocity);
+      const voice = resolveLayer(sf2, preset, i, layer, midiKey, midiVelocity);
       voices.push(voice);
       if (layer.right) {
         voice.stereoLeft = true;
-        voices.push(resolveLayer(sf2, preset, pZone, layer.right, midiKey, midiVelocity));
+        voices.push(resolveLayer(sf2, preset, i, layer.right, midiKey, midiVelocity));
       }
       if (voices.length === maxVoices) return voices;
     }

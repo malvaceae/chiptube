@@ -121,6 +121,8 @@ export type Sf2SampleMode = "no-loop" | "loop-continuous" | "loop-until-release"
 export interface ResolvedVoiceParams {
   sampleIndex: number;
   presetId: number;
+  /** レガートで同一ゾーンの発音を継続するためのプリセット内の識別子 */
+  zoneId: number;
   /** 直後の右側と同時に発音するステレオの左側 */
   stereoLeft?: true;
   sampleRate: number;

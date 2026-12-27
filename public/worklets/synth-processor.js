@@ -69,6 +69,17 @@ function polyBlep(t, dt) {
   return 0;
 }
 
+function sameLayer(v, spec) {
+  if (!v?.legatoSource || v.source !== spec.source) return false;
+  if (spec.source === "psg") return v.waveform === spec.waveform;
+  return (
+    v.bankKey === spec.bankKey &&
+    v.presetId === spec.presetId &&
+    v.spec.zoneId === spec.zoneId &&
+    v.spec.sampleIndex === spec.sampleIndex
+  );
+}
+
 export class SynthEngine {
   constructor(sampleRate, options = {}) {
     this.sampleRate = sampleRate > 0 ? sampleRate : 44100;
@@ -441,33 +452,30 @@ export class SynthEngine {
 
   playKey(ch, channel, pitch, velocity, voiceSpecs, noteId, from) {
     // CC84は音域外の鍵やミュート中の押鍵でも消費する。
+    const fromPitch = from?.pitch ?? ch.portamentoFromKey;
     const portaStartKey = this.beginKey(ch, pitch, noteId);
-    if (from) {
-      for (const voice of this.voices) {
-        if (
-          voice.channel === channel &&
-          voice.midiPitch === from.pitch &&
-          voice.noteId === from.noteId &&
-          !voice.tailChannel &&
-          !voice.released
-        ) {
-          voice.sustained = voice.sostenuto = false;
-          this.releaseKey(voice);
-        }
-      }
-    }
-    // タイムラインと試奏は互いの同鍵を離さず、今回のレイヤーを追加する前に再打鍵を処理する。
-    for (const previous of this.voices) {
+    if (ch.muted) return;
+    // 試奏と曲は別々に再打鍵し、CC84は同じ入力元の指定鍵にもレガートを適用する。
+    let legato = false;
+    for (const v of this.voices) {
       if (
-        previous.channel === channel &&
-        previous.midiPitch === pitch &&
-        !previous.tailChannel &&
-        (previous.noteId === undefined) === (noteId === undefined)
+        v.channel !== channel ||
+        v.tailChannel ||
+        (v.noteId === undefined) !== (noteId === undefined)
+      )
+        continue;
+      if (
+        v.midiPitch === fromPitch &&
+        (!from || from.noteId === v.noteId) &&
+        !v.released &&
+        !v.releasePending &&
+        !v.sustained &&
+        v.endFrame === Infinity
       ) {
-        this.keyUp(previous, ch);
-      }
+        v.legatoSource = true;
+        legato = true;
+      } else if (v.midiPitch === pitch) this.keyUp(v, ch);
     }
-    if (ch.muted || !voiceSpecs.length) return;
 
     // ペアは左右を一度に確保する。ゾーン順や上限によって片側だけが採用されるのを防ぐ。
     const pending = this.pendingVoices;
@@ -475,6 +483,18 @@ export class SynthEngine {
       const spec = voiceSpecs[i];
       const right = spec.stereoLeft ? voiceSpecs[++i] : undefined;
       if (spec.stereoLeft && (pending.length + 2 > this.maxVoices || !right)) continue;
+      if (legato) {
+        const reused = this.takeLegatoLayer(spec, right);
+        if (reused) {
+          this.retrigger(reused, ch, pitch, velocity, spec, noteId, portaStartKey);
+          pending.push(reused);
+          if (right) {
+            this.retrigger(reused.pitchSource, ch, pitch, velocity, right, noteId, portaStartKey);
+            pending.push(reused.pitchSource);
+          }
+          continue;
+        }
+      }
       const voice = this.createVoice(channel, pitch, velocity, spec, noteId, portaStartKey);
       if (!voice) continue;
       if (right === undefined) {
@@ -486,6 +506,14 @@ export class SynthEngine {
         partner.pitchFollower = voice;
         voice.step = partner.step * (voice.sampleRate / partner.sampleRate);
         pending.push(voice, partner);
+      }
+    }
+    if (legato) {
+      for (const voice of this.voices) {
+        if (!voice.legatoSource) continue;
+        voice.legatoSource = false;
+        voice.sostenuto = false;
+        this.releaseKey(voice);
       }
     }
     if (!pending.length) return;
@@ -509,6 +537,65 @@ export class SynthEngine {
     this.nextControlFrame = this.renderedFrames;
   }
 
+  takeLegatoLayer(spec, right) {
+    for (let i = 0; i < this.voices.length; i++) {
+      const v = this.voices[i];
+      if (!sameLayer(v, spec) || v.pitchFollower || Boolean(v.pitchSource) !== Boolean(right))
+        continue;
+      // 片側が既に終わった組は両側を新しく鳴らす。左右の音程制御は切り離さない。
+      if (right && (this.voices[i + 1] !== v.pitchSource || !sameLayer(v.pitchSource, right)))
+        continue;
+      this.voices.splice(i, right ? 2 : 1);
+      return v;
+    }
+  }
+
+  retrigger(v, ch, pitch, velocity, spec, noteId, portaStartKey) {
+    const previousGain = v.baseGain * v.targetDynGain;
+    v.legatoSource = false;
+    v.noteId = noteId;
+    v.midiPitch = pitch;
+    v.keynum = spec.keynum ?? pitch;
+    v.velocity = spec.velocity ?? velocity;
+    v.spec = spec;
+    v.controllers = null;
+    if (v.source === "psg") {
+      v.baseGain = velocityToGain(v.velocity);
+      setVoiceTiming(v, spec);
+    } else {
+      v.dynamicModulators = spec.dynamicModulators;
+      v.coarseTune = spec.coarseTune;
+      v.fineTuneCents = spec.fineTuneCents;
+    }
+    this.evaluateVoiceDynamicModulators(v, ch);
+    v.volume.retrigger(previousGain, v.baseGain * v.targetDynGain);
+    v.modulation.retrigger();
+    this.setPortamento(v, ch, portaStartKey);
+  }
+
+  setPortamento(v, ch, from) {
+    const distance = from >= 0 ? from - v.keynum : 0;
+    const ms = portamentoMilliseconds(
+      ch,
+      Boolean(this.portamentoLsbSeen[v.channel >>> 4]),
+      distance,
+    );
+    const blocks = Math.round(
+      Math.fround(Math.fround(this.sampleRate * Math.fround(0.001)) * ms) / BLOCK_SIZE,
+    );
+    if (!blocks || !v.scaleTuning) return;
+    // グライドが終わる前のレガートでは次の区間に残っている差も引き継ぐ。
+    if (!v.portaInitial && v.portaCents !== 0) this.stepPortamento(v);
+    v.portaCents = Math.fround(v.portaCents + distance * v.scaleTuning);
+    v.portaStep = Math.fround(v.portaCents / blocks);
+    v.portaInitial = true;
+  }
+
+  stepPortamento(v) {
+    const next = Math.fround(v.portaCents - v.portaStep);
+    v.portaCents = next * v.portaStep > 0 ? next : 0;
+  }
+
   createVoice(channel, pitch, velocity, spec, noteId, portaStartKey) {
     const ch = this.channels[channel];
     let sampleData = null;
@@ -530,14 +617,6 @@ export class SynthEngine {
     const baseGain = spec.source === "psg" ? velocityToGain(effectiveVelocity) : 1;
 
     const keynum = spec.keynum ?? pitch;
-    const distance = portaStartKey >= 0 ? portaStartKey - keynum : 0;
-    const ms = portamentoMilliseconds(ch, Boolean(this.portamentoLsbSeen[channel >>> 4]), distance);
-    const portaBlocks = Math.round(
-      Math.fround(Math.fround(this.sampleRate * Math.fround(0.001)) * ms) / BLOCK_SIZE,
-    );
-    const portaCents =
-      portaBlocks && spec.scaleTuning !== 0 ? distance * (spec.scaleTuning ?? 100) : 0;
-
     const resolvedDynamicMods =
       spec.source === "psg" ? DEFAULT_DYNAMIC_MODULATORS : spec.dynamicModulators;
     const voice = {
@@ -608,8 +687,10 @@ export class SynthEngine {
       sostenuto: false,
       released: false,
 
-      portaCents,
-      portaStep: portaBlocks ? Math.fround(portaCents / portaBlocks) : 0,
+      portaCents: 0,
+      portaStep: 0,
+      portaInitial: false,
+      legatoSource: false,
 
       startFrame: this.renderedFrames,
       nextControlFrame: this.renderedFrames,
@@ -642,6 +723,7 @@ export class SynthEngine {
       filter: spec.source === "psg" ? null : new LowPass(this.cutoffTable),
     };
 
+    this.setPortamento(voice, ch, portaStartKey);
     if (spec.source === "psg") setVoiceTiming(voice, spec);
     this.evaluateVoiceDynamicModulators(voice, ch);
 
@@ -1015,10 +1097,8 @@ export class SynthEngine {
     v.modLfo.advance(ageFrames, this.sampleRate, this.controlInterval);
     if (v.pitchSource) return;
     // 最初の区間では開始鍵を使う。以後はFluidSynthと同じく単精度の差分を積み上げる。
-    if (ageFrames > 0 && v.portaCents !== 0) {
-      const next = Math.fround(v.portaCents - v.portaStep);
-      v.portaCents = next * v.portaStep > 0 ? next : 0;
-    }
+    if (v.portaInitial) v.portaInitial = false;
+    else if (v.portaCents !== 0) this.stepPortamento(v);
     this.updateSampleStep(v);
   }
 

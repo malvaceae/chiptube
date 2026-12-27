@@ -8,6 +8,7 @@ export class Envelope {
   value = 0;
   delay = 0;
   attack = 0;
+  attackScale = 1;
   hold = 0;
   decay = 0;
   sustain = 1;
@@ -32,8 +33,8 @@ export class Envelope {
       if (this.ticks < length) {
         this.ticks++;
         // FluidSynthは傾きと区間ごとの値を単精度で保持する。累積誤差で減衰表の添字も変わる。
-        this.value = Math.fround(this.value + Math.fround(1 / length));
-        if (this.value >= 1) {
+        this.value = Math.fround(this.value + Math.fround(this.attackScale / length));
+        if (this.attackScale < 0 ? this.value <= 1 : this.value >= 1) {
           this.value = 1;
           this.stage = "hold";
           this.ticks = 0;
@@ -71,6 +72,25 @@ export class Envelope {
 
   modulationValue() {
     return this.stage === "attack" ? sf2Convex(127 * this.value) : this.value;
+  }
+
+  /** @param {number} [previousGain] @param {number} [nextGain] */
+  retrigger(previousGain = 1, nextGain = 1) {
+    // FluidSynthのmulti-retrigger。保持・減衰中は対数音量と凸形の変調をアタックの直線値へ戻す。
+    if (this.stage !== "delay" && this.stage !== "attack") {
+      const cb = Math.fround(PEAK_ATTENUATION_CB * Math.fround(1 - this.value));
+      this.value = Math.fround(centibelsToGain(this.volume ? cb : cb / 2));
+    }
+    if (this.volume) {
+      this.value =
+        nextGain > 0
+          ? Math.fround(Math.fround(this.value * Math.fround(previousGain)) / Math.fround(nextGain))
+          : 0;
+      // 前の音が新しいピークより大きいときは、元の振幅から下向きに接続する。
+      this.attackScale = this.value > 1 ? -this.value : 1;
+    }
+    this.stage = "attack";
+    this.ticks = 0;
   }
 
   startRelease() {
