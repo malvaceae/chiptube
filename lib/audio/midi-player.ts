@@ -67,7 +67,11 @@ export class MidiPlayer {
     if (this.node) {
       const index = message.type === "loadTimeline" && message.seekIndex;
       if (index)
-        this.node.port.postMessage(message, [index.overwritten.buffer, index.pages.buffer]);
+        this.node.port.postMessage(message, [
+          index.overwritten.buffer,
+          index.pages.buffer,
+          index.first.buffer,
+        ]);
       else this.node.port.postMessage(message);
       if (message.type === "noteOn") this.liveSinceLoad = true;
       else if (message.type === "loadTimeline" || message.type === "panic")

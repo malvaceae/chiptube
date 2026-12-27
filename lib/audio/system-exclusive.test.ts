@@ -214,11 +214,19 @@ describe("SMF playback system messages", () => {
     assert.equal(e.channels[33].muted, true);
     assert.equal(e.portamentoLsbSeen[2], 0);
     e.seek(0.01);
+    assert.deepEqual(
+      e.voices.map((v) => v.channel),
+      [0, 32],
+    );
     assert.equal(e.channels[32].cc[7], 32);
     e.seek(0.03);
     assert.equal(e.channels[32].cc[7], 100);
     assert.equal(e.channels[32].sustain, false);
-    assert.equal(e.voices.length, 0);
+    assert.deepEqual(
+      e.voices.map((v) => v.channel),
+      [0],
+    );
+    assert.equal(e.channels[33].muted, true);
   });
   it("keeps the committed instrument for transposition and mono recall while the next bank is pending", () => {
     const input = read([

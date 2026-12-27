@@ -1,6 +1,11 @@
 // @ts-check
 import { sf2Convex } from "./sf2-modulation.js";
-import { PEAK_ATTENUATION_CB, centibelsToGain, gainToEnvelopeLevel } from "./sf2-parameters.js";
+import {
+  BLOCK_SIZE,
+  PEAK_ATTENUATION_CB,
+  centibelsToGain,
+  gainToEnvelopeLevel,
+} from "./sf2-parameters.js";
 
 export class Envelope {
   stage = "delay";
@@ -136,5 +141,26 @@ export class TriangleLfo {
       this.val = Math.sign(this.val) * (Math.abs(excess - 2) - 1);
     }
     return this.val;
+  }
+
+  /**
+   * @param {number} age
+   * @param {number} blocks
+   * @param {number} sampleRate
+   * @param {number} dt
+   */
+  skip(age, blocks, sampleRate, dt) {
+    const delay = Math.floor(Math.fround(this.delaySec * sampleRate));
+    const count = blocks - Math.max(0, Math.ceil((delay - age) / BLOCK_SIZE));
+    if (count <= 0) return;
+    if (count <= 32) {
+      for (let i = 0; i < count; i++) this.advance(delay, sampleRate, dt);
+      return;
+    }
+    // 三角波を折り返す前の4単位の周期へ戻し、長い保持区間をまとめて進める。
+    const phase = this.direction > 0 ? 1 + this.val : 3 - this.val;
+    const next = (phase + ((Math.fround(4 * this.freqHz * dt) * count) % 4)) % 4;
+    this.direction = next > 0 && next <= 2 ? 1 : -1;
+    this.val = Math.fround(1 - Math.abs(next - 2));
   }
 }

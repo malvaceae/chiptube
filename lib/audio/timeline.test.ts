@@ -713,7 +713,10 @@ describe("MIDI event order through the worklet", () => {
     engine.seek(1 - 2 / 48000);
     engine.play();
     render(3);
-    assert.equal(engine.voices[0]?.startFrame, 2);
+    assert.equal(engine.voices.length, 2);
+    assert.ok(engine.voices[0].tailChannel && engine.voices[0].released);
+    assert.equal(engine.voices[1].startFrame, 2);
+    assert.equal(engine.voices[1].released, false);
   });
 
   it("preserves the last frame's gain, pan and tuning for a previous loop's release", () => {

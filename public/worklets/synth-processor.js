@@ -26,6 +26,8 @@ import {
 import { Envelope, TriangleLfo } from "./voice-envelope.js";
 
 const SILENT_VOICES = [];
+// シーク直前の8制御区間だけは実波形を通してフィルターの履歴を作る。
+const FILTER_PREROLL = BLOCK_SIZE * 8;
 const MUTE_FADE_SECONDS = 0.005;
 // 短い打楽器音がエンベロープの遅延中に消えないよう、FluidSynthのsynth.min-note-lengthに合わせる。
 const SF2_MIN_NOTE_SECONDS = 0.01;
@@ -66,6 +68,35 @@ function polyBlep(t, dt) {
     return x * x + x + x + 1;
   }
   return 0;
+}
+
+function advanceNoise(voice) {
+  const bit = (voice.lfsr ^ (voice.lfsr >>> 1)) & 1;
+  voice.lfsr = (voice.lfsr >>> 1) | (bit << 14);
+}
+
+function looping(voice) {
+  return (
+    voice.sampleMode === "loop-continuous" ||
+    (voice.sampleMode === "loop-until-release" && !voice.released)
+  );
+}
+
+function advanceSample(v, step, shouldLoop) {
+  // 大きなSF2でも格納位置によって位相がずれないよう、小数部を独立して進める。
+  const whole = Math.trunc(step);
+  v.pos += whole;
+  v.phase += step - whole;
+  if (v.phase >= 1) {
+    v.phase--;
+    v.pos++;
+  }
+  if (shouldLoop && v.loopEnd > v.loopStart && v.pos >= v.loopEnd) {
+    v.hasLooped = true;
+    const loopLen = v.loopEnd - v.loopStart;
+    v.pos = v.loopStart + ((v.pos - v.loopStart) % loopLen);
+  }
+  return v.pos < v.end;
 }
 
 function sameLayer(v, spec) {
@@ -155,12 +186,7 @@ export class SynthEngine {
   pause() {
     if (this.playing) {
       this.sequencer.playing = false;
-      this.pausedSong = {
-        frame: this.renderedFrames,
-        voices: this.voices.filter((v) => v.noteId !== undefined),
-        mixer: this.mixer,
-        effectPort: this.effectPort,
-      };
+      this.suspendSong();
     }
     for (const i of this.channelIndices) {
       const ch = this.channels[i];
@@ -175,6 +201,17 @@ export class SynthEngine {
       this.mixer.clear();
       this.effectPort = -1;
     }
+  }
+
+  suspendSong() {
+    this.pausedSong = {
+      frame: this.renderedFrames,
+      voices: this.voices.filter((v) => v.noteId !== undefined),
+      mixer: this.mixer,
+      effectPort: this.effectPort,
+    };
+    this.voices.length = 0;
+    this.nextControlFrame = Infinity;
   }
 
   resumeSong() {
@@ -203,10 +240,24 @@ export class SynthEngine {
     if (!Number.isFinite(timeSeconds)) return;
     this.stopAllImmediate();
     this.resetControllers();
-    this.sequencer.seek(timeSeconds);
-    const end = this.sequencer.lowerBound(this.currentTime);
+    const seq = this.sequencer;
+    seq.seek(timeSeconds);
+    const start = seq.seekStart(Math.max(SF2_MIN_NOTE_SECONDS, PSG_MIN_NOTE_SECONDS));
+    const end = seq.lowerBound(seq.currentTime);
     let event;
-    while ((event = this.sequencer.takeHistory(end))) this.dispatchTimelineEvent(event, true);
+    while ((event = seq.takeHistory(start))) this.dispatchTimelineEvent(event, true);
+    const frame = this.renderedFrames;
+    if (start < end) {
+      this.renderedFrames = frame - seq.framesBeforePosition(seq.events[start].time);
+      this.nextControlFrame = this.renderedFrames;
+      while (seq.cursor < end) {
+        const next = seq.events[seq.cursor++];
+        this.skipTo(frame - seq.framesBeforePosition(next.time), frame - FILTER_PREROLL);
+        this.dispatchTimelineEvent(next);
+      }
+      this.skipTo(frame, frame - FILTER_PREROLL);
+    }
+    if (!this.playing) this.suspendSong();
   }
 
   setLoop(enabled) {
@@ -520,7 +571,8 @@ export class SynthEngine {
   beginKey(ch, pitch, noteId) {
     const keys = noteId === undefined ? ch.liveKeys : ch.songKeys;
     if (this.pausedSong && noteId === undefined) {
-      const prior = keys.lastPitch;
+      const prior =
+        ch.mono || ch.cc[68] >= 64 || keys.lastPitch >= 0 ? keys.lastPitch : ch.lastNotePitch;
       keys.lastPitch = pitch;
       return ch.cc[65] >= 64 ? prior : -1;
     }
@@ -1140,14 +1192,14 @@ export class SynthEngine {
     if (partner) this.removeVoice(this.voices.indexOf(partner));
   }
 
-  updateVoiceFilter(voice, modEnvVal, modLfoVal) {
+  updateVoiceFilter(voice, modEnvVal, modLfoVal, interpolate = true) {
     if (!voice.filter) return;
     voice.filter.set(
       (voice.spec.initialFilterFcCents ?? 13500) + voice.dynFilterFcCents,
       Math.fround(modEnvVal * voice.modEnvToFilterFcCents) +
         Math.fround(modLfoVal * voice.modLfoToFilterFcCents),
       (voice.spec.initialFilterQDb ?? 0) + voice.dynFilterQDb,
-      voice.startFrame === this.renderedFrames ? 0 : BLOCK_SIZE,
+      interpolate && voice.startFrame !== this.renderedFrames ? BLOCK_SIZE : 0,
     );
   }
 
@@ -1279,36 +1331,149 @@ export class SynthEngine {
     }
   }
 
+  updateVoice(v, interpolate) {
+    const ch = v.tailChannel ?? this.channels[v.channel];
+    if (v.releasePending) {
+      if (this.renderedFrames >= v.earliestRelease) this.enterRelease(v);
+      else this.nextControlFrame = Math.min(this.nextControlFrame, v.earliestRelease);
+    }
+    this.evaluateVoiceDynamicModulators(v, ch);
+    if (v.nextControlFrame === this.renderedFrames) {
+      v.nextControlFrame += BLOCK_SIZE;
+      const age = this.renderedFrames - v.startFrame;
+      if (age === 0) {
+        const port = v.channel >>> 4;
+        if (this.effectPort === -1) this.effectPort = port;
+        else if (this.effectPort !== port) this.effectPort = -2;
+      }
+      this.advanceModulation(v, age);
+      const source = v.pitchSource;
+      if (source && !source.pitchFollower) {
+        this.evaluateVoiceDynamicModulators(source, ch);
+        this.advanceModulation(source, age);
+        v.step = source.step * (v.sampleRate / source.sampleRate);
+      }
+      this.updateGain(v, ch);
+      this.updateVoiceFilter(v, v.modEnvValue, v.modLfo.val, interpolate);
+    }
+    this.nextControlFrame = Math.min(this.nextControlFrame, v.nextControlFrame);
+  }
+
   updateVoices() {
     this.nextControlFrame = Infinity;
     // 発音したフレームから64標本ごとに更新する。呼び出し側のバッファ境界には依存しない。
-    for (const v of this.voices) {
-      const ch = v.tailChannel ?? this.channels[v.channel];
-      if (v.releasePending) {
-        if (this.renderedFrames >= v.earliestRelease) this.enterRelease(v);
-        else this.nextControlFrame = Math.min(this.nextControlFrame, v.earliestRelease);
+    for (const v of this.voices) this.updateVoice(v, true);
+  }
+
+  skipSteadyBlocks(v, right, available, longSpan) {
+    // 終点直前の2区間は実際の制御値から音量の傾きと音程を決め直す。
+    let blocks = Math.floor(available / BLOCK_SIZE) - 2;
+    const source = v.pitchSource ?? v;
+    if (
+      blocks < 2 ||
+      v.volume.stage !== "sustain" ||
+      v.modulation.stage !== "sustain" ||
+      source.modulation.stage !== "sustain" ||
+      source.portaCents ||
+      v.releasePending ||
+      v.endFrame !== Infinity ||
+      (right &&
+        (right.volume.stage !== "sustain" || right.endFrame !== Infinity || right.releasePending))
+    )
+      return;
+    const age = v.nextControlFrame - v.startFrame;
+    const modulated = source.vibToPitchCents || source.modLfoToPitchCents;
+    if (modulated && (!longSpan || blocks <= 1024)) {
+      // 変調中の音程は制御区間ごとに違う。波形を読まずに各区間の位相増分を合算する。
+      blocks = Math.min(256, blocks);
+      let total = source.step;
+      for (let i = 0; i < blocks; i++) {
+        const at = age + BLOCK_SIZE * i;
+        source.vibLfo.advance(at, this.sampleRate, this.controlInterval);
+        source.modLfo.advance(at, this.sampleRate, this.controlInterval);
+        this.updateSampleStep(source);
+        total += source.step;
       }
-      this.evaluateVoiceDynamicModulators(v, ch);
-      if (v.nextControlFrame === this.renderedFrames) {
-        v.nextControlFrame += BLOCK_SIZE;
-        const age = this.renderedFrames - v.startFrame;
-        if (age === 0) {
-          const port = v.channel >>> 4;
-          if (this.effectPort === -1) this.effectPort = port;
-          else if (this.effectPort !== port) this.effectPort = -2;
-        }
-        this.advanceModulation(v, age);
-        const source = v.pitchSource;
-        if (source && !source.pitchFollower) {
-          this.evaluateVoiceDynamicModulators(source, ch);
-          this.advanceModulation(source, age);
-          v.step = source.step * (v.sampleRate / source.sampleRate);
-        }
-        this.updateGain(v, ch);
-        this.updateVoiceFilter(v, v.modEnvValue, v.modLfo.val);
-      }
-      this.nextControlFrame = Math.min(this.nextControlFrame, v.nextControlFrame);
+      source.step = total / (blocks + 1);
+      if (source !== v) v.step = source.step * (v.sampleRate / source.sampleRate);
+    } else {
+      // 長大な定常音は残り時間に応じて間隔を縮め、LFOの周期と一定の間隔が重なるのを避ける。
+      if (modulated) blocks = Math.ceil(blocks / 128);
+      this.skipLfos(source, age, blocks);
     }
+    if (source !== v) this.skipLfos(v, age, blocks);
+    v.nextControlFrame += blocks * BLOCK_SIZE;
+    if (right) right.nextControlFrame += blocks * BLOCK_SIZE;
+    this.nextControlFrame += blocks * BLOCK_SIZE;
+  }
+
+  skipLfos(v, age, blocks) {
+    v.vibLfo.skip(age, blocks, this.sampleRate, this.controlInterval);
+    v.modLfo.skip(age, blocks, this.sampleRate, this.controlInterval);
+  }
+
+  skipSamples(v, end, warm) {
+    if (end >= v.endFrame) return false;
+    const count = end - this.renderedFrames;
+    const step = v.step * count;
+    if (v.source === "psg") {
+      const phase = v.phase + step;
+      const cycles = Math.floor(phase);
+      v.phase = phase - cycles;
+      if (v.waveform === "noise") {
+        // 15bitのノイズ系列は32767回で同じ状態に戻る。
+        for (let k = cycles % 32767; k > 0; k--) advanceNoise(v);
+      }
+    } else if (!Number.isFinite(step) || step <= 0) return false;
+    else if (warm && (v.gain || v.gainStep)) {
+      const loop = looping(v);
+      for (let k = 0; k < count; k++) {
+        v.filter.process(this.sampleCubic(v, loop));
+        if (!advanceSample(v, v.step, loop)) return false;
+      }
+    } else if (!advanceSample(v, step, looping(v))) return false;
+    v.gain = v.fadeFactor === 1 ? v.gain + count * v.gainStep : v.gain * v.fadeFactor ** count;
+    return true;
+  }
+
+  skipTo(frame, warmFrom) {
+    const start = this.renderedFrames;
+    if (frame <= start) return;
+    const longSpan = frame - start > 65536 * BLOCK_SIZE;
+    let next = Infinity;
+    // 命令の間ではステレオの組だけが音程を共有する。発音時刻が違う声の制御区間は独立して進める。
+    for (let i = 0; i < this.voices.length;) {
+      let v = this.voices[i];
+      let right = v.pitchSource?.pitchFollower ? v.pitchSource : null;
+      this.renderedFrames = start;
+      while (v && this.renderedFrames < frame) {
+        const warm = this.renderedFrames >= warmFrom;
+        const until = warm ? frame : Math.min(frame, warmFrom);
+        this.nextControlFrame = Infinity;
+        this.updateVoice(v, warm);
+        if (right) this.updateVoice(right, warm);
+        if (!warm && this.nextControlFrame === this.renderedFrames + BLOCK_SIZE) {
+          this.skipSteadyBlocks(v, right, until - this.renderedFrames, longSpan);
+        }
+        const end = Math.min(this.nextControlFrame, until);
+        if (right && !this.skipSamples(right, end, warm)) {
+          this.removeVoice(i + 1);
+          right = null;
+        }
+        if (!this.skipSamples(v, end, warm)) {
+          this.removeVoice(i);
+          v = right;
+          right = null;
+        }
+        this.renderedFrames = end;
+      }
+      if (v) {
+        next = Math.min(next, this.nextControlFrame);
+        i += right ? 2 : 1;
+      }
+    }
+    this.renderedFrames = frame;
+    this.nextControlFrame = next;
   }
 
   render(leftOut, rightOut) {
@@ -1356,10 +1521,7 @@ export class SynthEngine {
           v.phase += phaseInc;
           if (v.phase >= 1) {
             v.phase -= Math.floor(v.phase);
-            if (v.waveform === "noise") {
-              const bit = (v.lfsr ^ (v.lfsr >>> 1)) & 1;
-              v.lfsr = (v.lfsr >>> 1) | (bit << 14);
-            }
+            if (v.waveform === "noise") advanceNoise(v);
           }
 
           if (v.waveform === "triangle") {
@@ -1379,9 +1541,7 @@ export class SynthEngine {
             this.removeVoice(i);
             continue;
           }
-          const shouldLoop =
-            v.sampleMode === "loop-continuous" ||
-            (v.sampleMode === "loop-until-release" && !v.released);
+          const shouldLoop = looping(v);
           if (!quiet) sample = this.sampleCubic(v, shouldLoop);
 
           const step = v.step;
@@ -1389,23 +1549,8 @@ export class SynthEngine {
             this.removeVoice(i);
             continue;
           }
-          // 大きなSF2でも格納位置によって位相がずれないよう、小数部を独立して進める。
-          const whole = Math.trunc(step);
-          v.pos += whole;
-          v.phase += step - whole;
-          if (v.phase >= 1) {
-            v.phase--;
-            v.pos++;
-          }
-
-          if (shouldLoop && v.loopEnd > v.loopStart && v.pos >= v.loopEnd) {
-            v.hasLooped = true;
-            const loopLen = v.loopEnd - v.loopStart;
-            v.pos = v.loopStart + ((v.pos - v.loopStart) % loopLen);
-          } else if (v.pos >= v.end) {
-            // 最後の標本はこのフレームでミックスしてから終了する。
-            this.removeVoice(i);
-          }
+          // 最後の標本はこのフレームでミックスしてから終了する。
+          if (!advanceSample(v, step, shouldLoop)) this.removeVoice(i);
         }
 
         // 遅延中も標本位置だけは進め、無音の期間にフィルターへ信号を入れない。

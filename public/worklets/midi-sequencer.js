@@ -107,6 +107,25 @@ export class MidiSequencer {
     return lo;
   }
 
+  /** @param {number} minimumLength */
+  seekStart(minimumLength) {
+    // 最短発音の後にリリースが始まり、制御区間の端数と最後のフェードが続く。
+    const tail = this.index.release + minimumLength + (3 * BLOCK_SIZE) / this.sampleRate;
+    const cursor = this.lowerBound(this.currentTime - tail * this.tempoScale);
+    return this.index.first[cursor];
+  }
+
+  /** @param {number} time */
+  framesBeforePosition(time) {
+    const seconds = this.currentTime - time;
+    return Math.min(
+      Math.floor(
+        ((seconds + clockTolerance(this.currentTime)) * this.sampleRate) / this.tempoScale,
+      ),
+      Math.floor(Number.MAX_SAFE_INTEGER / 2),
+    );
+  }
+
   /** @param {number} end */
   takeHistory(end) {
     this.cursor = Math.min(end, nextHistoryEvent(this.index, this.cursor, end));

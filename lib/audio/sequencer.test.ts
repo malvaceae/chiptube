@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
+import { Sf2Generator as G } from "@/lib/sf2";
 import { SynthEngine } from "../../public/worklets/synth-processor.js";
 import type { TimelineEvent } from "./protocol";
 import { rms, sample } from "./sample-fixture";
@@ -246,5 +247,154 @@ describe("indexed MIDI history", () => {
     const empty = new SynthEngine(rate);
     empty.seek(1);
     assert.equal(empty.currentTime, 0);
+  });
+});
+
+describe("notes at the seek position", () => {
+  it("restores held and pedalled keys at the elapsed phase on playing and paused seeks", () => {
+    function play(action: "play" | "seek" | "paused") {
+      const engine = new SynthEngine(rate);
+      const dry = (time: number, pitch: number, id: number) => {
+        const note = on(time, pitch, id);
+        note.voices[0].reverbSend = 0;
+        return note;
+      };
+      engine.loadTimeline(
+        [
+          dry(0.032, 60, 1),
+          cc(0.05, 66, 127),
+          off(0.052),
+          dry(0.07, 67, 2),
+          cc(0.09, 64, 127),
+          off(0.1, 67, 2),
+          dry(0.12, 72, 3),
+          { time: 0.2, type: "pitchBend", channel: 0, value: 2048 },
+          cc(0.42, 64, 0),
+          off(0.44, 72, 3),
+          cc(0.48, 66, 0),
+        ],
+        1,
+      );
+      engine.setTempoScale(1.5);
+      if (action === "paused") {
+        engine.seek(0.375);
+        assert.equal(rms(render(engine, 2079).left), 0);
+      }
+      engine.play();
+      if (action === "play") render(engine, 12000);
+      if (action === "seek") engine.seek(0.375);
+      assert.equal(engine.currentTime, 0.375);
+      assert.deepEqual(
+        engine.voices.map((v) => [v.noteId, v.sustained, v.sostenuto]),
+        [
+          [1, true, true],
+          [2, true, false],
+          [3, false, false],
+        ],
+      );
+      const output = render(engine, 6400);
+      assert.equal(engine.voices.length, 0);
+      return output.left;
+    }
+    const expected = play("play");
+    for (const action of ["seek", "paused"] as const) {
+      const actual = play(action);
+      assert.ok(rms(actual) > 0.001);
+      for (let i = 0; i < actual.length; i++)
+        assert.ok(Math.abs(actual[i] - expected[i]) < 1e-5, `frame ${i}`);
+    }
+  });
+
+  it("does not replay a sample that already ended or process a boundary note twice", () => {
+    const { engine, specs } = sample([], [], rate);
+    const short = specs().map((v) => ({ ...v, sampleMode: "no-loop" as const }));
+    engine.loadTimeline(
+      [{ ...on(), voices: short }, on(0.125, 65, 2), on(0.4, 67, 3), off(0.45, 65, 2)],
+      1,
+    );
+    engine.play();
+    engine.seek(0.4);
+    assert.deepEqual(
+      engine.voices.map((v) => v.noteId),
+      [2],
+    );
+    render(engine, 1);
+    assert.deepEqual(
+      engine.voices.map((v) => v.noteId),
+      [2, 3],
+    );
+    engine.seek(0.05);
+    assert.equal(engine.voices.length, 0);
+  });
+
+  it("keeps the SF2 release envelope and sample loop while rebuilding the filter history", () => {
+    const { engine, specs } = sample(
+      [
+        [G.ReleaseVolEnv, 0],
+        [G.InitialFilterFc, 6000],
+        [G.InitialFilterQ, 30],
+      ],
+      [],
+      rate,
+    );
+    const voices = specs().map((v) => ({ ...v, reverbSend: 0, chorusSend: 0 }));
+    engine.loadTimeline([{ ...on(), voices }, cc(0.1, 1, 84), off(0.25)], 2);
+    engine.play();
+    render(engine, 18000);
+    const expected = engine.voices[0];
+    const pos = expected.pos,
+      phase = expected.phase,
+      gain = expected.gain;
+    assert.ok(expected.hasLooped && expected.released);
+    const pcm = render(engine, 1024).left;
+    assert.ok(rms(pcm) > 0.00001);
+    engine.seek(0.375);
+    const voice = engine.voices[0];
+    assert.ok(voice.released && voice.hasLooped);
+    assert.equal(voice.pos, pos);
+    assert.ok(Math.abs(voice.phase - phase) < 1e-7);
+    assert.ok(Math.abs(voice.gain - gain) < 1e-7);
+    const resumed = render(engine, 1024).left;
+    assert.ok(resumed.every((v, i) => Math.abs(v - pcm[i]) < 1e-5));
+    engine.seek(1.5);
+    assert.equal(engine.voices.length, 0);
+  });
+
+  it("restores mono legato sample position and returns to a held note, except on a muted channel", () => {
+    const { engine, specs } = sample([], [], rate);
+    const first = { ...on(), voices: specs() };
+    const second = { ...on(0.05, 64, 2), voices: specs(64) };
+    engine.loadTimeline([cc(0, 68, 127), first, second, off(0.1, 64, 2), off(1.2)], 2);
+    engine.play();
+    render(engine, rate);
+    const { pos, phase } = engine.voices[0];
+    engine.seek(1);
+    assert.equal(engine.voices.length, 1);
+    assert.equal(engine.voices[0].noteId, 1);
+    assert.equal(engine.voices[0].pos, pos);
+    assert.ok(Math.abs(engine.voices[0].phase - phase) < 1e-7);
+    engine.setChannelMuted(0, true);
+    engine.seek(0.075);
+    engine.setChannelMuted(0, false);
+    render(engine, 8000);
+    assert.equal(engine.voices.length, 0);
+  });
+
+  it("ages vibrato and noise without resetting their phase or restarting an attack on a long seek", () => {
+    const note = on();
+    note.voices = [
+      { ...createPsgVoiceSpec({ waveform: "noise", pitch: 60, velocity: 100 }), reverbSend: 0 },
+    ];
+    const engine = new SynthEngine(rate);
+    engine.loadTimeline([cc(0, 1, 104), note], 600);
+    engine.play();
+    render(engine, rate * 3);
+    const expected = render(engine, 1024).left;
+    engine.seek(3);
+    assert.deepEqual(render(engine, 1024).left, expected);
+    engine.seek(300);
+    assert.equal(engine.voices[0].volume.stage, "sustain");
+    assert.equal(engine.renderedFrames - engine.voices[0].startFrame, rate * 300);
+    assert.ok(rms(render(engine, 256).left) > 0.001);
   });
 });
