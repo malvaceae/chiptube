@@ -16,11 +16,15 @@ export function changeChannelMode(current, controller, value) {
   if (count <= 16) return { omni, mono, monoChannels, count };
 }
 
-/** @typedef {{pitch:number, velocity:number, noteId:number|undefined, voices:import("../../lib/audio/protocol").WorkletVoiceSpec[]}} HeldKey */
+/** @typedef {{pitch:number, velocity:number,isDrum:boolean, noteId:number|undefined, voices:import("../../lib/audio/protocol").WorkletVoiceSpec[]}} HeldKey */
 
 export class HeldKeys {
   /** @type {HeldKey[]} */
   notes = [];
+
+  get current() {
+    return this.notes.at(-1);
+  }
 
   clear() {
     this.notes.length = 0;
@@ -40,8 +44,9 @@ export class HeldKeys {
    * @param {number} velocity
    * @param {HeldKey["voices"]} voices
    * @param {number|undefined} noteId
+   * @param {boolean} isDrum
    */
-  press(mono, pitch, velocity, voices, noteId) {
+  press(mono, pitch, velocity, voices, noteId, isDrum) {
     const notes = this.notes;
     if (!mono) {
       // ポリ演奏中も、CC68を踏んで次の鍵へつなぐため直近の押鍵だけ残す。
@@ -51,7 +56,8 @@ export class HeldKeys {
         last.velocity = velocity;
         last.voices = voices;
         last.noteId = noteId;
-      } else notes.push({ pitch, velocity, voices, noteId });
+        last.isDrum = isDrum;
+      } else notes.push({ pitch, velocity, voices, noteId, isDrum });
       return;
     }
     const previous = notes.at(-1);
@@ -61,7 +67,7 @@ export class HeldKeys {
     }
     // FluidSynthのFLUID_CHANNEL_SIZE_MONOLISTと同じ直近10鍵。
     if (notes.length === 10) notes.shift();
-    notes.push({ pitch, velocity, voices, noteId });
+    notes.push({ pitch, velocity, voices, noteId, isDrum });
     return previous;
   }
 

@@ -258,6 +258,7 @@ export class MidiPlayer {
       program: programNumber,
     } = params;
     const channel = midiChannelIndex(localChannel, port);
+    const isDrum = params.isDrum ?? localChannel === GM_DRUM_CHANNEL;
     const key = channel * 128 + pitch;
     // 再打鍵の音源を取得している間は、前の発音だけを離すことができる。
     const release = () => {
@@ -298,6 +299,7 @@ export class MidiPlayer {
         if (psgWaveform) {
           this.post({
             type: "noteOn",
+            isDrum,
             channel,
             pitch,
             velocity,
@@ -311,7 +313,7 @@ export class MidiPlayer {
           soundFontFile: bankKey,
           bank: bankNumber,
           program,
-        } = soundFontPreset(params.isDrum ?? localChannel === GM_DRUM_CHANNEL, programNumber ?? 0);
+        } = soundFontPreset(isDrum, programNumber ?? 0);
         const bank = await this.loader.load(bankKey);
         if (this.liveNotes.get(key) !== held) return;
         const preset = findPreset(bank, bankNumber, program);
@@ -321,7 +323,7 @@ export class MidiPlayer {
             )
           : [];
         if (voices.length) this.sendBank(bankKey, bank);
-        this.post({ type: "noteOn", channel, pitch, velocity, voices });
+        this.post({ type: "noteOn", channel, pitch, velocity, voices, isDrum });
         held.sounding = release;
       } catch (error) {
         if (this.liveNotes.get(key) !== held) return;

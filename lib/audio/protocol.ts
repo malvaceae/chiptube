@@ -29,6 +29,7 @@ export type TimelineEvent =
   | {
       time: number;
       type: "noteOn";
+      isDrum: boolean;
       noteId: number;
       channel: number;
       pitch: number;
@@ -81,6 +82,7 @@ export type WorkletInboundMessage =
   | { type: "setChannelMuted"; channel: number; muted: boolean }
   | {
       type: "noteOn";
+      isDrum: boolean;
       channel: number;
       pitch: number;
       velocity: number;

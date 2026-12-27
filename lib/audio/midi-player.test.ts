@@ -147,7 +147,7 @@ describe("MidiPlayer while a SoundFont or worklet is loading", () => {
     workletReady.resolve();
     data.resolve();
     await player.pressNote({ ...key, program: 1 }).ready;
-    assert.deepEqual(messages, [{ type: "noteOn", ...key, voices: [] }]);
+    assert.deepEqual(messages, [{ type: "noteOn", ...key, voices: [], isDrum: false }]);
   });
 
   it("cancels a fetch on zero velocity without releasing an unstarted note", async (t) => {

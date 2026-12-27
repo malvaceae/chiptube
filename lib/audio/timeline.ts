@@ -102,7 +102,7 @@ export function compileSongTimeline(
           voices = resolveVoices(channel, program, bank, isDrum, pitch, velocity);
           specs.set(key, voices);
         }
-        return { type: "noteOn", time, channel, pitch, velocity, noteId: id, voices };
+        return { type: "noteOn", time, channel, pitch, velocity, noteId: id, isDrum, voices };
       }
       case "noteOff": {
         const { pitch, id } = event.note;

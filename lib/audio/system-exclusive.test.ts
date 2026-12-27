@@ -220,6 +220,42 @@ describe("SMF playback system messages", () => {
     assert.equal(e.channels[32].sustain, false);
     assert.equal(e.voices.length, 0);
   });
+  it("keeps the committed instrument for transposition and mono recall while the next bank is pending", () => {
+    const input = read([
+      gm(0, 3),
+      sx(0, 127, 127, 4, 4, 0, 76),
+      cc(0, 68, 127),
+      cc(1, 0, 120),
+      note(2),
+      pc(24),
+      note(25, 0, 62),
+      { type: "noteOff", channel: 0, pitch: 62, tick: 50, velocity: 0 },
+    ]);
+    for (const sample of [true, false]) {
+      const e = new SynthEngine(48000);
+      for (const [key, bank] of banks) e.registerSampleBank(key, bank.sampleData);
+      e.loadTimeline(
+        compileSongTimeline(
+          input,
+          banks,
+          sample ? {} : { psgByChannel: new Map([[0, "triangle"]]) },
+        ),
+        1,
+      );
+      const active = () => e.voices.filter((v) => !v.released && !v.releasePending);
+      e.play();
+      render(e, 1024);
+      assert.ok(active().length);
+      assert.ok(active().every((v) => !v.rhythm && v.targetPitchCents === 1200));
+      render(e, 1024);
+      assert.ok(active().length);
+      assert.ok(active().every((v) => v.rhythm && v.targetPitchCents === 0));
+      render(e, 1024);
+      assert.ok(active().length);
+      assert.ok(active().every((v) => !v.rhythm && v.targetPitchCents === 1200));
+    }
+  });
+
   it("applies a rhythm bank to RPN 5 before the next program and resets GS controllers without losing volume", () => {
     const input = read([
       gm(0, 3),

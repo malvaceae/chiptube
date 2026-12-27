@@ -517,13 +517,17 @@ export class SynthEngine {
     return portaStartKey;
   }
 
-  noteOn(channel, pitch, velocity, voiceSpecs, noteId) {
+  noteOn(channel, pitch, velocity, voiceSpecs, noteId, isDrum) {
     const ch = this.performanceChannel(channel);
     if (!ch) return;
     if (velocity <= 0) return this.noteOff(channel, pitch, noteId);
     const mono = ch.mono || ch.cc[68] >= 64;
     const keys = noteId === undefined ? ch.liveKeys : ch.songKeys;
-    const previous = ch.muted ? undefined : keys.press(mono, pitch, velocity, voiceSpecs, noteId);
+    if (ch.muted) {
+      this.beginKey(ch, pitch, noteId);
+      return;
+    }
+    const previous = keys.press(mono, pitch, velocity, voiceSpecs, noteId, isDrum ?? ch.rhythm);
     if (mono && !previous) {
       for (const v of this.voices) {
         if (
@@ -537,14 +541,14 @@ export class SynthEngine {
         }
       }
     }
-    this.playKey(ch, channel, pitch, velocity, voiceSpecs, noteId, previous);
+    this.playKey(ch, channel, keys.current, previous);
   }
 
-  playKey(ch, channel, pitch, velocity, voiceSpecs, noteId, from) {
+  playKey(ch, channel, key, from) {
+    const { pitch, voices: voiceSpecs, noteId } = key;
     // CC84は音域外の鍵やミュート中の押鍵でも消費する。
     const fromPitch = from?.pitch ?? ch.portamentoFromKey;
     const portaStartKey = this.beginKey(ch, pitch, noteId);
-    if (ch.muted) return;
     // 試奏と曲は別々に再打鍵し、CC84は同じ入力元の指定鍵にもレガートを適用する。
     let legato = false;
     for (const v of this.voices) {
@@ -576,21 +580,21 @@ export class SynthEngine {
       if (legato) {
         const reused = this.takeLegatoLayer(spec, right);
         if (reused) {
-          this.retrigger(reused, ch, pitch, velocity, spec, noteId, portaStartKey);
+          this.retrigger(reused, ch, key, spec, portaStartKey);
           pending.push(reused);
           if (right) {
-            this.retrigger(reused.pitchSource, ch, pitch, velocity, right, noteId, portaStartKey);
+            this.retrigger(reused.pitchSource, ch, key, right, portaStartKey);
             pending.push(reused.pitchSource);
           }
           continue;
         }
       }
-      const voice = this.createVoice(channel, pitch, velocity, spec, noteId, portaStartKey);
+      const voice = this.createVoice(channel, key, spec, portaStartKey);
       if (!voice) continue;
       if (right === undefined) {
         pending.push(voice);
       } else {
-        const partner = this.createVoice(channel, pitch, velocity, right, noteId, portaStartKey);
+        const partner = this.createVoice(channel, key, right, portaStartKey);
         if (!partner) continue;
         voice.pitchSource = partner;
         partner.pitchFollower = voice;
@@ -640,7 +644,9 @@ export class SynthEngine {
     }
   }
 
-  retrigger(v, ch, pitch, velocity, spec, noteId, portaStartKey) {
+  retrigger(v, ch, key, spec, portaStartKey) {
+    const { pitch, velocity, noteId } = key;
+    v.rhythm = key.isDrum;
     const previousGain = v.baseGain * v.targetDynGain;
     v.legatoSource = false;
     v.noteId = noteId;
@@ -691,7 +697,8 @@ export class SynthEngine {
     v.portaCents = next * v.portaStep > 0 ? next : 0;
   }
 
-  createVoice(channel, pitch, velocity, spec, noteId, portaStartKey) {
+  createVoice(channel, key, spec, portaStartKey) {
+    const { pitch, velocity, noteId } = key;
     const ch = this.channels[channel];
     let sampleData = null;
     if (spec.source !== "psg") {
@@ -725,7 +732,7 @@ export class SynthEngine {
           : Math.floor(this.sampleRate * SF2_MIN_NOTE_SECONDS)),
       releasePending: false,
       channel,
-      rhythm: ch.rhythm,
+      rhythm: key.isDrum,
       midiPitch: pitch,
       velocity: effectiveVelocity,
       source: spec.source ?? "sample",
@@ -840,15 +847,7 @@ export class SynthEngine {
     const previous = keys.release(pitch, noteId);
     if (previous && (ch.mono || ch.cc[68] >= 64)) {
       if (ch.cc[65] >= 64) ch.lastNotePitch = pitch;
-      this.playKey(
-        ch,
-        channel,
-        previous.pitch,
-        previous.velocity,
-        previous.voices,
-        previous.noteId,
-        { pitch, noteId },
-      );
+      this.playKey(ch, channel, previous, { pitch, noteId });
       return;
     }
 
@@ -1166,7 +1165,7 @@ export class SynthEngine {
         break;
       }
       case "noteOn":
-        this.noteOn(ev.channel, ev.pitch, ev.velocity, ev.voices, ev.noteId);
+        this.noteOn(ev.channel, ev.pitch, ev.velocity, ev.voices, ev.noteId, ev.isDrum);
         break;
       case "noteOff":
         this.noteOff(ev.channel, ev.pitch, ev.noteId);
@@ -1436,7 +1435,14 @@ if (typeof AudioWorkletProcessor === "function" && typeof registerProcessor === 
             this.engine.setChannelMuted(msg.channel, msg.muted);
             break;
           case "noteOn":
-            this.engine.noteOn(msg.channel, msg.pitch, msg.velocity, msg.voices);
+            this.engine.noteOn(
+              msg.channel,
+              msg.pitch,
+              msg.velocity,
+              msg.voices,
+              undefined,
+              msg.isDrum,
+            );
             break;
           case "noteOff":
             this.engine.noteOff(msg.channel, msg.pitch);
