@@ -398,3 +398,60 @@ describe("notes at the seek position", () => {
     assert.ok(rms(render(engine, 256).left) > 0.001);
   });
 });
+
+describe("transport boundaries", () => {
+  it("plays the first tick again after a zero-duration song ends or is sought", () => {
+    const engine = new SynthEngine(rate);
+    engine.loadTimeline([on(), off(0)], 0);
+    engine.setLoop(true);
+    for (const action of ["initial", "replay", "seek"]) {
+      if (action === "seek") engine.seek(0);
+      engine.play();
+      assert.ok(engine.ended);
+      assert.ok(rms(render(engine, 480).left) > 0.001, action);
+      render(engine, 4800);
+      assert.equal(engine.voices.length, 0);
+    }
+  });
+
+  it("begins the next loop on the first sample when seeking exactly to the end", () => {
+    const engine = new SynthEngine(rate);
+    engine.loadTimeline([on(), off(1)], 1);
+    engine.setLoop(true);
+    engine.play();
+    engine.seek(1);
+    render(engine, 1);
+    assert.equal(engine.currentTime, 1 / rate);
+    assert.equal(engine.voices.length, 2);
+    assert.ok(engine.voices[0].released);
+    assert.equal(engine.voices[1].startFrame, 0);
+  });
+
+  it("applies live pedal and channel commands to paused song voices on the song clock", () => {
+    for (const [pedal, command] of [
+      [64, 64],
+      [66, 66],
+      [64, 120],
+      [66, 121],
+      [64, 126],
+    ]) {
+      const engine = new SynthEngine(rate);
+      engine.loadTimeline([on(), cc(1 / rate, pedal, 127), off(2 / rate)], 1);
+      engine.play();
+      render(engine, 100);
+      assert.ok(engine.voices[0].sustained);
+      engine.pause();
+      render(engine, 1024);
+      engine.controlChange(0, command, 0);
+      render(engine, 1024);
+      engine.play();
+      if (command !== 120) {
+        assert.ok(engine.voices[0].releasePending, String(command));
+        render(engine, 141);
+        assert.ok(engine.voices[0].released);
+      }
+      render(engine, 4800);
+      assert.equal(engine.voices.length, 0, String(command));
+    }
+  });
+});

@@ -181,13 +181,13 @@ export class SynthEngine {
 
   play() {
     if (this.ended) this.seek(0);
+    if (this.pausedSong) this.resumeSong();
     if (this.durationSeconds === 0) {
       this.dispatchThrough(0);
       this.releaseSongVoices();
       this.sequencer.finish();
       return;
     }
-    if (this.pausedSong) this.resumeSong();
     this.sequencer.playing = true;
   }
 
@@ -222,6 +222,24 @@ export class SynthEngine {
     this.nextControlFrame = Infinity;
   }
 
+  alignPausedVoices(song) {
+    // 試奏中も音声時計は進むため、曲の制御区間と離鍵予定を同じ標本数だけずらす。
+    const elapsed = this.renderedFrames - song.frame;
+    for (const voice of song.voices) {
+      voice.startFrame += elapsed;
+      voice.nextControlFrame += elapsed;
+      voice.earliestRelease += elapsed;
+      voice.endFrame += elapsed;
+    }
+    song.frame = this.renderedFrames;
+  }
+
+  controlledVoices() {
+    if (!this.pausedSong?.voices.length) return this.voices;
+    this.alignPausedVoices(this.pausedSong);
+    return this.voices.concat(this.pausedSong.voices);
+  }
+
   resumeSong() {
     const song = this.pausedSong;
     this.pausedSong = null;
@@ -231,14 +249,7 @@ export class SynthEngine {
       this.mixer = song.mixer;
     }
     this.effectPort = song.effectPort;
-    // 試奏中も音声時計は進むため、曲の制御区間と離鍵予定を同じ標本数だけずらす。
-    const elapsed = this.renderedFrames - song.frame;
-    for (const voice of song.voices) {
-      voice.startFrame += elapsed;
-      voice.nextControlFrame += elapsed;
-      voice.earliestRelease += elapsed;
-      voice.endFrame += elapsed;
-    }
+    this.alignPausedVoices(song);
     this.voices = song.voices.concat(this.voices);
     while (this.voices.length > this.maxVoices) this.stealVoice();
     this.nextControlFrame = this.renderedFrames;
@@ -350,11 +361,17 @@ export class SynthEngine {
       this.clearKeys(ch);
       ch.mono = next.mono;
     }
-    for (const voice of this.voices) {
+    for (const voice of this.controlledVoices()) {
       // 無効なチャンネルにはペダル解除が届かないため、保持中の音もここで離す。
       if (voice.channel >>> 4 !== port || voice.tailChannel) continue;
       voice.sustained = voice.sostenuto = false;
       this.releaseKey(voice);
+    }
+  }
+
+  discardPausedChannel(channel) {
+    if (this.pausedSong) {
+      this.pausedSong.voices = this.pausedSong.voices.filter((v) => v.channel !== channel);
     }
   }
 
@@ -364,9 +381,7 @@ export class SynthEngine {
     ch.muted = Boolean(muted);
     if (ch.muted) {
       this.silenceKeys(ch);
-      if (this.pausedSong) {
-        this.pausedSong.voices = this.pausedSong.voices.filter((v) => v.channel !== channel);
-      }
+      this.discardPausedChannel(channel);
       for (const v of this.voices) {
         if (v.channel === channel) {
           this.muteVoice(v);
@@ -994,7 +1009,7 @@ export class SynthEngine {
     this.nextControlFrame = this.renderedFrames;
     if (ccNum >= 124) return this.changeMode(channel, ccNum, v);
     if (setController(ch, ccNum, v) === "tuning") {
-      for (const voice of this.voices) {
+      for (const voice of this.controlledVoices()) {
         if (voice.channel === channel && !voice.tailChannel) this.captureTuning(voice, ch);
       }
     }
@@ -1007,7 +1022,7 @@ export class SynthEngine {
         ch.timelineSustain = fromTimeline;
         const nextSustain = v >= 64;
         if (ch.sustain && !nextSustain) {
-          for (const voice of this.voices) {
+          for (const voice of this.controlledVoices()) {
             if (voice.channel === channel && voice.sustained && !voice.sostenuto) {
               voice.sustained = false;
               this.releaseKey(voice);
@@ -1027,7 +1042,7 @@ export class SynthEngine {
       case 66: {
         const nextSost = v >= 64;
         if (!ch.sostenuto && nextSost) {
-          for (const voice of this.voices) {
+          for (const voice of this.controlledVoices()) {
             if (
               voice.channel === channel &&
               !voice.released &&
@@ -1038,7 +1053,7 @@ export class SynthEngine {
             }
           }
         } else if (ch.sostenuto && !nextSost) {
-          for (const voice of this.voices) {
+          for (const voice of this.controlledVoices()) {
             if (voice.channel === channel && voice.sostenuto) {
               voice.sostenuto = false;
               if (voice.sustained && !ch.sustain) {
@@ -1062,6 +1077,7 @@ export class SynthEngine {
         break;
       case 120:
         this.clearKeys(ch);
+        this.discardPausedChannel(channel);
         for (let i = this.voices.length - 1; i >= 0; i--) {
           if (this.voices[i].channel === channel) {
             this.removeVoice(i);
@@ -1069,7 +1085,7 @@ export class SynthEngine {
         }
         break;
       case 121: {
-        for (const voice of this.voices) {
+        for (const voice of this.controlledVoices()) {
           if (voice.channel !== channel) continue;
           voice.sostenuto = false;
           if (voice.sustained) {
@@ -1082,7 +1098,7 @@ export class SynthEngine {
       }
       case 123:
         this.clearKeys(ch);
-        for (const voice of this.voices) {
+        for (const voice of this.controlledVoices()) {
           if (voice.channel === channel) this.keyUp(voice, ch);
         }
         break;

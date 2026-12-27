@@ -140,6 +140,8 @@ export class MidiSequencer {
   /** @param {number} available */
   span(available) {
     if (!this.playing) return available;
+    // 終端ちょうどへのシークでは、前の周に標本を足さず終端の命令だけを処理する。
+    if (this.currentTime === this.durationSeconds) return 0;
     if (this.waitFrames > 0) return Math.min(this.waitFrames, available);
     const event = this.events[this.cursor];
     const next = event ? Math.min(this.durationSeconds, event.time) : this.durationSeconds;
