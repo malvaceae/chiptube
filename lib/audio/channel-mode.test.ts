@@ -11,11 +11,11 @@ const cc = (tick: number, controller: number, value = 0, channel = 0): MidiEvent
   controller,
   value,
 });
-const on = (tick: number, channel = 0): MidiEvent => ({
+const on = (tick: number, channel = 0, pitch = 60): MidiEvent => ({
   tick,
   type: "noteOn",
   channel,
-  pitch: 60,
+  pitch,
   velocity: 96,
 });
 const song = (events: MidiEvent[]) =>
@@ -39,6 +39,81 @@ function setup() {
 }
 
 describe("MIDI channel modes", () => {
+  it("restores mono returns for the next glide on seek or mute without starting skipped keys", () => {
+    const input = song([
+      cc(0, 126),
+      cc(0, 65, 127),
+      cc(0, 5, 1),
+      cc(0, 37),
+      on(0),
+      on(192, 0, 72),
+      { type: "noteOff", tick: 384, channel: 0, pitch: 72, velocity: 0 },
+      { type: "noteOff", tick: 576, channel: 0, pitch: 60, velocity: 0 },
+      on(768, 0, 67),
+    ]);
+    const events = compileSongTimeline(input, new Map(), {
+      psgByChannel: new Map([[0, "triangle"]]),
+    });
+    for (const mode of [
+      "play",
+      "mute",
+      "seek",
+      "seek while held",
+      "mute while held",
+      "pause while held",
+    ]) {
+      const { e, render } = setup();
+      e.loadTimeline(events, 1);
+      e.play();
+      if (mode === "seek") e.seek(0.7);
+      else if (mode === "seek while held") {
+        e.seek(0.3);
+        render(19200);
+      } else if (mode === "mute while held" || mode === "pause while held") {
+        render(14400);
+        if (mode === "mute while held") {
+          e.setChannelMuted(0, true);
+          e.setChannelMuted(0, false);
+        } else {
+          e.pause();
+          e.play();
+        }
+        render(19200);
+      } else {
+        if (mode === "mute") e.setChannelMuted(0, true);
+        render(33600);
+        e.setChannelMuted(0, false);
+      }
+      assert.equal(e.voices.length, 0, mode);
+      render(4801);
+      assert.equal(e.voices.length, 1, mode);
+      assert.equal(e.voices[0].portaCents, -700, mode);
+    }
+  });
+
+  it("does not use a live key as the source for a mono song glide or vice versa", () => {
+    const { e, play, render } = setup();
+    e.controlChange(0, 126, 1);
+    e.controlChange(0, 65, 127);
+    e.controlChange(0, 5, 1);
+    e.controlChange(0, 37, 0);
+    play(60, 1);
+    render(8192);
+    play(84);
+    render(8192);
+    play(64, 2);
+    assert.equal(e.voices.find((v) => v.noteId === 2)?.portaCents, -400);
+    play(79);
+    assert.equal(e.voices.find((v) => v.noteId === undefined)?.portaCents, 500);
+    render(8192);
+    e.noteOff(0, 64, 2);
+    e.noteOff(0, 79);
+    render(8192);
+    e.noteOff(0, 60, 1);
+    e.noteOff(0, 84);
+    play(62, 3);
+    assert.equal(e.voices.find((v) => v.noteId === 3)?.portaCents, -200);
+  });
   it("releases sustained and sostenuto voices even when the new group cannot receive pedal up", () => {
     for (const pedal of [64, 66]) {
       const { e, play, render } = setup();

@@ -21,6 +21,7 @@ export function changeChannelMode(current, controller, value) {
 export class HeldKeys {
   /** @type {HeldKey[]} */
   notes = [];
+  lastPitch = -1;
 
   get current() {
     return this.notes.at(-1);
@@ -28,6 +29,7 @@ export class HeldKeys {
 
   clear() {
     this.notes.length = 0;
+    this.lastPitch = -1;
   }
 
   keepLast() {

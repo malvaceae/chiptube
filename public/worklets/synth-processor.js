@@ -24,6 +24,7 @@ import {
 } from "./sf2-parameters.js";
 import { Envelope, TriangleLfo } from "./voice-envelope.js";
 
+const SILENT_VOICES = [];
 const MUTE_FADE_SECONDS = 0.005;
 // 短い打楽器音がエンベロープの遅延中に消えないよう、FluidSynthのsynth.min-note-lengthに合わせる。
 const SF2_MIN_NOTE_SECONDS = 0.01;
@@ -177,12 +178,7 @@ export class SynthEngine {
       idx < this.timeline.length &&
       this.timeline[idx].time < clamped - clockTolerance(clamped)
     ) {
-      const ev = this.timeline[idx];
-      if (ev.type === "noteOn") {
-        const ch = this.channelState(ev.channel);
-        if (ch) this.beginKey(ch, ev.pitch, ev.noteId);
-      } else this.dispatchTimelineEvent(ev);
-      idx++;
+      this.dispatchTimelineEvent(this.timeline[idx++], true);
     }
     this.eventCursor = idx;
   }
@@ -235,6 +231,13 @@ export class SynthEngine {
     ch.lastNoteHeld = false;
   }
 
+  silenceKeys(ch) {
+    // 曲の離鍵で開始鍵が戻っても、消音した音自体は再開しない。
+    for (const key of ch.songKeys.notes) key.voices = SILENT_VOICES;
+    ch.liveKeys.clear();
+    if (ch.lastNoteId === undefined) ch.lastNoteHeld = false;
+  }
+
   changeMode(channel, controller, value) {
     if (channel % 16 !== 0) return;
     const port = channel >>> 4;
@@ -261,7 +264,7 @@ export class SynthEngine {
     if (!ch) return;
     ch.muted = Boolean(muted);
     if (ch.muted) {
-      this.clearKeys(ch);
+      this.silenceKeys(ch);
       for (const v of this.voices) {
         if (v.channel === channel) {
           this.muteVoice(v);
@@ -415,7 +418,7 @@ export class SynthEngine {
     for (const i of this.channelIndices) {
       const ch = this.channels[i];
       if (atEnd) ch.songKeys.clear();
-      else this.clearKeys(ch);
+      else this.silenceKeys(ch);
     }
     for (const v of this.voices) {
       v.sostenuto = false;
@@ -504,8 +507,11 @@ export class SynthEngine {
   }
 
   beginKey(ch, pitch, noteId) {
+    const keys = noteId === undefined ? ch.liveKeys : ch.songKeys;
+    const prior = ch.mono || ch.cc[68] >= 64 ? keys.lastPitch : ch.lastNotePitch;
     const portaStartKey =
-      ch.portamentoFromKey >= 0 ? ch.portamentoFromKey : ch.cc[65] >= 64 ? ch.lastNotePitch : -1;
+      ch.portamentoFromKey >= 0 ? ch.portamentoFromKey : ch.cc[65] >= 64 ? prior : -1;
+    keys.lastPitch = pitch;
     if (ch.portamentoFromKey >= 0) {
       ch.portamentoFromKey = -1;
       ch.cc[84] = 0;
@@ -523,10 +529,7 @@ export class SynthEngine {
     if (velocity <= 0) return this.noteOff(channel, pitch, noteId);
     const mono = ch.mono || ch.cc[68] >= 64;
     const keys = noteId === undefined ? ch.liveKeys : ch.songKeys;
-    if (ch.muted) {
-      this.beginKey(ch, pitch, noteId);
-      return;
-    }
+    if (ch.muted) voiceSpecs = SILENT_VOICES;
     const previous = keys.press(mono, pitch, velocity, voiceSpecs, noteId, isDrum ?? ch.rhythm);
     if (mono && !previous) {
       for (const v of this.voices) {
@@ -845,8 +848,8 @@ export class SynthEngine {
     if (noteId === null) return;
     const keys = noteId === undefined ? ch.liveKeys : ch.songKeys;
     const previous = keys.release(pitch, noteId);
+    if (!keys.current && ch.cc[65] < 64) keys.lastPitch = -1;
     if (previous && (ch.mono || ch.cc[68] >= 64)) {
-      if (ch.cc[65] >= 64) ch.lastNotePitch = pitch;
       this.playKey(ch, channel, previous, { pitch, noteId });
       return;
     }
@@ -907,7 +910,11 @@ export class SynthEngine {
         break;
       }
       case 65:
-        if (v < 64 && !ch.lastNoteHeld) ch.lastNotePitch = -1;
+        if (v < 64) {
+          if (!ch.lastNoteHeld) ch.lastNotePitch = -1;
+          if (!ch.liveKeys.current) ch.liveKeys.lastPitch = -1;
+          if (!ch.songKeys.current) ch.songKeys.lastPitch = -1;
+        }
         break;
       case 66: {
         const nextSost = v >= 64;
@@ -1129,7 +1136,7 @@ export class SynthEngine {
     }
   }
 
-  dispatchTimelineEvent(ev) {
+  dispatchTimelineEvent(ev, silent = false) {
     switch (ev.type) {
       case "tuning":
         this.applyTuning(ev.port, ev.tuning);
@@ -1165,7 +1172,14 @@ export class SynthEngine {
         break;
       }
       case "noteOn":
-        this.noteOn(ev.channel, ev.pitch, ev.velocity, ev.voices, ev.noteId, ev.isDrum);
+        this.noteOn(
+          ev.channel,
+          ev.pitch,
+          ev.velocity,
+          silent ? SILENT_VOICES : ev.voices,
+          ev.noteId,
+          ev.isDrum,
+        );
         break;
       case "noteOff":
         this.noteOff(ev.channel, ev.pitch, ev.noteId);
