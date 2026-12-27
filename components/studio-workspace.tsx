@@ -219,69 +219,63 @@ export function StudioWorkspace({ initialTuneId = null }: StudioWorkspaceProps) 
     };
   }, []);
 
-  const auditionNote = useCallback(
-    async (track: StudioTrack, pitch: number, velocity: number, durationMs = 200) => {
-      const player = playerRef.current;
-      if (!player) return;
-      await player.triggerNoteOn({
+  const pressNote = useCallback(
+    (track: StudioTrack, pitch: number, velocity: number, durationMs?: number) => {
+      const note = playerRef.current?.pressNote({
         channel: track.channel,
         pitch,
         velocity,
         program: track.program,
         psgWaveform: track.synthMode === "psg" ? track.psgWaveform : undefined,
       });
-      setTimeout(() => {
-        player.triggerNoteOff(track.channel, pitch);
-      }, durationMs);
+      if (!note) return;
+      void note.ready.then(
+        () => {
+          if (durationMs !== undefined) setTimeout(note.release, durationMs);
+        },
+        (error: unknown) => {
+          setLoadNoticeError(error instanceof Error ? error.message : "Failed to play note.");
+        },
+      );
+      return note.release;
     },
     [],
   );
 
-  const webMidi = useWebMidi({
-    onNoteOn: (pitch, velocity) => {
-      const player = playerRef.current;
-      if (player) {
-        void player.triggerNoteOn({
-          channel: activeTrack.channel,
-          pitch,
-          velocity,
-          program: activeTrack.program,
-          psgWaveform: activeTrack.synthMode === "psg" ? activeTrack.psgWaveform : undefined,
-        });
-      }
+  const auditionNote = (track: StudioTrack, pitch: number, velocity: number) =>
+    pressNote(track, pitch, velocity, 200);
 
-      if (recording) {
-        const stepTicks = getStepTicks(project.ppq, project.gridDivision);
-        const totalTicks = getTotalTicks(project);
-        const ticksPerSecond = (project.bpm / 60) * project.ppq;
-        const currentTick = quantizeTick(status.currentTime * ticksPerSecond, stepTicks);
-        const wrappedTick = currentTick % totalTicks;
+  const webMidi = useWebMidi((pitch, velocity) => {
+    const release = pressNote(activeTrack, pitch, velocity);
+    if (recording) {
+      const stepTicks = getStepTicks(project.ppq, project.gridDivision);
+      const totalTicks = getTotalTicks(project);
+      const ticksPerSecond = (project.bpm / 60) * project.ppq;
+      const currentTick = quantizeTick(status.currentTime * ticksPerSecond, stepTicks);
+      const wrappedTick = currentTick % totalTicks;
 
-        commitProject((prev) => ({
-          ...prev,
-          tracks: prev.tracks.map((tr) =>
-            tr.id === activeTrack.id
-              ? {
-                  ...tr,
-                  notes: [
-                    ...tr.notes,
-                    {
-                      id: createStudioId("n"),
-                      pitch,
-                      startTick: wrappedTick,
-                      durationTicks: noteDurationTicks,
-                      velocity,
-                    },
-                  ],
-                }
-              : tr,
-          ),
-        }));
-      }
-    },
-    onNoteOff: (pitch) => {
-      playerRef.current?.triggerNoteOff(activeTrack.channel, pitch);
-    },
+      commitProject((prev) => ({
+        ...prev,
+        tracks: prev.tracks.map((tr) =>
+          tr.id === activeTrack.id
+            ? {
+                ...tr,
+                notes: [
+                  ...tr.notes,
+                  {
+                    id: createStudioId("n"),
+                    pitch,
+                    startTick: wrappedTick,
+                    durationTicks: noteDurationTicks,
+                    velocity,
+                  },
+                ],
+              }
+            : tr,
+        ),
+      }));
+    }
+    return release;
   });
 
   const handleTogglePlay = useCallback(async () => {

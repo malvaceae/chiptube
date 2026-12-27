@@ -20,7 +20,7 @@ export class MidiPlayer {
   private initPromise: Promise<void> | null = null;
   private readonly loader: SoundFontLoader;
   private readonly sentBankKeys = new Set<string>();
-  private readonly pendingNotes = new Set<{ channel: number; pitch: number }>();
+  private readonly liveNotes = new Map<number, () => void>();
   private liveSinceLoad = false;
   private readonly initialControls = new Map<string, WorkletInboundMessage>();
   private readonly channelMutes = new Map<number, boolean>();
@@ -148,7 +148,7 @@ export class MidiPlayer {
   ): Promise<void> {
     if (this.disposed) return;
     const timelineId = ++this.loadRequest;
-    this.pendingNotes.clear();
+    this.liveNotes.clear();
     if (this.timelineId || this.liveSinceLoad) {
       // 初回読み込み前の試奏も含め、曲を取得している間に前の発音や残響を残さない。
       this.playRequest++;
@@ -171,7 +171,7 @@ export class MidiPlayer {
       const banks = await this.loader.loadMany(files);
       if (!isCurrent()) return;
       const events = compileSongTimeline(song, banks, options);
-      this.pendingNotes.clear();
+      this.liveNotes.clear();
       for (const [key, bank] of banks) this.sendBank(key, bank);
       this.post({
         type: "loadTimeline",
@@ -199,12 +199,12 @@ export class MidiPlayer {
 
   pause(): void {
     this.playRequest++;
-    this.pendingNotes.clear();
+    this.liveNotes.clear();
     this.post({ type: "pause" });
   }
 
   seek(timeSeconds: number): void {
-    this.pendingNotes.clear();
+    this.liveNotes.clear();
     this.post({ type: "seek", time: timeSeconds });
   }
 
@@ -225,82 +225,98 @@ export class MidiPlayer {
   setChannelMuted(channel: number, muted: boolean): void {
     if (this.disposed) return;
     this.channelMutes.set(channel, muted);
-    if (muted) this.cancelPending(channel);
+    if (muted) {
+      for (const key of this.liveNotes.keys()) {
+        if (key >> 7 === channel) this.liveNotes.delete(key);
+      }
+    }
     this.post({ type: "setChannelMuted", channel, muted });
   }
 
-  private cancelPending(channel: number, pitch?: number): void {
-    for (const note of this.pendingNotes) {
-      if (note.channel === channel && (pitch === undefined || note.pitch === pitch))
-        this.pendingNotes.delete(note);
-    }
-  }
-
-  async triggerNoteOn(params: {
+  pressNote(params: {
     channel: number;
     pitch: number;
     velocity: number;
     program?: number;
     psgWaveform?: PsgWaveform;
-  }): Promise<void> {
-    if (this.disposed) return;
-    const { channel, pitch, velocity, psgWaveform } = params;
-    if (velocity === 0) return this.triggerNoteOff(channel, pitch);
-    if (this.channelMutes.get(channel)) return;
-    // 遅れて準備できた音が、先に鳴った同鍵の新しい試奏を離鍵しないようにする。
-    this.cancelPending(channel, pitch);
-    const request = { channel, pitch };
-    this.pendingNotes.add(request);
-    try {
-      await this.resume();
-      if (!this.pendingNotes.has(request)) return;
-      if (psgWaveform) {
-        this.post({
-          type: "noteOn",
-          channel,
-          pitch,
-          velocity,
-          voices: [createPsgVoiceSpec({ waveform: psgWaveform, pitch, velocity })],
-        });
+  }) {
+    const { channel, pitch, velocity, psgWaveform, program: programNumber } = params;
+    const key = channel * 128 + pitch;
+    // 同じ鍵を別の機器や試奏で押し直したら、古い離鍵や音源取得の完了は無視する。
+    const release = () => {
+      if (this.liveNotes.get(key) !== release) return;
+      this.liveNotes.delete(key);
+      this.post({ type: "noteOff", channel, pitch });
+    };
+    const start = async () => {
+      if (this.disposed || this.channelMutes.get(channel)) return;
+      if (
+        !Number.isInteger(channel) ||
+        channel < 0 ||
+        channel > 15 ||
+        !Number.isInteger(pitch) ||
+        pitch < 0 ||
+        pitch > 127 ||
+        !Number.isInteger(velocity) ||
+        velocity < 0 ||
+        velocity > 127
+      )
+        return;
+      if (velocity === 0) {
+        this.liveNotes.get(key)?.();
         return;
       }
+      const replaced = this.liveNotes.has(key);
+      this.liveNotes.set(key, release);
+      try {
+        await this.resume();
+        if (this.liveNotes.get(key) !== release) return;
+        if (psgWaveform) {
+          this.post({
+            type: "noteOn",
+            channel,
+            pitch,
+            velocity,
+            voices: [createPsgVoiceSpec({ waveform: psgWaveform, pitch, velocity })],
+          });
+          return;
+        }
 
-      const {
-        soundFontFile: bankKey,
-        bank: bankNumber,
-        program,
-      } = soundFontPreset(channel, params.program ?? 0);
-      const bank = await this.loader.load(bankKey);
-      if (!this.pendingNotes.has(request)) return;
-      const preset = findPreset(bank, bankNumber, program);
-      const voices = preset
-        ? resolveVoiceParams(bank, preset, pitch, velocity).map((v) =>
-            toWorkletVoiceSpec(bankKey, v),
-          )
-        : [];
-      if (voices.length) this.sendBank(bankKey, bank);
-      this.post({ type: "noteOn", channel, pitch, velocity, voices });
-    } catch (error) {
-      if (this.pendingNotes.has(request)) throw error;
-    } finally {
-      this.pendingNotes.delete(request);
-    }
-  }
-
-  triggerNoteOff(channel: number, pitch: number): void {
-    this.cancelPending(channel, pitch);
-    this.post({ type: "noteOff", channel, pitch });
+        const {
+          soundFontFile: bankKey,
+          bank: bankNumber,
+          program,
+        } = soundFontPreset(channel, programNumber ?? 0);
+        const bank = await this.loader.load(bankKey);
+        if (this.liveNotes.get(key) !== release) return;
+        const preset = findPreset(bank, bankNumber, program);
+        const voices = preset
+          ? resolveVoiceParams(bank, preset, pitch, velocity).map((v) =>
+              toWorkletVoiceSpec(bankKey, v),
+            )
+          : [];
+        if (voices.length) this.sendBank(bankKey, bank);
+        this.post({ type: "noteOn", channel, pitch, velocity, voices });
+      } catch (error) {
+        if (this.liveNotes.get(key) !== release) return;
+        // 再打鍵の失敗時も前の発音が残らないようにする。
+        if (replaced) release();
+        else this.liveNotes.delete(key);
+        throw error;
+      }
+    };
+    return { ready: start(), release };
   }
 
   panic(): void {
     this.playRequest++;
-    this.pendingNotes.clear();
+    this.liveNotes.clear();
     this.post({ type: "panic" });
   }
 
   async dispose(): Promise<void> {
     this.disposed = true;
-    this.pendingNotes.clear();
+    this.liveNotes.clear();
     this.initialControls.clear();
     this.channelMutes.clear();
     this.listeners.clear();

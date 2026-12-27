@@ -1,13 +1,10 @@
-export interface WebMidiHandlers {
-  onNoteOn: (pitch: number, velocity: number) => void;
-  onNoteOff: (pitch: number) => void;
-}
+export type MidiInputHandler = (pitch: number, velocity: number) => (() => void) | undefined;
 
 export class MidiInputKeys {
   // 選択トラックが変わっても押鍵時と同じ宛先へ離鍵を送る。
-  private readonly held = new Map<number, WebMidiHandlers["onNoteOff"]>();
+  private readonly held = new Map<number, () => void>();
 
-  receive(data: Uint8Array | null, handlers: WebMidiHandlers) {
+  receive(data: Uint8Array | null, press: MidiInputHandler) {
     if (!data || data.length !== 3) return;
     const [status, pitch, velocity] = data;
     if (status < 0x80 || status >= 0xa0 || pitch >= 128 || velocity >= 128) return;
@@ -15,16 +12,16 @@ export class MidiInputKeys {
     const release = this.held.get(key);
     if (release) {
       this.held.delete(key);
-      release(pitch);
+      release();
     }
     if (status >= 0x90 && velocity > 0) {
-      this.held.set(key, handlers.onNoteOff);
-      handlers.onNoteOn(pitch, velocity);
+      const next = press(pitch, velocity);
+      if (next) this.held.set(key, next);
     }
   }
 
   releaseAll() {
-    for (const [key, release] of this.held) release(key % 128);
+    for (const release of this.held.values()) release();
     this.held.clear();
   }
 }

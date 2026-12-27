@@ -4,14 +4,12 @@ import { MidiInputKeys } from "./midi-input";
 
 function recorder() {
   const log: string[] = [];
-  const target = (track: number) => ({
-    onNoteOn: (pitch: number, velocity: number) => {
-      log.push(`on ${track} ${pitch} ${velocity}`);
-    },
-    onNoteOff: (pitch: number) => {
+  const target = (track: number) => (pitch: number, velocity: number) => {
+    log.push(`on ${track} ${pitch} ${velocity}`);
+    return () => {
       log.push(`off ${track} ${pitch}`);
-    },
-  });
+    };
+  };
   return { log, target };
 }
 

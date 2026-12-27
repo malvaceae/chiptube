@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { MidiInputKeys, type WebMidiHandlers } from "./midi-input";
+import { MidiInputKeys, type MidiInputHandler } from "./midi-input";
 
 export interface MidiDeviceSummary {
   id: string;
@@ -13,7 +13,7 @@ const getClientWebMidiSupport = () =>
   typeof navigator !== "undefined" && typeof navigator.requestMIDIAccess === "function";
 const getServerWebMidiSupport = (): boolean | null => null;
 
-export function useWebMidi(handlers: WebMidiHandlers) {
+export function useWebMidi(press: MidiInputHandler) {
   const supported = useSyncExternalStore(
     subscribeNoop,
     getClientWebMidiSupport,
@@ -23,10 +23,10 @@ export function useWebMidi(handlers: WebMidiHandlers) {
   const [devices, setDevices] = useState<MidiDeviceSummary[]>([]);
   const [error, setError] = useState<string | null>(null);
 
-  const handlersRef = useRef(handlers);
+  const pressRef = useRef(press);
   useEffect(() => {
-    handlersRef.current = handlers;
-  }, [handlers]);
+    pressRef.current = press;
+  }, [press]);
 
   const accessRef = useRef<MIDIAccess | null>(null);
   const inputsRef = useRef(new Map<MIDIInput, MidiInputKeys>());
@@ -47,7 +47,7 @@ export function useWebMidi(handlers: WebMidiHandlers) {
       if (inputs.has(input)) continue;
       const keys = new MidiInputKeys();
       inputs.set(input, keys);
-      input.onmidimessage = (event) => keys.receive(event.data, handlersRef.current);
+      input.onmidimessage = (event) => keys.receive(event.data, pressRef.current);
     }
     setDevices(found);
   }, []);

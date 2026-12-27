@@ -124,12 +124,12 @@ describe("MidiPlayer while a SoundFont or worklet is loading", () => {
   it("keeps notes pressed during mute silent if unmuted before loading completes", async (t) => {
     const { player, workletReady, messages, data, counts } = playback(t);
     player.setChannelMuted(0, true);
-    const first = player.triggerNoteOn(key);
+    const first = player.pressNote(key).ready;
     player.setChannelMuted(0, false);
     workletReady.resolve();
     await player.ensureInitialized();
     player.setChannelMuted(1, true);
-    const second = player.triggerNoteOn({ ...key, channel: 1 });
+    const second = player.pressNote({ ...key, channel: 1 }).ready;
     player.setChannelMuted(1, false);
     data.resolve();
     await Promise.all([first, second]);
@@ -138,7 +138,7 @@ describe("MidiPlayer while a SoundFont or worklet is loading", () => {
       false,
     );
     assert.equal(counts.requests, 0);
-    await player.triggerNoteOn({ ...key, channel: 1 });
+    await player.pressNote({ ...key, channel: 1 }).ready;
     assert.equal(messages.at(-1)?.type, "noteOn");
   });
 
@@ -146,16 +146,16 @@ describe("MidiPlayer while a SoundFont or worklet is loading", () => {
     const { player, workletReady, messages, data } = playback(t);
     workletReady.resolve();
     data.resolve();
-    await player.triggerNoteOn({ ...key, program: 1 });
+    await player.pressNote({ ...key, program: 1 }).ready;
     assert.deepEqual(messages, [{ type: "noteOn", ...key, voices: [] }]);
   });
 
   it("treats zero velocity as a release during a fetch", async (t) => {
     const { player, workletReady, fetching, messages, data } = playback(t);
     workletReady.resolve();
-    const first = player.triggerNoteOn(key);
+    const first = player.pressNote(key).ready;
     await fetching.promise;
-    await player.triggerNoteOn({ ...key, velocity: 0 });
+    await player.pressNote({ ...key, velocity: 0 }).ready;
     data.resolve();
     await first;
     assert.deepEqual(
@@ -167,19 +167,19 @@ describe("MidiPlayer while a SoundFont or worklet is loading", () => {
   it("reports a shared fetch failure only to active requests and retries on the next press", async (t) => {
     const { player, workletReady, fetching, messages, data, counts } = playback(t);
     workletReady.resolve();
-    const released = player.triggerNoteOn(key);
-    const active = player.triggerNoteOn({ ...key, pitch: 62 });
+    const released = player.pressNote(key);
+    const active = player.pressNote({ ...key, pitch: 62 }).ready;
     await fetching.promise;
-    player.triggerNoteOff(0, 60);
+    released.release();
     data.reject(new Error("fixture fetch failure"));
-    await Promise.all([released, assert.rejects(active, /fixture fetch failure/)]);
+    await Promise.all([released.ready, assert.rejects(active, /fixture fetch failure/)]);
     assert.equal(counts.requests, 1);
     assert.deepEqual(
       messages.map((m) => m.type),
       ["noteOff"],
     );
     data.promise = Promise.resolve();
-    await player.triggerNoteOn(key);
+    await player.pressNote(key).ready;
     assert.equal(counts.requests, 2);
     assert.equal(messages.at(-1)?.type, "noteOn");
   });
@@ -187,9 +187,9 @@ describe("MidiPlayer while a SoundFont or worklet is loading", () => {
   it("never lets a late SoundFont replace a newer live press of the same key", async (t) => {
     const { player, workletReady, fetching, messages, data } = playback(t);
     workletReady.resolve();
-    const old = player.triggerNoteOn(key);
+    const old = player.pressNote(key).ready;
     await fetching.promise;
-    await player.triggerNoteOn({ ...key, velocity: 76, psgWaveform: "triangle" });
+    await player.pressNote({ ...key, velocity: 76, psgWaveform: "triangle" }).ready;
     data.resolve();
     await old;
     assert.deepEqual(
@@ -199,10 +199,108 @@ describe("MidiPlayer while a SoundFont or worklet is loading", () => {
     assert.equal(messages[0].type === "noteOn" && messages[0].velocity, 76);
   });
 
+  it("ignores invalid live input even when it aliases the index of a valid press", async (t) => {
+    const { player, workletReady, messages } = playback(t);
+    workletReady.resolve();
+    const params = { ...key, channel: 1, pitch: 0, psgWaveform: "triangle" as const };
+    const held = player.pressNote(params);
+    await held.ready;
+    for (const invalid of [
+      { channel: 0, pitch: 128 },
+      { channel: 2, pitch: -128, velocity: 0 },
+      { channel: 0.5, pitch: 64 },
+      { channel: 16 },
+      { velocity: NaN },
+      { velocity: 128 },
+      { velocity: -1 },
+    ]) {
+      const note = player.pressNote({ ...params, ...invalid });
+      await note.ready;
+      note.release();
+    }
+    assert.deepEqual(
+      messages.map((m) => m.type),
+      ["noteOn"],
+    );
+    held.release();
+    assert.deepEqual(
+      messages.map((m) => m.type),
+      ["noteOn", "noteOff"],
+    );
+  });
+
+  it("ignores a late release from another device or an earlier preview of the same key", async (t) => {
+    const { player, workletReady, messages } = playback(t);
+    workletReady.resolve();
+    const params = { ...key, psgWaveform: "triangle" as const };
+    const old = player.pressNote(params);
+    await old.ready;
+    const current = player.pressNote(params);
+    await current.ready;
+    old.release();
+    assert.deepEqual(
+      messages.map((m) => m.type),
+      ["noteOn", "noteOn"],
+    );
+    current.release();
+    current.release();
+    assert.deepEqual(
+      messages.map((m) => m.type),
+      ["noteOn", "noteOn", "noteOff"],
+    );
+  });
+
+  it("only the newest press can cancel pending work and releases a previous voice on failure", async (t) => {
+    const { player, workletReady, messages, fetching, data } = playback(t);
+    workletReady.resolve();
+    const old = player.pressNote({ ...key, psgWaveform: "triangle" });
+    await old.ready;
+    const current = player.pressNote(key);
+    await fetching.promise;
+    old.release();
+    assert.deepEqual(
+      messages.map((m) => m.type),
+      ["noteOn"],
+    );
+    data.reject(new Error("fixture unavailable"));
+    await assert.rejects(current.ready, /fixture unavailable/);
+    current.release();
+    assert.deepEqual(
+      messages.map((m) => m.type),
+      ["noteOn", "noteOff"],
+    );
+  });
+
+  it("invalidates releases when a timeline or stop has silenced the old key", async (t) => {
+    const { player, workletReady, messages } = playback(t);
+    workletReady.resolve();
+    const params = { ...key, psgWaveform: "triangle" as const };
+    for (const reset of [
+      () => player.pause(),
+      () => player.seek(0),
+      () => player.panic(),
+      () => {
+        player.setChannelMuted(0, true);
+        player.setChannelMuted(0, false);
+      },
+      () => player.loadSong(oneNote(480), { psgByChannel: new Map([[0, "triangle"]]) }),
+    ]) {
+      const old = player.pressNote(params);
+      await old.ready;
+      await reset();
+      const current = player.pressNote(params);
+      await current.ready;
+      old.release();
+      assert.equal(messages.at(-1)?.type, "noteOn");
+      current.release();
+      assert.equal(messages.at(-1)?.type, "noteOff");
+    }
+  });
+
   it("cancels the live request when a first song starts sharing its pending SoundFont", async (t) => {
     const { player, workletReady, fetching, messages, data, counts } = playback(t);
     workletReady.resolve();
-    const old = player.triggerNoteOn(key);
+    const old = player.pressNote(key).ready;
     await fetching.promise;
     const song = player.loadSong(oneNote(480));
     data.resolve();
@@ -217,7 +315,7 @@ describe("MidiPlayer while a SoundFont or worklet is loading", () => {
   it("clears sounding previews before the first song's load can fail", async (t) => {
     const { player, workletReady, fetching, messages, data } = playback(t);
     workletReady.resolve();
-    await player.triggerNoteOn({ ...key, psgWaveform: "triangle" });
+    await player.pressNote({ ...key, psgWaveform: "triangle" }).ready;
     const song = player.loadSong(oneNote(480));
     await fetching.promise;
     const reset = messages.at(-1);
@@ -240,7 +338,7 @@ describe("MidiPlayer while a SoundFont or worklet is loading", () => {
       division: 480,
       tracks: [{ events: [], endTick: 100 }],
     });
-    const next = player.triggerNoteOn(key);
+    const next = player.pressNote(key).ready;
     await fetching.promise;
     await player.loadSong(song);
     data.resolve();
@@ -254,14 +352,14 @@ describe("MidiPlayer while a SoundFont or worklet is loading", () => {
   it("cancels a released key but keeps other keys, other channels and a new press of the same key", async (t) => {
     const { player, workletReady, fetching, data, messages, counts } = playback(t);
     workletReady.resolve();
-    const first = player.triggerNoteOn(key);
+    const first = player.pressNote(key);
     await fetching.promise;
-    const upper = player.triggerNoteOn({ ...key, pitch: 62 });
-    const other = player.triggerNoteOn({ ...key, channel: 1 });
-    player.triggerNoteOff(0, 60);
-    const repeat = player.triggerNoteOn({ ...key, velocity: 64 });
+    const upper = player.pressNote({ ...key, pitch: 62 }).ready;
+    const other = player.pressNote({ ...key, channel: 1 }).ready;
+    first.release();
+    const repeat = player.pressNote({ ...key, velocity: 64 }).ready;
     data.resolve();
-    await Promise.all([first, upper, other, repeat]);
+    await Promise.all([first.ready, upper, other, repeat]);
     const starts = messages
       .filter((m) => m.type === "noteOn")
       .map((m) => [m.channel, m.pitch, m.velocity]);
@@ -277,14 +375,14 @@ describe("MidiPlayer while a SoundFont or worklet is loading", () => {
   it("drops late requests after panic, pause, seek or a temporary channel mute", async (t) => {
     const { player, workletReady, fetching, data, messages, counts } = playback(t);
     workletReady.resolve();
-    const first = player.triggerNoteOn(key);
+    const first = player.pressNote(key).ready;
     await fetching.promise;
     player.panic();
-    const second = player.triggerNoteOn({ ...key, pitch: 61 });
+    const second = player.pressNote({ ...key, pitch: 61 }).ready;
     player.pause();
-    const third = player.triggerNoteOn({ ...key, pitch: 62 });
+    const third = player.pressNote({ ...key, pitch: 62 }).ready;
     player.seek(0);
-    const fourth = player.triggerNoteOn({ ...key, pitch: 63 });
+    const fourth = player.pressNote({ ...key, pitch: 63 }).ready;
     player.setChannelMuted(0, true);
     player.setChannelMuted(0, false);
     data.resolve();
@@ -293,7 +391,7 @@ describe("MidiPlayer while a SoundFont or worklet is loading", () => {
       messages.some((m) => m.type === "noteOn" || m.type === "loadSampleBank"),
       false,
     );
-    await player.triggerNoteOn(key);
+    await player.pressNote(key).ready;
     assert.equal(counts.requests, 1);
     assert.deepEqual(
       messages.slice(-2).map((m) => m.type),
@@ -303,13 +401,13 @@ describe("MidiPlayer while a SoundFont or worklet is loading", () => {
 
   it("honors a release before the first worklet is ready for both SF2 and PSG", async (t) => {
     const { player, workletReady, messages, counts, data } = playback(t);
-    const first = player.triggerNoteOn(key);
-    const second = player.triggerNoteOn({ ...key, pitch: 61, psgWaveform: "triangle" });
-    player.triggerNoteOff(0, 60);
-    player.triggerNoteOff(0, 61);
+    const first = player.pressNote(key);
+    const second = player.pressNote({ ...key, pitch: 61, psgWaveform: "triangle" });
+    first.release();
+    second.release();
     workletReady.resolve();
     data.resolve();
-    await Promise.all([first, second]);
+    await Promise.all([first.ready, second.ready]);
     assert.equal(
       messages.some((m) => m.type === "noteOn"),
       false,
@@ -319,7 +417,7 @@ describe("MidiPlayer while a SoundFont or worklet is loading", () => {
 
   it("does not connect an unfinished worklet or reopen the player after disposal", async (t) => {
     const { player, workletReady, messages, counts, data } = playback(t);
-    const first = player.triggerNoteOn(key);
+    const first = player.pressNote(key).ready;
     await player.dispose();
     workletReady.resolve();
     data.resolve();
@@ -363,7 +461,7 @@ describe("MidiPlayer while a SoundFont or worklet is loading", () => {
     await fetching.promise;
     await player.loadSong(oneNote(960), { psgByChannel: new Map([[0, "triangle"]]) });
     await player.play();
-    const live = player.triggerNoteOn(key);
+    const live = player.pressNote(key).ready;
     data.resolve();
     await Promise.all([older, live]);
     assert.deepEqual(
