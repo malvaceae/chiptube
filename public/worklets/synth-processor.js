@@ -821,11 +821,11 @@ export class SynthEngine {
     }
   }
 
-  // 4 点 Catmull-Rom 3 次補間 (FluidSynth 既定の 4 点 3 次補間相当)
   sampleCubic(v, shouldLoop) {
     const data = v.sampleData;
     const idx0 = Math.floor(v.pos);
-    const t = v.pos - idx0;
+    // FluidSynthの4点3次補間は位相の小数部の上位8bitだけで係数を選ぶ。
+    const t = Math.trunc((v.pos - idx0) * 256) / 256;
 
     // 初回はループ直前のアタック、折り返し後だけループ末尾を補間の左隣に使う。
     const prev =

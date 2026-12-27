@@ -156,9 +156,25 @@ describe("SoundFont sample playback", () => {
       assert.equal(left.step, 1);
       engine.pitchBend(0, 4096);
       render(64);
-      assert.ok(Math.abs(left.step - 2 ** (99 / 1200)) < 1e-12);
+      assert.equal(left.step, 1.0588512420654297);
       engine.controlChange(0, 120, 0);
       assert.equal(engine.voices.length, 0);
+    }
+  });
+
+  it("indexes the cubic interpolator with the upper eight bits of the fractional position", () => {
+    const engine = new SynthEngine(48000);
+    const v = {
+      sampleData: Float32Array.of(-0.5, 0, 0.5, 1),
+      start: 0,
+      end: 4,
+      pos: 1,
+    };
+    for (let i = 0; i < 256; i++) {
+      for (const fraction of [0, 0.5, 1 - 2 ** -24]) {
+        v.pos = 1 + (i + fraction) / 256;
+        assert.equal(engine.sampleCubic(v, false), i / 512);
+      }
     }
   });
 

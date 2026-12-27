@@ -88,7 +88,7 @@ describe("SF2 unit conversion math (FluidSynth reference)", () => {
     assert.ok(Math.abs(unpitchedDrum - 1.0) < 1e-9);
   });
 
-  it("truncates the absolute pitch once before applying the sample correction", () => {
+  it("uses the single-precision absolute frequencies of FluidSynth before taking the ratio", () => {
     const p = {
       sampleRate: 48000,
       outputSampleRate: 48000,
@@ -99,13 +99,18 @@ describe("SF2 unit conversion math (FluidSynth reference)", () => {
       fineTuneCents: 0,
       pitchCorrection: 0,
     };
-    for (const [offset, cents] of [
-      [-0.01, -1],
-      [99.21875, 99],
-      [-99.21875, -100],
+    for (const [offset, rate] of [
+      [-0.00001, 1],
+      [-0.01, 0.9994224905967712],
+      [99.21875, 1.0588512420654297],
+      [-99.21875, 0.9438742399215698],
     ]) {
-      assert.equal(computePlaybackRate({ ...p, pitchOffsetCents: offset }), 2 ** (cents / 1200));
+      assert.equal(computePlaybackRate({ ...p, pitchOffsetCents: offset }), rate);
     }
+    assert.equal(
+      computePlaybackRate({ ...p, sampleRate: 44100, pitchOffsetCents: 99.21875 }),
+      0.9728196263313293,
+    );
     assert.equal(
       computePlaybackRate({
         ...p,
@@ -114,12 +119,31 @@ describe("SF2 unit conversion math (FluidSynth reference)", () => {
         pitchOffsetCents: -0.75,
         pitchCorrection: 5,
       }),
-      2 ** (5 / 1200),
+      1.002892255783081,
     );
     assert.equal(
       computePlaybackRate({ ...p, fineTuneCents: 0.75, pitchOffsetCents: 0.5 }),
-      2 ** (1 / 1200),
+      1.000577688217163,
     );
+  });
+
+  it("bounds extreme positive phase increments without accepting invalid sample clocks", () => {
+    const p = {
+      sampleRate: 44100,
+      outputSampleRate: 44100,
+      keynum: 127,
+      rootKey: 0,
+      scaleTuning: 1200,
+      coarseTune: 0,
+      fineTuneCents: 0,
+      pitchCorrection: 0,
+    };
+    assert.equal(computePlaybackRate(p), 2 ** 31 - 128);
+    assert.equal(computePlaybackRate({ ...p, keynum: 0, rootKey: 127 }), 2 ** -32);
+    for (const sampleRate of [0, -1, Infinity, NaN]) {
+      assert.equal(computePlaybackRate({ ...p, sampleRate }), 0);
+    }
+    assert.equal(computePlaybackRate({ ...p, pitchOffsetCents: Infinity }), 0);
   });
 
   it("uses FluidSynth's 1001-entry pan scale and exact endpoints", () => {

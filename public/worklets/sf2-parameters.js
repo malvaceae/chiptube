@@ -124,6 +124,14 @@ export function resolveVoiceTiming(voice, offsets, exclusive = false) {
   };
 }
 
+/** @param {number} cents */
+function playbackHertz(cents) {
+  // fluid_ct2hz_realの32bitシフトで扱える範囲。整数化の直前に単精度へ丸める。
+  if (!Number.isFinite(cents)) return NaN;
+  const pitch = Math.trunc(Math.max(-38099, Math.min(38099, Math.fround(cents))));
+  return Math.fround(centsToHertz(pitch));
+}
+
 /**
  * @param {Pick<import("../../lib/sf2/types").ResolvedVoiceParams,
  *   "sampleRate" | "keynum" | "rootKey" | "scaleTuning" | "coarseTune" | "fineTuneCents" | "pitchCorrection"> &
@@ -137,9 +145,14 @@ export function computePlaybackRate(p) {
     p.coarseTune * 100 +
     p.fineTuneCents +
     (p.pitchOffsetCents ?? 0);
-  // FluidSynthは変調後の絶対音程を整数セントにし、原音側の補正と比較する。
-  const cents = Math.trunc(pitch) - (root - p.pitchCorrection);
-  return (p.sampleRate / p.outputSampleRate) * 2 ** (cents / 1200);
+  // 周波数の比を取る前の丸めも、長い音では補間位置の差として累積する。
+  const original = Math.fround(
+    playbackHertz(root - p.pitchCorrection) * Math.fround(p.outputSampleRate / p.sampleRate),
+  );
+  const rate = Math.fround(playbackHertz(pitch) / original);
+  if (!Number.isFinite(rate) || rate <= 0) return 0;
+  // FluidSynthの位相増分は上限がINT_MAX−127、端数は32bit、最小値は1単位。
+  return Math.min(2147483520, Math.max(1, Math.trunc(rate * 2 ** 32)) / 2 ** 32);
 }
 
 /**
