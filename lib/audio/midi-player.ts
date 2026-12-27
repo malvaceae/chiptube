@@ -1,4 +1,4 @@
-import { midiChannelIndex, type MidiSong } from "@/lib/midi";
+import { GM_DRUM_CHANNEL, midiChannelIndex, type MidiSong } from "@/lib/midi";
 import { findPreset, resolveVoiceParams, type Sf2Bank } from "@/lib/sf2";
 import { requiredPresets, soundFontPreset } from "./presets";
 import type {
@@ -242,6 +242,7 @@ export class MidiPlayer {
 
   pressNote(params: {
     port?: number;
+    isDrum?: boolean;
     channel: number;
     pitch: number;
     velocity: number;
@@ -310,7 +311,7 @@ export class MidiPlayer {
           soundFontFile: bankKey,
           bank: bankNumber,
           program,
-        } = soundFontPreset(localChannel, programNumber ?? 0);
+        } = soundFontPreset(params.isDrum ?? localChannel === GM_DRUM_CHANNEL, programNumber ?? 0);
         const bank = await this.loader.load(bankKey);
         if (this.liveNotes.get(key) !== held) return;
         const preset = findPreset(bank, bankNumber, program);

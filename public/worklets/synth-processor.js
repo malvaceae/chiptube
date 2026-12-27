@@ -82,6 +82,7 @@ export class SynthEngine {
     this.channels = Array.from({ length: 16 }, (_, i) => createChannelState(i === 9));
     this.channelIndices = this.channels.map((_, i) => i);
     this.portamentoLsbSeen = new Uint8Array(256);
+    this.portModes = [];
     this.voices = [];
     this.linkValues = [];
     this.modOffsets = new Float64Array(G.OverridingRootKey + 1);
@@ -93,6 +94,7 @@ export class SynthEngine {
 
     this.cutoffTable = createCutoffTable(this.sampleRate);
     this.mixer = new StereoMixer(this.sampleRate);
+    this.effectPort = -1;
 
     // タイムライン再生状態
     this.timeline = [];
@@ -196,6 +198,7 @@ export class SynthEngine {
     let state = this.channels[channel];
     if (!state) {
       state = createChannelState(channel % 16 === 9);
+      this.setInitialBank(state, this.portModes[channel >>> 4]);
       this.channels[channel] = state;
       this.channelIndices.push(channel);
     }
@@ -215,24 +218,51 @@ export class SynthEngine {
     }
   }
 
+  setInitialBank(ch, mode) {
+    ch.cc[0] = mode === "gm2" ? (ch.rhythm ? 120 : 121) : mode === "xg" && ch.rhythm ? 127 : 0;
+  }
+
+  resetChannel(i, mode) {
+    let ch = this.channels[i];
+    if (!ch.revision && !ch.retained) {
+      ch.lastNotePitch = -1;
+      ch.lastNoteId = undefined;
+      ch.lastNoteHeld = false;
+    } else {
+      const next = createChannelState(i % 16 === 9);
+      next.muted = ch.muted;
+      ch = this.channels[i] = next;
+    }
+    this.setInitialBank(ch, mode);
+  }
+
   resetControllers() {
     this.portamentoLsbSeen.fill(0);
-    for (const i of this.channelIndices) {
-      const ch = this.channels[i];
-      if (!ch.revision && !ch.retained) {
-        ch.lastNotePitch = -1;
-        ch.lastNoteId = undefined;
-        ch.lastNoteHeld = false;
-        continue;
-      }
-      this.channels[i] = createChannelState(i % 16 === 9);
-      this.channels[i].muted = ch.muted;
+    this.portModes.length = 0;
+    for (const i of this.channelIndices) this.resetChannel(i, undefined);
+  }
+
+  systemReset(port, mode) {
+    if (!Number.isInteger(port) || port < 0 || port > 255) return;
+    // 複数ポートが同じ残響を使った場合は、ほかのポートの余韻を消さない。
+    if (this.effectPort === port) {
+      this.mixer.clear();
+      this.effectPort = -1;
+    }
+    this.portModes[port] = mode;
+    this.portamentoLsbSeen[port] = 0;
+    for (let i = this.voices.length - 1; i >= 0; i--) {
+      if (this.voices[i].channel >>> 4 === port) this.removeVoice(i);
+    }
+    for (let i = port * 16; i < port * 16 + 16; i++) {
+      if (this.channels[i]) this.resetChannel(i, mode);
     }
   }
 
   stopAllImmediate() {
     this.voices.length = 0;
     this.mixer.clear();
+    this.effectPort = -1;
   }
 
   restartLoop(excess) {
@@ -443,6 +473,7 @@ export class SynthEngine {
           : Math.floor(this.sampleRate * SF2_MIN_NOTE_SECONDS)),
       releasePending: false,
       channel,
+      rhythm: ch.rhythm,
       midiPitch: pitch,
       velocity: effectiveVelocity,
       source: spec.source ?? "sample",
@@ -764,14 +795,13 @@ export class SynthEngine {
   voicePriority(voice) {
     if (voice.endFrame !== Infinity || voice.exclusiveRelease) return -Infinity;
     // FluidSynthの既定の優先度。発音直後の無音区間はアタック完了時の音量で比較する。
-    const status =
-      voice.channel % 16 === 9
-        ? 4000
-        : voice.released || voice.releasePending
-          ? -2000
-          : voice.sustained
-            ? -1000
-            : 0;
+    const status = voice.rhythm
+      ? 4000
+      : voice.released || voice.releasePending
+        ? -2000
+        : voice.sustained
+          ? -1000
+          : 0;
     const age = Math.max(1, this.renderedFrames - voice.startFrame);
     const starting = voice.volume.stage === "delay" || voice.volume.stage === "attack";
     const gain = voice.baseGain * voice.targetDynGain * (starting ? 1 : voice.volAmp);
@@ -822,6 +852,18 @@ export class SynthEngine {
 
   dispatchTimelineEvent(ev) {
     switch (ev.type) {
+      case "systemReset":
+        this.systemReset(ev.port, ev.mode);
+        break;
+      case "partMode": {
+        if (ev.resetControllers) this.controlChange(ev.channel, 121, 0, true);
+        const ch = this.channelState(ev.channel);
+        if (ch) {
+          ch.rhythm = ev.isDrum;
+          ch.revision++;
+        }
+        break;
+      }
       case "noteOn":
         this.noteOn(ev.channel, ev.pitch, ev.velocity, ev.voices, ev.noteId);
         break;
@@ -917,6 +959,11 @@ export class SynthEngine {
       if (v.nextControlFrame === this.renderedFrames) {
         v.nextControlFrame += BLOCK_SIZE;
         const age = this.renderedFrames - v.startFrame;
+        if (age === 0) {
+          const port = v.channel >>> 4;
+          if (this.effectPort === -1) this.effectPort = port;
+          else if (this.effectPort !== port) this.effectPort = -2;
+        }
         this.advanceModulation(v, age);
         const source = v.pitchSource;
         if (source && !source.pitchFollower) {

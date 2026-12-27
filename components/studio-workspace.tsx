@@ -17,13 +17,14 @@ import { useLocale } from "@/components/use-preferences";
 import { MidiPlayer, type PlaybackStatus, type PsgWaveform } from "@/lib/audio";
 import { formatSeconds, getTrackColor } from "@/lib/format";
 import { t } from "@/lib/i18n";
-import { GM_DRUM_CHANNEL, midiChannelIndex, encodeSmf, parseSmfBlob } from "@/lib/midi";
+import { midiChannelIndex, encodeSmf, parseSmfBlob } from "@/lib/midi";
 import {
   MAX_STUDIO_BARS,
   MIN_STUDIO_BARS,
   STUDIO_PRESET_OPTIONS,
   audibleStudioTracks,
   availableMelodicChannel,
+  channelForInstrument,
   createDefaultStudioProject,
   createStudioId,
   getStepTicks,
@@ -225,6 +226,7 @@ export function StudioWorkspace({ initialTuneId = null }: StudioWorkspaceProps) 
     (track: StudioTrack, pitch: number, velocity: number, durationMs?: number) => {
       const note = playerRef.current?.pressNote({
         port: track.port,
+        isDrum: track.isDrum,
         channel: track.channel,
         pitch,
         velocity,
@@ -408,7 +410,9 @@ export function StudioWorkspace({ initialTuneId = null }: StudioWorkspaceProps) 
     const newTrack: StudioTrack = {
       id: createStudioId("trk"),
       name: `Track ${project.tracks.length + 1}`,
+      port: 0,
       channel: availableMelodicChannel(project.tracks),
+      isDrum: false,
       synthMode: "psg",
       program: 80,
       psgWaveform: "pulse25",
@@ -541,7 +545,7 @@ export function StudioWorkspace({ initialTuneId = null }: StudioWorkspaceProps) 
   };
 
   const selectedNote = activeTrack.notes.find((n) => n.id === selectedNoteId) ?? null;
-  const isDrumActive = activeTrack.channel === GM_DRUM_CHANNEL;
+  const isDrumActive = activeTrack.isDrum;
 
   return (
     <div className="flex flex-1 flex-col bg-canvas lg:h-[calc(100dvh-3.5rem)] lg:overflow-hidden">
@@ -794,8 +798,7 @@ export function StudioWorkspace({ initialTuneId = null }: StudioWorkspaceProps) 
                   opt.synthMode === track.synthMode &&
                   (opt.synthMode === "psg"
                     ? opt.psgWaveform === track.psgWaveform
-                    : Boolean(opt.isDrum) === (track.channel === GM_DRUM_CHANNEL) &&
-                      opt.program === track.program),
+                    : Boolean(opt.isDrum) === track.isDrum && opt.program === track.program),
               );
 
               return (
@@ -869,11 +872,8 @@ export function StudioWorkspace({ initialTuneId = null }: StudioWorkspaceProps) 
                         synthMode: opt.synthMode,
                         program: opt.program,
                         psgWaveform: opt.psgWaveform,
-                        channel: opt.isDrum
-                          ? GM_DRUM_CHANNEL
-                          : track.channel === GM_DRUM_CHANNEL
-                            ? availableMelodicChannel(project.tracks, track.port)
-                            : track.channel,
+                        isDrum: Boolean(opt.isDrum),
+                        channel: channelForInstrument(project.tracks, track, Boolean(opt.isDrum)),
                       });
                     }}
                     className="w-full rounded-control border border-border bg-canvas px-2 py-1 text-[11px] text-text"
@@ -888,10 +888,7 @@ export function StudioWorkspace({ initialTuneId = null }: StudioWorkspaceProps) 
                   <div className="flex items-center justify-between gap-2 font-mono text-[10px] text-text-muted">
                     <span>
                       {track.port ? `P${track.port + 1} ` : ""}
-                      {track.channel === GM_DRUM_CHANNEL
-                        ? "CH10"
-                        : `CH${String(track.channel + 1).padStart(2, "0")}`}{" "}
-                      · {track.notes.length}N
+                      {`CH${String(track.channel + 1).padStart(2, "0")}`} · {track.notes.length}N
                     </span>
                     <div className="flex items-center gap-2">
                       <label className="flex items-center gap-1">

@@ -4,6 +4,7 @@ import {
   SmfParseError,
   bpmToMicroseconds,
   createMidiSong,
+  gsPartModeEvent,
   midiChannelIndex,
   trackNameEvent,
   tempoEvent,
@@ -28,8 +29,9 @@ export interface StudioNote {
 export interface StudioTrack {
   id: string;
   name: string;
-  port?: number;
+  port: number;
   channel: number;
+  isDrum: boolean;
   synthMode: StudioSynthMode;
   program: number;
   psgWaveform: PsgWaveform;
@@ -106,13 +108,25 @@ export const MIN_STUDIO_BARS = 2;
 export const MAX_STUDIO_BARS = 32;
 
 export function availableMelodicChannel(tracks: readonly StudioTrack[], port = 0): number {
-  const used = new Set(
-    tracks.filter((track) => (track.port ?? 0) === port).map((track) => track.channel),
-  );
+  const used = new Set(tracks.filter((track) => track.port === port).map((track) => track.channel));
   for (let channel = 0; channel < 16; channel++) {
     if (channel !== GM_DRUM_CHANNEL && !used.has(channel)) return channel;
   }
   throw new RangeError("No available melodic MIDI channel");
+}
+
+export function channelForInstrument(
+  tracks: readonly StudioTrack[],
+  track: StudioTrack,
+  isDrum: boolean,
+) {
+  if (track.isDrum === isDrum) return track.channel;
+  if (!isDrum)
+    return track.channel === GM_DRUM_CHANNEL
+      ? availableMelodicChannel(tracks, track.port)
+      : track.channel;
+  const occupied = tracks.some((t) => t.port === track.port && t.channel === GM_DRUM_CHANNEL);
+  return occupied ? track.channel : GM_DRUM_CHANNEL;
 }
 
 function studioMidiValue(value: number, minimum = 0) {
@@ -159,7 +173,9 @@ export function createDefaultStudioProject(): StudioProject {
       {
         id: "trk_lead",
         name: "Square Lead",
+        port: 0,
         channel: 0,
+        isDrum: false,
         synthMode: "sf2",
         program: 80,
         psgWaveform: "pulse50",
@@ -180,7 +196,9 @@ export function createDefaultStudioProject(): StudioProject {
       {
         id: "trk_bass",
         name: "Synth Bass",
+        port: 0,
         channel: 1,
+        isDrum: false,
         synthMode: "sf2",
         program: 38,
         psgWaveform: "triangle",
@@ -197,7 +215,9 @@ export function createDefaultStudioProject(): StudioProject {
       {
         id: "trk_drums",
         name: "GM Drums",
+        port: 0,
         channel: GM_DRUM_CHANNEL,
+        isDrum: true,
         synthMode: "sf2",
         program: 0,
         psgWaveform: "noise",
@@ -239,16 +259,18 @@ export function studioProjectToMidiSong(project: StudioProject): MidiSong {
     const channel = track.channel;
     const events: MidiEvent[] = [];
     if (track.name) events.push(trackNameEvent(track.name));
-    const port = track.port ?? 0;
+    const port = track.port;
     if (!Number.isInteger(port) || port < 0 || port > 255)
       throw new RangeError("Invalid MIDI port");
     if (port) events.push({ type: "meta", metaType: 0x21, tick: 0, data: Uint8Array.of(port) });
     if (audible.has(track)) {
+      if (track.isDrum !== (channel === GM_DRUM_CHANNEL))
+        events.push(gsPartModeEvent(channel, track.isDrum));
       events.push(
         { type: "cc", tick: 0, channel, controller: 7, value: studioMidiValue(track.volume) },
         { type: "cc", tick: 0, channel, controller: 10, value: studioMidiValue(track.pan) },
       );
-      if (channel !== GM_DRUM_CHANNEL) {
+      if (!track.isDrum || track.program !== 0) {
         events.push({
           type: "programChange",
           tick: 0,
@@ -307,7 +329,14 @@ export function midiSongToStudioProject(song: MidiSong, title = "Imported MIDI")
   );
   const groupedByChannel = new Map<
     number,
-    { name: string; program: number; volume: number; pan: number; notes: StudioNote[] }
+    {
+      name: string;
+      isDrum: boolean;
+      program: number;
+      volume: number;
+      pan: number;
+      notes: StudioNote[];
+    }
   >();
 
   for (const track of song.tracks) {
@@ -318,9 +347,8 @@ export function midiSongToStudioProject(song: MidiSong, title = "Imported MIDI")
         const initial = initialChannels.get(ch);
         if (!initial) throw new Error("Missing MIDI channel settings");
         entry = {
-          name:
-            track.name ||
-            (note.channel === GM_DRUM_CHANNEL ? "GM Drums" : `Channel ${note.channel + 1}`),
+          name: track.name || (initial.isDrum ? "GM Drums" : `Channel ${note.channel + 1}`),
+          isDrum: initial.isDrum,
           program: initial.program,
           volume: initial.volume,
           pan: initial.pan,
@@ -344,7 +372,14 @@ export function midiSongToStudioProject(song: MidiSong, title = "Imported MIDI")
   }
 
   if (!groupedByChannel.size) {
-    groupedByChannel.set(0, { name: "Track 1", program: 0, volume: 100, pan: 64, notes: [] });
+    groupedByChannel.set(0, {
+      name: "Track 1",
+      isDrum: false,
+      program: 0,
+      volume: 100,
+      pan: 64,
+      notes: [],
+    });
   }
   const tracks: StudioTrack[] = [...groupedByChannel.entries()]
     .slice(0, 8)
@@ -355,14 +390,15 @@ export function midiSongToStudioProject(song: MidiSong, title = "Imported MIDI")
         name: entry.name.slice(0, 32),
         port: index >>> 4,
         channel,
+        isDrum: entry.isDrum,
         synthMode: "sf2",
         program: entry.program,
-        psgWaveform: channel === GM_DRUM_CHANNEL ? "noise" : "pulse50",
+        psgWaveform: entry.isDrum ? "noise" : "pulse50",
         volume: entry.volume,
         pan: entry.pan,
         muted: false,
         solo: false,
-        colorIndex: channel === GM_DRUM_CHANNEL ? 2 : idx % 8,
+        colorIndex: entry.isDrum ? 2 : idx % 8,
         notes: entry.notes,
       };
     });

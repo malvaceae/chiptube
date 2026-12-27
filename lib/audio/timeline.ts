@@ -44,19 +44,20 @@ export function compileSongTimeline(
   function resolveVoices(
     channel: number,
     program: number,
-    bankMsb: number,
+    variation: number,
+    isDrum: boolean,
     pitch: number,
     velocity: number,
   ) {
     const override = options?.psgByChannel?.get(channel);
     if (override) return [createPsgVoiceSpec({ waveform: override, pitch, velocity })];
-    const requested = soundFontPreset(channel % 16, program, bankMsb);
+    const requested = soundFontPreset(isDrum, program, variation);
     const {
       bank: bankNum,
       program: requestedProgram,
       soundFontFile: bankKey,
-    } = bankMsb && !banks.has(requested.soundFontFile)
-      ? soundFontPreset(channel % 16, program)
+    } = variation && !banks.has(requested.soundFontFile)
+      ? soundFontPreset(isDrum, program)
       : requested;
     const bank = banks.get(bankKey);
     if (!bank) throw new Error(`Missing required SoundFont: ${bankKey}`);
@@ -74,15 +75,26 @@ export function compileSongTimeline(
 
   return song.sequence.map((event): TimelineEvent => {
     const { time, port } = event;
+    if (event.type === "systemReset") return { type: "systemReset", time, port, mode: event.mode };
     const channel = midiChannelIndex("note" in event ? event.note.channel : event.channel, port);
     switch (event.type) {
+      case "partMode":
+        return {
+          type: "partMode",
+          time,
+          channel,
+          isDrum: event.isDrum,
+          resetControllers: event.resetControllers,
+        };
       case "noteOn": {
-        const { note, program, bankMsb } = event;
-        const { pitch, velocity, id } = note;
-        const key = (((channel * 128 + bankMsb) * 128 + program) * 128 + pitch) * 128 + velocity;
+        const { note, program, bank } = event;
+        const { pitch, velocity, id, isDrum } = note;
+        const key =
+          (((channel * 129 + (isDrum ? 128 : bank)) * 128 + program) * 128 + pitch) * 128 +
+          velocity;
         let voices = specs.get(key);
         if (!voices) {
-          voices = resolveVoices(channel, program, bankMsb, pitch, velocity);
+          voices = resolveVoices(channel, program, bank, isDrum, pitch, velocity);
           specs.set(key, voices);
         }
         return { type: "noteOn", time, channel, pitch, velocity, noteId: id, voices };

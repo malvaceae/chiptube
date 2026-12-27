@@ -1,4 +1,4 @@
-import { GM_DRUM_CHANNEL, type MidiNote, type MidiSong } from "./types";
+import { type MidiNote, type MidiSong } from "./types";
 
 export interface PianoRollNotePreview {
   /** 開始位置 (0..1) */
@@ -35,7 +35,7 @@ export function extractPianoRollThumbnail(
   for (const track of song.tracks) {
     for (const note of track.notes) {
       allNotes.push(note);
-      if (note.channel !== GM_DRUM_CHANNEL) {
+      if (!note.isDrum) {
         if (note.pitch < minMelodicPitch) minMelodicPitch = note.pitch;
         if (note.pitch > maxMelodicPitch) maxMelodicPitch = note.pitch;
       }
@@ -64,7 +64,7 @@ export function extractPianoRollThumbnail(
 
   const previews: PianoRollNotePreview[] = [];
   for (const note of sampled) {
-    const isDrum = note.channel === GM_DRUM_CHANNEL;
+    const isDrum = note.isDrum;
     const x = Math.max(0, Math.min(0.99, note.startTime / duration));
     const rawW = Math.max(0.012, note.duration / duration);
     const w = Math.min(1 - x, isDrum ? Math.min(rawW, 0.025) : rawW);

@@ -74,11 +74,14 @@ export interface MidiTimeSignatureEvent {
   readonly thirtySecondNotesPerQuarter: number;
 }
 
+export type MidiSystemMode = "gm" | "gm2" | "gs" | "xg";
+
 export interface MidiNote {
   readonly id: number;
   readonly trackIndex: number;
   readonly port: number;
   readonly channel: number;
+  readonly isDrum: boolean;
   readonly pitch: number;
   readonly velocity: number;
   readonly startTick: number;
@@ -90,6 +93,7 @@ export interface MidiNote {
 export interface MidiInitialChannel {
   readonly port: number;
   readonly channel: number;
+  readonly isDrum: boolean;
   readonly program: number;
   readonly volume: number;
   readonly pan: number;
@@ -110,10 +114,25 @@ export type MidiPolyPressure = Extract<MidiChannelEvent, { type: "polyPressure" 
 
 export type MidiSequenceEvent = { readonly trackIndex: number; readonly port: number } & (
   | {
+      readonly type: "systemReset";
+      readonly tick: number;
+      readonly time: number;
+      readonly mode: MidiSystemMode;
+    }
+  | {
+      readonly type: "partMode";
+      readonly tick: number;
+      readonly time: number;
+      readonly channel: number;
+      readonly isDrum: boolean;
+      readonly resetControllers: boolean;
+    }
+  | {
       readonly type: "noteOn";
       readonly tick: number;
       readonly time: number;
       readonly note: MidiNote;
+      readonly bank: number;
       readonly bankMsb: number;
       readonly bankLsb: number;
       readonly program: number;

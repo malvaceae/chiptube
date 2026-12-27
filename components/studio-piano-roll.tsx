@@ -8,7 +8,6 @@ import {
   type PointerEvent as ReactPointerEvent,
 } from "react";
 import { getTrackColor } from "@/lib/format";
-import { GM_DRUM_CHANNEL } from "@/lib/midi";
 import {
   STUDIO_DRUM_ROWS,
   getStepTicks,
@@ -76,7 +75,7 @@ export function StudioPianoRoll({
   onMoveOrResizeNote,
   onPreviewPitch,
 }: StudioPianoRollProps) {
-  const isDrumTrack = activeTrack.channel === GM_DRUM_CHANNEL;
+  const isDrumTrack = activeTrack.isDrum;
   const stepTicks = getStepTicks(project.ppq, project.gridDivision);
   const totalTicks = getTotalTicks(project);
   const totalSteps = Math.max(1, Math.floor(totalTicks / stepTicks));
@@ -117,7 +116,7 @@ export function StudioPianoRoll({
     const map = new Map<number, Array<{ note: StudioNote; color: string }>>();
     if (!showGhostNotes || isDrumTrack) return map;
     for (const track of project.tracks) {
-      if (track.id === activeTrack.id || track.muted || track.channel === GM_DRUM_CHANNEL) {
+      if (track.id === activeTrack.id || track.muted || track.isDrum) {
         continue;
       }
       const color = getTrackColor(track.colorIndex);

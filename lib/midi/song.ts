@@ -7,9 +7,12 @@ import {
   validateMeta,
   validateTrackCount,
 } from "./smf-format";
+import { SystemExclusiveReader } from "./system-exclusive";
 import { TempoMap, type RawTempoChange } from "./tempo";
 import {
+  GM_DRUM_CHANNEL,
   SmfParseError,
+  type MidiSystemMode,
   midiChannelIndex,
   type MidiEvent,
   type MidiChannelEvent,
@@ -200,18 +203,38 @@ export function createMidiSong(
     misplacedMetaEvents,
   };
   const ports = new Uint8Array(tracks.length);
-  const createChannel = () => ({
-    pending: new Map<number | string, { notes: PendingNote[]; head: number }>(),
-    program: 0,
-    bankMsb: 0,
-    bankLsb: 0,
-    activeMsb: 0,
-    activeLsb: 0,
-    volume: 100,
-    pan: 64,
-    initial: undefined as MidiInitialChannel | undefined,
-  });
-  const channels = new Map<number, ReturnType<typeof createChannel>>();
+  const modes: MidiSystemMode[] = [];
+  const sysex = new SystemExclusiveReader();
+  const initialChannels = new Map<number, MidiInitialChannel>();
+  function createChannel(channel: number, mode: MidiSystemMode) {
+    const isDrum = channel === GM_DRUM_CHANNEL;
+    const bankMsb = mode === "gm2" ? (isDrum ? 120 : 121) : mode === "xg" && isDrum ? 127 : 0;
+    return {
+      pending: new Map<number | string, { notes: PendingNote[]; head: number }>(),
+      program: 0,
+      isDrum,
+      nextDrum: isDrum,
+      bank: 0,
+      bankMsb,
+      bankLsb: 0,
+      activeMsb: bankMsb,
+      activeLsb: 0,
+      variation: 0,
+      volume: 100,
+      pan: 64,
+    };
+  }
+  type Channel = ReturnType<typeof createChannel>;
+  const channels = new Map<number, Channel>();
+  function channelState(channel: number, port: number) {
+    const index = midiChannelIndex(channel, port);
+    let state = channels.get(index);
+    if (!state) {
+      state = createChannel(channel, modes[port] ?? "gs");
+      channels.set(index, state);
+    }
+    return state;
+  }
   let nextId = 1;
 
   function finishNote(note: PendingNote, tick: number, time: number) {
@@ -239,21 +262,61 @@ export function createMidiSong(
     diagnostics.unclosedNotes++;
   }
 
+  function closeChannel(
+    state: Channel,
+    change?: { tick: number; time: number; trackIndex: number },
+  ) {
+    for (const { notes, head } of state.pending.values()) {
+      for (let i = head; i < notes.length; i++) closePendingNote(notes[i], change);
+    }
+    state.pending.clear();
+  }
+
   function handle(ev: MidiEvent, trackIndex: number) {
     if (ev.type === "meta") {
       if (ev.metaType === 0x21) ports[trackIndex] = ev.data[0];
       return;
     }
-    if (ev.type === "sysex") return;
-    const { tick, channel } = ev;
+    const { tick } = ev;
     const track = tracks[trackIndex];
     const port = ports[trackIndex];
-    const index = midiChannelIndex(channel, port);
-    let state = channels.get(index);
-    if (!state) {
-      state = createChannel();
-      channels.set(index, state);
+    if (ev.type === "sysex") {
+      const message = sysex.read(ev, trackIndex, port);
+      if (!message) return;
+      const { command, port: target } = message;
+      const at = { tick, trackIndex: track.index, port: target, time: map.tickToSeconds(tick) };
+      if (command.type === "systemReset") {
+        modes[target] = command.mode;
+        for (let i = 0; i < 16; i++) {
+          const index = midiChannelIndex(i, target);
+          const state = channels.get(index);
+          if (state) {
+            closeChannel(state, at);
+            channels.delete(index);
+          }
+        }
+        sequence.push({ ...command, ...at });
+      } else if (command.mode === (modes[target] ?? "gs")) {
+        const { channel, isDrum } = command;
+        const state = channelState(channel, target);
+        state.isDrum = state.nextDrum = isDrum;
+        state.bank = state.variation = state.bankLsb = state.activeLsb = 0;
+        state.bankMsb = state.activeMsb = command.mode === "xg" && isDrum ? 127 : 0;
+        state.program = 0;
+        sequence.push({
+          ...at,
+          type: "partMode",
+          channel,
+          isDrum,
+          resetControllers: command.mode === "gs",
+        });
+      }
+      return;
     }
+    const { channel } = ev;
+    const mode = modes[port] ?? "gs";
+    const index = midiChannelIndex(channel, port);
+    const state = channelState(channel, port);
     switch (ev.type) {
       case "noteOn":
       case "noteOff": {
@@ -261,13 +324,15 @@ export function createMidiSong(
         const key = sourceNoteIds?.get(ev) ?? ev.pitch;
         let queue = state.pending.get(key);
         if (ev.type === "noteOn" && ev.velocity > 0) {
-          state.initial ??= {
-            port,
-            channel,
-            program: state.program,
-            volume: state.volume,
-            pan: state.pan,
-          };
+          if (!initialChannels.has(index))
+            initialChannels.set(index, {
+              port,
+              channel,
+              program: state.program,
+              volume: state.volume,
+              pan: state.pan,
+              isDrum: state.isDrum,
+            });
           if (!queue) {
             queue = { notes: [], head: 0 };
             state.pending.set(key, queue);
@@ -277,6 +342,7 @@ export function createMidiSong(
             trackIndex: track.index,
             port,
             channel,
+            isDrum: state.isDrum,
             pitch: ev.pitch,
             velocity: ev.velocity,
             startTick: tick,
@@ -293,6 +359,7 @@ export function createMidiSong(
             tick,
             time,
             note,
+            bank: state.bank,
             bankMsb: state.activeMsb,
             bankLsb: state.activeLsb,
             program: state.program,
@@ -324,23 +391,46 @@ export function createMidiSong(
         break;
       }
       case "programChange":
+        state.isDrum = state.nextDrum;
+        state.bank = state.isDrum ? 0 : state.variation;
         state.program = ev.program;
         state.activeMsb = state.bankMsb;
         state.activeLsb = state.bankLsb;
         break;
       case "cc": {
         const time = map.tickToSeconds(tick);
-        if (ev.controller === 0) state.bankMsb = ev.value;
-        if (ev.controller === 32) state.bankLsb = ev.value;
+        if (ev.controller === 0) {
+          const rhythm = state.nextDrum;
+          state.bankMsb = ev.value;
+          if (mode === "gs") state.variation = ev.value;
+          if (mode === "gm2" && (ev.value === 120 || ev.value === 121))
+            state.nextDrum = ev.value === 120;
+          if (mode === "xg")
+            state.nextDrum = ev.value === 120 || ev.value === 126 || ev.value === 127;
+          if (state.nextDrum) state.variation = 0;
+          // RPN5の可否にはCC0をすぐ反映し、音色はProgram Changeまで変えない。
+          if (state.nextDrum !== rhythm)
+            sequence.push({
+              type: "partMode",
+              trackIndex: track.index,
+              tick,
+              port,
+              time,
+              channel,
+              isDrum: state.nextDrum,
+              resetControllers: false,
+            });
+        }
+        if (ev.controller === 32) {
+          state.bankLsb = ev.value;
+          if ((mode === "gm2" || mode === "xg") && !state.nextDrum) state.variation = ev.value;
+        }
         if (ev.controller === 7) state.volume = ev.value;
         if (ev.controller === 10) state.pan = ev.value;
         // チャンネルモードで離鍵済みの音を次の同鍵のNote Offと結び付けない。
         const change = { ...ev, trackIndex: track.index, port, time };
         if (ev.controller === 120 || ev.controller >= 123) {
-          for (const { notes, head } of state.pending.values()) {
-            for (let i = head; i < notes.length; i++) closePendingNote(notes[i], change);
-          }
-          state.pending.clear();
+          closeChannel(state, change);
         }
         sequence.push(change);
         break;
@@ -355,11 +445,7 @@ export function createMidiSong(
 
   visitEvents(sources, handle);
 
-  for (const { pending } of channels.values()) {
-    for (const { notes, head } of pending.values()) {
-      for (let i = head; i < notes.length; i++) closePendingNote(notes[i]);
-    }
-  }
+  for (const state of channels.values()) closeChannel(state);
   if (diagnostics.unclosedNotes)
     sequence.sort((a, b) => a.tick - b.tick || a.trackIndex - b.trackIndex);
   return {
@@ -368,9 +454,9 @@ export function createMidiSong(
     ppq: map.ppq,
     tracks,
     sequence,
-    initialChannels: [...channels.values()]
-      .flatMap(({ initial }) => (initial ? [initial] : []))
-      .sort((a, b) => a.port - b.port || a.channel - b.channel),
+    initialChannels: [...initialChannels.values()].sort(
+      (a, b) => a.port - b.port || a.channel - b.channel,
+    ),
     tempos: map.events,
     timeSignatures,
     durationTicks,

@@ -3,6 +3,7 @@ export { trackNameEvent, tempoEvent, timeSignatureEvent } from "./meta";
 export { encodeSmf, encodeVlq } from "./smf-encoder";
 export { isSmfHeader, parseSmf, parseSmfBlob, parseSmfDocument } from "./smf-parser";
 export { createMidiSong, type MidiSongOptions } from "./song";
+export { gsPartModeEvent } from "./system-exclusive";
 export { summarizeSong } from "./summary";
 export { bpmToMicroseconds, microsecondsToBpm, TempoMap, type RawTempoChange } from "./tempo";
 export { extractPianoRollThumbnail, type PianoRollNotePreview } from "./thumbnail";
@@ -28,6 +29,7 @@ export {
   type MidiPitchBend,
   type MidiPolyPressure,
   type MidiSong,
+  type MidiSystemMode,
   type MidiSongSummary,
   type MidiTempoEvent,
   type MidiTimeSignatureEvent,

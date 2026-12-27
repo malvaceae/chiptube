@@ -1,4 +1,4 @@
-import { GM_DRUM_CHANNEL, midiChannelIndex, type MidiSong } from "@/lib/midi";
+import { midiChannelIndex, type MidiSong } from "@/lib/midi";
 import type { PsgWaveform } from "./protocol";
 
 const SF2_DRUM_BANK = 128;
@@ -18,8 +18,8 @@ export function resolveSoundFontFile(bank: number, program: number): string {
   return bank.toString(16).padStart(2, "0") + program.toString(16).padStart(2, "0") + ".sf2";
 }
 
-export function soundFontPreset(channel: number, program: number, bank = 0) {
-  if (channel === GM_DRUM_CHANNEL) {
+export function soundFontPreset(isDrum: boolean, program: number, bank = 0) {
+  if (isDrum) {
     bank = SF2_DRUM_BANK;
     program = 0;
   }
@@ -31,10 +31,10 @@ export function requiredPresets(song: MidiSong, psgByChannel?: ReadonlyMap<numbe
   const presets = new Map<number, ReturnType<typeof soundFontPreset>>();
   for (const event of song.sequence) {
     if (event.type !== "noteOn") continue;
-    const { channel } = event.note;
+    const { channel, isDrum } = event.note;
     if (psgByChannel?.has(midiChannelIndex(channel, event.port))) continue;
-    const key = channel === GM_DRUM_CHANNEL ? SF2_DRUM_BANK : event.program;
-    if (!presets.has(key)) presets.set(key, soundFontPreset(channel, event.program));
+    const key = isDrum ? SF2_DRUM_BANK : event.program;
+    if (!presets.has(key)) presets.set(key, soundFontPreset(isDrum, event.program));
   }
   return [...presets.values()].sort((a, b) => a.bank - b.bank || a.program - b.program);
 }

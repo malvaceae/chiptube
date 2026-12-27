@@ -3,6 +3,7 @@ import { describe, it } from "node:test";
 import { createMidiSong, encodeSmf, parseSmf } from "@/lib/midi";
 import {
   availableMelodicChannel,
+  channelForInstrument,
   audibleStudioTracks,
   createDefaultStudioProject,
   getStepTicks,
@@ -12,6 +13,34 @@ import {
 } from "./project";
 
 describe("StudioProject conversion & quantization", () => {
+  it("keeps independent rhythm parts on distinct channels when changing instruments", () => {
+    const tracks = createDefaultStudioProject().tracks;
+    assert.equal(channelForInstrument(tracks, tracks[1], true), 1);
+    tracks[1].port = 3;
+    assert.equal(channelForInstrument(tracks, tracks[1], true), 9);
+    assert.equal(channelForInstrument(tracks, tracks[2], false), 1);
+  });
+
+  it("preserves a melodic channel 10 and a rhythm part on another channel", () => {
+    const project = createDefaultStudioProject();
+    project.tracks[0].channel = 9;
+    project.tracks[2].channel = 0;
+    const input = parseSmf(encodeSmf(studioProjectToMidiSong(project)));
+    assert.deepEqual(
+      input.initialChannels.map((t) => [t.channel, t.isDrum]),
+      [
+        [0, true],
+        [1, false],
+        [9, false],
+      ],
+    );
+    const reloaded = midiSongToStudioProject(input);
+    assert.deepEqual(
+      reloaded.tracks.map((t) => [t.channel, t.isDrum, t.program]),
+      project.tracks.map((t) => [t.channel, t.isDrum, t.program]),
+    );
+  });
+
   it("keeps matching channels on different ports separate through import and export", () => {
     const project = createDefaultStudioProject();
     project.tracks = project.tracks.slice(0, 2);

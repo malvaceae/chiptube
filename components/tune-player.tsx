@@ -86,11 +86,12 @@ export function TunePlayer({ tuneId, initialTune }: TunePlayerProps) {
 
   const channelMetas = useMemo<ChannelMeta[]>(() => {
     if (!song) return [];
-    return song.initialChannels.map(({ port, channel, program }) => {
-      const isDrum = channel === GM_DRUM_CHANNEL;
+    return song.initialChannels.map(({ port, channel, program, isDrum }) => {
       return {
         channel: midiChannelIndex(channel, port),
-        label: (port ? `P${port + 1} ` : "") + (isDrum ? "DRUM" : `CH${channel + 1}`),
+        label:
+          (port ? `P${port + 1} ` : "") +
+          (isDrum && channel === GM_DRUM_CHANNEL ? "DRUM" : `CH${channel + 1}`),
         isDrum,
         instrumentName: getGmInstrumentName(program, isDrum),
       };
