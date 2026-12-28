@@ -150,8 +150,20 @@ class TrackEdit {
       this.source.endTick <= endTick
     )
       return this.source;
+    // 途中で切れたSysExを先に除き、短縮で移動した離鍵を同じトラックに置けるようにする。
+    let incomplete = Infinity;
+    if (endTick < this.source.endTick) {
+      for (let i = 0; i < this.source.events.length; i++) {
+        const event = this.source.events[i];
+        if (event.tick > endTick) break;
+        if (event.type !== "sysex") continue;
+        if (event.status === 0xf0) incomplete = i;
+        if (event.data.at(-1) === 0xf7) incomplete = Infinity;
+      }
+    }
     const sorted: MidiEvent[] = [];
     for (let i = 0; i < this.source.events.length; i++) {
+      if (i >= incomplete && this.source.events[i].type === "sysex") continue;
       const event = this.changes.get(i);
       if (event !== null) sorted.push(event ?? this.source.events[i]);
     }
@@ -160,20 +172,21 @@ class TrackEdit {
       sorted.some((e) => e.tick > this.source.endTick) ||
       this.additions.some((e) => e.tick > this.source.endTick);
     const early = new Set<MidiEvent>(this.additions.filter((e) => e.type === "noteOff"));
-    if (extended)
-      for (const { on, id, port } of this.implicit) {
-        const off: KeyEvent = {
-          type: "noteOff",
-          tick: this.source.endTick,
-          channel: on.channel,
-          pitch: on.pitch,
-          velocity: 0,
-        };
-        ids.set(on, id);
-        ids.set(off, id);
-        this.insert(off, port);
-        if (on.tick < off.tick) early.add(off);
-      }
+    for (const { on, id, port } of this.implicit) {
+      // 分割SysExをまたいで押鍵だけ別トラックに移ると、そこでの終端は元と異なる。
+      if (!extended && !this.ports.has(on)) continue;
+      const off: KeyEvent = {
+        type: "noteOff",
+        tick: this.source.endTick,
+        channel: on.channel,
+        pitch: on.pitch,
+        velocity: 0,
+      };
+      ids.set(on, id);
+      ids.set(off, id);
+      sorted.push(off);
+      this.ports.set(off, port);
+    }
     // 追加の離鍵は既存の押鍵より先に置き、元イベント同士の順序は維持する。
     for (const event of this.additions) sorted.push(event);
     sorted.sort((a, b) => a.tick - b.tick || Number(early.has(b)) - Number(early.has(a)));
@@ -182,19 +195,19 @@ class TrackEdit {
       : Math.min(endTick, Math.max(this.source.endTick, sorted.at(-1)?.tick ?? 0));
     const events: MidiEvent[] = [];
     let port = 0;
-    let packetStart = -1;
+    let insidePacket = false;
     for (const event of sorted) {
       if (event.tick > endTick) break;
       if (event.type === "meta" && event.metaType === 0x21) port = event.data[0];
       const requested = this.ports.get(event);
       if (event.type === "sysex" && requested === undefined) {
-        if (event.status === 0xf0) packetStart = events.length;
-        if (event.data.at(-1) === 0xf7) packetStart = -1;
+        if (event.status === 0xf0) insidePacket = true;
+        if (event.data.at(-1) === 0xf7) insidePacket = false;
       }
       // 分割SysExの途中にはチャンネル命令を置けない。移動した命令だけ別トラックに渡す。
       const target = requested ?? port;
       const before = this.before.get(event);
-      if (packetStart >= 0 && requested !== undefined) {
+      if (insidePacket && requested !== undefined) {
         if (before) for (const setting of before) parallel.push({ event: setting, port: target });
         parallel.push({ event, port: target });
         continue;
@@ -204,14 +217,6 @@ class TrackEdit {
       if (before) events.push(...before);
       events.push(event);
       if (target !== port) events.push(portEvent(port, event.tick));
-    }
-    // 短縮で終端を失ったSysExは先頭から除く。間にあるメタは保持する。
-    if (packetStart >= 0) {
-      let write = packetStart;
-      for (let i = packetStart; i < events.length; i++) {
-        if (events[i].type !== "sysex") events[write++] = events[i];
-      }
-      events.length = write;
     }
     return { events, endTick: trackEnd };
   }

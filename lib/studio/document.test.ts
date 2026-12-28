@@ -466,4 +466,57 @@ describe("Studio source document", () => {
     assert.equal(first.volume, project.tracks[0].volume);
     assert.equal(first.program, project.tracks[0].program);
   });
+
+  const split = [
+    { type: "sysex", status: 0xf0, tick: 240, data: Uint8Array.of(0x7d, 1) },
+    { type: "sysex", status: 0xf7, tick: 720, data: Uint8Array.of(2, 0xf7) },
+  ] as const;
+  it("discards a cropped SysEx before assigning the shortened release to a track", () => {
+    for (const format of [0, 2] as const) {
+      const source = createMidiSong(
+        {
+          format,
+          division: 120,
+          tracks: [{ endTick: 960, events: [on, ...split, { ...off, tick: 780 }] }],
+        },
+        { patternIndex: format === 2 ? 0 : undefined },
+      );
+      const project = midiSongToStudioProject(source);
+      project.bars = 1;
+      const result = studioProjectToMidiSong(project);
+      assert.equal(result.format, format);
+      assert.deepEqual(result.document.tracks[0].events, [on, { ...off, tick: 480 }]);
+    }
+  });
+  it("keeps an implicit release on the original time boundary when a note moves to a parallel track", () => {
+    const project = projectFrom({
+      format: 1,
+      division: 120,
+      tracks: [
+        { endTick: 960, events: [on, ...split] },
+        { endTick: 1440, events: [] },
+      ],
+    });
+    Object.assign(project.tracks[0].notes[0], { startTick: 360, durationTicks: 600 });
+    const result = parseSmf(encodeSmf(studioProjectToMidiSong(project)));
+    assert.equal(result.tracks.flatMap((t) => t.notes)[0].durationTicks, 600);
+  });
+  it("ends unclosed notes after controllers at the original end of track", () => {
+    const project = projectFrom({
+      format: 0,
+      division: 120,
+      tracks: [
+        {
+          endTick: 480,
+          events: [on, { type: "cc", controller: 64, value: 127, tick: 480, channel: 1 }],
+        },
+      ],
+    });
+    project.bars = 2;
+    const result = parseSmf(encodeSmf(studioProjectToMidiSong(project)));
+    assert.deepEqual(
+      result.sequence.map((e) => e.type),
+      ["noteOn", "cc", "noteOff"],
+    );
+  });
 });
