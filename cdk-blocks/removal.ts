@@ -125,7 +125,8 @@ async function pruneContributions(tx: AppDatabase, id: string) {
       comment_count: eb
         .selectFrom("tune_comments")
         .select(eb.fn.countAll<number>().as("n"))
-        .whereRef("tune_comments.tune_id", "=", "tunes.id"),
+        .whereRef("tune_comments.tune_id", "=", "tunes.id")
+        .where("tune_comments.deleted_at", "is", null),
     }))
     .where("id", "in", ids)
     .execute();

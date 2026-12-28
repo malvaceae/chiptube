@@ -82,9 +82,10 @@ export function addComment(
       await published(tx, user.id, tuneId);
       const prior = await tx
         .selectFrom("tune_comments")
-        .select(["tune_id", "body", "user_id", "created_at"])
+        .select(["tune_id", "body", "user_id", "created_at", "deleted_at"])
         .where("id", "=", id)
         .executeTakeFirst();
+      if (prior?.deleted_at) throw new ApiError("Comment already deleted", 410);
       if (prior && (prior.user_id !== user.id || prior.tune_id !== tuneId || prior.body !== body))
         throw new ApiError("Comment request already used", 409);
       const created = prior?.created_at ?? new Date();
@@ -131,12 +132,17 @@ export function deleteComment(db: AppDatabase, userId: string, id: string) {
         "tunes.comment_count",
       ])
       .where("tune_comments.id", "=", id)
+      .where("tune_comments.deleted_at", "is", null)
       .where("tunes.status", "in", ["draft", "published"])
       .forUpdate()
       .executeTakeFirst();
     if (!row) return;
     if (row.user_id !== userId && row.commenter !== userId) throw new ApiError("Forbidden", 403);
-    await tx.deleteFrom("tune_comments").where("id", "=", id).execute();
+    await tx
+      .updateTable("tune_comments")
+      .set({ body: "", deleted_at: new Date() })
+      .where("id", "=", id)
+      .execute();
     await tx
       .updateTable("tunes")
       .set({ comment_count: Math.max(0, Number(row.comment_count) - 1) })

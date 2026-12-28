@@ -461,6 +461,7 @@ export const tunes = new ApiNamespace(scope, "tunes", (context) => ({
     const rows = await kysely
       .selectFrom("tune_comments")
       .where("tune_comments.tune_id", "in", allowed)
+      .where("tune_comments.deleted_at", "is", null)
       .innerJoin("users", "users.id", "tune_comments.user_id")
       .where("users.deleting_at", "is", null)
       .select([

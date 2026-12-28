@@ -83,6 +83,7 @@ export interface DatabaseTables {
     tune_id: string;
     user_id: string;
     body: string;
+    deleted_at: NullableTimestampColumn;
     created_at: TimestampColumn;
     updated_at: TimestampColumn;
   };

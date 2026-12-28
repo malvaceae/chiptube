@@ -335,6 +335,18 @@ test("likes express a target state and comment IDs survive lost responses", asyn
   await deleteComment(db, "author", first.id);
   await deleteComment(db, "author", first.id);
   assert.equal(Number((await read(id)).comment_count), 0);
+  await assert.rejects(addComment(db, me, comment), { status: 410 });
+  assert.equal(Number((await read(id)).comment_count), 0);
+  assert.equal(
+    (
+      await db
+        .selectFrom("tune_comments")
+        .select("body")
+        .where("id", "=", first.id)
+        .executeTakeFirstOrThrow()
+    ).body,
+    "",
+  );
   for (let i = 0; i < 2; i++)
     assert.deepEqual(await setLike(db, "listener", { ...input, liked: false }), {
       liked: false,
