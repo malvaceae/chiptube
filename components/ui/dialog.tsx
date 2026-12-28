@@ -25,6 +25,7 @@ export function Dialog({ title, closeLabel, children, onDismiss, locked = false 
       className="dialog"
       onCancel={(event) => {
         event.preventDefault();
+        event.stopPropagation();
         if (!locked) onDismiss();
       }}
     >

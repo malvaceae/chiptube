@@ -5,6 +5,7 @@ import { useLocale } from "@/components/shell/preferences";
 import { Dialog } from "@/components/ui/dialog";
 import { Icon } from "@/components/ui/icon";
 import { t } from "@/lib/i18n";
+import { PublishDialog, type StudioPublication } from "./publish-dialog";
 
 interface StudioHeaderProps {
   title: string;
@@ -14,6 +15,7 @@ interface StudioHeaderProps {
   onImport: () => void;
   onExport: () => void;
   onPublish: () => void;
+  publication: StudioPublication;
 }
 
 export function StudioHeader({
@@ -24,10 +26,11 @@ export function StudioHeader({
   onImport,
   onExport,
   onPublish,
+  publication,
 }: StudioHeaderProps) {
   const locale = useLocale();
-  const [open, setOpen] = useState(false);
-  const close = () => setOpen(false);
+  const [panel, setPanel] = useState<"actions" | "publish" | null>(null);
+  const close = () => setPanel(null);
   const actions = (
     <>
       <button
@@ -56,8 +59,8 @@ export function StudioHeader({
         type="button"
         className="button button-primary"
         onClick={() => {
-          close();
           onPublish();
+          setPanel("publish");
         }}
       >
         <Icon name="upload" />
@@ -90,12 +93,12 @@ export function StudioHeader({
         className="button button-icon button-quiet studio-actions"
         aria-label={t(locale, "projectActions")}
         aria-haspopup="dialog"
-        onClick={() => setOpen(true)}
+        onClick={() => setPanel("actions")}
       >
         <Icon name="menu" />
       </button>
       <AccountMenu />
-      {open && (
+      {panel === "actions" && (
         <Dialog
           title={t(locale, "projectActions")}
           closeLabel={t(locale, "close")}
@@ -104,6 +107,7 @@ export function StudioHeader({
           <div className="action-list">{actions}</div>
         </Dialog>
       )}
+      <PublishDialog open={panel === "publish"} title={title} onDismiss={close} {...publication} />
     </header>
   );
 }

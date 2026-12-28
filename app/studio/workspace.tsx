@@ -9,11 +9,8 @@ import {
   useRef,
   useState,
   type ChangeEvent,
-  type FormEvent,
 } from "react";
 import { flushSync } from "react-dom";
-import { TuneFields, tuneInput, type TuneFormValue } from "@/components/tunes/tune-fields";
-import { usePublication } from "@/components/tunes/use-publication";
 import { usePlaybackSession, usePlaybackStatus } from "@/components/playback/provider";
 import { TimingFields } from "./timing-fields";
 import { StudioHeader } from "./header";
@@ -55,7 +52,7 @@ import {
 import { editorReducer, openProject, type StudioEdit, type TrackFields } from "@/lib/studio/editor";
 import type { StudioRecorder } from "@/lib/studio/recorder";
 import { useWebMidi } from "@/lib/studio/use-web-midi";
-import { publishFields, MAX_TITLE_LENGTH } from "@/lib/validation/schemas";
+import { MAX_TITLE_LENGTH } from "@/lib/validation/schemas";
 
 interface StudioWorkspaceProps {
   initialTuneId?: string | null;
@@ -73,12 +70,6 @@ function clearTuneParameter() {
   url.searchParams.delete("tune");
   window.history.replaceState(null, "", url);
 }
-
-const initialPublishInfo = {
-  description: "",
-  tagsInput: "chiptune, studio",
-  status: "published",
-} as const;
 
 export function StudioWorkspace(props: StudioWorkspaceProps) {
   const locale = useLocale();
@@ -107,8 +98,7 @@ function StudioEditor({
   initialTuneId,
   library,
 }: StudioWorkspaceProps & { library: WorkspaceDrafts | null }) {
-  const { user, signIn, problem, loading: accountLoading } = useCurrentUser();
-  const publication = usePublication(user?.id);
+  const { user, loading: accountLoading } = useCurrentUser();
   const locale = useLocale();
   const [panel, setPanel] = useState<
     "projects" | "tracks" | "edit" | "midi" | "help" | "export" | null
@@ -171,10 +161,6 @@ function StudioEditor({
     () => audibleStudioTracks(project.tracks).length < project.tracks.length,
     [project.tracks],
   );
-
-  const [publishOpen, setPublishOpen] = useState(false);
-  const [publishInfo, setPublishInfo] = useState<Omit<TuneFormValue, "title">>(initialPublishInfo);
-  const [publishError, setPublishError] = useState<MessageKey | null>(null);
 
   const activeTrack: StudioTrack = useMemo(
     () => project.tracks.find((tr) => tr.id === activeTrackId) ?? project.tracks[0],
@@ -479,10 +465,7 @@ function StudioEditor({
     setLoadedFromTitle(null);
     setTuneLoadError(null);
     setPreviewError(null);
-    if (publication.cancel()) setPublishOpen(false);
     setExportAll(false);
-    setPublishInfo(initialPublishInfo);
-    setPublishError(null);
     fileLoad.current = null;
     if (!save) clearTuneParameter();
   };
@@ -589,25 +572,6 @@ function StudioEditor({
     URL.revokeObjectURL(url);
   };
 
-  const handlePublish = async (e: FormEvent) => {
-    e.preventDefault();
-    setPublishError(null);
-    if (publication.phase === "unknown") return publication.send();
-    try {
-      const fields = publishFields.safeParse(tuneInput({ ...publishInfo, title: project.title }));
-      if (!fields.success) {
-        const field = fields.error.issues[0].path[0];
-        setPublishError(field === "tags" ? "checkTuneTags" : "checkTuneTitle");
-        return;
-      }
-      const bytes = prepareMidi("publish");
-      if (!bytes) return;
-      await publication.send(new Blob([bytes], { type: "audio/midi" }), fields.data);
-    } catch {
-      setPublishError("publishFailed");
-    }
-  };
-
   const selectedNote = activeTrack.notes.find((n) => n.id === selectedNoteId) ?? null;
   const editTools = {
     octave: octaveOffset,
@@ -702,15 +666,18 @@ function StudioEditor({
   return (
     <>
       <StudioHeader
+        key={JSON.stringify([draft.id, viewerId])}
         title={project.title}
         saved={saved}
         saving={saving}
         onProjects={() => setPanel("projects")}
         onImport={() => importInputRef.current?.click()}
         onExport={() => (hasExcludedTracks ? setPanel("export") : handleExportSmf())}
-        onPublish={() => {
-          stopRecording();
-          setPublishOpen(true);
+        onPublish={stopRecording}
+        publication={{
+          onTitle: updateTitle,
+          onTitleBlur: endGroup,
+          prepare: () => prepareMidi("publish"),
         }}
       />
       <input
@@ -1065,67 +1032,6 @@ function StudioEditor({
               </option>
             ))}
           </select>
-        </Dialog>
-      )}
-      {publishOpen && (
-        <Dialog
-          title={t(locale, "publishToChipTube")}
-          closeLabel={t(locale, "close")}
-          locked={publication.phase === "committing"}
-          onDismiss={() => {
-            if (publication.phase === "unknown" || publication.cancel()) setPublishOpen(false);
-          }}
-        >
-          {accountLoading || problem || user?.deleting ? (
-            <output>{t(locale, problem ?? (accountLoading ? "loading" : "removalPending"))}</output>
-          ) : !user ? (
-            <div className="mt-4 space-y-4 text-center">
-              <p className="text-sm text-text-muted">{t(locale, "studioSignInToPublish")}</p>
-              <button type="button" onClick={signIn} className="button button-primary">
-                {t(locale, "signIn")}
-              </button>
-            </div>
-          ) : (
-            <form onSubmit={(e) => void handlePublish(e)} className="space-y-3">
-              <TuneFields
-                value={{ ...publishInfo, title: project.title }}
-                disabled={publication.locked}
-                onChange={({ title, ...info }) => {
-                  if (title !== project.title) updateTitle(title);
-                  else setPublishInfo(info);
-                }}
-                onTitleBlur={endGroup}
-              />
-
-              {(publishError || publication.error) && (
-                <p role="alert" className="text-xs text-danger">
-                  {publishError ? t(locale, publishError) : publication.error}
-                </p>
-              )}
-
-              <div className="flex justify-end gap-2 pt-2">
-                <button
-                  type="button"
-                  disabled={publication.phase === "committing" || publication.phase === "unknown"}
-                  onClick={() => {
-                    if (publication.cancel()) setPublishOpen(false);
-                  }}
-                  className="button"
-                >
-                  {t(locale, "cancel")}
-                </button>
-                <button type="submit" disabled={publication.busy} className="button button-primary">
-                  {publication.phase === "unknown"
-                    ? t(locale, "checkUpload")
-                    : publication.phase === "committing"
-                      ? t(locale, "finalizing")
-                      : publication.busy
-                        ? t(locale, "uploading")
-                        : t(locale, publishInfo.status === "draft" ? "saveDraft" : "publishTune")}
-                </button>
-              </div>
-            </form>
-          )}
         </Dialog>
       )}
     </>
