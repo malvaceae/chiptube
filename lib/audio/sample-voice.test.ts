@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { makeSf2 } from "@/lib/sf2/fixture";
 import { parseSf2, resolveVoiceParams, Sf2Generator as G } from "@/lib/sf2";
+import { sampleCubic } from "../../public/worklets/sf2-sample.js";
 import { SynthEngine } from "../../public/worklets/synth-processor.js";
 import { sample } from "./sample-fixture";
 import { toWorkletVoiceSpec } from "./timeline";
@@ -194,26 +195,27 @@ describe("SoundFont sample playback", () => {
   });
 
   it("indexes the cubic interpolator with the upper eight bits of the fractional position", () => {
-    const engine = new SynthEngine(48000);
+    const data = Float32Array.of(-0.5, 0, 0.5, 1);
     const v = {
-      sampleData: Float32Array.of(-0.5, 0, 0.5, 1),
       start: 0,
       end: 4,
+      loopStart: 0,
+      loopEnd: 4,
+      hasLooped: false,
       pos: 1,
       phase: 0,
     };
     for (let i = 0; i < 256; i++) {
       for (const fraction of [0, 0.5, 1 - 2 ** -24]) {
         v.phase = (i + fraction) / 256;
-        assert.equal(engine.sampleCubic(v, false), i / 512);
+        assert.equal(sampleCubic(data, v, false), i / 512);
       }
     }
   });
 
   it("reads the attack before the first loop and wraps the previous point after crossing it", () => {
-    const engine = new SynthEngine(44100);
+    const data = Float32Array.of(99, 0, 1, 0, 0, 0, 0, 0, 99);
     const v = {
-      sampleData: Float32Array.of(99, 0, 1, 0, 0, 0, 0, 0, 99),
       start: 1,
       end: 8,
       loopStart: 3,
@@ -222,14 +224,14 @@ describe("SoundFont sample playback", () => {
       phase: 0.5,
       hasLooped: false,
     };
-    assert.equal(engine.sampleCubic(v, true), -0.0625);
+    assert.equal(sampleCubic(data, v, true), -0.0625);
     v.hasLooped = true;
-    assert.equal(engine.sampleCubic(v, true), 0);
-    assert.equal(engine.sampleCubic(v, false), -0.0625);
+    assert.equal(sampleCubic(data, v, true), 0);
+    assert.equal(sampleCubic(data, v, false), -0.0625);
     v.pos = 6;
-    assert.equal(engine.sampleCubic(v, true), 0);
+    assert.equal(sampleCubic(data, v, true), 0);
     v.pos = 7;
-    assert.equal(engine.sampleCubic(v, false), 0);
+    assert.equal(sampleCubic(data, v, false), 0);
   });
 
   it("finishes both one-shot layers on the same frame regardless of zone order", () => {

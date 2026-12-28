@@ -193,6 +193,7 @@ SMF ⇄ MidiDocument ← StudioProject
 - `lib/studio` は編集用プロジェクトとMIDIの変換を担う。小節、グリッド、ミュート、ソロ、PSG波形はStudioの状態として持つ。
 - `lib/audio` の `MidiPlayer` が音声コンテキストと音源の読み込みを管理する。タイムラインへの変換は入出力を伴わない。SF2の解析とボイスのパラメータ計算は `lib/sf2` に置く。
 - `AudioWorklet` 内の `MidiSequencer` が再生位置、イベント順、速度とループを管理する。`SynthEngine` が各時刻の命令を順に適用し、次のイベントか曲の終端までをまとめて合成する。時刻は音声クロックの標本数で決め、画面の更新周期や出力バッファの大きさには依存しない。
+- SF2の標本範囲・補間・ループは `sf2-sample.js`、PSGの発振とノイズ系列は `psg-oscillator.js` が扱う。通常再生とシークで同じ位相と折り返しの規則を使う。
 
 ### 7.2 SMFと時刻
 

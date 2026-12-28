@@ -1,3 +1,5 @@
+import { psgStep, renderPsg, skipPsg } from "./psg-oscillator.js";
+import { renderSample, sampleMode, skipSample, validRegion } from "./sf2-sample.js";
 import { MidiSequencer } from "./midi-sequencer.js";
 import { spent } from "./midi-seek.js";
 import { changeChannelMode, defaultChannelMode, isChannelEnabled } from "./channel-mode.js";
@@ -55,49 +57,6 @@ function setVoiceTiming(v, timing) {
 
 function limitDepth(cents) {
   return Math.max(-12000, Math.min(12000, cents));
-}
-
-// PSG 矩形波の折り返しノイズを抑える PolyBLEP 残差
-function polyBlep(t, dt) {
-  if (dt <= 0) return 0;
-  if (t < dt) {
-    const x = t / dt;
-    return x + x - x * x - 1;
-  }
-  if (t > 1 - dt) {
-    const x = (t - 1) / dt;
-    return x * x + x + x + 1;
-  }
-  return 0;
-}
-
-function advanceNoise(voice) {
-  const bit = (voice.lfsr ^ (voice.lfsr >>> 1)) & 1;
-  voice.lfsr = (voice.lfsr >>> 1) | (bit << 14);
-}
-
-function looping(voice) {
-  return (
-    voice.sampleMode === "loop-continuous" ||
-    (voice.sampleMode === "loop-until-release" && !voice.released)
-  );
-}
-
-function advanceSample(v, step, shouldLoop) {
-  // 大きなSF2でも格納位置によって位相がずれないよう、小数部を独立して進める。
-  const whole = Math.trunc(step);
-  v.pos += whole;
-  v.phase += step - whole;
-  if (v.phase >= 1) {
-    v.phase--;
-    v.pos++;
-  }
-  if (shouldLoop && v.loopEnd > v.loopStart && v.pos >= v.loopEnd) {
-    v.hasLooped = true;
-    const loopLen = v.loopEnd - v.loopStart;
-    v.pos = v.loopStart + ((v.pos - v.loopStart) % loopLen);
-  }
-  return v.pos < v.end;
 }
 
 function sameLayer(v, spec) {
@@ -824,16 +783,7 @@ export class SynthEngine {
     let sampleData = null;
     if (spec.source !== "psg") {
       sampleData = this.sampleBanks.get(spec.bankKey) ?? null;
-      if (
-        !sampleData ||
-        !Number.isInteger(spec.start) ||
-        !Number.isInteger(spec.end) ||
-        spec.start < 0 ||
-        spec.end <= spec.start ||
-        spec.end > sampleData.length
-      ) {
-        return null;
-      }
+      if (!sampleData || !validRegion(spec, sampleData)) return null;
     }
 
     const effectiveVelocity = spec.velocity ?? velocity;
@@ -872,14 +822,7 @@ export class SynthEngine {
       end: spec.end ?? 0,
       loopStart: spec.loopStart ?? 0,
       loopEnd: spec.loopEnd ?? 0,
-      sampleMode:
-        spec.loopStart >= spec.start &&
-        spec.loopEnd <= spec.end &&
-        Number.isInteger(spec.loopStart) &&
-        Number.isInteger(spec.loopEnd) &&
-        spec.loopEnd - spec.loopStart >= 2
-          ? spec.sampleMode
-          : "no-loop",
+      sampleMode: spec.source === "psg" ? "no-loop" : sampleMode(spec),
       phase: 0,
       lfsr: 0x7fff,
       keynum,
@@ -1182,7 +1125,7 @@ export class SynthEngine {
         vib +
         env +
         mod;
-      voice.step = Math.min(0.45, (440 * 2 ** (cents / 1200)) / this.sampleRate);
+      voice.step = psgStep(cents, this.sampleRate);
       return;
     }
     voice.step = computePlaybackRate(voice, mod, vib, env);
@@ -1317,31 +1260,6 @@ export class SynthEngine {
     }
   }
 
-  sampleCubic(v, shouldLoop) {
-    const data = v.sampleData;
-    const idx0 = v.pos;
-    // FluidSynthの4点3次補間は位相の小数部の上位8bitだけで係数を選ぶ。
-    const t = Math.trunc(v.phase * 256) / 256;
-
-    // 初回はループ直前のアタック、折り返し後だけループ末尾を補間の左隣に使う。
-    const prev =
-      shouldLoop && v.hasLooped && idx0 === v.loopStart
-        ? v.loopEnd - 1
-        : Math.max(idx0 - 1, v.start);
-    const next = shouldLoop && idx0 + 1 >= v.loopEnd ? v.loopStart : Math.min(idx0 + 1, v.end - 1);
-    const after = shouldLoop && next + 1 >= v.loopEnd ? v.loopStart : Math.min(next + 1, v.end - 1);
-    const y0 = data[prev];
-    const y1 = data[idx0];
-    const y2 = data[next];
-    const y3 = data[after];
-
-    const c0 = y1;
-    const c1 = 0.5 * (y2 - y0);
-    const c2 = y0 - 2.5 * y1 + 2.0 * y2 - 0.5 * y3;
-    const c3 = 0.5 * (y3 - y0) + 1.5 * (y1 - y2);
-    return ((c3 * t + c2) * t + c1) * t + c0;
-  }
-
   advanceModulation(v, ageFrames) {
     v.modulation.advance(this.blocksPerSecond);
     v.modEnvValue = v.modulation.modulationValue();
@@ -1460,23 +1378,9 @@ export class SynthEngine {
   skipSamples(v, end, warm) {
     if (end >= v.endFrame) return false;
     const count = end - this.renderedFrames;
-    const step = v.step * count;
-    if (v.source === "psg") {
-      const phase = v.phase + step;
-      const cycles = Math.floor(phase);
-      v.phase = phase - cycles;
-      if (v.waveform === "noise") {
-        // 15bitのノイズ系列は32767回で同じ状態に戻る。
-        for (let k = cycles % 32767; k > 0; k--) advanceNoise(v);
-      }
-    } else if (!Number.isFinite(step) || step <= 0) return false;
-    else if (warm && (v.gain || v.gainStep)) {
-      const loop = looping(v);
-      for (let k = 0; k < count; k++) {
-        v.filter.process(this.sampleCubic(v, loop));
-        if (!advanceSample(v, v.step, loop)) return false;
-      }
-    } else if (!advanceSample(v, step, looping(v))) return false;
+    if (v.source === "psg") skipPsg(v, count);
+    else if (!skipSample(v.sampleData, v, count, warm && (v.gain || v.gainStep) ? v.filter : null))
+      return false;
     v.gain = v.fadeFactor === 1 ? v.gain + count * v.gainStep : v.gain * v.fadeFactor ** count;
     return true;
   }
@@ -1561,43 +1465,13 @@ export class SynthEngine {
         }
         const quiet = v.gain === 0 && v.gainStep === 0;
 
-        let sample = 0;
-        if (v.source === "psg") {
-          const phaseInc = v.step;
-          v.phase += phaseInc;
-          if (v.phase >= 1) {
-            v.phase -= Math.floor(v.phase);
-            if (v.waveform === "noise") advanceNoise(v);
-          }
-
-          if (v.waveform === "triangle") {
-            sample = (v.phase < 0.5 ? v.phase * 4 - 1 : 3 - v.phase * 4) * 0.6;
-          } else if (v.waveform === "noise") {
-            sample = v.lfsr & 1 ? 0.45 : -0.45;
-          } else {
-            const duty = v.waveform === "pulse25" ? 0.25 : v.waveform === "pulse125" ? 0.125 : 0.5;
-            let raw = v.phase < duty ? 1 : -1;
-            raw += polyBlep(v.phase, phaseInc);
-            const shifted = v.phase - duty;
-            raw -= polyBlep(shifted < 0 ? shifted + 1 : shifted, phaseInc);
-            sample = raw * 0.5;
-          }
-        } else {
-          if (v.pos >= v.end) {
-            this.removeVoice(i);
-            continue;
-          }
-          const shouldLoop = looping(v);
-          if (!quiet) sample = this.sampleCubic(v, shouldLoop);
-
-          const step = v.step;
-          if (!Number.isFinite(step) || step <= 0) {
-            this.removeVoice(i);
-            continue;
-          }
-          // 最後の標本はこのフレームでミックスしてから終了する。
-          if (!advanceSample(v, step, shouldLoop)) this.removeVoice(i);
+        let sample = v.source === "psg" ? renderPsg(v) : renderSample(v.sampleData, v, quiet);
+        if (sample === null) {
+          this.removeVoice(i);
+          continue;
         }
+        // 波形の末尾を読み終えた標本もミックスに含める。
+        if (v.source === "sample" && v.pos >= v.end) this.removeVoice(i);
 
         // 遅延中も標本位置だけは進め、無音の期間にフィルターへ信号を入れない。
         if (quiet) continue;
