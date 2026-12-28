@@ -173,7 +173,7 @@ export function presetAddress(project: StudioProject, track: StudioTrack, isDrum
   const part = project.source?.parts.get(track.id);
   if (part) {
     // GM1ではドラムと旋律の切り替えに使えるのは演奏先だけ。
-    if (part.mode === "gm" && isDrum !== part.isDrum)
+    if (project.source?.gmPorts.has(part.port) && isDrum !== (part.channel === GM_DRUM_CHANNEL))
       return nextStudioChannel(project, isDrum, track.id);
     return { port: part.port, channel: part.channel };
   }

@@ -21,6 +21,7 @@ export interface StudioSource {
   usedChannels: Set<number>;
   reservedPorts: Set<number>;
   groupPorts: Set<number>;
+  gmPorts: Set<number>;
   usedPorts: Set<number>;
   meters: MeterSection[];
   tempos: readonly MidiTempoEvent[];
@@ -63,9 +64,11 @@ export function importSong(song: MidiSong, id: string, title: string): StudioPro
   const usedChannels = new Set<number>();
   const reservedPorts = new Set<number>();
   const groupPorts = new Set<number>();
+  const gmPorts = new Set<number>();
   const usedPorts = new Set<number>();
   for (const event of song.sequence) {
     usedPorts.add(event.port);
+    if (event.type === "systemReset" && event.mode === "gm") gmPorts.add(event.port);
     if (event.type === "cc" && event.controller >= 124) groupPorts.add(event.port);
     if (event.type === "systemReset" || groupPorts.has(event.port)) reservedPorts.add(event.port);
     if ("channel" in event) usedChannels.add(midiChannelIndex(event.channel, event.port));
@@ -149,6 +152,7 @@ export function importSong(song: MidiSong, id: string, title: string): StudioPro
       usedChannels,
       reservedPorts,
       groupPorts,
+      gmPorts,
       usedPorts,
       meters,
       tempos: song.tempos,

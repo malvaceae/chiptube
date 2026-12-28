@@ -215,3 +215,40 @@ it("uses the pending bank at the first remaining attack after deleting the origi
     );
   }
 });
+
+it("reserves a rhythm channel for a later GM1 section after the first note was deleted", () => {
+  let state = openProject(
+    midiSongToStudioProject(
+      createMidiSong({
+        format: 0,
+        division: 120,
+        tracks: [
+          {
+            endTick: 480,
+            events: [
+              press,
+              release,
+              { ...gm, tick: 90 },
+              { ...press, tick: 120 },
+              { ...release, tick: 150 },
+            ],
+          },
+        ],
+      }),
+    ),
+  );
+  const trackId = state.activeTrackId;
+  state = editorReducer(state, {
+    type: "edit",
+    edit: { type: "deleteNote", trackId, id: state.project.tracks[0].notes[0].id },
+  });
+  state = editorReducer(state, {
+    type: "edit",
+    edit: { type: "instrument", trackId, preset: preset(true) },
+  });
+  const output = parseSmf(encodeSmf(studioProjectToMidiSong(state.project)));
+  assert.deepEqual(
+    output.tracks[0].notes.map((n) => [n.channel, n.isDrum, n.startTick]),
+    [[9, true, 120]],
+  );
+});
