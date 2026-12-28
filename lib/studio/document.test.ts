@@ -340,4 +340,62 @@ describe("Studio source document", () => {
     assert.equal(parsed.durationTicks, tick + 1200);
     assert.equal(parsed.tracks[0].notes.length, 0);
   });
+
+  it("keeps split SysEx intact when a key moves into its transmission interval and omits incomplete packets on crop", () => {
+    const input: MidiDocument = {
+      format: 0,
+      division: 120,
+      tracks: [
+        {
+          endTick: 960,
+          events: [
+            { type: "meta", tick: 0, metaType: 0x21, data: Uint8Array.of(3) },
+            on,
+            { ...off, tick: 120 },
+            { type: "sysex", status: 0xf0, tick: 240, data: Uint8Array.of(0x7d, 1) },
+            { type: "meta", tick: 300, metaType: 6, data: Uint8Array.of(4) },
+            { type: "sysex", status: 0xf7, tick: 720, data: Uint8Array.of(2, 0xf7) },
+          ],
+        },
+      ],
+    };
+    const project = projectFrom(input);
+    project.bars = 1;
+    const crop = parseSmf(encodeSmf(studioProjectToMidiSong(project)));
+    assert.deepEqual(
+      crop.document.tracks[0].events,
+      input.tracks[0].events.filter((e) => e.type !== "sysex"),
+    );
+    project.bars = 2;
+    assert.deepEqual(studioProjectToMidiSong(project).document, input);
+    project.tracks[0].notes[0].startTick = 360;
+    const moved = parseSmf(encodeSmf(studioProjectToMidiSong(project)));
+    assert.equal(moved.format, 1);
+    assert.deepEqual(
+      moved.document.tracks[0].events.filter((e) => e.type === "sysex"),
+      input.tracks[0].events.filter((e) => e.type === "sysex"),
+    );
+    assert.deepEqual(
+      moved.tracks.flatMap((t) => t.notes.map((n) => [n.port, n.startTick, n.durationTicks])),
+      [[3, 360, 120]],
+    );
+    const pattern = midiSongToStudioProject(
+      createMidiSong({ ...input, format: 2 }, { patternIndex: 0 }),
+    );
+    pattern.tracks[0].notes[0].startTick = 360;
+    assert.throws(() => studioProjectToMidiSong(pattern), { code: "INVALID_SYSEX" });
+    const full = projectFrom({
+      ...input,
+      format: 1,
+      tracks: [
+        ...input.tracks,
+        ...Array.from({ length: 127 }, () => ({ events: [], endTick: 960 })),
+      ],
+    });
+    full.tracks[0].notes[0].startTick = 360;
+    const output = parseSmf(encodeSmf(studioProjectToMidiSong(full)));
+    assert.equal(output.tracks.length, 128);
+    assert.equal(output.tracks[1].notes[0].port, 3);
+    assert.equal(output.tracks[1].notes[0].startTick, 360);
+  });
 });

@@ -19,6 +19,7 @@ import type { StudioNote, StudioProject, StudioTrack } from "./project";
 import { sourceNoteId, type SourcePart, type StudioSource } from "./source";
 
 type KeyEvent = Extract<MidiChannelEvent, { type: "noteOn" | "noteOff" }>;
+type RoutedEvent = { event: MidiEvent; port: number };
 type NoteIds = Map<MidiChannelEvent, string>;
 
 function midiValue(value: number, minimum = 0) {
@@ -130,7 +131,7 @@ class TrackEdit {
     this.before.set(event, settings);
   }
 
-  render(endTick: number, extend: boolean, ids: NoteIds): MidiEventTrack {
+  render(endTick: number, extend: boolean, ids: NoteIds, parallel: RoutedEvent[]): MidiEventTrack {
     if (
       !this.changes.size &&
       !this.additions.length &&
@@ -171,16 +172,36 @@ class TrackEdit {
       : Math.min(endTick, Math.max(this.source.endTick, sorted.at(-1)?.tick ?? 0));
     const events: MidiEvent[] = [];
     let port = 0;
+    let packetStart = -1;
     for (const event of sorted) {
       if (event.tick > endTick) break;
       if (event.type === "meta" && event.metaType === 0x21) port = event.data[0];
-      // 移動先でポート指定が異なる場合は、このイベントだけに適用して直後に戻す。
-      const target = this.ports.get(event) ?? port;
-      if (target !== port) events.push(portEvent(target, event.tick));
+      const requested = this.ports.get(event);
+      if (event.type === "sysex" && requested === undefined) {
+        if (event.status === 0xf0) packetStart = events.length;
+        if (event.data.at(-1) === 0xf7) packetStart = -1;
+      }
+      // 分割SysExの途中にはチャンネル命令を置けない。移動した命令だけ別トラックに渡す。
+      const target = requested ?? port;
       const before = this.before.get(event);
+      if (packetStart >= 0 && requested !== undefined) {
+        if (before) for (const setting of before) parallel.push({ event: setting, port: target });
+        parallel.push({ event, port: target });
+        continue;
+      }
+      // 移動先でポート指定が異なる場合は、このイベントだけに適用して直後に戻す。
+      if (target !== port) events.push(portEvent(target, event.tick));
       if (before) events.push(...before);
       events.push(event);
       if (target !== port) events.push(portEvent(port, event.tick));
+    }
+    // 短縮で終端を失ったSysExは先頭から除く。間にあるメタは保持する。
+    if (packetStart >= 0) {
+      let write = packetStart;
+      for (let i = packetStart; i < events.length; i++) {
+        if (events[i].type !== "sysex") events[write++] = events[i];
+      }
+      events.length = write;
     }
     return { events, endTick: trackEnd };
   }
@@ -323,12 +344,46 @@ function applyEdits(
     }
   }
   const extended = endTick > source.durationTicks;
+  const parallel: RoutedEvent[] = [];
   const tracks = edits.map((edit, i) => {
     if (patternIndex !== undefined && i !== patternIndex) return edit.source;
     // 延長は先頭トラックだけで行い、他トラックの終端で補われる離鍵は動かさない。
-    return edit.render(endTick, extended && i === (patternIndex ?? 0), ids);
+    return edit.render(endTick, extended && i === (patternIndex ?? 0), ids, parallel);
   });
-  return { ...document, tracks: tracks.concat(extra) };
+  tracks.push(...extra);
+  if (!parallel.length) return { ...document, tracks };
+  if (patternIndex !== undefined)
+    throw new SmfParseError(
+      "INVALID_SYSEX",
+      "Cannot put a note inside a split SysEx in an independent pattern.",
+    );
+  parallel.sort((a, b) => a.event.tick - b.event.tick);
+  if (tracks.length === DEFAULT_SMF_LIMITS.maxTracks) {
+    const last = parallel.at(-1)!.event.tick;
+    const index = tracks.findIndex(
+      (t) =>
+        t.endTick >= last &&
+        !t.events.some((e) => e.type === "sysex" && e.status === 0xf0 && e.data.at(-1) !== 0xf7),
+    );
+    if (index < 0)
+      throw new SmfParseError(
+        "TOO_MANY_TRACKS",
+        "No track available for events inside a split SysEx.",
+      );
+    const target = new TrackEdit(tracks[index]);
+    for (const { event, port } of parallel) target.insert(event, port);
+    tracks[index] = target.render(endTick, false, ids, []);
+  } else {
+    let active = 0;
+    const events: MidiEvent[] = [];
+    for (const { event, port } of parallel) {
+      if (port !== active) events.push(portEvent(port, event.tick));
+      events.push(event);
+      active = port;
+    }
+    tracks.push({ events, endTick });
+  }
+  return { ...document, format: 1, tracks };
 }
 
 // ノートの削除やミュートでデルタタイムの上限を超えた休符は、空のテキストで分割する。
