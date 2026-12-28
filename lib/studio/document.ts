@@ -1,6 +1,7 @@
 import {
   DEFAULT_SMF_LIMITS,
   GM_DRUM_CHANNEL,
+  midiChannelIndex,
   SmfParseError,
   bpmToMicroseconds,
   createMidiSong,
@@ -33,7 +34,8 @@ function portEvent(port: number, tick: number): MidiEvent {
 
 function setup(track: StudioTrack, tick: number, part?: SourcePart) {
   const events: MidiEvent[] = [];
-  const { channel, isDrum, program, bank, volume, pan } = track;
+  const { isDrum, program, bank, volume, pan } = track;
+  const channel = part?.channel ?? track.channel;
   const mode = part?.mode ?? "gs";
   const drumChange = isDrum !== (part?.isDrum ?? channel === GM_DRUM_CHANNEL);
   if (drumChange && mode === "gs") events.push({ ...gsPartModeEvent(channel, isDrum), tick });
@@ -53,6 +55,14 @@ function setup(track: StudioTrack, tick: number, part?: SourcePart) {
     }
     if (part || !isDrum || program !== 0)
       events.push({ type: "programChange", tick, channel, program: midiValue(program) });
+    // 先頭の押鍵より前に、次のProgram Change用のバンクが選択済みの場合がある。
+    if (part && mode !== "gm") {
+      const msb = mode === "gs" ? bank : mode === "gm2" ? (isDrum ? 120 : 121) : isDrum ? 127 : 0;
+      if (msb !== part.bankSelectMsb)
+        events.push({ type: "cc", tick, channel, controller: 0, value: part.bankSelectMsb });
+      if (mode !== "gs" && bank !== part.bankSelectLsb)
+        events.push({ type: "cc", tick, channel, controller: 32, value: part.bankSelectLsb });
+    }
   }
   return events;
 }
@@ -291,7 +301,7 @@ function editPart(
     include(on, part.trackIndex);
   }
   if (first) {
-    const settings = setup(track, first.event.tick, part);
+    const settings = setup(track, first.event.tick, part.notes.length ? part : undefined);
     if (settings.length) edits[first.track].insertBefore(first.event, settings);
   }
 }
@@ -315,6 +325,47 @@ function changeTempo(edits: TrackEdit[], source: StudioSource, bpm: number) {
     data.set(tempo.data);
     target.change(index, { ...previous, data });
   } else target.insert(tempo);
+}
+
+function routeParts(
+  document: MidiDocument,
+  project: StudioProject,
+  source: StudioSource,
+  ids: NoteIds,
+) {
+  const moved = new Map<number, StudioTrack>();
+  for (const track of project.tracks) {
+    const part = source.parts.get(track.id);
+    if (part && (track.port !== part.port || track.channel !== part.channel))
+      moved.set(midiChannelIndex(part.channel, part.port), track);
+  }
+  if (!moved.size) return document;
+  const tracks = document.tracks.map((track, index) => {
+    if (source.patternIndex !== undefined && index !== source.patternIndex) return track;
+    let port = 0;
+    const events: MidiEvent[] = [];
+    for (const event of track.events) {
+      if (event.type === "meta" && event.metaType === 0x21) port = event.data[0];
+      // チャンネルモードはポート全体を制御するため、1パートの移動先には送らない。
+      if (!("channel" in event) || (event.type === "cc" && event.controller >= 124)) {
+        events.push(event);
+        continue;
+      }
+      const dest = moved.get(midiChannelIndex(event.channel, port));
+      if (!dest) {
+        events.push(event);
+        continue;
+      }
+      const changed = { ...event, channel: dest.channel };
+      const id = ids.get(event);
+      if (id !== undefined) ids.set(changed, id);
+      if (port !== dest.port) events.push(portEvent(dest.port, event.tick));
+      events.push(changed);
+      if (port !== dest.port) events.push(portEvent(port, event.tick));
+    }
+    return { ...track, events };
+  });
+  return { ...document, tracks };
 }
 
 function applyEdits(
@@ -424,7 +475,12 @@ export function compileStudioSong(
   const sourceNoteIds: NoteIds = new Map();
   const source = project.source;
   if (source) {
-    const document = applyEdits(project, source, endTick, audible, sourceNoteIds);
+    const document = routeParts(
+      applyEdits(project, source, endTick, audible, sourceNoteIds),
+      project,
+      source,
+      sourceNoteIds,
+    );
     return createMidiSong(splitLongRests(document), {
       patternIndex: source.patternIndex,
       sourceNoteIds,

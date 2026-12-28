@@ -398,4 +398,72 @@ describe("Studio source document", () => {
     assert.equal(output.tracks[1].notes[0].port, 3);
     assert.equal(output.tracks[1].notes[0].startTick, 360);
   });
+  it("keeps pending bank selectors for the next program when the first preset changes", () => {
+    for (const gm2 of [false, true]) {
+      const controller = gm2 ? 32 : 0;
+      const project = projectFrom({
+        format: 0,
+        division: 480,
+        tracks: [
+          {
+            endTick: 960,
+            events: [
+              ...(gm2
+                ? [
+                    {
+                      type: "sysex" as const,
+                      status: 0xf0 as const,
+                      tick: 0,
+                      data: Uint8Array.of(0x7e, 0x7f, 9, 3, 0xf7),
+                    },
+                  ]
+                : []),
+              { type: "programChange", channel: 1, program: 5, tick: 0 },
+              { type: "cc", channel: 1, controller, value: 8, tick: 0 },
+              on,
+              { ...off, tick: 100 },
+              { type: "programChange", channel: 1, program: 9, tick: 200 },
+              { ...on, tick: 240 },
+              off,
+            ],
+          },
+        ],
+      });
+      project.tracks[0].program = 80;
+      const output = parseSmf(encodeSmf(studioProjectToMidiSong(project)));
+      assert.deepEqual(
+        output.sequence.filter((e) => e.type === "noteOn").map((e) => [e.program, e.bank]),
+        [
+          [80, 0],
+          [9, 8],
+        ],
+      );
+    }
+  });
+
+  it("uses audible defaults for new notes in an empty channel with silent controls", () => {
+    const project = projectFrom({
+      format: 0,
+      division: 480,
+      tracks: [
+        {
+          endTick: 960,
+          events: [
+            { tick: 0, channel: 0, type: "programChange", program: 72 },
+            { tick: 0, channel: 0, type: "cc", controller: 7, value: 0 },
+          ],
+        },
+      ],
+    });
+    project.tracks[0].notes.push({
+      id: "new",
+      startTick: 0,
+      durationTicks: 80,
+      velocity: 80,
+      pitch: 64,
+    });
+    const first = parseSmf(encodeSmf(studioProjectToMidiSong(project))).initialChannels[0];
+    assert.equal(first.volume, project.tracks[0].volume);
+    assert.equal(first.program, project.tracks[0].program);
+  });
 });

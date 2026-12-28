@@ -127,6 +127,10 @@ export interface MidiNote {
 }
 
 export interface MidiInitialChannel {
+  readonly mode: MidiSystemMode;
+  readonly trackIndex: number;
+  readonly bankSelectMsb: number;
+  readonly bankSelectLsb: number;
   readonly port: number;
   readonly channel: number;
   readonly isDrum: boolean;

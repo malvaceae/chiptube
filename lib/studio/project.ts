@@ -103,14 +103,16 @@ export const STUDIO_DRUM_ROWS: readonly { pitch: number; label: string }[] = [
 ];
 
 export const DEFAULT_PPQ = 480;
-export function nextStudioChannel(project: StudioProject) {
+export function nextStudioChannel(project: StudioProject, drum = false, exceptId?: string) {
   if (!project.source && project.tracks.length >= DEFAULT_SMF_LIMITS.maxTracks - 1) return null;
-  const used = new Set(project.tracks.map((t) => midiChannelIndex(t.channel, t.port)));
+  const used = new Set(
+    project.tracks.filter((t) => t.id !== exceptId).map((t) => midiChannelIndex(t.channel, t.port)),
+  );
   // 削除した取り込みパートのチャンネルにも元の制御イベントが残る。
   if (project.source) for (const key of project.source.usedChannels) used.add(key);
   for (let port = 0; port < 256; port++)
     for (let channel = 0; channel < 16; channel++) {
-      if (channel !== GM_DRUM_CHANNEL && !used.has(midiChannelIndex(channel, port)))
+      if ((channel === GM_DRUM_CHANNEL) === drum && !used.has(midiChannelIndex(channel, port)))
         return { port, channel };
     }
   return null;
@@ -137,6 +139,20 @@ export function channelForInstrument(
   }
   const occupied = tracks.some((t) => t.port === track.port && t.channel === GM_DRUM_CHANNEL);
   return occupied ? track.channel : GM_DRUM_CHANNEL;
+}
+
+export function presetAddress(project: StudioProject, track: StudioTrack, isDrum: boolean) {
+  const part = project.source?.parts.get(track.id);
+  if (part) {
+    // GM1ではドラムと旋律の切り替えに使えるのは演奏先だけ。
+    if (part.mode === "gm" && isDrum !== part.isDrum)
+      return nextStudioChannel(project, isDrum, track.id);
+    return { port: part.port, channel: part.channel };
+  }
+  return {
+    port: track.port,
+    channel: project.source ? track.channel : channelForInstrument(project.tracks, track, isDrum),
+  };
 }
 
 export function audibleStudioTracks(tracks: readonly StudioTrack[]) {

@@ -1,5 +1,5 @@
 import {
-  channelForInstrument,
+  presetAddress,
   nextStudioChannel,
   type StudioNote,
   type StudioPresetOption,
@@ -72,10 +72,9 @@ function updateTrack(
       return patch(track, action.patch);
     case "instrument": {
       const { synthMode, program, psgWaveform, isDrum = false } = action.preset;
-      const channel = project.source
-        ? track.channel
-        : channelForInstrument(project.tracks, track, isDrum);
-      return patch(track, { synthMode, program, psgWaveform, isDrum, channel, bank: 0 });
+      const address = presetAddress(project, track, isDrum);
+      if (!address) return track;
+      return patch(track, { synthMode, program, psgWaveform, isDrum, ...address, bank: 0 });
     }
     case "insert": {
       if (!action.notes.length) return track;

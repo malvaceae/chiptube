@@ -5,15 +5,12 @@ import {
   type MidiInitialChannel,
   type MidiNote,
   type MidiSong,
-  type MidiSystemMode,
   type MidiTempoEvent,
 } from "@/lib/midi";
 import { barCount, meterSections, type MeterSection } from "./meter";
 import type { StudioProject, StudioTrack } from "./project";
 
 export interface SourcePart extends MidiInitialChannel {
-  trackIndex: number;
-  mode: MidiSystemMode;
   notes: MidiNote[];
 }
 
@@ -45,15 +42,6 @@ export function importSong(song: MidiSong, id: string, title: string): StudioPro
     song.initialChannels.map((c) => [midiChannelIndex(c.channel, c.port), c]),
   );
   const parts = new Map<string, SourcePart>();
-  const modes: MidiSystemMode[] = [];
-  const firstPress = new Map<number, { mode: MidiSystemMode; trackIndex: number }>();
-  for (const event of song.sequence) {
-    if (event.type === "systemReset") modes[event.port] = event.mode;
-    if (event.type !== "noteOn") continue;
-    const key = midiChannelIndex(event.note.channel, event.port);
-    if (!firstPress.has(key))
-      firstPress.set(key, { trackIndex: event.trackIndex, mode: modes[event.port] ?? "gs" });
-  }
   for (const track of song.tracks) {
     for (const note of track.notes) {
       const key = midiChannelIndex(note.channel, note.port);
@@ -62,18 +50,40 @@ export function importSong(song: MidiSong, id: string, title: string): StudioPro
       if (!part) {
         const state = initial.get(key);
         if (!state) throw new Error("Missing MIDI channel settings");
-        part = { ...state, ...firstPress.get(key)!, notes: [] };
+        part = { ...state, notes: [] };
         parts.set(partId, part);
       }
       part.notes.push(note);
     }
   }
-  if (!parts.size)
-    parts.set("part-0", {
+  const patternIndex = song.format === 2 ? song.tracks[0].index : undefined;
+  const usedChannels = new Set<number>();
+  const controlledPorts = new Set<number>();
+  for (const event of song.sequence) {
+    if (event.type === "systemReset" || (event.type === "cc" && event.controller >= 124))
+      controlledPorts.add(event.port);
+    if ("channel" in event) usedChannels.add(midiChannelIndex(event.channel, event.port));
+  }
+  for (const port of controlledPorts)
+    for (let ch = 0; ch < 16; ch++) usedChannels.add(midiChannelIndex(ch, port));
+  for (const { index } of song.tracks) {
+    let port = 0;
+    for (const e of song.document.tracks[index].events) {
+      if (e.type === "meta" && e.metaType === 0x21) port = e.data[0];
+      else if ("channel" in e) usedChannels.add(midiChannelIndex(e.channel, port));
+    }
+  }
+  if (!parts.size) {
+    let address = 0;
+    while (address < 4096 && (usedChannels.has(address) || address % 16 === 9)) address++;
+    if (address === 4096) address = 0;
+    parts.set(`part-${address}`, {
       trackIndex: song.tracks.at(-1)!.index,
-      port: 0,
-      channel: 0,
-      mode: modes[0] ?? "gs",
+      port: address >>> 4,
+      channel: address % 16,
+      mode: "gs",
+      bankSelectMsb: 0,
+      bankSelectLsb: 0,
       bank: 0,
       program: 0,
       isDrum: false,
@@ -81,14 +91,6 @@ export function importSong(song: MidiSong, id: string, title: string): StudioPro
       pan: 64,
       notes: [],
     });
-  const patternIndex = song.format === 2 ? song.tracks[0].index : undefined;
-  const usedChannels = new Set<number>();
-  for (const { index } of song.tracks) {
-    let port = 0;
-    for (const e of song.document.tracks[index].events) {
-      if (e.type === "meta" && e.metaType === 0x21) port = e.data[0];
-      else if ("channel" in e) usedChannels.add(midiChannelIndex(e.channel, port));
-    }
   }
   const tracks: StudioTrack[] = [];
   for (const [partId, part] of parts) {

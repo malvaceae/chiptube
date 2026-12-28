@@ -405,6 +405,10 @@ export function createMidiSong(
         if (ev.type === "noteOn" && ev.velocity > 0) {
           if (!initialChannels.has(index))
             initialChannels.set(index, {
+              mode,
+              trackIndex: track.index,
+              bankSelectMsb: state.bankMsb,
+              bankSelectLsb: state.bankLsb,
               port,
               channel,
               bank: state.bank,

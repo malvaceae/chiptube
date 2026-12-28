@@ -465,7 +465,19 @@ describe("SoundFont modulation in the worklet", () => {
       ],
     });
     assert.deepEqual(song.initialChannels, [
-      { port: 0, channel: 0, isDrum: false, bank: 0, program: 0, volume: 77, pan: 39 },
+      {
+        mode: "gs",
+        trackIndex: 0,
+        bankSelectMsb: 0,
+        bankSelectLsb: 0,
+        port: 0,
+        channel: 0,
+        isDrum: false,
+        bank: 0,
+        program: 0,
+        volume: 77,
+        pan: 39,
+      },
     ]);
     const { engine, on, render } = sample();
     for (const [id, value] of [
