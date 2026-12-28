@@ -219,12 +219,15 @@ export function parseSmf(
   return createMidiSong(parseSmfDocument(input, customLimits));
 }
 
-export async function parseSmfBlob(blob: Blob): Promise<MidiSong> {
+export async function parseSmfBlob(blob: Blob, signal?: AbortSignal): Promise<MidiSong> {
+  signal?.throwIfAborted();
   if (blob.size > DEFAULT_SMF_LIMITS.maxBytes) {
     throw new SmfParseError(
       "FILE_TOO_LARGE",
       `File exceeds maximum size of ${DEFAULT_SMF_LIMITS.maxBytes / (1024 * 1024)} MiB.`,
     );
   }
-  return parseSmf(await blob.arrayBuffer());
+  const buffer = await blob.arrayBuffer();
+  signal?.throwIfAborted();
+  return parseSmf(buffer);
 }

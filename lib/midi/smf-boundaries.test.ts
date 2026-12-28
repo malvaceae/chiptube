@@ -58,6 +58,24 @@ describe("SMF boundaries", () => {
     assert.deepEqual(await parseSmfBlob(new Blob([Uint8Array.from(bytes)])), parseSmf(bytes));
   });
 
+  it("skips a cancelled file before reading and before parsing the result", async () => {
+    const controller = new AbortController();
+    const read = Promise.withResolvers<ArrayBuffer>();
+    let reads = 0;
+    class SlowBlob extends Blob {
+      override arrayBuffer() {
+        reads++;
+        return read.promise;
+      }
+    }
+    const pending = parseSmfBlob(new SlowBlob(), controller.signal);
+    controller.abort();
+    read.resolve(new ArrayBuffer(0));
+    await assert.rejects(pending, { name: "AbortError" });
+    await assert.rejects(parseSmfBlob(new SlowBlob(), controller.signal), { name: "AbortError" });
+    assert.equal(reads, 1);
+  });
+
   it("checks every chunk boundary, the declared count and the format", () => {
     const track = chunk("MTrk", end);
     for (const bytes of [
