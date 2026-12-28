@@ -135,15 +135,43 @@ function playbackHertz(cents) {
   return Math.fround(centsToHertz(pitch));
 }
 
+/** @typedef {import("../../lib/sf2/types").ResolvedVoiceParams} VoiceParams */
+/** @typedef {Pick<VoiceParams, "sampleRate" | "rootKey" | "pitchCorrection">} SamplePitch */
+/** @typedef {Pick<VoiceParams, "keynum" | "rootKey" | "scaleTuning" | "coarseTune" | "fineTuneCents"> & {targetPitchCents?: number, portaCents?: number}} VoicePitch */
+
+/** @param {SamplePitch} sample @param {number} outputSampleRate */
+export function sampleRootFrequency(sample, outputSampleRate) {
+  // 周波数の比を取る前の丸めも、長い音では補間位置の差として累積する。
+  return Math.fround(
+    playbackHertz(sample.rootKey * 100 - sample.pitchCorrection) *
+      Math.fround(outputSampleRate / sample.sampleRate),
+  );
+}
+
 /**
- * @param {Pick<import("../../lib/sf2/types").ResolvedVoiceParams,
- *   "sampleRate" | "keynum" | "rootKey" | "scaleTuning" | "coarseTune" | "fineTuneCents" | "pitchCorrection"> &
- *   {outputSampleRate: number, targetPitchCents?: number, portaCents?: number}} p
+ * @param {SamplePitch & VoicePitch & {outputSampleRate: number}} p
  * @param {number} modLfoCents
  * @param {number} vibLfoCents
  * @param {number} modEnvCents
  */
 export function computePlaybackRate(p, modLfoCents = 0, vibLfoCents = 0, modEnvCents = 0) {
+  return playbackRateForVoice(
+    p,
+    sampleRootFrequency(p, p.outputSampleRate),
+    modLfoCents,
+    vibLfoCents,
+    modEnvCents,
+  );
+}
+
+/**
+ * @param {VoicePitch} p
+ * @param {number} sampleRootHz
+ * @param {number} modLfoCents
+ * @param {number} vibLfoCents
+ * @param {number} modEnvCents
+ */
+export function playbackRateForVoice(p, sampleRootHz, modLfoCents, vibLfoCents, modEnvCents) {
   const root = p.rootKey * 100;
   const base =
     root +
@@ -156,11 +184,7 @@ export function computePlaybackRate(p, modLfoCents = 0, vibLfoCents = 0, modEnvC
   pitch = Math.fround(pitch + Math.fround(modLfoCents));
   pitch = Math.fround(pitch + Math.fround(vibLfoCents));
   pitch = Math.fround(pitch + Math.fround(modEnvCents));
-  // 周波数の比を取る前の丸めも、長い音では補間位置の差として累積する。
-  const original = Math.fround(
-    playbackHertz(root - p.pitchCorrection) * Math.fround(p.outputSampleRate / p.sampleRate),
-  );
-  const rate = Math.fround(playbackHertz(pitch) / original);
+  const rate = Math.fround(playbackHertz(pitch) / sampleRootHz);
   if (!Number.isFinite(rate) || rate <= 0) return 0;
   // FluidSynthの位相増分は上限がINT_MAX−127、端数は32bit、最小値は1単位。
   return Math.min(2147483520, Math.max(1, Math.trunc(rate * 2 ** 32)) / 2 ** 32);

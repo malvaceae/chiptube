@@ -47,6 +47,53 @@ describe("legato voices", () => {
     engine.noteOff(0, 60, 5);
     assert.equal(v.released, true);
   });
+
+  it("keeps the corrected sample pitch and rate across legato keys and pitch bends", () => {
+    const bank = parseSf2(
+      makeSf2({
+        samples: [{ originalPitch: 57, pitchCorrection: -7, sampleRate: 44100 }],
+        instrument: [
+          {
+            generators: [
+              [G.SampleModes, 1],
+              [G.SampleID, 0],
+            ],
+          },
+        ],
+      }),
+    );
+    const engine = new SynthEngine(48000);
+    engine.registerSampleBank("test", bank.sampleData);
+    engine.controlChange(0, 68, 127);
+    const play = (pitch: number) =>
+      engine.noteOn(
+        0,
+        pitch,
+        100,
+        resolveVoiceParams(bank, bank.presets[0], pitch, 100).map((v) =>
+          toWorkletVoiceSpec("test", v),
+        ),
+      );
+    play(60);
+    const voice = engine.voices[0];
+    const root = Math.fround(hertz(57.07) * Math.fround(48000 / 44100));
+    function checkPitch(key: number) {
+      engine.render(new Float32Array(64), new Float32Array(64));
+      assert.equal(engine.voices.length, 1);
+      assert.equal(engine.voices[0], voice);
+      assert.equal(voice.step, Math.fround(hertz(key) / root));
+    }
+    checkPitch(60);
+    play(67);
+    checkPitch(67);
+    engine.pitchBend(0, 4096);
+    // 既定のベンドは12700 × 2/128 × 4096/8192 = 99.21875セント。周波数への変換で整数化する。
+    checkPitch(67.99);
+    assert.equal(voice.targetPitchCents, 99.21875);
+    engine.noteOff(0, 67);
+    checkPitch(60.99);
+  });
+
   it("retains only matching zones when two velocity layers use the very same sample", () => {
     const bank = parseSf2(
       makeSf2({

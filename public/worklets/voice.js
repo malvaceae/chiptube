@@ -4,7 +4,12 @@ import { keyOffset, tuningOffset } from "./midi-tuning.js";
 import { psgStep } from "./psg-oscillator.js";
 import { LowPass } from "./sf2-filter.js";
 import { DEFAULT_DYNAMIC_MODULATORS, Sf2Generator as G } from "./sf2-modulation.js";
-import { BLOCK_SIZE, computePlaybackRate, velocityToGain } from "./sf2-parameters.js";
+import {
+  BLOCK_SIZE,
+  playbackRateForVoice,
+  sampleRootFrequency,
+  velocityToGain,
+} from "./sf2-parameters.js";
 import { sampleMode } from "./sf2-sample.js";
 import { VoiceMix } from "./stereo-mixer.js";
 import { Envelope, TriangleLfo } from "./voice-envelope.js";
@@ -107,7 +112,7 @@ export class Voice {
     this.scaleTuning = sf?.scaleTuning ?? 100;
     this.coarseTune = sf?.coarseTune ?? 0;
     this.fineTuneCents = sf?.fineTuneCents ?? 0;
-    this.pitchCorrection = sf?.pitchCorrection ?? 0;
+    this.sampleRootHz = sf ? sampleRootFrequency(sf, rate) : 0;
     this.dynamicModulators = sf ? sf.dynamicModulators : DEFAULT_DYNAMIC_MODULATORS;
     this.hasTimingMods = this.dynamicModulators.some(
       (m) => m.destOper >= G.DelayModLfo && m.destOper <= G.KeynumToVolEnvDecay,
@@ -273,7 +278,7 @@ export class Voice {
       this.step = psgStep(cents, this.outputSampleRate);
       return;
     }
-    this.step = computePlaybackRate(this, mod, vib, env);
+    this.step = playbackRateForVoice(this, this.sampleRootHz, mod, vib, env);
     if (this.pitchFollower) {
       this.pitchFollower.step = this.step * (this.pitchFollower.sampleRate / this.sampleRate);
     }
