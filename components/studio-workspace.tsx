@@ -182,7 +182,7 @@ function StudioEditor({
   const durationSeconds = tempoMap.tickToSeconds(getTotalTicks(project));
   const nextChannel = useMemo(() => nextStudioChannel(project), [project]);
 
-  const playProject = useStudioPlayback(player, editor, playing, loop, setPreviewError);
+  const playProject = useStudioPlayback(player, editor, status, loop, setPreviewError);
 
   const beginEdit = useCallback(() => {
     initialLoad.current?.abort();
