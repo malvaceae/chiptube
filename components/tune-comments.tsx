@@ -2,7 +2,8 @@
 
 import { useRef, useState, type FormEvent } from "react";
 import Link from "next/link";
-import { tunes, type TuneCommentItem } from "cdk-blocks";
+import { usePages } from "@/components/use-pages";
+import { tunes, type Page, type TuneCommentItem } from "cdk-blocks";
 import { useCurrentUser } from "@/components/use-auth";
 import { useLocale } from "@/components/use-preferences";
 import { formatRelativeDate } from "@/lib/format";
@@ -12,13 +13,19 @@ import { MAX_COMMENT_LENGTH } from "@/lib/validation/schemas";
 interface TuneCommentsProps {
   tuneId: string;
   tuneOwnerId: string;
-  initialComments: TuneCommentItem[];
+  initialComments: Page<TuneCommentItem>;
 }
 
 export function TuneComments({ tuneId, tuneOwnerId, initialComments }: TuneCommentsProps) {
   const { authState, user, signIn } = useCurrentUser();
   const locale = useLocale();
-  const [comments, setComments] = useState<TuneCommentItem[]>(initialComments);
+  const { items, update, controls, total } = usePages(initialComments, (cursor) =>
+    tunes.listComments(tuneId, { cursor }),
+  );
+  const [posted, setPosted] = useState<Set<string>>(new Set());
+  const comments = posted.size
+    ? [...items.filter((row) => !posted.has(row.id)), ...items.filter((row) => posted.has(row.id))]
+    : items;
   const pending = useRef<{ user: string; body: string; requestId: string } | null>(null);
   const [body, setBody] = useState("");
   const [submitting, setSubmitting] = useState(false);
@@ -41,9 +48,8 @@ export function TuneComments({ tuneId, tuneOwnerId, initialComments }: TuneComme
         requestId: pending.current.requestId,
       });
       pending.current = null;
-      setComments((prev) =>
-        prev.some((item) => item.id === created.id) ? prev : [...prev, created],
-      );
+      setPosted((prev) => new Set(prev).add(created.id));
+      update((prev) => (prev.some((item) => item.id === created.id) ? prev : [...prev, created]));
       setBody((current) => (current.trim() === trimmed ? "" : current));
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : "Failed to post comment.");
@@ -55,7 +61,7 @@ export function TuneComments({ tuneId, tuneOwnerId, initialComments }: TuneComme
   const handleDelete = async (commentId: string) => {
     try {
       await tunes.deleteComment(commentId);
-      setComments((prev) => prev.filter((c) => c.id !== commentId));
+      update((prev) => prev.filter((c) => c.id !== commentId));
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : "Failed to delete comment.");
     }
@@ -67,7 +73,7 @@ export function TuneComments({ tuneId, tuneOwnerId, initialComments }: TuneComme
         <h2 id="comments-heading" className="text-sm font-semibold text-text">
           {t(locale, "comments")}
         </h2>
-        <span className="font-mono text-xs text-text-muted">{comments.length}</span>
+        <span className="font-mono text-xs text-text-muted">{total}</span>
       </div>
 
       {authState?.state === "signedIn" && user ? (
@@ -145,6 +151,7 @@ export function TuneComments({ tuneId, tuneOwnerId, initialComments }: TuneComme
           })}
         </ul>
       )}
+      {controls}
     </section>
   );
 }

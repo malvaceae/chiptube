@@ -128,12 +128,38 @@ export const updateTuneInputSchema = z.object({
   status: z.enum(TUNE_STATUS_VALUES),
 });
 
-export const listTunesInputSchema = z.object({
+export const cursorSchema = z.union([
+  z.strictObject({
+    id: idSchema,
+    at: z.iso
+      .datetime({ offset: true })
+      .max(32)
+      .refine(
+        (value) =>
+          !value.startsWith("0000") &&
+          !/[+-](?:1[6-9]|2\d):\d\d$/.test(value) &&
+          Number.isFinite(Date.parse(value)),
+      ),
+  }),
+  z.strictObject({
+    id: idSchema,
+    likes: z.number().int().nonnegative(),
+    plays: z.number().int().nonnegative(),
+  }),
+]);
+export type PageCursor = z.infer<typeof cursorSchema>;
+export const pageSchema = z.strictObject({
+  cursor: cursorSchema.optional(),
+  limit: z.number().int().min(1).max(MAX_PAGE_LIMIT).default(MAX_PAGE_LIMIT),
+});
+export type PageInput = z.output<typeof pageSchema>;
+export type PageRequest = z.input<typeof pageSchema>;
+export const commentPageSchema = pageSchema.extend({ limit: commentLimitSchema.default(50) });
+export const listTunesInputSchema = pageSchema.extend({
   sort: z.enum(TUNE_SORT_VALUES).default("latest"),
   query: textField.max(MAX_QUERY_LENGTH).optional(),
   tag: textField.max(MAX_TAG_LENGTH).optional(),
   limit: z.number().int().min(1).max(MAX_PAGE_LIMIT).default(24),
-  offset: z.number().int().min(0).max(10_000).default(0),
 });
 
 export const likeInputSchema = z.object({ tuneId: idSchema, liked: z.boolean() });

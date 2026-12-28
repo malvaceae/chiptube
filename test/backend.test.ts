@@ -20,7 +20,8 @@ import { cancelUpload, expireUploads, finishUpload, startUpload } from "../cdk-b
 import { addComment, deleteComment, setLike, recordPlay } from "../cdk-blocks/social";
 import { removeAccount, removeTune, resumeRemoval } from "../cdk-blocks/removal";
 import { updateTune } from "../cdk-blocks/tune-write";
-import { updateProfileInputSchema } from "../lib/validation/schemas";
+import { listTunes, listComments, relatedTunes } from "../cdk-blocks/lists";
+import { cursorSchema, updateProfileInputSchema } from "../lib/validation/schemas";
 import { encodeSmf } from "../lib/midi";
 
 // CDK Blocksのローカルエンジンは作業ディレクトリをデータの保存先とする。
@@ -505,4 +506,93 @@ test("changed email cannot register a second account or link a different legacy 
     .where("oidc_user_id", "=", incoming.userSub)
     .executeTakeFirst();
   assert.equal(linked, undefined);
+});
+
+test("browsing reaches all pages, including time ties, with literal search and public-only associations", async () => {
+  const userId = "pager";
+  await seedUser(userId);
+  const rows = Array.from({ length: 103 }, (_, n) => ({
+    id: "page_" + String(n).padStart(3, "0"),
+    user_id: userId,
+    title: n === 1 ? "literal %_\\" : "literal more",
+    midi_file_key: "tunes/test" + n,
+    published_at: "2020-01-01T01:02:03.00000" + (n === 1 ? 2 : 1) + "Z",
+    status: n === 102 ? "draft" : "published",
+    like_count: n % 3,
+    play_count: n % 4,
+  }));
+  await db.insertInto("tunes").values(rows).execute();
+  await db
+    .insertInto("tune_likes")
+    .values(rows.map((row) => ({ user_id: userId, tune_id: row.id })))
+    .execute();
+  const author = { kind: "author" as const, userId };
+  const query = { sort: "latest" as const, limit: 50 };
+  const first = await listTunes(db, query, author);
+  assert.equal(first.total, 102);
+  assert.equal(first.items[0].id, rows[1].id);
+  assert.ok(first.next);
+  assert.ok("at" in first.next && first.next.at.includes(".000001"));
+  await db
+    .insertInto("tunes")
+    .values({ ...rows[0], id: "page_new", published_at: "2021-01-01T00:00:00Z" })
+    .execute();
+  const second = await listTunes(db, { ...query, cursor: cursorSchema.parse(first.next) }, author);
+  assert.ok(second.next);
+  const third = await listTunes(db, { ...query, cursor: second.next }, author);
+  assert.equal(third.next, null);
+  assert.deepEqual(
+    [...first.items, ...second.items, ...third.items].map((r) => r.id).sort(),
+    rows.slice(0, -1).map((r) => r.id),
+  );
+  assert.equal((await listTunes(db, query, { kind: "owned", userId })).total, 104);
+  const liked = await listTunes(db, query, { kind: "liked", userId });
+  assert.equal(liked.total, 102);
+  assert.ok(liked.next);
+  assert.ok(!liked.items.some((item) => item.status === "draft"));
+  const matched = await listTunes(db, { ...query, query: "%_\\" });
+  assert.deepEqual(
+    matched.items.map((row) => row.id),
+    [rows[1].id],
+  );
+  const popular = { ...query, sort: "popular" as const };
+  const top = await listTunes(db, popular, author);
+  const next = await listTunes(db, { ...popular, cursor: cursorSchema.parse(top.next) }, author);
+  assert.equal(new Set([...top.items, ...next.items].map((row) => row.id)).size, 100);
+  await assert.rejects(listTunes(db, { ...popular, cursor: first.next }, author), /Invalid cursor/);
+  await db.insertInto("tags").values({ id: "plus", slug: "page-c++", name: "Page-C++" }).execute();
+  await db
+    .insertInto("tune_tags")
+    .values(rows.slice(-3).map((r) => ({ tune_id: r.id, tag_id: "plus" })))
+    .execute();
+  assert.equal((await listTunes(db, { ...query, tag: "Page-Ｃ++" })).items.length, 2);
+  assert.equal((await relatedTunes(db, rows[100].id, 2))[0].id, rows[101].id);
+  assert.deepEqual(await relatedTunes(db, rows[102].id, 2), []);
+});
+
+test("comment cursors survive deletion of the boundary and keep private discussions private", async () => {
+  const { id } = await finishUpload(db, files, "author", await upload());
+  const rows = Array.from({ length: 51 }, (_, n) => ({
+    id: "reply_" + String(n).padStart(3, "0"),
+    user_id: "author",
+    tune_id: id,
+    body: "test",
+  }));
+  await db.insertInto("tune_comments").values(rows).execute();
+  const first = await listComments(db, id, undefined, { limit: 50 });
+  assert.equal(first.total, 51);
+  assert.ok(first.next);
+  await deleteComment(db, "author", first.next.id);
+  const second = await listComments(db, id, undefined, {
+    limit: 50,
+    cursor: cursorSchema.parse(first.next),
+  });
+  assert.equal(second.total, 50);
+  assert.deepEqual(
+    second.items.map((r) => r.id),
+    [rows[50].id],
+  );
+  await updateTune(db, "author", { ...fields, id, status: "draft" });
+  assert.equal((await listComments(db, id, "listener", { limit: 50 })).total, 0);
+  assert.equal((await listComments(db, id, "author", { limit: 50 })).total, 50);
 });

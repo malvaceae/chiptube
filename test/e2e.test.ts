@@ -104,7 +104,8 @@ test("tunes.list returns public list and users.me returns null when signed out",
 
   const listResult = await tunes.list({ limit: 10 });
   assert.ok(Array.isArray(listResult.items));
-  assert.strictEqual(typeof listResult.hasMore, "boolean");
+  assert.ok(listResult.next === null || typeof listResult.next.id === "string");
+  assert.strictEqual(listResult.total, null);
 
   const me = await users.me();
   assert.strictEqual(me, null);

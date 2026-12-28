@@ -4,6 +4,7 @@ import { useEffect, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { tunes, users, type TuneListItem } from "cdk-blocks";
+import { usePages } from "@/components/use-pages";
 import { TuneCard } from "@/components/tune-card";
 import { useCurrentUser } from "@/components/use-auth";
 import { useLocale } from "@/components/use-preferences";
@@ -33,14 +34,26 @@ interface EditingTune {
 }
 
 export function SettingsPanel({ initialTab = "tunes" }: { initialTab?: SettingsTab }) {
+  const session = useCurrentUser();
+  return <AccountSettings key={session.user?.id} tab={initialTab} session={session} />;
+}
+
+function AccountSettings({
+  tab,
+  session,
+}: {
+  tab: SettingsTab;
+  session: ReturnType<typeof useCurrentUser>;
+}) {
   const router = useRouter();
-  const { authState, user, loading, signIn, signOut } = useCurrentUser();
+  const { authState, user, loading, signIn, signOut } = session;
   const locale = useLocale();
 
-  const [tab, setTab] = useState<SettingsTab>(initialTab);
-  const [myTunes, setMyTunes] = useState<TuneListItem[]>([]);
-  const [myLikes, setMyLikes] = useState<TuneListItem[]>([]);
-  const [loadedForUserId, setLoadedForUserId] = useState<string | null>(null);
+  const enabled = Boolean(user && !user.deleting);
+  const owned = usePages<TuneListItem>(null, (cursor) => users.listMyTunes({ cursor }), enabled);
+  const liked = usePages<TuneListItem>(null, (cursor) => users.listMyLikes({ cursor }), enabled);
+  const { items: myTunes, update: setMyTunes } = owned;
+  const { items: myLikes, update: setMyLikes } = liked;
 
   const [editing, setEditing] = useState<EditingTune | null>(null);
   const [tuneFeedback, setTuneFeedback] = useState<string | null>(null);
@@ -64,23 +77,6 @@ export function SettingsPanel({ initialTab = "tunes" }: { initialTab?: SettingsT
     setDisplayName(user.displayName);
     setBio(user.bio);
   }
-
-  const dataLoading = Boolean(user && loadedForUserId !== user.id);
-
-  useEffect(() => {
-    if (!user || user.deleting) return;
-    let cancelled = false;
-    Promise.all([users.listMyTunes(), users.listMyLikes()]).then(([owned, liked]) => {
-      if (!cancelled) {
-        setMyTunes(owned);
-        setMyLikes(liked);
-        setLoadedForUserId(user.id);
-      }
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, [user]);
 
   useEffect(() => {
     if (!user || user.deleting) return;
@@ -147,6 +143,7 @@ export function SettingsPanel({ initialTab = "tunes" }: { initialTab?: SettingsT
       const done = await finishRemoval(() => tunes.remove(tuneId));
       if (!done) setTuneFeedback(t(locale, "removalPending"));
       setMyTunes((prev) => prev.filter((item) => item.id !== tuneId));
+      setMyLikes((prev) => prev.filter((item) => item.id !== tuneId));
       if (editing?.id === tuneId) setEditing(null);
     } catch (err: unknown) {
       setTuneFeedback(err instanceof Error ? err.message : "Failed to delete tune.");
@@ -263,15 +260,19 @@ export function SettingsPanel({ initialTab = "tunes" }: { initialTab?: SettingsT
         <div className="flex items-center gap-1 rounded-control border border-border bg-surface p-1">
           {(
             [
-              { id: "tunes", label: `${t(locale, "tabMyTunes")} (${myTunes.length})` },
-              { id: "likes", label: `${t(locale, "tabLikes")} (${myLikes.length})` },
+              { id: "tunes", label: `${t(locale, "tabMyTunes")} (${owned.total ?? "…"})` },
+              { id: "likes", label: `${t(locale, "tabLikes")} (${liked.total ?? "…"})` },
               { id: "profile", label: t(locale, "tabProfile") },
             ] as const
           ).map((item) => (
             <button
               key={item.id}
               type="button"
-              onClick={() => setTab(item.id)}
+              onClick={() =>
+                router.replace(item.id === "tunes" ? "/settings" : "/settings?tab=" + item.id, {
+                  scroll: false,
+                })
+              }
               className={`cursor-pointer rounded-[3px] px-3 py-1.5 text-xs font-medium transition-colors ${
                 tab === item.id ? "bg-elevated text-accent" : "text-text-muted hover:text-text"
               }`}
@@ -410,11 +411,11 @@ export function SettingsPanel({ initialTab = "tunes" }: { initialTab?: SettingsT
             </form>
           )}
 
-          {dataLoading ? (
+          {owned.loading ? (
             <div className="rounded-panel border border-border bg-surface p-6 text-xs text-text-muted">
               {t(locale, "loadingTunes")}
             </div>
-          ) : myTunes.length === 0 ? (
+          ) : owned.failed ? null : myTunes.length === 0 ? (
             <div className="rounded-panel border border-border bg-surface p-8 text-center">
               <p className="text-sm text-text">{t(locale, "noUploadedTunes")}</p>
               <Link
@@ -486,12 +487,15 @@ export function SettingsPanel({ initialTab = "tunes" }: { initialTab?: SettingsT
               ))}
             </div>
           )}
+          {owned.controls}
         </section>
       )}
 
       {tab === "likes" && (
         <section>
-          {myLikes.length === 0 ? (
+          {liked.loading ? (
+            <p>{t(locale, "loadingTunes")}</p>
+          ) : liked.failed ? null : myLikes.length === 0 ? (
             <div className="rounded-panel border border-border bg-surface p-8 text-center text-sm text-text-muted">
               {t(locale, "noLikedTunes")}
             </div>
@@ -502,6 +506,7 @@ export function SettingsPanel({ initialTab = "tunes" }: { initialTab?: SettingsT
               ))}
             </div>
           )}
+          {liked.controls}
         </section>
       )}
 

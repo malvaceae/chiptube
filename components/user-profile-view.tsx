@@ -1,7 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import type { TuneListItem, UserProfile } from "cdk-blocks";
+import { usePages } from "@/components/use-pages";
+import { users, type Page, type TuneListItem, type UserProfile } from "cdk-blocks";
 import { TuneCard } from "@/components/tune-card";
 import { useLocale } from "@/components/use-preferences";
 import { formatRelativeDate } from "@/lib/format";
@@ -12,9 +13,14 @@ export function UserProfileView({
   tunes,
 }: {
   profile: UserProfile;
-  tunes: TuneListItem[];
+  tunes: Page<TuneListItem>;
 }) {
   const locale = useLocale();
+  const { items, total, controls } = usePages(tunes, async (cursor) => {
+    const data = await users.getByUsername(profile.username, { cursor });
+    if (data?.profile.id !== profile.id) throw new Error("Profile changed");
+    return data.tunes;
+  });
 
   return (
     <div className="space-y-6">
@@ -35,8 +41,8 @@ export function UserProfileView({
                   </span>
                 </div>
                 <p className="mt-0.5 font-mono text-xs text-text-muted">
-                  {t(locale, "joinedLabel")} {formatRelativeDate(profile.createdAt)} ·{" "}
-                  {tunes.length} {t(locale, "tunesCountUnit")}
+                  {t(locale, "joinedLabel")} {formatRelativeDate(profile.createdAt)} · {total}{" "}
+                  {t(locale, "tunesCountUnit")}
                 </p>
               </div>
             </div>
@@ -54,10 +60,10 @@ export function UserProfileView({
           <h2 id="user-tunes-heading" className="text-sm font-semibold text-text">
             {t(locale, "publishedTunesHeading")}
           </h2>
-          <span className="font-mono text-xs text-text-muted">{tunes.length}</span>
+          <span className="font-mono text-xs text-text-muted">{total}</span>
         </div>
 
-        {tunes.length === 0 ? (
+        {items.length === 0 ? (
           <div className="rounded-panel border border-border bg-surface px-6 py-10 text-center text-sm text-text-muted">
             {t(locale, "noTunesFound")}{" "}
             <Link href="/" className="text-accent hover:underline">
@@ -66,11 +72,12 @@ export function UserProfileView({
           </div>
         ) : (
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
-            {tunes.map((tune) => (
+            {items.map((tune) => (
               <TuneCard key={tune.id} tune={tune} />
             ))}
           </div>
         )}
+        {controls}
       </section>
     </div>
   );

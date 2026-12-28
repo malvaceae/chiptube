@@ -1,17 +1,17 @@
 "use client";
 
-import { useState } from "react";
+import { usePages } from "@/components/use-pages";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { tunes, type PopularTagItem, type TuneListItem } from "cdk-blocks";
+import { tunes, type Page, type PopularTagItem, type TuneListItem } from "cdk-blocks";
 import { TuneCard } from "@/components/tune-card";
 import { useLocale } from "@/components/use-preferences";
 import { t } from "@/lib/i18n";
 import type { TuneSort } from "@/lib/validation/schemas";
 
 interface HomeFeedProps {
-  initialItems: TuneListItem[];
-  initialHasMore: boolean;
+  initialPage: Page<TuneListItem>;
+  invalidSearch: boolean;
   popularTags: PopularTagItem[];
   initialSort: TuneSort;
   initialQuery: string;
@@ -19,8 +19,8 @@ interface HomeFeedProps {
 }
 
 export function HomeFeed({
-  initialItems,
-  initialHasMore,
+  initialPage,
+  invalidSearch,
   popularTags,
   initialSort,
   initialQuery,
@@ -28,9 +28,14 @@ export function HomeFeed({
 }: HomeFeedProps) {
   const router = useRouter();
   const locale = useLocale();
-  const [items, setItems] = useState<TuneListItem[]>(initialItems);
-  const [hasMore, setHasMore] = useState(initialHasMore);
-  const [loadingMore, setLoadingMore] = useState(false);
+  const { items, controls } = usePages(initialPage, (cursor) =>
+    tunes.list({
+      sort: initialSort,
+      query: initialQuery || undefined,
+      tag: initialTag || undefined,
+      cursor,
+    }),
+  );
 
   const navigateWith = (next: { sort?: TuneSort; q?: string; tag?: string }) => {
     const params = new URLSearchParams();
@@ -44,23 +49,6 @@ export function HomeFeed({
 
     const qs = params.toString();
     router.push(qs ? `/?${qs}` : "/");
-  };
-
-  const handleLoadMore = async () => {
-    setLoadingMore(true);
-    try {
-      const res = await tunes.list({
-        sort: initialSort,
-        query: initialQuery || undefined,
-        tag: initialTag || undefined,
-        limit: 24,
-        offset: items.length,
-      });
-      setItems((prev) => [...prev, ...res.items]);
-      setHasMore(res.hasMore);
-    } finally {
-      setLoadingMore(false);
-    }
   };
 
   return (
@@ -150,7 +138,9 @@ export function HomeFeed({
           initialSort === "popular" ? t(locale, "popularTunes") : t(locale, "latestTunes")
         }
       >
-        {items.length === 0 ? (
+        {invalidSearch ? (
+          <output>{t(locale, "invalidSearch")}</output>
+        ) : items.length === 0 ? (
           <div className="rounded-panel border border-border bg-surface px-6 py-14 text-center">
             <p className="font-accent text-xs tracking-wider text-text-muted">NO TUNES</p>
             <p className="mt-2 text-sm text-text">
@@ -190,18 +180,7 @@ export function HomeFeed({
               ))}
             </div>
 
-            {hasMore && (
-              <div className="flex justify-center pt-1">
-                <button
-                  type="button"
-                  disabled={loadingMore}
-                  onClick={() => void handleLoadMore()}
-                  className="cursor-pointer rounded-control border border-border bg-surface px-5 py-2 text-xs font-medium text-text transition-colors hover:border-accent/60 disabled:opacity-50"
-                >
-                  {loadingMore ? t(locale, "loading") : t(locale, "loadMore")}
-                </button>
-              </div>
-            )}
+            {controls}
           </div>
         )}
       </section>

@@ -3,6 +3,7 @@
 import { Suspense, useEffect, useRef, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { MAX_QUERY_LENGTH } from "@/lib/validation/schemas";
 import { BrandIcon } from "@/components/brand-icon";
 import { useCurrentUser } from "@/components/use-auth";
 import {
@@ -16,6 +17,8 @@ import { t, type Locale, type ThemeMode } from "@/lib/i18n";
 function HeaderSearchInput({ initialQuery }: { initialQuery: string }) {
   const router = useRouter();
   const locale = useLocale();
+  const params = useSearchParams();
+  const path = usePathname();
   const inputRef = useRef<HTMLInputElement | null>(null);
   const [text, setText] = useState(initialQuery);
 
@@ -42,7 +45,14 @@ function HeaderSearchInput({ initialQuery }: { initialQuery: string }) {
   const handleSubmit = (e: FormEvent) => {
     e.preventDefault();
     const trimmed = text.trim();
-    router.push(trimmed ? `/?q=${encodeURIComponent(trimmed)}` : "/");
+    const next = new URLSearchParams();
+    if (path === "/") {
+      if (params.get("sort") === "popular") next.set("sort", "popular");
+      const tag = params.get("tag");
+      if (tag) next.set("tag", tag);
+    }
+    if (trimmed) next.set("q", trimmed);
+    router.push(next.size ? "/?" + next.toString() : "/");
   };
 
   return (
@@ -50,6 +60,7 @@ function HeaderSearchInput({ initialQuery }: { initialQuery: string }) {
       <input
         ref={inputRef}
         type="search"
+        maxLength={MAX_QUERY_LENGTH}
         value={text}
         onChange={(e) => setText(e.target.value)}
         placeholder={t(locale, "searchPlaceholder")}

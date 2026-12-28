@@ -1,3 +1,5 @@
+import { cache } from "react";
+import { profileLookupSchema } from "@/lib/validation/schemas";
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { users } from "cdk-blocks";
@@ -5,13 +7,18 @@ import { UserProfileView } from "@/components/user-profile-view";
 
 export const dynamic = "force-dynamic";
 
+const loadProfile = cache(async (username: string) => {
+  const checked = profileLookupSchema.safeParse(username);
+  return checked.success ? users.getByUsername(checked.data) : null;
+});
+
 export async function generateMetadata({
   params,
 }: {
   params: Promise<{ username: string }>;
 }): Promise<Metadata> {
   const { username } = await params;
-  const data = await users.getByUsername(username);
+  const data = await loadProfile(username);
   if (!data) {
     return { title: "User Not Found" };
   }
@@ -28,10 +35,10 @@ export default async function UserProfilePage({
   params: Promise<{ username: string }>;
 }) {
   const { username } = await params;
-  const data = await users.getByUsername(username);
+  const data = await loadProfile(username);
   if (!data) {
     notFound();
   }
 
-  return <UserProfileView profile={data.profile} tunes={data.tunes} />;
+  return <UserProfileView key={data.profile.id} profile={data.profile} tunes={data.tunes} />;
 }

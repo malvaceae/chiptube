@@ -150,6 +150,16 @@ describe("validation schemas and thumbnail extraction", () => {
     );
 
     assert.equal(listTunesInputSchema.safeParse({ limit: 100 }).success, false);
+    assert.equal(listTunesInputSchema.safeParse({ offset: 1 }).success, false);
+    for (const cursor of [
+      { id: "work", at: "not-a-date" },
+      { id: "work", at: "2020-01-01T00:00:00+22:00" },
+      { id: "work", at: "0000-01-01T00:00:00Z" },
+      { id: "../work", likes: 1, plays: 1 },
+      { id: "work", likes: -1, plays: 1 },
+      { id: "work", at: "2026-01-01T00:00:00Z", likes: 5, plays: 0 },
+    ])
+      assert.equal(listTunesInputSchema.safeParse({ cursor }).success, false);
     assert.equal(
       updateProfileInputSchema.safeParse({
         username: "chip_maker-1",
