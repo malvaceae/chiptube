@@ -155,25 +155,32 @@ export class VoiceRenderer {
       return;
     }
     const voices = pool.active;
+    const mixer = this.mixer;
     for (let f = start; f < end; f++) {
-      if (pool.frame === pool.nextControlFrame) this.updateVoices();
+      const frame = pool.frame;
+      if (frame === pool.nextControlFrame) this.updateVoices();
 
       for (let i = voices.length - 1; i >= 0; i--) {
         const v = voices[i];
 
-        if (pool.frame + 1 >= v.endFrame) {
+        if (frame + 1 >= v.endFrame) {
           pool.removeVoice(i);
           continue;
         }
         const quiet = v.gain === 0 && v.gainStep === 0;
 
-        let sample = v.sampleData ? renderSample(v.sampleData, v, quiet) : renderPsg(v);
-        if (sample === null) {
-          pool.removeVoice(i);
-          continue;
+        let sample;
+        if (v.sampleData) {
+          sample = renderSample(v.sampleData, v, quiet);
+          if (sample === null) {
+            pool.removeVoice(i);
+            continue;
+          }
+          // 波形の末尾を読み終えた標本もミックスに含める。
+          if (v.pos >= v.end) pool.removeVoice(i);
+        } else {
+          sample = renderPsg(v);
         }
-        // 波形の末尾を読み終えた標本もミックスに含める。
-        if (v.sampleData && v.pos >= v.end) pool.removeVoice(i);
 
         // 遅延中も標本位置だけは進め、無音の期間にフィルターへ信号を入れない。
         if (quiet) continue;
@@ -185,11 +192,11 @@ export class VoiceRenderer {
           if (voices[i] === v) pool.removeVoice(i);
           continue;
         }
-        this.mixer.add(mono, v.mix, v.nextControlFrame - pool.frame);
+        mixer.add(mono, v.mix, v.nextControlFrame - frame);
       }
 
-      this.mixer.write(gain, leftOut, rightOut, f);
-      pool.frame++;
+      mixer.write(gain, leftOut, rightOut, f);
+      pool.frame = frame + 1;
     }
   }
 }
