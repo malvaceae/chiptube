@@ -12,9 +12,9 @@ import {
   timeSignatureEvent,
   trackNameEvent,
 } from "@/lib/midi";
-import { parseSf2, type Sf2Bank } from "@/lib/sf2";
+import { parseSf2, Sf2Generator as G, type Sf2Bank } from "@/lib/sf2";
 import { SynthEngine } from "../../public/worklets/synth-engine.js";
-import type { TimelineEvent } from "./protocol";
+import type { TimelineEvent, WorkletVoiceSpec } from "./protocol";
 import { requiredPresets, resolveSoundFontFile } from "./presets";
 import { compileSongTimeline, createPsgVoiceSpec } from "./timeline";
 import { sample, rms } from "./sample-fixture";
@@ -195,8 +195,7 @@ describe("compileSongTimeline", () => {
   });
 
   it("resolves Bank Select (CC0) when bank SF2 is loaded and falls back to Bank 0 otherwise", () => {
-    const pianoBytes = readFileSync(resolve(process.cwd(), "public/soundfonts", "0000.sf2"));
-    const pianoBank = parseSf2(pianoBytes);
+    const pianoBank = parseSf2(readFileSync("public/soundfonts/0000.sf2"));
 
     const songInput = createMidiSong({
       format: 1,
@@ -225,11 +224,10 @@ describe("compileSongTimeline", () => {
 
     const timeline = compileSongTimeline(songInput, banks);
     const noteOns = timeline.filter((e) => e.type === "noteOn");
-    assert.equal(noteOns.length, 2);
-    // Bank 1 (0100.sf2) がロード済みなのでそれを選択
-    assert.equal(noteOns[0].voices[0].bankKey, "0100.sf2");
-    // Bank 2 (0200.sf2) は未ロードなので Bank 0 (0000.sf2) へ安全フォールバック
-    assert.equal(noteOns[1].voices[0].bankKey, "0000.sf2");
+    assert.deepEqual(
+      noteOns.map((e) => e.voices[0].bankKey),
+      ["0100.sf2", "0000.sf2"],
+    );
   });
 });
 
@@ -238,6 +236,19 @@ const off = { ...on, tick: 360, type: "noteOff", velocity: 0 } as const;
 const psgByChannel = new Map([[0, "pulse50" as const]]);
 function sequence(events: readonly MidiEvent[], endTick = 960) {
   return parseSmf(encodeSmf({ format: 0, division: 480, tracks: [{ events, endTick }] }));
+}
+
+function sampledNote(voices: WorkletVoiceSpec[], time = 0): TimelineEvent {
+  return {
+    time,
+    type: "noteOn",
+    channel: 0,
+    noteId: 1,
+    pitch: 60,
+    velocity: 127,
+    isDrum: false,
+    voices,
+  };
 }
 
 describe("MIDI event order through the worklet", () => {
@@ -470,47 +481,31 @@ describe("MIDI event order through the worklet", () => {
     }
   });
 
-  it("orders an inferred release at its own track end, before later tracks at the same tick", () => {
-    const song = createMidiSong({
-      format: 1,
-      division: 480,
-      tracks: [
-        { events: [{ ...on, tick: 0 }], endTick: 240 },
-        {
-          events: [{ tick: 240, type: "cc", channel: 0, controller: 64, value: 127 }],
-          endTick: 960,
-        },
+  it("orders the inferred release before same-tick sustain even with a later All Notes Off", () => {
+    const pedal = { tick: 240, type: "cc", channel: 0, controller: 64, value: 127 } as const;
+    for (const events of [
+      [pedal],
+      [
+        pedal,
+        { ...pedal, tick: 720, controller: 123, value: 0 },
+        { ...pedal, tick: 840, value: 0 },
       ],
-    });
-    assert.deepEqual(
-      song.sequence.map((e) => e.type),
-      ["noteOn", "noteOff", "cc"],
-    );
-    assert.equal(song.diagnostics.unclosedNotes, 1);
-  });
-
-  it("keeps an earlier track end when a later channel-mode message closes that channel", () => {
-    const song = createMidiSong({
-      format: 1,
-      division: 480,
-      tracks: [
-        { endTick: 240, events: [{ ...on, tick: 0 }] },
-        {
-          endTick: 960,
-          events: [
-            { tick: 240, type: "cc", channel: 0, controller: 64, value: 127 },
-            { tick: 720, type: "cc", channel: 0, controller: 123, value: 0 },
-            { tick: 840, type: "cc", channel: 0, controller: 64, value: 0 },
-          ],
-        },
-      ],
-    });
-    assert.equal(song.tracks[0].notes[0].durationTicks, 240);
-    assert.equal(song.diagnostics.unclosedNotes, 1);
-    assert.deepEqual(
-      song.sequence.map((e) => e.type),
-      ["noteOn", "noteOff", "cc", "cc", "cc"],
-    );
+    ]) {
+      const song = createMidiSong({
+        format: 1,
+        division: 480,
+        tracks: [
+          { endTick: 240, events: [{ ...on, tick: 0 }] },
+          { endTick: 960, events },
+        ],
+      });
+      assert.equal(song.tracks[0].notes[0].durationTicks, 240);
+      assert.equal(song.diagnostics.unclosedNotes, 1);
+      assert.deepEqual(
+        song.sequence.map((e) => e.type),
+        ["noteOn", "noteOff", ...events.map((e) => e.type)],
+      );
+    }
   });
 
   it("renders one-tick sampled notes without postponing MIDI release or ignoring CC120", () => {
@@ -604,23 +599,14 @@ describe("MIDI event order through the worklet", () => {
     }
   });
 
-  it("preserves attacks across short loops and releases held keys without clearing effect tails", () => {
+  it("preserves attacks across short loops and releases held keys", () => {
     for (const frames of [0.75, 25, 100.5, 320]) {
       const { engine, specs, on, render } = sample([], [], 48000);
       const end = frames / 48000;
       loadTimeline(
         engine,
         [
-          {
-            time: 0,
-            type: "noteOn",
-            isDrum: false,
-            channel: 0,
-            noteId: 1,
-            pitch: 60,
-            velocity: 127,
-            voices: specs(),
-          },
+          sampledNote(specs()),
           { time: end, type: "noteOff", channel: 0, noteId: 1, pitch: 60 },
           { time: end, type: "cc", channel: 0, controller: 10, value: 0 },
         ],
@@ -655,26 +641,39 @@ describe("MIDI event order through the worklet", () => {
     }
   });
 
+  it("preserves reverb across the loop after all voices stop", () => {
+    const { engine, specs, render } = sample(
+      [
+        [G.Pan, 500],
+        [G.ReverbEffectsSend, 1000],
+      ],
+      [],
+      48000,
+    );
+    loadTimeline(
+      engine,
+      [
+        sampledNote(specs(), 0.04),
+        { time: 0.05, type: "cc", channel: 0, controller: 120, value: 0 },
+      ],
+      0.06,
+    );
+    engine.setLoop(true);
+    engine.play();
+    // 直接音は右のみ。左の残響はループを越え、次の押鍵より前に届く。
+    assert.equal(rms(render(2880)), 0);
+    assert.equal(engine.currentTime, 0);
+    assert.equal(engine.voices.length, 0);
+    assert.ok(rms(render(1920)) > 0.001);
+    assert.equal(engine.currentTime, 0.04);
+    assert.equal(engine.voices.length, 0);
+  });
+
   it("anchors the shortest loop to the real frame and cancels the waiting restart", () => {
     for (const tempo of [0, 1, 2]) {
       for (const duration of [25 / 48000, (7 * 200000) / (1200 * 1000000)]) {
         const { engine, specs, render } = sample([], [], 48000);
-        loadTimeline(
-          engine,
-          [
-            {
-              time: 0,
-              type: "noteOn",
-              isDrum: false,
-              channel: 0,
-              noteId: 1,
-              pitch: 60,
-              velocity: 127,
-              voices: specs(),
-            },
-          ],
-          duration,
-        );
+        loadTimeline(engine, [sampledNote(specs())], duration);
         engine.setLoop(true);
         engine.play();
         render(58);
@@ -720,19 +719,7 @@ describe("MIDI event order through the worklet", () => {
 
   it("cancels the unrendered loop exactly at its start while preserving initial play and seek", () => {
     const { engine, specs, render } = sample([], [], 48000);
-    const events: TimelineEvent[] = [
-      {
-        time: 0,
-        type: "noteOn",
-        isDrum: false,
-        channel: 0,
-        noteId: 1,
-        pitch: 60,
-        velocity: 127,
-        voices: specs(),
-      },
-    ];
-    loadTimeline(engine, events, 25 / 48000);
+    loadTimeline(engine, [sampledNote(specs())], 25 / 48000);
     engine.setLoop(true);
     engine.play();
     engine.setLoop(false);
@@ -793,22 +780,7 @@ describe("MIDI event order through the worklet", () => {
 
   it("does not delay a regular loop when seeking near the end", () => {
     const { engine, specs, render } = sample([], [], 48000);
-    loadTimeline(
-      engine,
-      [
-        {
-          time: 0,
-          type: "noteOn",
-          isDrum: false,
-          channel: 0,
-          noteId: 1,
-          pitch: 60,
-          velocity: 127,
-          voices: specs(),
-        },
-      ],
-      1,
-    );
+    loadTimeline(engine, [sampledNote(specs())], 1);
     engine.setLoop(true);
     engine.seek(1 - 2 / 48000);
     engine.play();
@@ -838,16 +810,7 @@ describe("MIDI event order through the worklet", () => {
             value,
             channel: 0,
           })),
-          {
-            time: 0.099,
-            type: "noteOn",
-            isDrum: false,
-            noteId: 1,
-            channel: 0,
-            pitch: 60,
-            velocity: 127,
-            voices: specs(),
-          },
+          sampledNote(specs(), 0.099),
           { time: 0.1, type: "noteOff", noteId: 1, channel: 0, pitch: 60 },
         ],
         0.1,
@@ -870,19 +833,7 @@ describe("MIDI event order through the worklet", () => {
     const { engine, specs, render } = sample([], [], 48000);
     loadTimeline(
       engine,
-      [
-        {
-          time: 0,
-          type: "noteOn",
-          isDrum: false,
-          channel: 0,
-          noteId: 1,
-          pitch: 60,
-          velocity: 127,
-          voices: specs(),
-        },
-        { time: 0, type: "noteOff", channel: 0, noteId: 1, pitch: 60 },
-      ],
+      [sampledNote(specs()), { time: 0, type: "noteOff", channel: 0, noteId: 1, pitch: 60 }],
       0,
     );
     engine.setLoop(true);

@@ -4,7 +4,7 @@ import { parseSf2, resolveVoiceParams, Sf2Generator as G, type Sf2Modulator } fr
 import { makeSf2, mod } from "@/lib/sf2/fixture";
 import { SynthEngine } from "../../public/worklets/synth-engine.js";
 import { createPsgVoiceSpec, toWorkletVoiceSpec } from "./timeline";
-import { assertSampleVoice, sample } from "./sample-fixture";
+import { assertSampleVoice, rms, sample } from "./sample-fixture";
 import { loadTimeline } from "./timeline-fixture";
 
 const timecents = (sec: number) => Math.round(1200 * Math.log2(sec));
@@ -35,14 +35,6 @@ function playSine(
   engine.noteOn(0, pitch, velocity, [toWorkletVoiceSpec("test", voice)]);
 }
 
-function measureRms(buf: Float32Array): number {
-  let sum = 0;
-  for (let i = 0; i < buf.length; i++) {
-    sum += buf[i] * buf[i];
-  }
-  return Math.sqrt(sum / buf.length);
-}
-
 describe("SynthEngine (AudioWorklet DSP core)", () => {
   it("renders non-zero bounded stereo PCM for SF2 sample playback", () => {
     const engine = new SynthEngine(44100, { maxVoices: 16 });
@@ -59,8 +51,8 @@ describe("SynthEngine (AudioWorklet DSP core)", () => {
     const right = new Float32Array(512);
     engine.render(left, right);
 
-    assert.ok(measureRms(left) > 0.05, "left channel should produce audible signal");
-    assert.ok(measureRms(right) > 0.05, "right channel should produce audible signal");
+    assert.ok(rms(left) > 0.05, "left channel should produce audible signal");
+    assert.ok(rms(right) > 0.05, "right channel should produce audible signal");
     for (let i = 0; i < left.length; i++) {
       assert.ok(Number.isFinite(left[i]) && Math.abs(left[i]) <= 1.0);
       assert.ok(Number.isFinite(right[i]) && Math.abs(right[i]) <= 1.0);
@@ -75,7 +67,7 @@ describe("SynthEngine (AudioWorklet DSP core)", () => {
       const left = new Float32Array(512);
       const right = new Float32Array(512);
       engine.render(left, right);
-      assert.ok(measureRms(left) > 0.05, `PSG waveform "${waveform}" should render audible output`);
+      assert.ok(rms(left) > 0.05, `PSG waveform "${waveform}" should render audible output`);
     }
   });
 
@@ -213,7 +205,7 @@ describe("SynthEngine (AudioWorklet DSP core)", () => {
     const left = new Float32Array(1024);
     const right = new Float32Array(1024);
     engine.render(left, right);
-    assert.ok(measureRms(left) > 0.05);
+    assert.ok(rms(left) > 0.05);
     assert.equal(engine.playing, true);
 
     // Render past 0.1s duration -> loops cleanly back near start
@@ -228,7 +220,7 @@ describe("SynthEngine (AudioWorklet DSP core)", () => {
     engine.renderer.mixer.reverb.clear();
     engine.render(left, right);
     engine.render(left, right);
-    assert.ok(measureRms(left) < 1e-3);
+    assert.ok(rms(left) < 1e-3);
   });
 
   it("transitions smoothly from mid-attack into FluidSynth logarithmic release without clipping", () => {
@@ -283,15 +275,15 @@ describe("SynthEngine (AudioWorklet DSP core)", () => {
     const left = new Float32Array(2048);
     const right = new Float32Array(2048);
     engine.render(left, right);
-    assert.ok(measureRms(left) > 0.02);
+    assert.ok(rms(left) > 0.02);
 
     engine.noteOff(0, 81);
     for (let i = 0; i < 4; i++) {
       engine.render(left, right);
     }
     assert.equal(engine.voices.length, 0);
-    assert.ok(measureRms(left) > 0.0005, "reverb tail should still resonate after dry voice ends");
-    assert.ok(measureRms(right) > 0.0005);
+    assert.ok(rms(left) > 0.0005, "reverb tail should still resonate after dry voice ends");
+    assert.ok(rms(right) > 0.0005);
   });
 
   it("holds only pre-existing notes under Sostenuto pedal (CC66)", () => {
@@ -337,14 +329,14 @@ describe("SynthEngine (AudioWorklet DSP core)", () => {
     engine.render(left, right);
 
     // CC7 モジュレーターが外れているので CC7=0 でも発音される
-    const openRms = measureRms(left);
+    const openRms = rms(left);
     assert.ok(openRms > 0.05, `expected audible output with disabled CC7, got ${openRms}`);
 
     // CC20の最大値は127/128なのでカットオフの変化は−4762.5セント。
     engine.controlChange(0, 20, 127);
     engine.render(left, right); // 過渡応答を通過させる
     engine.render(left, right);
-    const filteredRms = measureRms(left);
+    const filteredRms = rms(left);
     assert.equal(engine.voices[0].dynFilterFcCents, -4762.5);
     assertSampleVoice(engine.voices[0]);
     assert.equal(engine.voices[0].filter.targetCents, 5237.5);

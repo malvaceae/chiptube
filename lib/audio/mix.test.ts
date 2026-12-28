@@ -33,37 +33,24 @@ function peakIndex(pcm: Float32Array) {
 }
 
 describe("SoundFont mix and effect sends", () => {
-  it("matches the default FluidSynth 2.6.4 Dattorro impulse on both channels", () => {
-    for (const [pan, first, peak, level, energy] of [
-      [500, -0.00022634135, 7174, 0.0022927383, 0.00017346683],
-      [-500, -0.0020370723, 3587, 0.0022656124, 0.00017353668],
+  it("matches both channels of the default FluidSynth 2.6.4 Dattorro reverb and chorus", () => {
+    for (const [send, pan, delay, first, peak, level, energy] of [
+      [G.ReverbEffectsSend, 500, 1523, -0.00022634135, 7174, 0.0022927383, 0.00017346683],
+      [G.ReverbEffectsSend, -500, 1523, -0.0020370723, 3587, 0.0022656124, 0.00017353668],
+      [G.ChorusEffectsSend, 500, 16, -0.03315994143, 100, 0.04483423755, 0.00035448629],
+      [G.ChorusEffectsSend, -500, 16, 0.04052881524, 16, 0.04052881524, 0.00035483022],
     ]) {
-      const pcm = effectResponse(G.ReverbEffectsSend, pan);
+      const pcm = effectResponse(send, pan);
+      const label = `send ${send}, pan ${pan}`;
       assert.equal(
         pcm.findIndex((x) => Math.abs(x) > 1e-7),
-        1523,
+        delay,
+        label,
       );
-      assert.ok(Math.abs(pcm[1523] - first) < 1e-8);
-      assert.equal(peakIndex(pcm), peak);
-      assert.ok(Math.abs(pcm[peak] - level) < 1e-8);
-      assert.ok(Math.abs(rms(pcm) - energy) < 1e-9);
-    }
-  });
-
-  it("matches the three modulated delays of the default FluidSynth chorus", () => {
-    for (const [pan, first, peak, level, energy] of [
-      [500, -0.03315994143, 100, 0.04483423755, 0.00035448629],
-      [-500, 0.04052881524, 16, 0.04052881524, 0.00035483022],
-    ]) {
-      const pcm = effectResponse(G.ChorusEffectsSend, pan);
-      assert.equal(
-        pcm.findIndex((x) => Math.abs(x) > 1e-7),
-        16,
-      );
-      assert.ok(Math.abs(pcm[16] - first) < 1e-8);
-      assert.equal(peakIndex(pcm), peak);
-      assert.ok(Math.abs(pcm[peak] - level) < 1e-8);
-      assert.ok(Math.abs(rms(pcm) - energy) < 1e-9);
+      assert.ok(Math.abs(pcm[delay] - first) < 1e-8, label);
+      assert.equal(peakIndex(pcm), peak, label);
+      assert.ok(Math.abs(pcm[peak] - level) < 1e-8, label);
+      assert.ok(Math.abs(rms(pcm) - energy) < 1e-9, label);
     }
   });
 
