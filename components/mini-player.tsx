@@ -129,7 +129,7 @@ function MiniPlayerDock({ tune, volume, onVolumeChange, onClose }: MiniPlayerDoc
           onClick={() => void playTune(tune)}
           aria-label={t(locale, action)}
           title={t(locale, action)}
-          className="inline-flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-control bg-accent text-xs font-bold text-accent-foreground transition-opacity hover:opacity-90"
+          className="inline-flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-control bg-accent text-xs font-bold text-on-color transition-opacity hover:opacity-90"
         >
           {status.starting ? "■" : status.playing ? "❚❚" : "▶"}
         </button>
@@ -141,7 +141,7 @@ function MiniPlayerDock({ tune, volume, onVolumeChange, onClose }: MiniPlayerDoc
           >
             {tune.title}
           </Link>
-          <div className="flex items-center gap-1.5 truncate text-[11px] text-text-muted">
+          <div className="flex items-center gap-1.5 truncate text-xs text-text-muted">
             <Link
               href={`/users/${encodeURIComponent(tune.author.username)}`}
               className="truncate hover:text-text"
@@ -154,7 +154,7 @@ function MiniPlayerDock({ tune, volume, onVolumeChange, onClose }: MiniPlayerDoc
         </div>
 
         <div className="flex w-full items-center gap-2.5 sm:w-auto sm:flex-1">
-          <span className="w-10 shrink-0 text-right font-mono text-[11px] text-text-muted">
+          <span className="min-w-[5ch] shrink-0 text-right font-mono text-xs text-text-muted">
             {formatSeconds(status.currentTime)}
           </span>
           <input
@@ -168,12 +168,12 @@ function MiniPlayerDock({ tune, volume, onVolumeChange, onClose }: MiniPlayerDoc
             aria-label="Seek mini player"
             className="h-1 flex-1 cursor-pointer accent-accent"
           />
-          <span className="w-10 shrink-0 font-mono text-[11px] text-text-muted">
+          <span className="min-w-[5ch] shrink-0 font-mono text-xs text-text-muted">
             {formatSeconds(duration)}
           </span>
         </div>
 
-        <label className="hidden items-center gap-1.5 font-mono text-[10px] text-text-muted md:inline-flex">
+        <label className="hidden items-center gap-1.5 font-mono text-xs text-text-muted md:inline-flex">
           VOL
           <input
             type="range"
@@ -188,7 +188,7 @@ function MiniPlayerDock({ tune, volume, onVolumeChange, onClose }: MiniPlayerDoc
         </label>
 
         {status.error && (
-          <span role="alert" className="text-[11px] text-danger">
+          <span role="alert" className="text-xs text-danger">
             {status.error.message || t(locale, "errorHeading")}
           </span>
         )}
@@ -196,7 +196,7 @@ function MiniPlayerDock({ tune, volume, onVolumeChange, onClose }: MiniPlayerDoc
         <div className="flex shrink-0 items-center gap-1.5">
           <Link
             href={`/tunes/${tune.id}`}
-            className="hidden rounded-control border border-border bg-elevated px-2.5 py-1 text-[11px] font-medium text-text transition-colors hover:border-accent/60 sm:inline-flex"
+            className="hidden rounded-control border border-border bg-elevated px-2.5 py-1 text-xs font-medium text-text transition-colors hover:border-accent/60 sm:inline-flex"
           >
             {t(locale, "openPlayer")} ↗
           </Link>

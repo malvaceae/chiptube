@@ -80,6 +80,7 @@ export const MESSAGES = {
     checkUpload: "Check upload",
 
     // Player & Detail
+    visualizer: "MIDI notes and 88-key keyboard",
     play: "Play",
     pause: "Pause",
     stop: "Stop",
@@ -282,6 +283,7 @@ export const MESSAGES = {
     checkUpload: "投稿結果を確認",
 
     // Player & Detail
+    visualizer: "MIDIの音符と88鍵盤",
     play: "再生",
     pause: "一時停止",
     stop: "停止",

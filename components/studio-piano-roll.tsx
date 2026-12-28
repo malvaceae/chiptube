@@ -8,7 +8,7 @@ import {
   useState,
   type PointerEvent as ReactPointerEvent,
 } from "react";
-import { getTrackColor } from "@/lib/format";
+import { getTrackColor } from "@/components/track-color";
 import {
   STUDIO_DRUM_ROWS,
   getTotalTicks,
@@ -324,7 +324,7 @@ export function StudioPianoRoll({
         <div className="flex" style={{ minWidth: `${gridWidthPx + 72}px` }}>
           {/* 左側ピッチ / ドラム鍵盤列 */}
           <div className="sticky left-0 z-20 w-[72px] shrink-0 border-r border-border bg-surface">
-            <div className="sticky top-0 z-30 h-6 border-b border-border bg-elevated px-2 font-mono text-[10px] leading-6 text-text-muted">
+            <div className="sticky top-0 z-30 h-6 border-b border-border bg-elevated px-2 font-mono text-xs leading-6 text-text-muted">
               {isDrumTrack ? "KIT" : "KEY"}
             </div>
             {rows.map((row) => (
@@ -333,7 +333,7 @@ export function StudioPianoRoll({
                 type="button"
                 onClick={() => onPreviewPitch(row.pitch)}
                 style={{ height: `${rowHeightPx}px` }}
-                className={`flex w-full cursor-pointer items-center justify-between border-b border-border/60 px-2 font-mono text-[10px] transition-colors hover:bg-elevated ${
+                className={`flex w-full cursor-pointer items-center justify-between border-b border-border/60 px-2 font-mono text-xs transition-colors hover:bg-elevated ${
                   row.black ? "bg-canvas text-text-muted" : "bg-surface text-text"
                 }`}
               >
@@ -350,7 +350,7 @@ export function StudioPianoRoll({
                 <div
                   key={bar}
                   style={{ left }}
-                  className="absolute border-l border-border px-1.5 font-mono text-[10px] leading-6 whitespace-nowrap text-text-muted"
+                  className="absolute border-l border-border px-1.5 font-mono text-xs leading-6 whitespace-nowrap text-text-muted"
                 >
                   BAR {bar + 1}
                 </div>

@@ -111,7 +111,7 @@ export function TuneComments({
             <button
               type="submit"
               disabled={!body.trim() || submitting}
-              className="cursor-pointer rounded-control bg-accent px-3.5 py-1.5 text-xs font-semibold text-accent-foreground transition-opacity hover:opacity-90 disabled:opacity-40"
+              className="cursor-pointer rounded-control bg-accent px-3.5 py-1.5 text-xs font-semibold text-on-color transition-opacity hover:opacity-90 disabled:opacity-40"
             >
               {submitting ? t(locale, "loading") : t(locale, "postComment")}
             </button>
@@ -148,7 +148,7 @@ export function TuneComments({
                     >
                       {comment.author.displayName}
                     </Link>
-                    <span className="font-mono text-[11px] text-text-muted">
+                    <span className="font-mono text-xs text-text-muted">
                       {formatRelativeDate(comment.createdAt)}
                     </span>
                   </div>
@@ -156,7 +156,7 @@ export function TuneComments({
                     <button
                       type="button"
                       onClick={() => void handleDelete(comment.id)}
-                      className="cursor-pointer text-[11px] text-text-muted hover:text-danger"
+                      className="cursor-pointer text-xs text-text-muted hover:text-danger"
                     >
                       {t(locale, "delete")}
                     </button>

@@ -28,7 +28,7 @@ export function TuneCard({
   return (
     <article className="group flex flex-col">
       <div className="relative">
-        <Link href={`/tunes/${tune.id}`} className="block">
+        <Link href={`/tunes/${tune.id}`} aria-label={tune.title} className="block rounded-panel">
           <TuneThumbnail
             notes={tune.thumbnail}
             progressRatio={progressRatio}
@@ -45,14 +45,14 @@ export function TuneCard({
           title={t(locale, action)}
           className={`absolute bottom-3.5 left-2 inline-flex size-8 cursor-pointer items-center justify-center rounded-control border text-xs font-bold transition-colors ${
             isCurrent
-              ? "border-accent bg-accent text-accent-foreground"
-              : "border-border bg-surface/90 text-text hover:border-accent hover:bg-accent hover:text-accent-foreground"
+              ? "border-accent bg-accent text-on-color"
+              : "border-border bg-surface/90 text-text hover:border-accent hover:bg-accent hover:text-on-color"
           }`}
         >
           {status.starting ? "■" : status.playing ? "❚❚" : "▶"}
         </button>
 
-        <span className="pointer-events-none absolute right-2 bottom-3.5 rounded-[3px] bg-black/80 px-1.5 py-0.5 font-mono text-[10px] text-white">
+        <span className="pointer-events-none absolute right-2 bottom-3.5 rounded-control bg-black/80 px-1.5 py-0.5 font-mono text-xs text-white">
           {formatDurationMs(tune.durationMs)}
         </span>
       </div>
@@ -74,7 +74,7 @@ export function TuneCard({
           {tune.author.displayName}
         </Link>
 
-        <div className="flex flex-wrap items-center gap-x-1.5 font-mono text-[11px] text-text-muted">
+        <div className="flex flex-wrap items-center gap-x-1.5 font-mono text-xs text-text-muted">
           <span>
             {tune.playCount} {t(locale, "playsUnit")}
           </span>
@@ -90,7 +90,7 @@ export function TuneCard({
               <Link
                 key={tag.slug}
                 href={feedHref({ ...filters, tags: toggleTag(filters.tags, tag.slug) })}
-                className={`rounded-control bg-surface px-1.5 py-0.5 text-[11px] transition-colors hover:text-accent ${
+                className={`rounded-control bg-surface px-1.5 py-0.5 text-xs transition-colors hover:text-accent ${
                   filters.tags.includes(tag.slug) ? "text-accent" : "text-text-muted"
                 }`}
               >

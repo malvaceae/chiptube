@@ -1,5 +1,5 @@
 import type { Metadata, Viewport } from "next";
-import { IBM_Plex_Sans_JP, Inter, JetBrains_Mono, Silkscreen } from "next/font/google";
+import { IBM_Plex_Sans_JP, Inter, JetBrains_Mono } from "next/font/google";
 import { CurrentUserProvider } from "@/components/use-auth";
 import { AppShell } from "@/components/app-shell";
 import { MiniPlayerProvider } from "@/components/mini-player";
@@ -27,13 +27,6 @@ const jetBrainsMono = JetBrains_Mono({
   display: "fallback",
 });
 
-const silkscreen = Silkscreen({
-  subsets: ["latin"],
-  weight: ["400", "700"],
-  variable: "--font-silkscreen",
-  display: "fallback",
-});
-
 export const metadata: Metadata = {
   title: {
     default: "ChipTube",
@@ -53,9 +46,9 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
   return (
     <html
       lang="en"
-      className={`${inter.variable} ${ibmPlexSansJp.variable} ${jetBrainsMono.variable} ${silkscreen.variable}`}
+      className={`${inter.variable} ${ibmPlexSansJp.variable} ${jetBrainsMono.variable}`}
     >
-      <body className="flex min-h-dvh flex-col bg-canvas text-text">
+      <body className="flex min-h-dvh flex-col">
         <CurrentUserProvider>
           <PlaybackProvider>
             <MiniPlayerProvider>

@@ -158,13 +158,13 @@ function UploadEditor({ user, loading, signIn, problem }: ReturnType<typeof useC
     return (
       <div className="space-y-6">
         <div className="space-y-1">
-          <p className="font-accent text-xs tracking-wider text-accent">UPLOAD</p>
+          <p className="text-xs font-semibold tracking-wider text-accent">UPLOAD</p>
           <h1 className="text-xl font-semibold tracking-tight text-text">
             {t(locale, "uploadHeading")}
           </h1>
         </div>
         <div className="rounded-panel border border-border bg-surface p-8 text-center">
-          <p className="font-accent text-xs tracking-wider text-accent">
+          <p className="text-xs font-semibold tracking-wider text-accent">
             {t(locale, "signInRequired")}
           </p>
           <p className="mt-2 text-sm text-text">{t(locale, "signInToUpload")}</p>
@@ -172,7 +172,7 @@ function UploadEditor({ user, loading, signIn, problem }: ReturnType<typeof useC
             <button
               type="button"
               onClick={signIn}
-              className="cursor-pointer rounded-control bg-accent px-4 py-2 text-xs font-semibold text-accent-foreground transition-opacity hover:opacity-90"
+              className="cursor-pointer rounded-control bg-accent px-4 py-2 text-xs font-semibold text-on-color transition-opacity hover:opacity-90"
             >
               {t(locale, "signIn")}
             </button>
@@ -197,7 +197,7 @@ function UploadEditor({ user, loading, signIn, problem }: ReturnType<typeof useC
   return (
     <div className="space-y-6">
       <div className="space-y-1">
-        <p className="font-accent text-xs tracking-wider text-accent">UPLOAD</p>
+        <p className="text-xs font-semibold tracking-wider text-accent">UPLOAD</p>
         <h1 className="text-xl font-semibold tracking-tight text-text">
           {t(locale, "uploadHeading")}
         </h1>
@@ -270,12 +270,12 @@ function UploadEditor({ user, loading, signIn, problem }: ReturnType<typeof useC
                   type="button"
                   disabled={!previewReady}
                   onClick={() => void handleTogglePreviewPlay()}
-                  className="inline-flex min-w-20 shrink-0 cursor-pointer items-center justify-center gap-1.5 rounded-control bg-accent px-3 py-1 text-xs font-semibold text-accent-foreground transition-opacity hover:opacity-90 disabled:opacity-40"
+                  className="inline-flex min-w-20 shrink-0 cursor-pointer items-center justify-center gap-1.5 rounded-control bg-accent px-3 py-1 text-xs font-semibold text-on-color transition-opacity hover:opacity-90 disabled:opacity-40"
                 >
                   <span aria-hidden="true">{playing ? "❚❚" : "▶"}</span>
                   {playing ? t(locale, "pause") : t(locale, "play")}
                 </button>
-                <span className="w-10 shrink-0 text-right font-mono text-[11px] text-text-muted">
+                <span className="min-w-[5ch] shrink-0 text-right font-mono text-xs text-text-muted">
                   {formatSeconds(previewStatus.currentTime)}
                 </span>
                 <input
@@ -289,30 +289,30 @@ function UploadEditor({ user, loading, signIn, problem }: ReturnType<typeof useC
                   aria-label="Preview seek"
                   className="h-1 flex-1 cursor-pointer accent-accent"
                 />
-                <span className="w-10 shrink-0 font-mono text-[11px] text-text-muted">
+                <span className="min-w-[5ch] shrink-0 font-mono text-xs text-text-muted">
                   {formatSeconds(previewDuration)}
                 </span>
               </div>
 
               <div className="grid grid-cols-2 gap-2 font-mono text-xs sm:grid-cols-4">
                 <div className="rounded-control border border-border bg-canvas px-3 py-2">
-                  <div className="text-[10px] text-text-muted">{t(locale, "statDuration")}</div>
+                  <div className="text-xs text-text-muted">{t(locale, "statDuration")}</div>
                   <div className="mt-0.5 text-text">
                     {formatDurationMs(preview.summary.durationMs)}
                   </div>
                 </div>
                 <div className="rounded-control border border-border bg-canvas px-3 py-2">
-                  <div className="text-[10px] text-text-muted">{t(locale, "statTempo")}</div>
+                  <div className="text-xs text-text-muted">{t(locale, "statTempo")}</div>
                   <div className="mt-0.5 text-text">
                     {Math.round(preview.summary.initialBpm)} BPM
                   </div>
                 </div>
                 <div className="rounded-control border border-border bg-canvas px-3 py-2">
-                  <div className="text-[10px] text-text-muted">{t(locale, "statTracks")}</div>
+                  <div className="text-xs text-text-muted">{t(locale, "statTracks")}</div>
                   <div className="mt-0.5 text-text">{preview.summary.trackCount}</div>
                 </div>
                 <div className="rounded-control border border-border bg-canvas px-3 py-2">
-                  <div className="text-[10px] text-text-muted">{t(locale, "statNotes")}</div>
+                  <div className="text-xs text-text-muted">{t(locale, "statNotes")}</div>
                   <div className="mt-0.5 text-text">{preview.summary.noteCount}</div>
                 </div>
               </div>
@@ -414,7 +414,7 @@ function UploadEditor({ user, loading, signIn, problem }: ReturnType<typeof useC
             disabled={
               publication.busy || (publication.phase !== "unknown" && (!preview || !title.trim()))
             }
-            className="cursor-pointer rounded-control bg-accent px-5 py-2 text-sm font-semibold text-accent-foreground transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40"
+            className="cursor-pointer rounded-control bg-accent px-5 py-2 text-sm font-semibold text-on-color transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40"
           >
             {publication.phase === "unknown"
               ? t(locale, "checkUpload")

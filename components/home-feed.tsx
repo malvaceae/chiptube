@@ -77,7 +77,7 @@ export function HomeFeed({ initialPage, invalidSearch, popularTags, filters }: H
                 type="button"
                 aria-pressed={active}
                 onClick={() => navigateWith({ sort: mode })}
-                className={`cursor-pointer rounded-[3px] px-3 py-1 text-xs font-medium transition-colors ${
+                className={`cursor-pointer rounded-control px-3 py-1 text-xs font-medium transition-colors ${
                   active ? "bg-elevated text-accent" : "text-text-muted hover:text-text"
                 }`}
               >
@@ -129,7 +129,7 @@ export function HomeFeed({ initialPage, invalidSearch, popularTags, filters }: H
           <output>{t(locale, "invalidSearch")}</output>
         ) : items.length === 0 ? (
           <div className="rounded-panel border border-border bg-surface px-6 py-14 text-center">
-            <p className="font-accent text-xs tracking-wider text-text-muted">NO TUNES</p>
+            <p className="text-xs font-semibold tracking-wider text-text-muted">NO TUNES</p>
             <p className="mt-2 text-sm text-text">
               {filtered ? t(locale, "noTunesFiltered") : t(locale, "noTunesFound")}
             </p>
@@ -145,7 +145,7 @@ export function HomeFeed({ initialPage, invalidSearch, popularTags, filters }: H
               )}
               <Link
                 href="/upload"
-                className="rounded-control bg-accent px-3.5 py-1.5 text-xs font-semibold text-accent-foreground transition-opacity hover:opacity-90"
+                className="rounded-control bg-accent px-3.5 py-1.5 text-xs font-semibold text-on-color transition-opacity hover:opacity-90"
               >
                 {t(locale, "uploadMidiCta")}
               </Link>

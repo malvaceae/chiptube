@@ -195,7 +195,7 @@ function AccountSettings({
 
   const headerBlock = (
     <div className="space-y-1">
-      <p className="font-accent text-xs tracking-wider text-accent">SETTINGS</p>
+      <p className="text-xs font-semibold tracking-wider text-accent">SETTINGS</p>
       <h1 className="text-xl font-semibold tracking-tight text-text">
         {t(locale, "settingsHeading")}
       </h1>
@@ -235,14 +235,14 @@ function AccountSettings({
       <div className="space-y-6">
         {headerBlock}
         <div className="rounded-panel border border-border bg-surface p-8 text-center">
-          <p className="font-accent text-xs tracking-wider text-accent">
+          <p className="text-xs font-semibold tracking-wider text-accent">
             {t(locale, "signInRequired")}
           </p>
           <p className="mt-2 text-sm text-text">{t(locale, "signInToSettings")}</p>
           <button
             type="button"
             onClick={signIn}
-            className="mt-5 cursor-pointer rounded-control bg-accent px-4 py-2 text-xs font-semibold text-accent-foreground transition-opacity hover:opacity-90"
+            className="mt-5 cursor-pointer rounded-control bg-accent px-4 py-2 text-xs font-semibold text-on-color transition-opacity hover:opacity-90"
           >
             {t(locale, "signIn")}
           </button>
@@ -272,7 +272,7 @@ function AccountSettings({
                   scroll: false,
                 })
               }
-              className={`cursor-pointer rounded-[3px] px-3 py-1.5 text-xs font-medium transition-colors ${
+              className={`cursor-pointer rounded-control px-3 py-1.5 text-xs font-medium transition-colors ${
                 tab === item.id ? "bg-elevated text-accent" : "text-text-muted hover:text-text"
               }`}
             >
@@ -402,7 +402,7 @@ function AccountSettings({
                 <button
                   type="submit"
                   disabled={tuneSaving}
-                  className="cursor-pointer rounded-control bg-accent px-4 py-1.5 text-xs font-semibold text-accent-foreground disabled:opacity-40"
+                  className="cursor-pointer rounded-control bg-accent px-4 py-1.5 text-xs font-semibold text-on-color disabled:opacity-40"
                 >
                   {tuneSaving ? t(locale, "saving") : t(locale, "saveChanges")}
                 </button>
@@ -419,7 +419,7 @@ function AccountSettings({
               <p className="text-sm text-text">{t(locale, "noUploadedTunes")}</p>
               <Link
                 href="/upload"
-                className="mt-4 inline-flex rounded-control bg-accent px-4 py-2 text-xs font-semibold text-accent-foreground"
+                className="mt-4 inline-flex rounded-control bg-accent px-4 py-2 text-xs font-semibold text-on-color"
               >
                 {t(locale, "uploadMidiCta")}
               </Link>
@@ -440,10 +440,10 @@ function AccountSettings({
                         {tune.title}
                       </Link>
                       <span
-                        className={`rounded-control border px-1.5 py-0.5 font-mono text-[10px] uppercase ${
+                        className={`rounded-control border px-1.5 py-0.5 font-mono text-xs uppercase ${
                           tune.status === "published"
-                            ? "border-track-5/50 bg-canvas text-track-5"
-                            : "border-track-2/50 bg-canvas text-track-2"
+                            ? "border-success/50 bg-canvas text-success"
+                            : "border-warning/50 bg-canvas text-warning"
                         }`}
                       >
                         {tune.status === "published"
@@ -451,7 +451,7 @@ function AccountSettings({
                           : t(locale, "visibilityDraftShort")}
                       </span>
                     </div>
-                    <p className="font-mono text-[11px] text-text-muted">
+                    <p className="font-mono text-xs text-text-muted">
                       {formatDurationMs(tune.durationMs)} · {tune.bpm} BPM · {tune.playCount}{" "}
                       {t(locale, "playsUnit")} · {tune.likeCount} {t(locale, "likesUnit")} ·{" "}
                       {formatRelativeDate(tune.createdAt)}
@@ -477,7 +477,7 @@ function AccountSettings({
                     <button
                       type="button"
                       onClick={() => void handleDeleteTune(tune.id)}
-                      className="cursor-pointer rounded-control border border-danger/40 bg-elevated px-3 py-1 text-xs font-medium text-danger hover:bg-danger hover:text-danger-foreground"
+                      className="cursor-pointer rounded-control border border-danger/40 bg-elevated px-3 py-1 text-xs font-medium text-danger hover:bg-danger hover:text-on-color"
                     >
                       {t(locale, "delete")}
                     </button>
@@ -531,7 +531,7 @@ function AccountSettings({
                 onChange={(e) => editField("username", e.target.value)}
                 className="mt-1.5 w-full rounded-control border border-border bg-elevated px-3 py-2 font-mono text-sm text-text"
               />
-              <p className="mt-1 text-[11px] text-text-muted">{t(locale, "usernameHelp")}</p>
+              <p className="mt-1 text-xs text-text-muted">{t(locale, "usernameHelp")}</p>
             </div>
 
             <div>
@@ -569,7 +569,7 @@ function AccountSettings({
               />
             </div>
 
-            {profileMessage && <p className="text-xs text-track-5">{profileMessage}</p>}
+            {profileMessage && <p className="text-xs text-success">{profileMessage}</p>}
             {profileError && (
               <p role="alert" className="text-xs text-danger">
                 {profileError}
@@ -580,7 +580,7 @@ function AccountSettings({
               <button
                 type="submit"
                 disabled={profileSaving || Object.keys(changes).length === 0}
-                className="cursor-pointer rounded-control bg-accent px-4 py-2 text-xs font-semibold text-accent-foreground disabled:opacity-40"
+                className="cursor-pointer rounded-control bg-accent px-4 py-2 text-xs font-semibold text-on-color disabled:opacity-40"
               >
                 {profileSaving ? t(locale, "saving") : t(locale, "saveProfile")}
               </button>
@@ -594,7 +594,7 @@ function AccountSettings({
               type="button"
               disabled={deletingAccount}
               onClick={() => void handleDeleteAccount()}
-              className="mt-4 cursor-pointer rounded-control border border-danger bg-elevated px-4 py-2 text-xs font-semibold text-danger transition-colors hover:bg-danger hover:text-danger-foreground disabled:opacity-40"
+              className="mt-4 cursor-pointer rounded-control border border-danger bg-elevated px-4 py-2 text-xs font-semibold text-danger transition-colors hover:bg-danger hover:text-on-color disabled:opacity-40"
             >
               {deletingAccount ? t(locale, "deletingAccount") : t(locale, "deleteAccount")}
             </button>

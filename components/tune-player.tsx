@@ -18,7 +18,8 @@ import { usePlaybackSession, usePlaybackStatus } from "@/components/playback-pro
 import { loadTuneSong, useRecordPlay, checkPlayback } from "@/components/tune-playback";
 import { useCurrentUser } from "@/components/use-auth";
 import { useLocale } from "@/components/use-preferences";
-import { formatRelativeDate, formatSeconds, getTrackColor } from "@/lib/format";
+import { getTrackColor } from "@/components/track-color";
+import { formatRelativeDate, formatSeconds } from "@/lib/format";
 import { handleTuneAccessError } from "@/lib/tune-access";
 import { finishRemoval } from "@/lib/removal";
 import { t } from "@/lib/i18n";
@@ -61,7 +62,7 @@ function TuneAccess(props: TunePlayerProps) {
   if (notFoundState) {
     return (
       <div className="py-12 text-center">
-        <p className="font-accent text-xs tracking-wider text-text-muted">404</p>
+        <p className="text-xs font-semibold tracking-wider text-text-muted">404</p>
         <p className="mt-2 text-sm text-text">{t(locale, "tuneNotFound")}</p>
         <Link
           href="/"
@@ -504,7 +505,7 @@ function TunePlayback({
                   type="button"
                   onClick={handleToggleMasterMute}
                   aria-label={masterMuted ? "Unmute" : "Mute"}
-                  className={`cursor-pointer rounded-control px-1.5 py-0.5 font-mono text-[11px] transition-colors ${
+                  className={`cursor-pointer rounded-control px-1.5 py-0.5 font-mono text-xs transition-colors ${
                     masterMuted ? "bg-danger/80 text-white" : "text-white/85 hover:text-white"
                   }`}
                 >
@@ -522,20 +523,20 @@ function TunePlayback({
                   className="hidden h-1 w-16 cursor-pointer accent-accent sm:block"
                 />
 
-                <span className="font-mono text-[11px] text-white/90">
+                <span className="font-mono text-xs text-white/90">
                   {formatSeconds(status.currentTime)} / {formatSeconds(duration)}
                 </span>
               </div>
 
               <div className="flex items-center gap-2">
-                <span className="hidden font-mono text-[10px] text-white/70 md:inline">
+                <span className="hidden font-mono text-xs text-white/70 md:inline">
                   VOICES {status.activeVoices}
                 </span>
 
                 <button
                   type="button"
                   onClick={handleLoopToggle}
-                  className={`cursor-pointer rounded-control border px-2 py-0.5 font-mono text-[11px] transition-colors ${
+                  className={`cursor-pointer rounded-control border px-2 py-0.5 font-mono text-xs transition-colors ${
                     loop
                       ? "border-accent bg-accent/20 text-accent"
                       : "border-white/20 bg-black/30 text-white/80 hover:text-white"
@@ -549,7 +550,7 @@ function TunePlayback({
                   onClick={handleCycleTempo}
                   aria-label="Playback speed"
                   title="Playback speed"
-                  className="cursor-pointer rounded-control border border-white/20 bg-black/30 px-2 py-0.5 font-mono text-[11px] text-white/90 transition-colors hover:border-accent/70 hover:text-white"
+                  className="cursor-pointer rounded-control border border-white/20 bg-black/30 px-2 py-0.5 font-mono text-xs text-white/90 transition-colors hover:border-accent/70 hover:text-white"
                 >
                   {tempoScale}x
                 </button>
@@ -559,7 +560,7 @@ function TunePlayback({
                   onClick={() => void handleToggleFullscreen()}
                   aria-label={isFullscreen ? t(locale, "exitFullscreen") : t(locale, "fullscreen")}
                   title={isFullscreen ? t(locale, "exitFullscreen") : t(locale, "fullscreen")}
-                  className="cursor-pointer rounded-control border border-white/20 bg-black/30 px-2 py-0.5 font-mono text-[11px] text-white/90 transition-colors hover:border-accent/70 hover:text-white"
+                  className="cursor-pointer rounded-control border border-white/20 bg-black/30 px-2 py-0.5 font-mono text-xs text-white/90 transition-colors hover:border-accent/70 hover:text-white"
                 >
                   {isFullscreen ? "⤡" : "⤢"}
                 </button>
@@ -575,7 +576,7 @@ function TunePlayback({
       {channelMetas.length > 0 && (
         <div className="flex flex-wrap items-center gap-1.5 border-b border-border pb-3">
           {channelMetas.map((meta) => {
-            const color = getTrackColor(meta.isDrum ? 2 : meta.channel % 8);
+            const color = getTrackColor(meta.isDrum ? 2 : meta.channel);
             const isMuted = effectiveMutedChannels.has(meta.channel);
             const isSolo = soloChannel === meta.channel;
 
@@ -589,9 +590,9 @@ function TunePlayback({
                   style={{ backgroundColor: color, opacity: isMuted ? 0.25 : 1 }}
                   aria-hidden="true"
                 />
-                <span className="font-mono text-[10px] text-text-muted">{meta.label}</span>
+                <span className="font-mono text-xs text-text-muted">{meta.label}</span>
                 <span
-                  className={`max-w-32 truncate text-[11px] ${
+                  className={`max-w-32 truncate text-xs ${
                     isMuted ? "text-text-muted line-through" : "text-text"
                   }`}
                 >
@@ -601,7 +602,7 @@ function TunePlayback({
                   type="button"
                   onClick={() => handleToggleMute(meta.channel)}
                   aria-label={`Mute ${meta.label}`}
-                  className={`cursor-pointer rounded-[3px] border px-1.5 py-0.5 font-mono text-[10px] ${
+                  className={`cursor-pointer rounded-control border px-1.5 py-0.5 font-mono text-xs ${
                     mutedChannels.has(meta.channel)
                       ? "border-danger bg-elevated text-danger"
                       : "border-border bg-canvas text-text-muted hover:text-text"
@@ -613,9 +614,9 @@ function TunePlayback({
                   type="button"
                   onClick={() => handleToggleSolo(meta.channel)}
                   aria-label={`Solo ${meta.label}`}
-                  className={`cursor-pointer rounded-[3px] border px-1.5 py-0.5 font-mono text-[10px] ${
+                  className={`cursor-pointer rounded-control border px-1.5 py-0.5 font-mono text-xs ${
                     isSolo
-                      ? "border-track-2 bg-elevated text-track-2"
+                      ? "border-warning bg-elevated text-warning"
                       : "border-border bg-canvas text-text-muted hover:text-text"
                   }`}
                 >
@@ -629,7 +630,7 @@ function TunePlayback({
             <button
               type="button"
               onClick={() => setSoloChannel(null)}
-              className="ml-auto cursor-pointer font-mono text-[11px] text-accent hover:underline"
+              className="ml-auto cursor-pointer font-mono text-xs text-accent hover:underline"
             >
               {t(locale, "clearSolo")}
             </button>
@@ -642,7 +643,7 @@ function TunePlayback({
         <div className="flex flex-wrap items-center gap-2">
           <h1 className="text-xl font-semibold tracking-tight text-text">{tune.title}</h1>
           {tune.status === "draft" && (
-            <span className="rounded-control border border-track-2/50 bg-elevated px-2 py-0.5 font-accent text-[10px] tracking-wider text-track-2">
+            <span className="rounded-control border border-warning/50 bg-elevated px-2 py-0.5 text-xs font-semibold tracking-wider text-warning">
               DRAFT
             </span>
           )}
@@ -696,7 +697,7 @@ function TunePlayback({
 
             <Link
               href={`/studio?tune=${encodeURIComponent(tune.id)}`}
-              className="rounded-control border border-track-4/60 bg-surface px-3 py-1.5 text-xs font-medium text-track-4 transition-colors hover:border-track-4"
+              className="rounded-control border border-accent/60 bg-surface px-3 py-1.5 text-xs font-medium text-accent transition-colors hover:border-accent"
             >
               {t(locale, "openInStudio")}
             </Link>
@@ -741,7 +742,7 @@ function TunePlayback({
                   type="button"
                   disabled={deleting}
                   onClick={() => void handleDelete()}
-                  className="cursor-pointer rounded-control border border-danger/50 bg-surface px-3 py-1.5 text-xs font-medium text-danger transition-colors hover:bg-danger hover:text-danger-foreground disabled:opacity-40"
+                  className="cursor-pointer rounded-control border border-danger/50 bg-surface px-3 py-1.5 text-xs font-medium text-danger transition-colors hover:bg-danger hover:text-on-color disabled:opacity-40"
                 >
                   {deleting ? "..." : t(locale, "delete")}
                 </button>
@@ -827,7 +828,7 @@ function TunePlayback({
               <button
                 type="submit"
                 disabled={savingEdit || !editTitle.trim()}
-                className="cursor-pointer rounded-control bg-accent px-4 py-1.5 text-xs font-semibold text-accent-foreground disabled:opacity-40"
+                className="cursor-pointer rounded-control bg-accent px-4 py-1.5 text-xs font-semibold text-on-color disabled:opacity-40"
               >
                 {savingEdit ? t(locale, "saving") : t(locale, "save")}
               </button>

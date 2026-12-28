@@ -19,7 +19,8 @@ import { loadTuneSong } from "@/components/tune-playback";
 import { useCurrentUser } from "@/components/use-auth";
 import { useLocale } from "@/components/use-preferences";
 import { useStudioPlayback } from "@/lib/studio/use-studio-playback";
-import { formatSeconds, getTrackColor } from "@/lib/format";
+import { getTrackColor } from "@/components/track-color";
+import { formatSeconds } from "@/lib/format";
 import { t } from "@/lib/i18n";
 import {
   createMidiSong,
@@ -611,7 +612,7 @@ function StudioEditor({
       <div className="shrink-0 border-b border-border bg-surface px-3 py-2 sm:px-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex min-w-44 items-center gap-2">
-            <span className="rounded-control border border-border bg-elevated px-2 py-0.5 font-accent text-[10px] tracking-wider text-track-4">
+            <span className="rounded-control border border-border bg-elevated px-2 py-0.5 text-xs font-semibold tracking-wider text-accent">
               STUDIO
             </span>
             <input
@@ -624,7 +625,7 @@ function StudioEditor({
               className="w-44 rounded-control border border-border bg-canvas px-2.5 py-1 text-xs font-medium text-text sm:w-56"
             />
             {(saved || saving) && (
-              <output className="font-mono text-[10px] text-track-5">
+              <output className="font-mono text-xs text-success">
                 {t(locale, saving ? "studioSaving" : "studioSaved")}
               </output>
             )}
@@ -703,7 +704,7 @@ function StudioEditor({
             <button
               type="button"
               onClick={() => void handleTogglePlay()}
-              className="inline-flex min-w-18 cursor-pointer items-center justify-center gap-1.5 rounded-control bg-accent px-3 py-1 text-xs font-semibold text-accent-foreground transition-opacity hover:opacity-90"
+              className="inline-flex min-w-18 cursor-pointer items-center justify-center gap-1.5 rounded-control bg-accent px-3 py-1 text-xs font-semibold text-on-color transition-opacity hover:opacity-90"
             >
               <span aria-hidden="true">{playing ? "■" : "▶"}</span>
               {playing ? t(locale, "stop") : t(locale, "play")}
@@ -715,7 +716,7 @@ function StudioEditor({
               disabled={!recording && (!webMidi.devices.length || durationSeconds <= 0)}
               title={t(locale, recording ? "studioStopRecording" : "studioRecord")}
               onClick={() => void toggleRecord()}
-              className={`inline-flex cursor-pointer items-center gap-1 rounded-control border px-2 py-1 font-mono text-[11px] ${
+              className={`inline-flex cursor-pointer items-center gap-1 rounded-control border px-2 py-1 font-mono text-xs ${
                 recording
                   ? "border-danger bg-elevated text-danger"
                   : "border-border bg-canvas text-text-muted hover:text-text"
@@ -749,7 +750,7 @@ function StudioEditor({
                 setLoop(next);
                 player.setLoop(next);
               }}
-              className={`inline-flex cursor-pointer items-center gap-1 rounded-control border px-2 py-1 font-mono text-[11px] ${
+              className={`inline-flex cursor-pointer items-center gap-1 rounded-control border px-2 py-1 font-mono text-xs ${
                 loop
                   ? "border-accent bg-elevated text-accent"
                   : "border-border bg-canvas text-text-muted hover:text-text"
@@ -758,11 +759,11 @@ function StudioEditor({
               LOOP
             </button>
 
-            <span className="rounded-control border border-border bg-canvas px-2 py-1 font-mono text-[11px] text-text">
+            <span className="rounded-control border border-border bg-canvas px-2 py-1 font-mono text-xs text-text">
               {formatSeconds(status.currentTime)} / {formatSeconds(durationSeconds)}
             </span>
 
-            <label className="flex items-center gap-1 rounded-control border border-border bg-canvas px-1.5 py-0.5 font-mono text-[11px] text-text-muted">
+            <label className="flex items-center gap-1 rounded-control border border-border bg-canvas px-1.5 py-0.5 font-mono text-xs text-text-muted">
               BPM
               <input
                 type="number"
@@ -785,11 +786,11 @@ function StudioEditor({
                     "bpm",
                   )
                 }
-                className="w-11 bg-transparent text-right text-text focus:outline-none"
+                className="w-11 bg-transparent text-right text-text"
               />
             </label>
 
-            <label className="flex items-center gap-1 rounded-control border border-border bg-canvas px-1.5 py-0.5 font-mono text-[11px] text-text-muted">
+            <label className="flex items-center gap-1 rounded-control border border-border bg-canvas px-1.5 py-0.5 font-mono text-xs text-text-muted">
               BARS
               <input
                 type="number"
@@ -806,11 +807,11 @@ function StudioEditor({
                   )
                     commitEdit({ type: "project", patch: { bars } }, "bars");
                 }}
-                className="w-16 bg-transparent text-right text-text focus:outline-none"
+                className="w-16 bg-transparent text-right text-text"
               />
             </label>
 
-            <label className="flex items-center gap-1 rounded-control border border-border bg-canvas px-1.5 py-0.5 font-mono text-[11px] text-text-muted">
+            <label className="flex items-center gap-1 rounded-control border border-border bg-canvas px-1.5 py-0.5 font-mono text-xs text-text-muted">
               GRID
               <select
                 value={project.gridDivision}
@@ -820,7 +821,7 @@ function StudioEditor({
                     patch: { gridDivision: Number(e.target.value) as StudioGridDivision },
                   })
                 }
-                className="bg-transparent text-text focus:outline-none"
+                className="bg-transparent text-text"
               >
                 <option value={4} className="bg-surface text-text">
                   1/4
@@ -834,12 +835,12 @@ function StudioEditor({
               </select>
             </label>
 
-            <label className="hidden items-center gap-1 rounded-control border border-border bg-canvas px-1.5 py-0.5 font-mono text-[11px] text-text-muted sm:flex">
+            <label className="hidden items-center gap-1 rounded-control border border-border bg-canvas px-1.5 py-0.5 font-mono text-xs text-text-muted sm:flex">
               LEN
               <select
                 value={noteDivision}
                 onChange={(e) => setNoteDivision(Number(e.target.value))}
-                className="bg-transparent text-text focus:outline-none"
+                className="bg-transparent text-text"
               >
                 {NOTE_LENGTHS.map((division) => (
                   <option key={division} value={division} className="bg-surface text-text">
@@ -849,7 +850,7 @@ function StudioEditor({
               </select>
             </label>
 
-            <label className="hidden items-center gap-1 rounded-control border border-border bg-canvas px-1.5 py-0.5 font-mono text-[11px] text-text-muted sm:flex">
+            <label className="hidden items-center gap-1 rounded-control border border-border bg-canvas px-1.5 py-0.5 font-mono text-xs text-text-muted sm:flex">
               VEL
               <input
                 type="number"
@@ -861,7 +862,7 @@ function StudioEditor({
                     Math.max(1, Math.min(127, Math.round(Number(e.target.value) || 100))),
                   )
                 }
-                className="w-10 bg-transparent text-right text-text focus:outline-none"
+                className="w-10 bg-transparent text-right text-text"
               />
             </label>
           </div>
@@ -873,7 +874,7 @@ function StudioEditor({
               disabled={past.length === 0}
               onClick={handleUndo}
               title="Undo (Ctrl+Z)"
-              className="cursor-pointer rounded-control border border-border bg-canvas px-2 py-1 font-mono text-[11px] text-text-muted hover:text-text disabled:opacity-35"
+              className="cursor-pointer rounded-control border border-border bg-canvas px-2 py-1 font-mono text-xs text-text-muted hover:text-text disabled:opacity-35"
             >
               ↶
             </button>
@@ -882,7 +883,7 @@ function StudioEditor({
               disabled={future.length === 0}
               onClick={handleRedo}
               title="Redo (Ctrl+Shift+Z)"
-              className="cursor-pointer rounded-control border border-border bg-canvas px-2 py-1 font-mono text-[11px] text-text-muted hover:text-text disabled:opacity-35"
+              className="cursor-pointer rounded-control border border-border bg-canvas px-2 py-1 font-mono text-xs text-text-muted hover:text-text disabled:opacity-35"
             >
               ↷
             </button>
@@ -897,7 +898,7 @@ function StudioEditor({
             <button
               type="button"
               onClick={() => importInputRef.current?.click()}
-              className="cursor-pointer rounded-control border border-border bg-elevated px-2.5 py-1 font-mono text-[11px] text-text transition-colors hover:border-accent/60"
+              className="cursor-pointer rounded-control border border-border bg-elevated px-2.5 py-1 font-mono text-xs text-text transition-colors hover:border-accent/60"
             >
               {t(locale, "importMid")}
             </button>
@@ -907,7 +908,7 @@ function StudioEditor({
                   aria-label={t(locale, "midiChoosePattern")}
                   value=""
                   onChange={(e) => void openImport(pendingImport, Number(e.target.value))}
-                  className="rounded-control border border-border bg-canvas px-2 py-1 text-[11px] text-text"
+                  className="rounded-control border border-border bg-canvas px-2 py-1 text-xs text-text"
                 >
                   <option disabled value="">
                     {t(locale, "midiChoosePattern")}
@@ -932,7 +933,7 @@ function StudioEditor({
                 aria-label={t(locale, "midiScope")}
                 value={exportAll ? "all" : "mix"}
                 onChange={(e) => setExportAll(e.target.value === "all")}
-                className="rounded-control border border-border bg-canvas px-2 py-1 text-[11px] text-text"
+                className="rounded-control border border-border bg-canvas px-2 py-1 text-xs text-text"
               >
                 <option value="mix">{t(locale, "midiMix")}</option>
                 <option value="all">{t(locale, "midiAll")}</option>
@@ -942,7 +943,7 @@ function StudioEditor({
               type="button"
               title={t(locale, "midiStudioInfo")}
               onClick={handleExportSmf}
-              className="cursor-pointer rounded-control border border-border bg-elevated px-2.5 py-1 font-mono text-[11px] text-text transition-colors hover:border-accent/60"
+              className="cursor-pointer rounded-control border border-border bg-elevated px-2.5 py-1 font-mono text-xs text-text transition-colors hover:border-accent/60"
             >
               {t(locale, "exportMid")}
             </button>
@@ -952,7 +953,7 @@ function StudioEditor({
                 stopRecording();
                 setPublishOpen(true);
               }}
-              className="cursor-pointer rounded-control bg-accent px-3 py-1 text-xs font-semibold text-accent-foreground transition-opacity hover:opacity-90"
+              className="cursor-pointer rounded-control bg-accent px-3 py-1 text-xs font-semibold text-on-color transition-opacity hover:opacity-90"
             >
               {t(locale, "publishToChipTube")}
             </button>
@@ -973,10 +974,10 @@ function StudioEditor({
           </p>
         )}
         {(loadingTune || loadedFromTitle || loadNoticeError) && (
-          <div className="mt-2 flex items-center justify-between border-t border-border pt-1.5 text-[11px]">
+          <div className="mt-2 flex items-center justify-between border-t border-border pt-1.5 text-xs">
             {loadingTune && <output>{t(locale, "loading")}</output>}
             {loadedFromTitle && (
-              <span className="font-mono text-track-4">LOADED FROM: {loadedFromTitle}</span>
+              <span className="font-mono text-accent">LOADED FROM: {loadedFromTitle}</span>
             )}
             {loadNoticeError && <span className="text-danger">{loadNoticeError}</span>}
           </div>
@@ -988,14 +989,14 @@ function StudioEditor({
         {/* 左トラックラック */}
         <aside className="flex w-full shrink-0 flex-col border-b border-border bg-surface lg:w-72 lg:border-r lg:border-b-0">
           <div className="flex items-center justify-between border-b border-border px-3 py-2">
-            <h2 className="font-mono text-[11px] font-semibold text-text-muted">
+            <h2 className="font-mono text-xs font-semibold text-text-muted">
               TRACKS ({project.tracks.length})
             </h2>
             <button
               type="button"
               disabled={!nextChannel}
               onClick={handleAddTrack}
-              className="cursor-pointer rounded-control border border-border bg-elevated px-2 py-0.5 font-mono text-[10px] text-text hover:border-accent/60 disabled:opacity-40"
+              className="cursor-pointer rounded-control border border-border bg-elevated px-2 py-0.5 font-mono text-xs text-text hover:border-accent/60 disabled:opacity-40"
             >
               {t(locale, "addTrack")}
             </button>
@@ -1043,7 +1044,7 @@ function StudioEditor({
                       <button
                         type="button"
                         onClick={() => handleUpdateTrack(track.id, { muted: !track.muted })}
-                        className={`cursor-pointer rounded-[3px] border px-1.5 py-0.5 font-mono text-[10px] ${
+                        className={`cursor-pointer rounded-control border px-1.5 py-0.5 font-mono text-xs ${
                           track.muted
                             ? "border-danger bg-canvas text-danger"
                             : "border-border bg-canvas text-text-muted hover:text-text"
@@ -1054,9 +1055,9 @@ function StudioEditor({
                       <button
                         type="button"
                         onClick={() => handleUpdateTrack(track.id, { solo: !track.solo })}
-                        className={`cursor-pointer rounded-[3px] border px-1.5 py-0.5 font-mono text-[10px] ${
+                        className={`cursor-pointer rounded-control border px-1.5 py-0.5 font-mono text-xs ${
                           track.solo
-                            ? "border-track-2 bg-canvas text-track-2"
+                            ? "border-warning bg-canvas text-warning"
                             : "border-border bg-canvas text-text-muted hover:text-text"
                         }`}
                       >
@@ -1067,7 +1068,7 @@ function StudioEditor({
                           type="button"
                           aria-label={`Remove ${track.name}`}
                           onClick={() => handleDeleteTrack(track.id)}
-                          className="cursor-pointer px-1 font-mono text-[10px] text-text-muted hover:text-danger"
+                          className="cursor-pointer px-1 font-mono text-xs text-text-muted hover:text-danger"
                         >
                           ×
                         </button>
@@ -1083,7 +1084,7 @@ function StudioEditor({
                       if (!opt) return;
                       commitEdit({ type: "instrument", trackId: track.id, preset: opt });
                     }}
-                    className="w-full rounded-control border border-border bg-canvas px-2 py-1 text-[11px] text-text"
+                    className="w-full rounded-control border border-border bg-canvas px-2 py-1 text-xs text-text"
                   >
                     {presetIdx < 0 && (
                       <option value={-1} disabled>
@@ -1098,7 +1099,7 @@ function StudioEditor({
                     ))}
                   </select>
 
-                  <div className="flex items-center justify-between gap-2 font-mono text-[10px] text-text-muted">
+                  <div className="flex items-center justify-between gap-2 font-mono text-xs text-text-muted">
                     <span>
                       {track.port ? `P${track.port + 1} ` : ""}
                       {`CH${String(track.channel + 1).padStart(2, "0")}`} · {track.notes.length}N
@@ -1152,7 +1153,7 @@ function StudioEditor({
           </div>
 
           {/* Web MIDI 接続パネル (サイドバー下部) */}
-          <div className="border-t border-border bg-canvas px-3 py-2 text-[11px]">
+          <div className="border-t border-border bg-canvas px-3 py-2 text-xs">
             {webMidi.supported === null ? (
               <span className="font-mono text-text-muted">{t(locale, "checkingWebMidi")}</span>
             ) : webMidi.supported ? (
@@ -1160,14 +1161,14 @@ function StudioEditor({
                 <button
                   type="button"
                   onClick={() => void webMidi.connect()}
-                  className="inline-flex w-full cursor-pointer items-center justify-center gap-1.5 rounded-control border border-border bg-surface px-2.5 py-1 font-mono text-[11px] text-text transition-colors hover:border-accent/60"
+                  className="inline-flex w-full cursor-pointer items-center justify-center gap-1.5 rounded-control border border-border bg-surface px-2.5 py-1 font-mono text-xs text-text transition-colors hover:border-accent/60"
                 >
                   <span
                     className={`size-1.5 rounded-full ${
                       webMidi.connected && webMidi.devices.length > 0
-                        ? "bg-track-5"
+                        ? "bg-success"
                         : webMidi.connected
-                          ? "bg-track-2"
+                          ? "bg-warning"
                           : "bg-border"
                     }`}
                     aria-hidden="true"
@@ -1175,16 +1176,16 @@ function StudioEditor({
                   {webMidi.connected ? t(locale, "midiConnected") : t(locale, "connectWebMidi")}
                 </button>
                 {webMidi.connected && (
-                  <p className="truncate font-mono text-[10px] text-text-muted">
+                  <p className="truncate font-mono text-xs text-text-muted">
                     {webMidi.devices.length > 0
                       ? webMidi.devices.map((d) => d.name).join(", ")
                       : t(locale, "noMidiDevice")}
                   </p>
                 )}
-                {webMidi.error && <p className="text-[10px] text-danger">{webMidi.error}</p>}
+                {webMidi.error && <p className="text-xs text-danger">{webMidi.error}</p>}
               </div>
             ) : (
-              <p className="text-[10px] leading-relaxed text-text-muted">
+              <p className="text-xs leading-relaxed text-text-muted">
                 {t(locale, "webMidiUnsupported")}
               </p>
             )}
@@ -1204,7 +1205,7 @@ function StudioEditor({
               <span className="font-semibold text-text">{activeTrack.name}</span>
 
               {!isDrumActive && (
-                <div className="flex items-center gap-1 rounded-control border border-border bg-canvas px-1 py-0.5 font-mono text-[10px]">
+                <div className="flex items-center gap-1 rounded-control border border-border bg-canvas px-1 py-0.5 font-mono text-xs">
                   <button
                     type="button"
                     disabled={octaveOffset <= -4}
@@ -1231,7 +1232,7 @@ function StudioEditor({
                 <button
                   type="button"
                   onClick={() => setShowGhostNotes((v) => !v)}
-                  className={`cursor-pointer rounded-control border px-2 py-0.5 font-mono text-[10px] ${
+                  className={`cursor-pointer rounded-control border px-2 py-0.5 font-mono text-xs ${
                     showGhostNotes
                       ? "border-accent/60 bg-elevated text-accent"
                       : "border-border bg-canvas text-text-muted hover:text-text"
@@ -1243,7 +1244,7 @@ function StudioEditor({
             </div>
 
             {selectedNote && (
-              <div className="flex flex-wrap items-center gap-2 font-mono text-[11px]">
+              <div className="flex flex-wrap items-center gap-2 font-mono text-xs">
                 <button
                   type="button"
                   disabled={selectedNote.durationTicks <= 1}
@@ -1317,7 +1318,7 @@ function StudioEditor({
           />
 
           {/* 下部DAWステータスバー */}
-          <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-t border-border bg-surface px-3 py-1.5 font-mono text-[10px] text-text-muted">
+          <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-t border-border bg-surface px-3 py-1.5 font-mono text-xs text-text-muted">
             <span>{t(locale, "studioHint")}</span>
             <div className="flex items-center gap-3">
               <span>VOICES {status.activeVoices}</span>
@@ -1368,7 +1369,7 @@ function StudioEditor({
                 <button
                   type="button"
                   onClick={signIn}
-                  className="cursor-pointer rounded-control bg-accent px-4 py-2 text-xs font-semibold text-accent-foreground"
+                  className="cursor-pointer rounded-control bg-accent px-4 py-2 text-xs font-semibold text-on-color"
                 >
                   {t(locale, "signIn")}
                 </button>
@@ -1460,7 +1461,7 @@ function StudioEditor({
                   <button
                     type="submit"
                     disabled={publication.busy}
-                    className="cursor-pointer rounded-control bg-accent px-4 py-1.5 text-xs font-semibold text-accent-foreground disabled:opacity-40"
+                    className="cursor-pointer rounded-control bg-accent px-4 py-1.5 text-xs font-semibold text-on-color disabled:opacity-40"
                   >
                     {publication.phase === "unknown"
                       ? t(locale, "checkUpload")

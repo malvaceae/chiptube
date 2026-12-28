@@ -69,11 +69,11 @@ function HeaderSearchInput({ initialQuery }: { initialQuery: string }) {
         }}
         placeholder={t(locale, "searchPlaceholder")}
         aria-label={t(locale, "searchButton")}
-        className="w-full rounded-control border border-border bg-canvas py-1.5 pr-16 pl-3 text-xs text-text placeholder:text-text-muted focus:border-accent/70 focus:outline-none"
+        className="w-full rounded-control border border-border bg-canvas py-1.5 pr-16 pl-3 text-xs text-text placeholder:text-text-muted focus:border-accent"
       />
       <button
         type="submit"
-        className="absolute right-1 cursor-pointer rounded-[3px] border border-border bg-elevated px-2 py-0.5 text-[11px] font-medium text-text-muted transition-colors hover:border-accent/60 hover:text-text"
+        className="absolute right-1 cursor-pointer rounded-control border border-border bg-elevated px-2 py-0.5 text-xs font-medium text-text-muted transition-colors hover:border-accent/60 hover:text-text"
       >
         {t(locale, "searchButton")}
       </button>
@@ -134,7 +134,7 @@ export function SiteHeader() {
             className="flex items-center gap-2 rounded-control text-text transition-opacity hover:opacity-90"
           >
             <BrandIcon className="size-7 shrink-0" />
-            <span className="font-accent text-sm tracking-wide sm:text-base">ChipTube</span>
+            <span className="wordmark">ChipTube</span>
           </Link>
 
           <nav aria-label="Main navigation" className="flex items-center gap-1">
@@ -163,7 +163,7 @@ export function SiteHeader() {
               }`}
             >
               <span
-                className={`size-1.5 rounded-full ${isStudio ? "bg-track-4" : "bg-border"}`}
+                className={`size-1.5 rounded-full ${isStudio ? "bg-accent" : "bg-border"}`}
                 aria-hidden="true"
               />
               {t(locale, "navStudio")}
@@ -189,6 +189,7 @@ export function SiteHeader() {
 
           <Link
             href="/upload"
+            aria-label={t(locale, "navUpload")}
             aria-current={isUpload ? "page" : undefined}
             className={`inline-flex items-center gap-1.5 rounded-control border px-2.5 py-1.5 text-xs font-medium transition-colors ${
               isUpload
@@ -226,11 +227,11 @@ export function SiteHeader() {
                 onClick={() => setMenuOpen((v) => !v)}
                 className="inline-flex cursor-pointer items-center gap-2 rounded-control border border-border bg-canvas px-2 py-1 text-xs text-text transition-colors hover:border-accent/60"
               >
-                <span className="inline-flex size-6 items-center justify-center rounded-[3px] bg-elevated font-mono text-[11px] font-semibold text-accent">
+                <span className="inline-flex size-6 items-center justify-center rounded-control bg-elevated font-mono text-xs font-semibold text-accent">
                   {initialLetter}
                 </span>
                 <span className="hidden max-w-28 truncate sm:inline">{displayName}</span>
-                <span className="font-mono text-[10px] text-text-muted" aria-hidden="true">
+                <span className="font-mono text-xs text-text-muted" aria-hidden="true">
                   ▾
                 </span>
               </button>
@@ -249,7 +250,7 @@ export function SiteHeader() {
                 <button
                   type="button"
                   onClick={signIn}
-                  className="cursor-pointer rounded-control bg-accent px-3 py-1.5 text-xs font-semibold text-accent-foreground transition-opacity hover:opacity-90"
+                  className="cursor-pointer rounded-control bg-accent px-3 py-1.5 text-xs font-semibold text-on-color transition-opacity hover:opacity-90"
                 >
                   {t(locale, "signIn")}
                 </button>
@@ -265,7 +266,7 @@ export function SiteHeader() {
                   <div className="mb-2 border-b border-border px-2 pb-2">
                     <div className="truncate text-xs font-semibold text-text">{displayName}</div>
                     {user?.username && (
-                      <div className="truncate font-mono text-[11px] text-text-muted">
+                      <div className="truncate font-mono text-xs text-text-muted">
                         @{user.username}
                       </div>
                     )}
@@ -299,7 +300,7 @@ export function SiteHeader() {
 
                 <div className="space-y-2 px-2 py-1">
                   <div>
-                    <div className="mb-1 font-mono text-[10px] text-text-muted">
+                    <div className="mb-1 font-mono text-xs text-text-muted">
                       {t(locale, "themeLabel")}
                     </div>
                     <div className="grid grid-cols-3 gap-1 rounded-control border border-border bg-canvas p-0.5">
@@ -314,7 +315,7 @@ export function SiteHeader() {
                           key={opt.id}
                           type="button"
                           onClick={() => setThemePreference(opt.id)}
-                          className={`cursor-pointer rounded-[3px] py-1 text-[11px] font-medium transition-colors ${
+                          className={`cursor-pointer rounded-control py-1 text-xs font-medium transition-colors ${
                             theme === opt.id
                               ? "bg-elevated text-accent"
                               : "text-text-muted hover:text-text"
@@ -327,7 +328,7 @@ export function SiteHeader() {
                   </div>
 
                   <div>
-                    <div className="mb-1 font-mono text-[10px] text-text-muted">
+                    <div className="mb-1 font-mono text-xs text-text-muted">
                       {t(locale, "languageLabel")}
                     </div>
                     <div className="grid grid-cols-2 gap-1 rounded-control border border-border bg-canvas p-0.5">
@@ -341,7 +342,7 @@ export function SiteHeader() {
                           key={opt.id}
                           type="button"
                           onClick={() => setLocalePreference(opt.id)}
-                          className={`cursor-pointer rounded-[3px] py-1 text-[11px] font-medium transition-colors ${
+                          className={`cursor-pointer rounded-control py-1 text-xs font-medium transition-colors ${
                             locale === opt.id
                               ? "bg-elevated text-accent"
                               : "text-text-muted hover:text-text"

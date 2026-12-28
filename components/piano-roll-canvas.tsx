@@ -1,8 +1,9 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { useResolvedTheme } from "@/components/use-preferences";
-import { getTrackColor } from "@/lib/format";
+import { useLocale, useResolvedTheme } from "@/components/use-preferences";
+import { readPianoColors } from "@/components/track-color";
+import { t } from "@/lib/i18n";
 import { midiChannelIndex, type MidiNote, type MidiSong } from "@/lib/midi";
 
 interface PianoRollCanvasProps {
@@ -55,7 +56,14 @@ export function PianoRollCanvas({
   className = "h-full w-full",
 }: PianoRollCanvasProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const locale = useLocale();
   const resolvedTheme = useResolvedTheme();
+  const palette = useRef<ReturnType<typeof readPianoColors> | null>(null);
+
+  useEffect(() => {
+    if (canvasRef.current) palette.current = readPianoColors(canvasRef.current);
+  }, [resolvedTheme]);
+
   const [sizeTick, setSizeTick] = useState(0);
 
   useEffect(() => {
@@ -116,14 +124,8 @@ export function PianoRollCanvas({
 
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
-    const isLight = resolvedTheme === "light";
-    const bgCanvas = isLight ? "#F2F2EC" : "#0B0D12";
-    const vGuideColor = isLight ? "rgba(180, 180, 170, 0.55)" : "rgba(38, 44, 61, 0.55)";
-    const hGuideColor = isLight ? "rgba(195, 195, 185, 0.45)" : "rgba(38, 44, 61, 0.38)";
-    const whiteKeyFill = isLight ? "#FFFFFF" : "#F1F5F9";
-    const whiteKeyStroke = isLight ? "#CFCFC4" : "#1B202E";
-    const blackKeyFill = isLight ? "#27272A" : "#0B0D12";
-    const blackKeyStroke = isLight ? "#18181B" : "#262C3D";
+    const colors = palette.current;
+    if (!colors) return;
 
     const whiteKeyW = width / WHITE_KEY_COUNT;
     const keyboardH = Math.max(38, Math.min(height * 0.24, whiteKeyW * 5.6));
@@ -133,11 +135,11 @@ export function PianoRollCanvas({
     const pxPerSec = rollH / LOOKAHEAD_SECONDS;
 
     // 1. 背景
-    ctx.fillStyle = bgCanvas;
+    ctx.fillStyle = colors.background;
     ctx.fillRect(0, 0, width, height);
 
     // 2. 縦のオクターブ / C-F 境界ガイド線
-    ctx.strokeStyle = vGuideColor;
+    ctx.strokeStyle = colors.line;
     ctx.lineWidth = 1;
     for (const pos of OCTAVE_GUIDE_POSITIONS) {
       const x = Math.round(pos * whiteKeyW) + 0.5;
@@ -151,7 +153,7 @@ export function PianoRollCanvas({
     const secPerBeat = hudInfo ? 60 / Math.max(40, hudInfo.bpm) : 0.5;
     const firstBeat = Math.floor(currentTime / secPerBeat);
     const lastBeat = Math.ceil((currentTime + LOOKAHEAD_SECONDS) / secPerBeat);
-    ctx.strokeStyle = hGuideColor;
+    ctx.globalAlpha = 0.65;
     ctx.lineWidth = 1;
     for (let b = firstBeat; b <= lastBeat; b++) {
       const beatTime = b * secPerBeat;
@@ -164,6 +166,7 @@ export function PianoRollCanvas({
     }
 
     // 4. 縦落ちノート描画 ＋ 現在発音中ピッチの記録
+    ctx.globalAlpha = 1;
     const activeKeyColors = new Map<number, string>();
     const windowEnd = currentTime + LOOKAHEAD_SECONDS;
 
@@ -181,7 +184,7 @@ export function PianoRollCanvas({
 
       const isMuted = mutedChannels.has(midiChannelIndex(note.channel, note.port));
       const isDrum = note.isDrum;
-      const color = getTrackColor(isDrum ? 2 : note.channel % 8);
+      const color = colors.tracks[isDrum ? 2 : note.channel % colors.tracks.length];
       const isActive = !isMuted && currentTime >= note.startTime && currentTime <= noteEnd;
 
       if (isActive && !isDrum) {
@@ -205,16 +208,16 @@ export function PianoRollCanvas({
     ctx.globalAlpha = 1;
 
     // 5. 鍵盤上端のアクセント境界線
-    ctx.fillStyle = isLight ? "#D4D4C8" : "#262C3D";
+    ctx.fillStyle = colors.line;
     ctx.fillRect(0, rollH - 1, width, 1.5);
 
     // 6. 88鍵盤: 白鍵 → 黒鍵の順に描画
     for (const key of WHITE_KEYS) {
       const x = key.whitePos * whiteKeyW;
       const litColor = activeKeyColors.get(key.pitch);
-      ctx.fillStyle = litColor ?? whiteKeyFill;
+      ctx.fillStyle = litColor ?? colors.whiteKey;
       ctx.fillRect(x, rollH, whiteKeyW, keyboardH);
-      ctx.strokeStyle = whiteKeyStroke;
+      ctx.strokeStyle = colors.keyEdge;
       ctx.lineWidth = 0.8;
       ctx.strokeRect(x, rollH, whiteKeyW, keyboardH);
     }
@@ -222,32 +225,11 @@ export function PianoRollCanvas({
     for (const key of BLACK_KEYS) {
       const x = key.whitePos * whiteKeyW;
       const litColor = activeKeyColors.get(key.pitch);
-      ctx.fillStyle = litColor ?? blackKeyFill;
+      ctx.fillStyle = litColor ?? colors.blackKey;
       ctx.fillRect(x, rollH, blackKeyW, blackKeyH);
-      ctx.strokeStyle = blackKeyStroke;
+      ctx.strokeStyle = colors.line;
       ctx.lineWidth = 0.8;
       ctx.strokeRect(x, rollH, blackKeyW, blackKeyH);
-    }
-
-    // 7. 鍵盤すぐ左上の BPM / BEAT HUD (従来 ChipTube の演出)
-    if (hudInfo) {
-      const text = `BPM:${hudInfo.bpm}  BEAT:${hudInfo.beat}`;
-      ctx.font = "600 11px ui-monospace, SFMono-Regular, monospace";
-      const metrics = ctx.measureText(text);
-      const padX = 7;
-      const boxW = metrics.width + padX * 2;
-      const boxH = 20;
-      const boxX = 8;
-      const boxY = rollH - boxH - 8;
-
-      ctx.fillStyle = isLight ? "rgba(255, 255, 255, 0.85)" : "rgba(11, 13, 18, 0.78)";
-      ctx.beginPath();
-      ctx.roundRect(boxX, boxY, boxW, boxH, 3);
-      ctx.fill();
-
-      ctx.fillStyle = isLight ? "#18181B" : "#F1F5F9";
-      ctx.textBaseline = "middle";
-      ctx.fillText(text, boxX + padX, boxY + boxH / 2 + 0.5);
     }
   }, [allNotes, currentTime, hudInfo, mutedChannels, resolvedTheme, sizeTick]);
 
@@ -255,12 +237,18 @@ export function PianoRollCanvas({
     <div className={`relative overflow-hidden bg-canvas ${className}`}>
       <canvas
         ref={canvasRef}
-        aria-label="MIDI falling-notes 88-key visualizer"
+        aria-label={t(locale, "visualizer")}
         className="block h-full w-full"
       />
+      {hudInfo && (
+        <div className="pointer-events-none absolute top-2 left-2 flex items-baseline gap-3 rounded-control bg-surface px-2 py-1 font-mono text-xs font-semibold">
+          <span>{hudInfo.bpm} BPM</span>
+          <span>{hudInfo.beat}</span>
+        </div>
+      )}
       {!song && (
         <div className="pointer-events-none absolute inset-0 flex items-center justify-center font-mono text-xs text-text-muted">
-          LOADING MIDI &amp; SOUNDFONT...
+          {t(locale, "loading")}
         </div>
       )}
     </div>

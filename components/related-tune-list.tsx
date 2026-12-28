@@ -28,7 +28,7 @@ export function RelatedTuneList({ items }: { items: TuneListItem[] }) {
             >
               <div className="relative w-36 shrink-0">
                 <TuneThumbnail notes={item.thumbnail} className="aspect-video w-full" />
-                <span className="pointer-events-none absolute right-1 bottom-2.5 rounded-[3px] bg-black/80 px-1 py-0.5 font-mono text-[9px] text-white">
+                <span className="pointer-events-none absolute right-1 bottom-2.5 rounded-control bg-black/80 px-1 py-0.5 font-mono text-xs text-white">
                   {formatDurationMs(item.durationMs)}
                 </span>
               </div>
@@ -38,9 +38,9 @@ export function RelatedTuneList({ items }: { items: TuneListItem[] }) {
                   <h3 className="line-clamp-2 text-xs leading-snug font-semibold text-text group-hover:text-accent">
                     {item.title}
                   </h3>
-                  <p className="truncate text-[11px] text-text-muted">{item.author.displayName}</p>
+                  <p className="truncate text-xs text-text-muted">{item.author.displayName}</p>
                 </div>
-                <p className="font-mono text-[10px] text-text-muted">
+                <p className="font-mono text-xs text-text-muted">
                   {item.playCount} {t(locale, "playsUnit")} · {item.bpm} BPM ·{" "}
                   {formatRelativeDate(item.publishedAt ?? item.createdAt)}
                 </p>
