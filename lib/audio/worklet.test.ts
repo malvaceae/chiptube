@@ -95,6 +95,32 @@ describe("AudioWorklet status and silence", () => {
     assert.equal(reports.length, 2);
   });
 
+  it("reports the end when looping is disabled while paused at the cycle boundary", () => {
+    const { send, process, reports } = setup();
+    const durationSeconds = 128 / 48000;
+    send({ type: "loadTimeline", playbackId: 2, events: [], durationSeconds });
+    send({ type: "setLoop", loop: true });
+    send({ type: "play", playbackId: 3 });
+    process();
+    send({ type: "pause", playbackId: 4 });
+    assert.equal(reports.at(-1)?.ended, false);
+    reports.length = 0;
+    send({ type: "setLoop", loop: false });
+    assert.deepEqual(reports, [
+      {
+        type: "status",
+        playbackId: 4,
+        currentTime: durationSeconds,
+        durationSeconds,
+        playing: false,
+        ended: true,
+        activeVoices: 0,
+      },
+    ]);
+    for (let i = 0; i < 48; i++) process();
+    assert.equal(reports.length, 1);
+  });
+
   it("keeps delay lines running while muted, idles after the tail and wakes on the next live key", () => {
     const { send, process, reports } = setup();
     const voice = createPsgVoiceSpec({ waveform: "triangle", pitch: 61, velocity: 110 });

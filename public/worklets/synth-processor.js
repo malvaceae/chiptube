@@ -89,9 +89,9 @@ class ChipTubeSynthProcessor extends scope.AudioWorkletProcessor {
         this.postStatus();
         break;
       case "setLoop": {
-        const playing = this.engine.playing;
+        const ended = this.engine.ended;
         this.engine.setLoop(msg.loop);
-        if (playing !== this.engine.playing) this.postStatus();
+        if (ended !== this.engine.ended) this.postStatus();
         break;
       }
       case "setTempoScale":
