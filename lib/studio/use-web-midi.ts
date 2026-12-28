@@ -1,6 +1,13 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
 import { MidiInputKeys, type MidiInputHandler } from "./midi-input";
 
 export interface MidiDeviceSummary {
@@ -24,7 +31,7 @@ export function useWebMidi(press: MidiInputHandler) {
   const [error, setError] = useState<string | null>(null);
 
   const pressRef = useRef(press);
-  useEffect(() => {
+  useLayoutEffect(() => {
     pressRef.current = press;
   }, [press]);
 
@@ -47,7 +54,7 @@ export function useWebMidi(press: MidiInputHandler) {
       if (inputs.has(input)) continue;
       const keys = new MidiInputKeys();
       inputs.set(input, keys);
-      input.onmidimessage = (event) => keys.receive(event.data, pressRef.current);
+      input.onmidimessage = (event) => keys.receive(event.data, pressRef.current, event.timeStamp);
     }
     setDevices(found);
   }, []);

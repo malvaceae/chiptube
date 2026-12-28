@@ -20,6 +20,7 @@ export interface StudioNote {
   startTick: number;
   durationTicks: number;
   velocity: number;
+  releaseVelocity?: number;
 }
 
 export interface StudioTrack {

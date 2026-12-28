@@ -69,3 +69,21 @@ describe("Web MIDI input notes", () => {
     assert.deepEqual(log, ["on 0 127 1", "off 0 127", "on 1 127 100", "off 1 127"]);
   });
 });
+
+it("carries Web MIDI timestamps through key retriggers, release velocity and disconnection", () => {
+  const keys = new MidiInputKeys();
+  const times: number[][] = [];
+  const press = (pitch: number, velocity: number, at: number) => {
+    return (end: number, off: number) => times.push([pitch, velocity, at, end, off]);
+  };
+  keys.receive(Uint8Array.of(0x90, 60, 91), press, 20);
+  keys.receive(Uint8Array.of(0x90, 60, 93), press, 35);
+  keys.receive(Uint8Array.of(0x80, 60, 52), press, 155);
+  keys.receive(Uint8Array.of(0x91, 62, 111), press, 172);
+  keys.releaseAll(200);
+  assert.deepEqual(times, [
+    [60, 91, 20, 35, 0],
+    [60, 93, 35, 155, 52],
+    [62, 111, 172, 200, 0],
+  ]);
+});

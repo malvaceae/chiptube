@@ -40,7 +40,7 @@ function noteEvents(note: StudioNote, channel: number, endTick: number, ids: Not
     tick: Math.min(endTick, tick + Math.max(1, Math.round(note.durationTicks))),
     channel,
     pitch,
-    velocity: 0,
+    velocity: midiValue(note.releaseVelocity ?? 0),
   };
   ids.set(on, note.id);
   ids.set(off, note.id);

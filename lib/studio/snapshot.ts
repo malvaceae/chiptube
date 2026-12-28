@@ -20,6 +20,7 @@ const noteSchema = z.object({
   startTick: tick,
   durationTicks: tick,
   velocity: byte.min(1),
+  releaseVelocity: byte.optional(),
 });
 const runSchema = z.object({ from: tick, count: z.int().positive() });
 type Run = z.infer<typeof runSchema>;
@@ -82,6 +83,7 @@ function pack(notes: StudioNote[], original: MidiNote[]): (StudioNote | Run)[] {
       note.startTick === before.startTick &&
       note.durationTicks === before.durationTicks &&
       note.pitch === before.pitch &&
+      note.releaseVelocity === undefined &&
       note.velocity === before.velocity
     ) {
       if (run && run.from + run.count === index) run.count++;
