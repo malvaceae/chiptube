@@ -20,6 +20,8 @@ class ChipTubeSynthProcessor extends scope.AudioWorkletProcessor {
     const { sampleRate } = scope;
     this.engine = new SynthEngine(sampleRate, options?.processorOptions ?? {});
     this.playbackId = 0;
+    this.idle = true;
+    this.reportedVoices = 0;
     this.samplesSinceReport = 0;
     this.reportIntervalSamples = Math.max(128, Math.floor(sampleRate / 30));
 
@@ -52,6 +54,7 @@ class ChipTubeSynthProcessor extends scope.AudioWorkletProcessor {
 
   /** @param {boolean} cancelled */
   finishSeek(cancelled) {
+    if (!cancelled) this.idle = !this.engine.playing;
     // 上書きされたシークでも、再生・一時停止や音量、ミュートの指定は次の要求に引き継ぐ。
     for (const msg of this.deferred) {
       if (
@@ -76,20 +79,26 @@ class ChipTubeSynthProcessor extends scope.AudioWorkletProcessor {
         this.engine.registerSampleBank(msg.bankKey, msg.sampleData);
         break;
       case "loadTimeline":
+        this.idle = true;
         this.engine.loadTimeline(msg.events, msg.durationSeconds, msg.seekIndex);
         this.postStatus();
         break;
       case "play":
+        this.idle = false;
         this.engine.play();
         this.postStatus();
         break;
       case "pause":
         this.engine.pause();
+        this.idle = true;
         this.postStatus();
         break;
-      case "setLoop":
+      case "setLoop": {
+        const playing = this.engine.playing;
         this.engine.setLoop(msg.loop);
+        if (playing !== this.engine.playing) this.postStatus();
         break;
+      }
       case "setTempoScale":
         this.engine.setTempoScale(msg.tempoScale);
         break;
@@ -100,6 +109,7 @@ class ChipTubeSynthProcessor extends scope.AudioWorkletProcessor {
         this.engine.setChannelMuted(msg.channel, msg.muted);
         break;
       case "noteOn":
+        this.idle = false;
         this.engine.noteOn(msg.channel, msg.pitch, msg.velocity, msg.voices, undefined, msg.isDrum);
         break;
       case "noteOff":
@@ -120,6 +130,7 @@ class ChipTubeSynthProcessor extends scope.AudioWorkletProcessor {
       case "panic":
         this.engine.stopAllImmediate();
         this.engine.resetControllers();
+        this.idle = !this.engine.playing;
         this.postStatus();
         break;
       default:
@@ -139,6 +150,8 @@ class ChipTubeSynthProcessor extends scope.AudioWorkletProcessor {
       ended: this.engine.ended,
       activeVoices: this.engine.voices.length,
     };
+    this.reportedVoices = status.activeVoices;
+    this.samplesSinceReport = 0;
     this.port.postMessage(status);
   }
 
@@ -157,16 +170,21 @@ class ChipTubeSynthProcessor extends scope.AudioWorkletProcessor {
       }
       this.finishSeek(false);
     }
+    // 明示的な停止中だけ休む。自然終了や離鍵の後は最後のボイスが消えても残響を出力する。
+    if (this.idle) {
+      left.fill(0);
+      right.fill(0);
+      return true;
+    }
     const wasPlaying = this.engine.playing;
     this.engine.render(left, right);
 
     this.samplesSinceReport += left.length;
-    if (
-      this.samplesSinceReport >= this.reportIntervalSamples ||
-      (wasPlaying && !this.engine.playing)
-    ) {
+    if (wasPlaying && !this.engine.playing) this.postStatus();
+    else if (this.samplesSinceReport >= this.reportIntervalSamples) {
       this.samplesSinceReport = 0;
-      this.postStatus();
+      if (this.engine.playing || this.engine.voices.length !== this.reportedVoices)
+        this.postStatus();
     }
     return true;
   }

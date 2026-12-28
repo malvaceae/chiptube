@@ -60,6 +60,80 @@ function setup() {
   return { send, process, finish, reports: worklet.reports };
 }
 
+describe("AudioWorklet status and silence", () => {
+  it("sends no periodic updates when idle and still plays an audition after pause", () => {
+    const { send, process, reports } = setup();
+    const silent = () => {
+      for (let i = 0; i < 48; i++) assert.ok(process().every((v) => v === 0));
+    };
+    silent();
+    assert.equal(reports.length, 0);
+    send({ type: "play", playbackId: 2 });
+    assert.ok(process().some((v) => v !== 0));
+    send({ type: "pause", playbackId: 3 });
+    assert.equal(reports.at(-1)?.playing, false);
+    reports.length = 0;
+    silent();
+    assert.equal(reports.length, 0);
+    send({
+      type: "noteOn",
+      pitch: 62,
+      velocity: 99,
+      channel: 0,
+      isDrum: false,
+      voices: [createPsgVoiceSpec({ waveform: "triangle", pitch: 62, velocity: 99 })],
+    });
+    assert.ok(process().some((v) => v !== 0));
+    for (let i = 0; i < 52; i++) process();
+    assert.deepEqual(
+      reports.map((m) => m.activeVoices),
+      [1],
+    );
+    send({ type: "panic" });
+    assert.equal(reports.at(-1)?.activeVoices, 0);
+    silent();
+    assert.equal(reports.length, 2);
+  });
+
+  it("notifies the end and the last released voice once without cutting off the reverb", () => {
+    const { send, process, reports } = setup();
+    const voice = createPsgVoiceSpec({ waveform: "pulse50", pitch: 60, velocity: 110 });
+    voice.reverbSend = 0.8;
+    send({
+      type: "loadTimeline",
+      playbackId: 2,
+      durationSeconds: 0.1,
+      events: [
+        {
+          type: "noteOn",
+          time: 0,
+          pitch: 60,
+          velocity: 110,
+          noteId: 1,
+          isDrum: false,
+          channel: 0,
+          voices: [voice],
+        },
+      ],
+    });
+    send({ type: "play", playbackId: 3 });
+    for (let i = 0; i < 200; i++) process();
+    const ended = reports.filter((m) => m.ended);
+    assert.deepEqual(
+      ended.map((m) => m.activeVoices),
+      [1, 0],
+    );
+    assert.equal(ended[0].currentTime, 0.1);
+    assert.ok(process().some((v) => v !== 0));
+    const count = reports.length;
+    for (let i = 0; i < 90; i++) process();
+    assert.equal(reports.length, count);
+    send({ type: "play", playbackId: 4 });
+    assert.ok(process().some((v) => v !== 0));
+    assert.equal(reports.at(-1)?.playing, true);
+  });
+});
+
 describe("AudioWorklet seek messages", () => {
   it("spreads a dense seek across render calls without playing or reporting a partial history", () => {
     const { send, process, finish, reports } = setup();
