@@ -13,6 +13,12 @@ const BEND = 5;
 const PRESSURE = 6;
 const POLY_PRESSURE = 7;
 
+/** @param {number} seconds @param {{ratio:number,until:number}} tempo */
+export function timeAfterEdit(seconds, tempo) {
+  // 先頭のテンポ区間だけが伸縮する。変更点より後はその時間差だけずらす。
+  return seconds + Math.min(seconds, tempo.until) * (tempo.ratio - 1);
+}
+
 /**
  * @param {TimelineEvent[]} events
  * @param {number} durationSeconds

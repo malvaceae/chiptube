@@ -1,4 +1,5 @@
 // @ts-check
+import { timeAfterEdit } from "./midi-timeline.js";
 import { SynthEngine } from "./synth-engine.js";
 
 /** @typedef {import("../../lib/audio/protocol").WorkletInboundMessage} Input */
@@ -93,9 +94,7 @@ class ChipTubeSynthProcessor extends scope.AudioWorkletProcessor {
           break;
         }
         if (nextLoop && this.engine.sequencer.queueLoop(timeline)) break;
-        // 変わるのは先頭のテンポ区間だけ。処理時点で鳴っているtickを新しい秒数に写す。
-        const at = this.engine.currentTime;
-        const time = at + Math.min(at, tempo.until) * (tempo.ratio - 1);
+        const time = timeAfterEdit(this.engine.currentTime, tempo);
         this.engine.loadTimeline(timeline);
         this.engine.play();
         if (this.engine.playing) this.seekJob = this.engine.beginSeek(time, 2048) ?? null;

@@ -1,6 +1,6 @@
 import { GM_DRUM_CHANNEL, midiChannelIndex, type MidiSong } from "@/lib/midi";
 import { findPreset, resolveVoiceParams, type Sf2Bank } from "@/lib/sf2";
-import { prepareTimeline } from "../../public/worklets/midi-timeline.js";
+import { prepareTimeline, timeAfterEdit } from "../../public/worklets/midi-timeline.js";
 import { AudioOutput } from "./audio-output";
 import { waitFor } from "./cancellation";
 import { requiredPresets, soundFontPreset } from "./presets";
@@ -193,7 +193,14 @@ export class MidiPlayer {
     const timeline = await this.prepareTimeline(song, psgByChannel, signal);
     if (signal.aborted || active !== this.playbackId || this.disposed) return false;
     if (!nextLoop) this.liveNotes.clear();
+    const anchor = this.clock;
     const playbackId = nextLoop ? active : this.advancePlaybackId();
+    if (!nextLoop && anchor) {
+      // 復元中には音声時計が届かない。変更後の位置で止めて、最初の通知で同期し直す。
+      const at = anchor.tempoScale === 0 ? anchor.position : this.status.currentTime;
+      const position = Math.min(song.durationSeconds, timeAfterEdit(at, tempo));
+      this.clock = { contextTime: anchor.contextTime, position, tempoScale: 0 };
+    }
     this.post({ type: "updateTimeline", timeline, playbackId, nextLoop, tempo });
     return true;
   }

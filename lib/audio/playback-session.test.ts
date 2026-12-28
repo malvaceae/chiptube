@@ -480,3 +480,35 @@ it("cancels preparation while the next edit is still waiting to be compiled", as
   assert.equal(messages.filter((m) => m.type === "updateTimeline").length, 0);
   assert.ok(await preview.updateSong(oneNote(1920), { ...psg, nextLoop: false }));
 });
+
+it("holds the last position during timeline restoration and follows only the new clock", async (t) => {
+  const { preview, contexts, messages, port } = setup(t);
+  await preview.load(oneNote(1920), psg);
+  const playing = messages.findLast((m) => m.type === "play")!.playbackId;
+  const report = (playbackId: number, currentTime: number) =>
+    port.onmessage?.(
+      new MessageEvent("message", {
+        data: {
+          type: "status",
+          playbackId,
+          currentTime,
+          durationSeconds: 2,
+          playing: true,
+          activeVoices: 0,
+          ended: false,
+          clock: { contextTime: 11, position: currentTime, tempoScale: 1 },
+        } satisfies WorkletOutboundMessage,
+      }),
+    );
+  contexts[0].outputTimestamp = { contextTime: 11, performanceTime: 12500 };
+  report(playing, 0.75);
+  assert.ok(await preview.updateSong(oneNote(1920), { ...psg, nextLoop: false }));
+  const id = messages.findLast((m) => m.type === "updateTimeline")!.playbackId;
+  report(playing, 0.875);
+  assert.equal(preview.positionAt(12500), 0.75);
+  assert.equal(preview.positionAt(12625), 0.75);
+  report(id, 0.875);
+  assert.equal(preview.positionAt(12625), 1);
+  preview.stop();
+  assert.equal(preview.positionAt(12625), null);
+});

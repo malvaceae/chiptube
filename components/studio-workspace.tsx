@@ -303,7 +303,7 @@ function StudioEditor({
     const release = pressNote(activeTrack, pitch, velocity);
     const take = recorder.current;
     if (!take) return release;
-    const start = player.positionAt(timeStamp) ?? 0;
+    const start = player.positionAt(timeStamp) ?? player.getSnapshot().currentTime;
     const finish = take.press(activeTrack.id, pitch, velocity, start, timeStamp);
     if (!finish) return release;
     return (off, releaseVelocity) => {
