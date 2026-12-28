@@ -93,14 +93,33 @@ export async function signInAccount(db: AppDatabase, identity: Identity) {
       }
       const email = verifiedAddress(claims);
       if (!email) throw new ApiError("A verified email address is required", 403);
-      const existing = await tx
+      const subject =
+        claims?.iss === "https://accounts.google.com" && typeof claims.sub === "string"
+          ? claims.sub
+          : null;
+      const matches = await tx
         .selectFrom("users")
-        .select(["id", "oidc_user_id", "legacy_email_verified", "legacy_google_sub", "deleting_at"])
-        .where("email", "=", email)
+        .select([
+          "id",
+          "oidc_user_id",
+          "email",
+          "legacy_email_verified",
+          "legacy_google_sub",
+          "deleting_at",
+        ])
+        .where((eb) =>
+          subject
+            ? eb.or([eb("email", "=", email), eb("legacy_google_sub", "=", subject)])
+            : eb("email", "=", email),
+        )
+        .limit(2)
         .forUpdate()
-        .executeTakeFirst();
+        .execute();
+      const [existing] = matches;
       if (existing) {
         if (
+          matches.length !== 1 ||
+          existing.email !== email ||
           existing.deleting_at ||
           existing.oidc_user_id !== null ||
           existing.legacy_email_verified !== true ||

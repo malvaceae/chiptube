@@ -461,3 +461,36 @@ test("account cleanup blocks new writes, removes all works and reconciles other 
   assert.equal(await lookupAccount(db, subject.userSub, old), null);
   assert.notEqual((await lookupAccount(db, subject.userSub, fresh))?.id, me.id);
 });
+
+test("changed email cannot register a second account or link a different legacy author", async () => {
+  const incoming = identity("new-address", true, "example.test");
+  await db
+    .insertInto("users")
+    .values({
+      id: "old-owner",
+      email: "old@example.test",
+      username: "old-owner",
+      display_name: "Old",
+      legacy_google_sub: "new-address",
+      legacy_email_verified: true,
+    })
+    .execute();
+  await assert.rejects(signInAccount(db, incoming), { status: 409 });
+  await db
+    .insertInto("users")
+    .values({
+      id: "new-owner",
+      email: incoming.claims.email,
+      username: "new-owner",
+      display_name: "New",
+      legacy_email_verified: true,
+    })
+    .execute();
+  await assert.rejects(signInAccount(db, incoming), { status: 409 });
+  const linked = await db
+    .selectFrom("users")
+    .select("id")
+    .where("oidc_user_id", "=", incoming.userSub)
+    .executeTakeFirst();
+  assert.equal(linked, undefined);
+});
