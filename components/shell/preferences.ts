@@ -1,115 +1,113 @@
 "use client";
 
-import { useEffect, useSyncExternalStore } from "react";
+import { useSyncExternalStore } from "react";
 import type { Locale, ResolvedTheme, ThemeMode } from "@/lib/i18n";
 
 const LOCALE_KEY = "chiptube:locale";
 const THEME_KEY = "chiptube:theme";
-const PREF_EVENT = "chiptube:preferences";
+const listeners = new Set<() => void>();
+let scheme: MediaQueryList | undefined;
+let locale: Locale = "en";
+let theme: ThemeMode = "dark";
+let color: ResolvedTheme = "dark";
 
-function subscribePreferences(cb: () => void): () => void {
-  if (typeof window === "undefined") return () => {};
-  const handler = () => cb();
-  const mq = window.matchMedia("(prefers-color-scheme: light)");
-  window.addEventListener("storage", handler);
-  window.addEventListener(PREF_EVENT, handler);
-  mq.addEventListener("change", handler);
+function apply(nextLocale: Locale, nextTheme: ThemeMode) {
+  const resolved = nextTheme === "system" ? (scheme?.matches ? "light" : "dark") : nextTheme;
+  const changed = nextLocale !== locale || nextTheme !== theme || resolved !== color;
+  locale = nextLocale;
+  theme = nextTheme;
+  color = resolved;
+  const root = document.documentElement;
+  root.lang = locale;
+  if (color === "light") root.dataset.theme = color;
+  else delete root.dataset.theme;
+  if (changed) for (const notify of listeners) notify();
+}
+
+function readPreferences() {
+  let savedLocale: string | null;
+  let savedTheme: string | null;
+  try {
+    savedLocale = localStorage.getItem(LOCALE_KEY);
+    savedTheme = localStorage.getItem(THEME_KEY);
+  } catch {
+    apply(locale, theme);
+    return;
+  }
+  apply(
+    savedLocale === "ja" ? "ja" : "en",
+    savedTheme === "light" || savedTheme === "system" ? savedTheme : "dark",
+  );
+}
+
+function onColorChange() {
+  if (theme === "system") apply(locale, theme);
+}
+
+function onStorage(event: StorageEvent) {
+  if (event.key === null) readPreferences();
+  if (event.key === LOCALE_KEY) apply(event.newValue === "ja" ? "ja" : "en", theme);
+  if (event.key === THEME_KEY)
+    apply(
+      locale,
+      event.newValue === "light" || event.newValue === "system" ? event.newValue : "dark",
+    );
+}
+
+function subscribe(notify: () => void) {
+  if (!listeners.size) {
+    scheme = window.matchMedia("(prefers-color-scheme: light)");
+    scheme.addEventListener("change", onColorChange);
+    window.addEventListener("storage", onStorage);
+    readPreferences();
+  }
+  listeners.add(notify);
   return () => {
-    window.removeEventListener("storage", handler);
-    window.removeEventListener(PREF_EVENT, handler);
-    mq.removeEventListener("change", handler);
+    listeners.delete(notify);
+    if (listeners.size) return;
+    window.removeEventListener("storage", onStorage);
+    scheme?.removeEventListener("change", onColorChange);
+    scheme = undefined;
   };
 }
 
-function readLocale(): Locale {
-  if (typeof window === "undefined") return "en";
+function remember(key: string, value: string) {
   try {
-    return window.localStorage.getItem(LOCALE_KEY) === "ja" ? "ja" : "en";
+    localStorage.setItem(key, value);
   } catch {
-    return "en";
+    // 保存を拒否された場合も開いているタブの選択を維持する。
+    return;
   }
 }
 
-function readTheme(): ThemeMode {
-  if (typeof window === "undefined") return "dark";
-  try {
-    const raw = window.localStorage.getItem(THEME_KEY);
-    if (raw === "light" || raw === "dark" || raw === "system") return raw;
-    return "dark";
-  } catch {
-    return "dark";
-  }
+export function setLocalePreference(next: Locale) {
+  apply(next, theme);
+  remember(LOCALE_KEY, next);
 }
 
-function resolveThemeValue(mode: ThemeMode): ResolvedTheme {
-  if (mode === "light") return "light";
-  if (mode === "dark") return "dark";
-  if (typeof window !== "undefined" && window.matchMedia("(prefers-color-scheme: light)").matches) {
-    return "light";
-  }
-  return "dark";
-}
-
-function readResolvedTheme(): ResolvedTheme {
-  return resolveThemeValue(readTheme());
-}
-
-function applyResolvedTheme(resolved: ResolvedTheme): void {
-  if (typeof document === "undefined") return;
-  if (resolved === "light") {
-    document.documentElement.dataset.theme = "light";
-  } else {
-    delete document.documentElement.dataset.theme;
-  }
-}
-
-export function setLocalePreference(next: Locale): void {
-  if (typeof window === "undefined") return;
-  try {
-    window.localStorage.setItem(LOCALE_KEY, next);
-  } catch {
-    // storage unavailable
-  }
-  document.documentElement.lang = next;
-  window.dispatchEvent(new Event(PREF_EVENT));
-}
-
-export function setThemePreference(next: ThemeMode): void {
-  if (typeof window === "undefined") return;
-  try {
-    window.localStorage.setItem(THEME_KEY, next);
-  } catch {
-    // storage unavailable
-  }
-  applyResolvedTheme(resolveThemeValue(next));
-  window.dispatchEvent(new Event(PREF_EVENT));
+export function setThemePreference(next: ThemeMode) {
+  apply(locale, next);
+  remember(THEME_KEY, next);
 }
 
 export function useLocale(): Locale {
-  const locale = useSyncExternalStore<Locale>(subscribePreferences, readLocale, () => "en");
-
-  useEffect(() => {
-    document.documentElement.lang = locale;
-  }, [locale]);
-
-  return locale;
+  return useSyncExternalStore<Locale>(
+    subscribe,
+    () => locale,
+    () => "en",
+  );
 }
-
 export function useTheme(): ThemeMode {
-  const theme = useSyncExternalStore<ThemeMode>(subscribePreferences, readTheme, () => "dark");
-  const resolved = useSyncExternalStore<ResolvedTheme>(
-    subscribePreferences,
-    readResolvedTheme,
+  return useSyncExternalStore<ThemeMode>(
+    subscribe,
+    () => theme,
     () => "dark",
   );
-
-  useEffect(() => {
-    applyResolvedTheme(resolved);
-  }, [resolved]);
-
-  return theme;
 }
-
 export function useResolvedTheme(): ResolvedTheme {
-  return useSyncExternalStore<ResolvedTheme>(subscribePreferences, readResolvedTheme, () => "dark");
+  return useSyncExternalStore<ResolvedTheme>(
+    subscribe,
+    () => color,
+    () => "dark",
+  );
 }
