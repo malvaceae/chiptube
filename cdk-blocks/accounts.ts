@@ -7,6 +7,7 @@ import {
   type BlocksContext,
   type DeploymentType,
 } from "aws-cdk-blocks";
+import type { ProfileChanges } from "../lib/validation/schemas";
 import type { Selectable } from "kysely";
 import { generateId, toIsoString, type UserProfile } from "./api";
 import { write, type AppDatabase, type DatabaseTables } from "./db";
@@ -211,11 +212,7 @@ export async function lookupAccount(
   return row.deleting_at ? { ...profile(row), deleting: true } : profile(row);
 }
 
-export async function updateProfile(
-  db: AppDatabase,
-  id: string,
-  input: Pick<UserProfile, "username" | "displayName" | "bio">,
-) {
+export async function updateProfile(db: AppDatabase, id: string, input: ProfileChanges) {
   try {
     return await write(db, async (tx) => {
       const current = await tx
@@ -226,7 +223,7 @@ export async function updateProfile(
         .forUpdate()
         .executeTakeFirst();
       if (!current) throw new ApiError("Account unavailable", 403);
-      if (current.username !== input.username) {
+      if (input.username !== undefined && current.username !== input.username) {
         await reserveHandle(tx, id, current.username);
         await reserveHandle(tx, id, input.username);
       }

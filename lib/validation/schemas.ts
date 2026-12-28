@@ -180,3 +180,13 @@ export const updateProfileInputSchema = z.object({
   displayName: textField.min(1).max(MAX_DISPLAY_NAME_LENGTH),
   bio: textField.max(MAX_BIO_LENGTH),
 });
+
+export const profileChangesSchema = updateProfileInputSchema
+  .partial()
+  .strict()
+  .refine(
+    (input) =>
+      input.username !== undefined || input.displayName !== undefined || input.bio !== undefined,
+    "No profile changes",
+  );
+export type ProfileChanges = z.infer<typeof profileChangesSchema>;

@@ -27,7 +27,8 @@ import {
   createTuneInputSchema,
   listTunesInputSchema,
   requestUploadInputSchema,
-  updateProfileInputSchema,
+  profileChangesSchema,
+  type ProfileChanges,
   updateTuneInputSchema,
   type TuneStatus,
 } from "../lib/validation/schemas";
@@ -186,16 +187,9 @@ export const users = new ApiNamespace(scope, "users", (context) => ({
     };
   },
 
-  async updateProfile(
-    accountId: string,
-    input: {
-      username: string;
-      displayName: string;
-      bio: string;
-    },
-  ): Promise<UserProfile> {
+  async updateProfile(accountId: string, input: ProfileChanges): Promise<UserProfile> {
     const me = await requireAccount(context, accountId);
-    return updateProfile(kysely, me.id, parseOrThrow(updateProfileInputSchema, input));
+    return updateProfile(kysely, me.id, parseOrThrow(profileChangesSchema, input));
   },
 
   async listMyTunes(accountId: string, input?: PageRequest) {

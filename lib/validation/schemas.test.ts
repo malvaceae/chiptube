@@ -21,6 +21,7 @@ import {
   requestUploadInputSchema,
   sanitizeUsername,
   summarizeMidiUpload,
+  profileChangesSchema,
   updateProfileInputSchema,
 } from "./schemas";
 
@@ -94,6 +95,15 @@ describe("validation schemas and thumbnail extraction", () => {
     assert.throws(() => summarizeMidiUpload(tooLong), { code: "DURATION_TOO_LONG" });
   });
 
+  it("accepts a single profile change without accepting extra or empty edits", () => {
+    assert.deepEqual(profileChangesSchema.parse({ bio: "  " }), { bio: "" });
+    assert.equal(profileChangesSchema.safeParse({}).success, false);
+    assert.equal(profileChangesSchema.safeParse({ username: "invalid!" }).success, false);
+    assert.equal(
+      profileChangesSchema.safeParse({ email: "test@example.test", bio: "test" }).success,
+      false,
+    );
+  });
   it("normalizes tag slugs and usernames safely", () => {
     assert.equal(normalizeTagSlug("  8-Bit Chiptune!  "), "8-bit-chiptune");
     assert.equal(normalizeTagSlug("チップチューン 8bit"), "チップチューン-8bit");

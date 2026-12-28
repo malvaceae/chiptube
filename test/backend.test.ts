@@ -267,6 +267,9 @@ test("reading a session cannot create an account or restore a deleted one", asyn
   });
   assert.deepEqual(await publicProfile(db, user.username), renamed);
   assert.deepEqual(await publicProfile(db, "renamed"), renamed);
+  const changed = await updateProfile(db, user.id, { bio: "second tab" });
+  assert.deepEqual(changed, { ...renamed, bio: "second tab" });
+  assert.equal((await lookupAccount(db, id.userSub, key))?.username, "renamed");
   await assert.rejects(
     updateProfile(db, "listener", { username: user.username, displayName: "Composer", bio: "" }),
     { status: 409 },

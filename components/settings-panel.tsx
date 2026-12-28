@@ -20,6 +20,7 @@ import {
   updateTuneInputSchema,
   MAX_TITLE_LENGTH,
   MAX_USERNAME_LENGTH,
+  type ProfileChanges,
   type TuneStatus,
 } from "@/lib/validation/schemas";
 
@@ -67,9 +68,15 @@ function AccountSettings({
   const [tuneFeedback, setTuneFeedback] = useState<string | null>(null);
   const [tuneSaving, setTuneSaving] = useState(false);
 
-  const [username, setUsername] = useState(user?.username ?? "");
-  const [displayName, setDisplayName] = useState(user?.displayName ?? "");
-  const [bio, setBio] = useState(user?.bio ?? "");
+  const [changes, setChanges] = useState<ProfileChanges>({});
+  const editField = (name: keyof ProfileChanges, value: string) => {
+    setProfileMessage(null);
+    setChanges((previous) => {
+      const next = { ...previous, [name]: value };
+      if (value === user?.[name]) delete next[name];
+      return next;
+    });
+  };
   const [profileSaving, setProfileSaving] = useState(false);
   const [profileMessage, setProfileMessage] = useState<string | null>(null);
   const [profileError, setProfileError] = useState<string | null>(null);
@@ -155,15 +162,9 @@ function AccountSettings({
     setProfileMessage(null);
     setProfileError(null);
     try {
-      const updated = await users.updateProfile(user.id, {
-        username: username.trim().toLowerCase(),
-        displayName: displayName.trim(),
-        bio: bio.trim(),
-      });
+      const updated = await users.updateProfile(user.id, changes);
       profileSaved(updated);
-      setUsername(updated.username);
-      setDisplayName(updated.displayName);
-      setBio(updated.bio);
+      setChanges({});
       setProfileMessage(t(locale, "profileSaved"));
       router.refresh();
     } catch (err: unknown) {
@@ -525,8 +526,9 @@ function AccountSettings({
                 type="text"
                 required
                 maxLength={MAX_USERNAME_LENGTH}
-                value={username}
-                onChange={(e) => setUsername(e.target.value)}
+                value={changes.username ?? user.username}
+                disabled={profileSaving}
+                onChange={(e) => editField("username", e.target.value)}
                 className="mt-1.5 w-full rounded-control border border-border bg-elevated px-3 py-2 font-mono text-sm text-text"
               />
               <p className="mt-1 text-[11px] text-text-muted">{t(locale, "usernameHelp")}</p>
@@ -544,8 +546,9 @@ function AccountSettings({
                 type="text"
                 required
                 maxLength={MAX_DISPLAY_NAME_LENGTH}
-                value={displayName}
-                onChange={(e) => setDisplayName(e.target.value)}
+                value={changes.displayName ?? user.displayName}
+                disabled={profileSaving}
+                onChange={(e) => editField("displayName", e.target.value)}
                 className="mt-1.5 w-full rounded-control border border-border bg-elevated px-3 py-2 text-sm text-text"
               />
             </div>
@@ -558,8 +561,9 @@ function AccountSettings({
                 id="profile-bio"
                 rows={3}
                 maxLength={MAX_BIO_LENGTH}
-                value={bio}
-                onChange={(e) => setBio(e.target.value)}
+                value={changes.bio ?? user.bio}
+                disabled={profileSaving}
+                onChange={(e) => editField("bio", e.target.value)}
                 placeholder={t(locale, "bioPlaceholder")}
                 className="mt-1.5 w-full rounded-control border border-border bg-elevated px-3 py-2 text-sm text-text placeholder:text-text-muted"
               />
@@ -575,7 +579,7 @@ function AccountSettings({
             <div className="flex justify-end">
               <button
                 type="submit"
-                disabled={profileSaving}
+                disabled={profileSaving || Object.keys(changes).length === 0}
                 className="cursor-pointer rounded-control bg-accent px-4 py-2 text-xs font-semibold text-accent-foreground disabled:opacity-40"
               >
                 {profileSaving ? t(locale, "saving") : t(locale, "saveProfile")}
