@@ -38,7 +38,8 @@ export class MidiPlayer {
   private readonly channelMutes = new Map<number, boolean>();
   private disposed = false;
   private nextTimelineId = 0;
-  private loading: { controller: AbortController; autoplay: boolean } | null = null;
+  private loading: { controller: AbortController; autoplay: boolean; startTime: number } | null =
+    null;
   private timelineId = 0;
   private starting: AbortController | null = null;
   private readonly listeners = new Set<StatusListener>();
@@ -144,14 +145,18 @@ export class MidiPlayer {
 
   async loadSong(
     song: MidiSong,
-    options?: { psgByChannel?: ReadonlyMap<number, PsgWaveform>; autoplay?: boolean },
+    options?: {
+      psgByChannel?: ReadonlyMap<number, PsgWaveform>;
+      autoplay?: boolean;
+      startTime?: number;
+    },
   ): Promise<boolean> {
     if (this.disposed) return false;
     this.loading?.controller.abort();
     const timelineId = ++this.nextTimelineId;
     const controller = new AbortController();
     const autoplay = options?.autoplay ?? false;
-    this.loading = { controller, autoplay };
+    this.loading = { controller, autoplay, startTime: options?.startTime ?? 0 };
     this.clearTimeline(song.durationSeconds);
 
     const { signal } = controller;
@@ -179,6 +184,7 @@ export class MidiPlayer {
         durationSeconds: song.durationSeconds,
       });
       this.timelineId = timelineId;
+      if (this.loading.startTime > 0) this.seek(this.loading.startTime);
       if (activation) {
         const failed = await waitFor(activation, signal);
         signal.throwIfAborted();
@@ -223,7 +229,8 @@ export class MidiPlayer {
   seek(timeSeconds: number): void {
     if (!Number.isFinite(timeSeconds)) return;
     this.liveNotes.clear();
-    this.post({ type: "seek", time: timeSeconds });
+    if (this.loading && !this.timelineId) this.loading.startTime = timeSeconds;
+    else this.post({ type: "seek", time: timeSeconds });
   }
 
   setLoop(loop: boolean): void {

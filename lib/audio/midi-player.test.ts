@@ -1,96 +1,18 @@
 import assert from "node:assert/strict";
 import { describe, it, type TestContext } from "node:test";
 import { createMidiSong } from "@/lib/midi";
-import { makeSf2 } from "@/lib/sf2/fixture";
 import { MidiPlayer } from "./midi-player";
+import { key, mockAudio, oneNote } from "./player-fixture";
 import type { PlaybackStatus, WorkletInboundMessage, WorkletOutboundMessage } from "./protocol";
 
 function playback(
   t: TestContext,
-  options: {
-    close?: Promise<void>;
-    resume?: () => Promise<void>;
-    failure?: (error: Error) => void;
-  } = {},
+  options: Parameters<typeof mockAudio>[1] & { failure?: (error: Error) => void } = {},
 ) {
-  const messages: WorkletInboundMessage[] = [];
-  const requests: AbortSignal[] = [];
-  const counts = { contexts: 0, closed: 0, nodes: 0, requests: 0 };
-  const workletReady = Promise.withResolvers<void>();
-  const fetching = Promise.withResolvers<void>();
-  const data = Promise.withResolvers<void>();
-
-  class Context {
-    state = options.resume ? "suspended" : "running";
-    async resume() {
-      await options.resume?.();
-      this.state = "running";
-    }
-    async suspend() {
-      this.state = "suspended";
-    }
-    audioWorklet = { addModule: () => workletReady.promise };
-    constructor() {
-      counts.contexts++;
-    }
-    async close() {
-      this.state = "closed";
-      counts.closed++;
-      await options.close;
-    }
-  }
-  const port = {
-    onmessage: null as ((event: MessageEvent<WorkletOutboundMessage>) => void) | null,
-    postMessage: (m: WorkletInboundMessage) => messages.push(m),
-    close() {},
-  };
-  const nodes: Worklet[] = [];
-  class Worklet {
-    onprocessorerror: (() => void) | null = null;
-    port = port;
-    constructor() {
-      counts.nodes++;
-      nodes.push(this);
-    }
-    connect() {}
-    disconnect() {}
-  }
-  for (const [key, value] of Object.entries({ AudioContext: Context, AudioWorkletNode: Worklet })) {
-    const previous = Object.getOwnPropertyDescriptor(globalThis, key);
-    Object.defineProperty(globalThis, key, { value, configurable: true });
-    t.after(() => {
-      if (previous) Object.defineProperty(globalThis, key, previous);
-      else Reflect.deleteProperty(globalThis, key);
-    });
-  }
-  t.mock.method(globalThis, "fetch", async (_url: string, init: RequestInit) => {
-    if (init.signal) requests.push(init.signal);
-    counts.requests++;
-    fetching.resolve();
-    await data.promise;
-    return new Response(Uint8Array.from(makeSf2()));
-  });
+  const audio = mockAudio(t, options);
   const player = new MidiPlayer({ onFailure: options.failure });
   t.after(() => player.dispose());
-  return { player, port, counts, messages, workletReady, fetching, data, requests, nodes };
-}
-
-const key = { channel: 0, pitch: 60, velocity: 100 };
-
-function oneNote(endTick: number) {
-  return createMidiSong({
-    format: 0,
-    division: 480,
-    tracks: [
-      {
-        endTick,
-        events: [
-          { type: "noteOn", tick: 0, ...key },
-          { type: "noteOff", tick: endTick, ...key, velocity: 0 },
-        ],
-      },
-    ],
-  });
+  return { ...audio, player };
 }
 
 describe("MidiPlayer while a SoundFont or worklet is loading", () => {

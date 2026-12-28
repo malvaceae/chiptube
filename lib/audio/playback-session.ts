@@ -1,0 +1,218 @@
+import type { MidiSong } from "@/lib/midi";
+import { waitFor } from "./cancellation";
+import { STOPPED, type MidiPlayer } from "./midi-player";
+import type { PlaybackManager } from "./playback-manager";
+import type { PlaybackStatus, PsgWaveform } from "./protocol";
+
+type SongSource = MidiSong | ((signal: AbortSignal) => Promise<MidiSong>);
+
+interface PlaybackSnapshot extends PlaybackStatus {
+  ready: boolean;
+  loading: boolean;
+  starting: boolean;
+  error: Error | null;
+}
+
+const EMPTY: PlaybackSnapshot = {
+  ...STOPPED,
+  ready: false,
+  loading: false,
+  starting: false,
+  error: null,
+};
+
+export class PlaybackSession {
+  private player: MidiPlayer | null = null;
+  private song: MidiSong | null = null;
+  private psgByChannel?: ReadonlyMap<number, PsgWaveform>;
+  private installed = false;
+  private request: AbortController | null = null;
+  private loop = false;
+  private tempoScale = 1;
+  private readonly muted = new Set<number>();
+  private snapshot = EMPTY;
+  private readonly listeners = new Set<() => void>();
+
+  constructor(
+    private readonly manager: PlaybackManager,
+    private gain = 0.65,
+  ) {}
+
+  getSnapshot = () => this.snapshot;
+
+  subscribe = (listener: () => void) => {
+    this.listeners.add(listener);
+    return () => {
+      this.listeners.delete(listener);
+    };
+  };
+
+  private update(next: Partial<PlaybackSnapshot>) {
+    this.snapshot = { ...this.snapshot, ...next };
+    for (const listener of this.listeners) listener();
+  }
+
+  private readonly owner = {
+    receive: (status: PlaybackStatus) => {
+      // 読み込み直後の位置0や、一時停止より先に送られた再生中の通知を採用しない。
+      if (this.snapshot.starting || (!this.snapshot.playing && status.playing)) return;
+      if (this.snapshot.playing && !status.playing && !status.ended) return;
+      if (!this.installed) this.update({ activeVoices: status.activeVoices });
+      else this.update(status);
+    },
+    deactivate: (error?: Error) => {
+      this.player = null;
+      this.installed = false;
+      this.cancel();
+      this.update({
+        playing: false,
+        activeVoices: 0,
+        starting: false,
+        loading: false,
+        error: error ?? null,
+      });
+    },
+  };
+
+  private acquire() {
+    if (this.player) return this.player;
+    const player = this.manager.acquire(this.owner);
+    this.player = player;
+    player.setMasterGain(this.gain);
+    player.setTempoScale(this.tempoScale);
+    player.setLoop(this.loop);
+    for (const channel of this.muted) player.setChannelMuted(channel, true);
+    return player;
+  }
+
+  private cancel() {
+    this.request?.abort();
+    this.request = null;
+  }
+
+  load(
+    source: SongSource,
+    options?: { autoplay?: boolean; psgByChannel?: ReadonlyMap<number, PsgWaveform> },
+  ) {
+    this.stop();
+    this.psgByChannel = options?.psgByChannel;
+    return this.run(source, options?.autoplay ?? false);
+  }
+
+  play(): Promise<boolean> {
+    if (!this.song || this.snapshot.playing || this.snapshot.starting)
+      return Promise.resolve(false);
+    return this.run(null, true);
+  }
+
+  private async run(source: SongSource | null, autoplay: boolean): Promise<boolean> {
+    const request = new AbortController();
+    this.request = request;
+    const { signal } = request;
+    this.update({ starting: autoplay, loading: typeof source === "function", error: null });
+    try {
+      const player = autoplay ? this.acquire() : null;
+      if (source) {
+        let song: MidiSong;
+        if (typeof source === "function") {
+          // 曲情報の要求と同じ操作で音声を有効化する。準備だけなら出力を奪わない。
+          const [loaded] = await waitFor(Promise.all([source(signal), player?.resume()]), signal);
+          signal.throwIfAborted();
+          song = loaded;
+        } else {
+          song = source;
+        }
+        this.song = song;
+        this.update({ ready: true, loading: false, durationSeconds: song.durationSeconds });
+      }
+      if (!player) return true;
+      signal.throwIfAborted();
+      if (!this.song) return false;
+      const started = this.installed
+        ? await player.play()
+        : await player.loadSong(this.song, {
+            autoplay: true,
+            psgByChannel: this.psgByChannel,
+            startTime: this.snapshot.ended ? 0 : this.snapshot.currentTime,
+          });
+      if (!started || signal.aborted) return false;
+      this.installed = true;
+      this.update({
+        starting: false,
+        playing: true,
+        ended: false,
+        currentTime: this.snapshot.ended ? 0 : this.snapshot.currentTime,
+      });
+      return true;
+    } catch (error) {
+      if (!signal.aborted) {
+        this.manager.release(this.owner);
+        request.abort();
+        this.update({
+          error: error instanceof Error ? error : new Error("Failed to play MIDI."),
+          starting: false,
+          loading: false,
+          playing: false,
+        });
+      }
+      return false;
+    } finally {
+      if (this.request === request) this.request = null;
+    }
+  }
+
+  pause() {
+    if (this.snapshot.starting) this.cancel();
+    if (!this.player) return;
+    if (!this.installed) {
+      this.manager.release(this.owner);
+      return;
+    }
+    this.player.pause();
+    this.player.suspend();
+    this.update({ playing: false, activeVoices: 0, starting: false });
+  }
+
+  stop() {
+    this.cancel();
+    this.manager.release(this.owner);
+    this.song = null;
+    this.psgByChannel = undefined;
+    this.update(EMPTY);
+  }
+
+  seek(seconds: number) {
+    if (!Number.isFinite(seconds) || !this.song) return;
+    const currentTime = Math.max(0, Math.min(seconds, this.song.durationSeconds));
+    this.update({ currentTime, ended: false });
+    this.player?.seek(currentTime);
+  }
+
+  setLoop(loop: boolean) {
+    this.loop = loop;
+    this.player?.setLoop(loop);
+  }
+
+  setTempoScale(scale: number) {
+    if (!Number.isFinite(scale) || scale <= 0) return;
+    this.tempoScale = scale;
+    this.player?.setTempoScale(scale);
+  }
+
+  setMasterGain(gain: number) {
+    if (!Number.isFinite(gain)) return;
+    this.gain = gain;
+    this.player?.setMasterGain(gain);
+  }
+
+  setChannelMuted(channel: number, muted: boolean) {
+    if (!Number.isInteger(channel) || channel < 0 || channel >= 4096) return;
+    if (muted) this.muted.add(channel);
+    else this.muted.delete(channel);
+    this.player?.setChannelMuted(channel, muted);
+  }
+
+  pressNote(params: Parameters<MidiPlayer["pressNote"]>[0]) {
+    return this.acquire().pressNote(params);
+  }
+}

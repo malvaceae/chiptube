@@ -1,0 +1,259 @@
+import assert from "node:assert/strict";
+import { describe, it, type TestContext } from "node:test";
+import type { MidiSong } from "@/lib/midi";
+import { PlaybackManager } from "./playback-manager";
+import { PlaybackSession } from "./playback-session";
+import { key, mockAudio, oneNote } from "./player-fixture";
+import type { WorkletOutboundMessage } from "./protocol";
+
+function setup(t: TestContext, options?: Parameters<typeof mockAudio>[1]) {
+  const audio = mockAudio(t, options);
+  audio.workletReady.resolve();
+  const manager = new PlaybackManager();
+  const mini = new PlaybackSession(manager, 0.75);
+  const preview = new PlaybackSession(manager);
+  t.after(() => manager.dispose());
+  function report(timelineId: number, time: number, playing = true) {
+    audio.port.onmessage?.(
+      new MessageEvent("message", {
+        data: {
+          type: "status",
+          timelineId,
+          currentTime: time,
+          durationSeconds: 2,
+          playing,
+          ended: false,
+          activeVoices: playing ? 1 : 0,
+        } satisfies WorkletOutboundMessage,
+      }),
+    );
+  }
+  return { ...audio, manager, mini, preview, report };
+}
+
+const autoplay = { autoplay: true };
+const psg = { autoplay: true, psgByChannel: new Map([[0, "triangle" as const]]) };
+const turn = () => new Promise<void>((resolve) => setImmediate(resolve));
+
+describe("shared playback", { timeout: 5000 }, () => {
+  it("prepares without opening a context and switches owners without replacing the output or PCM", async (t) => {
+    const { mini, preview, messages, counts, data, report } = setup(t);
+    data.resolve();
+    await mini.load(oneNote(1920));
+    assert.equal(counts.contexts, 0);
+    assert.equal(mini.getSnapshot().ready, true);
+    assert.ok(await mini.play());
+    const id = messages.find((m) => m.type === "loadTimeline")!.timelineId;
+    report(id, 0.36);
+    await preview.load(async () => oneNote(960));
+    assert.equal(mini.getSnapshot().playing, true);
+    assert.equal(messages.at(-1)?.type, "play");
+    assert.ok(await preview.play());
+    assert.equal(mini.getSnapshot().playing, false);
+    assert.equal(mini.getSnapshot().currentTime, 0.36);
+    report(id, 1.5);
+    assert.equal(preview.getSnapshot().currentTime, 0);
+    assert.equal(preview.getSnapshot().durationSeconds, 1);
+    assert.ok(await mini.play());
+    assert.deepEqual(messages.slice(-2), [{ type: "seek", time: 0.36 }, { type: "play" }]);
+    preview.stop();
+    assert.equal(messages.at(-1)?.type, "play");
+    assert.deepEqual(counts, { contexts: 1, nodes: 1, closed: 0, requests: 1 });
+    assert.equal(messages.filter((m) => m.type === "loadSampleBank").length, 1);
+  });
+
+  it("applies only the selected owner's controls and last seek before the first note", async (t) => {
+    const { mini, preview, messages, data, fetching } = setup(t);
+    mini.setLoop(true);
+    mini.setMasterGain(0.35);
+    mini.setTempoScale(1.25);
+    mini.setChannelMuted(32, true);
+    await mini.load(oneNote(1920), psg);
+    const pending = preview.load(oneNote(1920), autoplay);
+    await fetching.promise;
+    preview.seek(0.01);
+    preview.seek(1.5);
+    preview.setMasterGain(0.25);
+    const size = messages.length;
+    mini.setMasterGain(0);
+    mini.seek(0.4);
+    mini.pause();
+    assert.equal(size, messages.length);
+    data.resolve();
+    assert.ok(await pending);
+    assert.deepEqual(
+      messages.findLast((m) => m.type === "setMasterGain"),
+      { type: "setMasterGain", gain: 0.25 },
+    );
+    assert.deepEqual(
+      messages.findLast((m) => m.type === "setLoop"),
+      { type: "setLoop", loop: false },
+    );
+    assert.deepEqual(
+      messages.findLast((m) => m.type === "setTempoScale"),
+      { type: "setTempoScale", tempoScale: 1 },
+    );
+    assert.deepEqual(
+      messages.findLast((m) => m.type === "setChannelMuted"),
+      { type: "setChannelMuted", channel: 32, muted: false },
+    );
+    assert.deepEqual(messages.slice(-2), [{ type: "seek", time: 1.5 }, { type: "play" }]);
+    await mini.play();
+    assert.deepEqual(
+      messages.findLast((m) => m.type === "setMasterGain"),
+      { type: "setMasterGain", gain: 0 },
+    );
+    assert.deepEqual(
+      messages.findLast((m) => m.type === "setChannelMuted"),
+      { type: "setChannelMuted", channel: 32, muted: true },
+    );
+    assert.deepEqual(messages.slice(-2), [{ type: "seek", time: 0.4 }, { type: "play" }]);
+  });
+
+  it("discards metadata that arrives after another selection, a pause, or an unmount", async (t) => {
+    const { mini, preview, messages, counts } = setup(t);
+    for (const action of ["replace", "pause", "stop", "switch"] as const) {
+      const detail = Promise.withResolvers<MidiSong>();
+      let aborted = false;
+      const old = mini.load((signal) => {
+        signal.addEventListener("abort", () => {
+          aborted = true;
+        });
+        return detail.promise;
+      }, autoplay);
+      assert.ok(mini.getSnapshot().starting);
+      if (action === "replace") await mini.load(oneNote(960), psg);
+      else if (action === "switch") await preview.load(oneNote(960), psg);
+      else mini[action]();
+      assert.equal(aborted, true);
+      assert.equal(await old, false);
+      const sent = messages.length;
+      detail.reject(new Error("late metadata error"));
+      await turn();
+      assert.equal(messages.length, sent);
+      assert.equal(mini.getSnapshot().error, null);
+      assert.equal(mini.getSnapshot().starting, false);
+      assert.equal(mini.getSnapshot().loading, false);
+      assert.equal(mini.getSnapshot().ready, action === "replace");
+    }
+    assert.equal(counts.requests, 0);
+    assert.equal(messages.filter((m) => m.type === "play").length, 2);
+  });
+
+  it("keeps a later local file when the earlier Blob finishes last and never takes audio for a failed preparation", async (t) => {
+    const { mini, preview, messages } = setup(t);
+    await mini.load(oneNote(1920), psg);
+    const pending = Promise.withResolvers<MidiSong>();
+    const first = preview.load(() => pending.promise);
+    const second = preview.load(async () => oneNote(960));
+    assert.ok(await second);
+    pending.resolve(oneNote(480));
+    assert.equal(await first, false);
+    assert.equal(preview.getSnapshot().durationSeconds, 1);
+    assert.equal(
+      await preview.load(async () => {
+        throw new Error("invalid example");
+      }),
+      false,
+    );
+    assert.equal(preview.getSnapshot().ready, false);
+    assert.equal(preview.getSnapshot().error?.message, "invalid example");
+    assert.equal(await preview.play(), false);
+    assert.ok(mini.getSnapshot().playing);
+    assert.equal(messages.at(-1)?.type, "play");
+  });
+
+  it("cancels a starting song and an old live key during handoff without releasing the new key", async (t) => {
+    const { mini, preview, data, messages, fetching, requests } = setup(t);
+    const pending = mini.load(oneNote(1920), autoplay);
+    await fetching.promise;
+    const old = preview.pressNote({ ...key, psgWaveform: "triangle" });
+    await old.ready;
+    assert.equal(await pending, false);
+    assert.equal(requests[0].aborted, true);
+    data.resolve();
+    const current = mini.pressNote(key);
+    await current.ready;
+    old.release();
+    assert.equal(messages.at(-1)?.type, "noteOn");
+    current.release();
+    assert.equal(messages.at(-1)?.type, "noteOff");
+    assert.equal(
+      messages.some((m) => m.type === "play"),
+      false,
+    );
+  });
+
+  it("resumes from a gesture even while waiting for metadata and never autoplays a cancelled request", async (t) => {
+    let attempts = 0;
+    const permission = Promise.withResolvers<void>();
+    const { mini, messages, contexts } = setup(t, {
+      resume() {
+        attempts++;
+        return permission.promise;
+      },
+    });
+    const source = Promise.withResolvers<MidiSong>();
+    const pending = mini.load(() => source.promise, autoplay);
+    assert.equal(attempts, 1);
+    mini.stop();
+    assert.equal(await pending, false);
+    permission.resolve();
+    source.resolve(oneNote(480));
+    await turn();
+    assert.equal(contexts[0].state, "suspended");
+    assert.equal(
+      messages.some((m) => m.type === "play"),
+      false,
+    );
+  });
+
+  it("keeps the prepared song after a rejected activation and retries on the next gesture", async (t) => {
+    let attempts = 0;
+    const { mini, messages, counts } = setup(t, {
+      async resume() {
+        if (++attempts === 1) throw new Error("activation denied");
+      },
+    });
+    await mini.load(oneNote(960), { psgByChannel: psg.psgByChannel });
+    assert.equal(await mini.play(), false);
+    assert.equal(mini.getSnapshot().error?.message, "activation denied");
+    assert.equal(mini.getSnapshot().ready, true);
+    assert.equal(mini.getSnapshot().playing, false);
+    assert.equal(
+      messages.some((m) => m.type === "play"),
+      false,
+    );
+    assert.ok(await mini.play());
+    assert.equal(mini.getSnapshot().error, null);
+    assert.equal(counts.contexts, 1);
+    assert.equal(messages.filter((m) => m.type === "play").length, 1);
+  });
+
+  it("idles on pause, resumes without recompiling, and recovers after processor failure", async (t) => {
+    const { mini, manager, counts, contexts, nodes, messages, data, report } = setup(t);
+    data.resolve();
+    await mini.load(oneNote(1920), autoplay);
+    const id = messages.find((m) => m.type === "loadTimeline")!.timelineId;
+    report(id, 0.75);
+    mini.pause();
+    await turn();
+    assert.equal(contexts[0].state, "suspended");
+    report(id, 1);
+    assert.equal(mini.getSnapshot().currentTime, 0.75);
+    await mini.play();
+    assert.equal(contexts[0].state, "running");
+    assert.equal(messages.filter((m) => m.type === "loadTimeline").length, 1);
+    nodes[0].onprocessorerror!();
+    assert.ok(mini.getSnapshot().error);
+    assert.equal(mini.getSnapshot().playing, false);
+    assert.equal(counts.closed, 1);
+    assert.ok(await mini.play());
+    assert.equal(mini.getSnapshot().error, null);
+    assert.deepEqual(messages.slice(-2), [{ type: "seek", time: 0.75 }, { type: "play" }]);
+    assert.equal(counts.contexts, 2);
+    assert.equal(counts.requests, 2);
+    await manager.dispose();
+    assert.equal(counts.closed, 2);
+  });
+});
