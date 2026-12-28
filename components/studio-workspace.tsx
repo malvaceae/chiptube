@@ -105,6 +105,7 @@ function StudioEditor({
   const [past, setPast] = useState<StudioProject[]>([]);
   const [future, setFuture] = useState<StudioProject[]>([]);
   const [edited, setEdited] = useState(false);
+  const pendingSave = useRef<StudioProject | null>(null);
   const [loadingTune, setLoadingTune] = useState(Boolean(initialTuneId));
   const [loadedFromTitle, setLoadedFromTitle] = useState<string | null>(null);
   const [tuneLoadError, setTuneLoadError] = useState<string | null>(null);
@@ -218,6 +219,7 @@ function StudioEditor({
           player.stop();
           setProject(imported);
           setActiveTrackId(imported.tracks[0].id);
+          setSelectedNoteId(null);
           setLoadedFromTitle(detail.tune.title);
         } catch (err: unknown) {
           if (!signal.aborted)
@@ -237,10 +239,15 @@ function StudioEditor({
 
   useEffect(() => {
     if (!canSave || !edited) return;
+    pendingSave.current = project;
     let active = true;
     const timer = setTimeout(() => {
-      void saveStudioProjectToDb({ ...project, updatedAt: Date.now() }).then((ok) => {
+      pendingSave.current = null;
+      // 書き込みの途中でUndoした場合も、最後に確定した内容を保存済みと誤認しない。
+      setLastSave(null);
+      void saveStudioProjectToDb(project).then((ok) => {
         if (active) setLastSave({ project, saved: ok });
+        else if (!ok) console.warn("Failed to save an earlier Studio draft.");
       });
     }, 400);
     return () => {
@@ -248,6 +255,18 @@ function StudioEditor({
       clearTimeout(timer);
     };
   }, [canSave, edited, project]);
+
+  useEffect(
+    () => () => {
+      const pending = pendingSave.current;
+      if (!pending) return;
+      pendingSave.current = null;
+      void saveStudioProjectToDb(pending).then((ok) => {
+        if (!ok) console.warn("Failed to save the Studio draft on navigation.");
+      });
+    },
+    [],
+  );
 
   const pressNote = useCallback(
     (track: StudioTrack, pitch: number, velocity: number, durationMs?: number) => {
@@ -1120,6 +1139,7 @@ function StudioEditor({
           </div>
 
           <StudioPianoRoll
+            key={project.id}
             project={project}
             activeTrack={activeTrack}
             selectedNoteId={selectedNoteId}

@@ -23,7 +23,11 @@ function openStudioDb(): Promise<IDBDatabase> {
   });
 }
 
+// 画面を閉じる直前の変更も保存順に書き込み、次に開いたときはその完了を待つ。
+let writes = Promise.resolve(true);
+
 export async function loadStudioProjectFromDb(): Promise<StudioProject | null> {
+  await writes;
   const db = await openStudioDb();
   try {
     const project = await new Promise<StudioProject | null>((resolve, reject) => {
@@ -48,13 +52,18 @@ export async function loadStudioProjectFromDb(): Promise<StudioProject | null> {
   }
 }
 
-export async function saveStudioProjectToDb(project: StudioProject): Promise<boolean> {
+export function saveStudioProjectToDb(project: StudioProject): Promise<boolean> {
+  writes = writes.then(() => writeProject(project));
+  return writes;
+}
+
+async function writeProject(project: StudioProject): Promise<boolean> {
   let db: IDBDatabase | undefined;
   try {
     db = await openStudioDb();
     const tx = db.transaction(STORE_NAME, "readwrite");
     await new Promise<void>((resolve, reject) => {
-      tx.objectStore(STORE_NAME).put(project, DEFAULT_KEY);
+      tx.objectStore(STORE_NAME).put({ ...project, updatedAt: Date.now() }, DEFAULT_KEY);
       tx.oncomplete = () => resolve();
       tx.onabort = () => reject(tx.error ?? new Error("IndexedDB write failed"));
     });
