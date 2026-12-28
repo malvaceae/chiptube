@@ -50,55 +50,29 @@ describe("SF2 unit conversion math (FluidSynth reference)", () => {
     assert.equal(applyKeynumToTimecents(0, 48, 100), 1200);
   });
 
+  const unison = {
+    sampleRate: 44100,
+    outputSampleRate: 44100,
+    keynum: 60,
+    rootKey: 60,
+    scaleTuning: 100,
+    coarseTune: 0,
+    fineTuneCents: 0,
+    pitchCorrection: 0,
+  };
+
   it("computes playback rate with sample rate ratio, octave transposition, and scaleTuning", () => {
-    const unison = computePlaybackRate({
-      sampleRate: 44100,
-      outputSampleRate: 44100,
-      keynum: 60,
-      pitchCorrection: 0,
-      rootKey: 60,
-      scaleTuning: 100,
-      coarseTune: 0,
-      fineTuneCents: 0,
-    });
-    assert.ok(Math.abs(unison - 1.0) < 1e-9);
-
-    const octaveUp = computePlaybackRate({
-      sampleRate: 22050,
-      outputSampleRate: 44100,
-      keynum: 72,
-      pitchCorrection: 0,
-      rootKey: 60,
-      scaleTuning: 100,
-      coarseTune: 0,
-      fineTuneCents: 0,
-    });
-    assert.ok(Math.abs(octaveUp - 1.0) < 1e-9);
-
-    const unpitchedDrum = computePlaybackRate({
-      sampleRate: 44100,
-      outputSampleRate: 44100,
-      keynum: 42,
-      pitchCorrection: 0,
-      rootKey: 60,
-      scaleTuning: 0,
-      coarseTune: 0,
-      fineTuneCents: 0,
-    });
-    assert.ok(Math.abs(unpitchedDrum - 1.0) < 1e-9);
+    for (const input of [
+      unison,
+      { ...unison, sampleRate: 22050, keynum: 72 },
+      { ...unison, keynum: 42, scaleTuning: 0 },
+    ]) {
+      assert.ok(Math.abs(computePlaybackRate(input) - 1) < 1e-9);
+    }
   });
 
   it("uses the single-precision absolute frequencies of FluidSynth before taking the ratio", () => {
-    const p = {
-      sampleRate: 48000,
-      outputSampleRate: 48000,
-      keynum: 60,
-      rootKey: 60,
-      scaleTuning: 100,
-      coarseTune: 0,
-      fineTuneCents: 0,
-      pitchCorrection: 0,
-    };
+    const p = { ...unison, sampleRate: 48000, outputSampleRate: 48000 };
     for (const [offset, rate] of [
       [-0.00001, 1],
       [-0.01, 0.9994224905967712],
@@ -128,16 +102,7 @@ describe("SF2 unit conversion math (FluidSynth reference)", () => {
   });
 
   it("bounds extreme positive phase increments without accepting invalid sample clocks", () => {
-    const p = {
-      sampleRate: 44100,
-      outputSampleRate: 44100,
-      keynum: 127,
-      rootKey: 0,
-      scaleTuning: 1200,
-      coarseTune: 0,
-      fineTuneCents: 0,
-      pitchCorrection: 0,
-    };
+    const p = { ...unison, keynum: 127, rootKey: 0, scaleTuning: 1200 };
     assert.equal(computePlaybackRate(p), 2 ** 31 - 128);
     assert.equal(computePlaybackRate({ ...p, keynum: 0, rootKey: 127 }), 2 ** -32);
     for (const sampleRate of [0, -1, Infinity, NaN]) {

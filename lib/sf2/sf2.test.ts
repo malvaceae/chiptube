@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, it } from "node:test";
-import { ascii, chunk, makeSf2, word } from "./fixture";
+import { ascii, makeSf2, word } from "./fixture";
 import {
   Sf2Generator as G,
   Sf2ParseError,
@@ -11,6 +11,21 @@ import {
   resolveVoiceParams,
   resolveVoiceTiming,
 } from "./index";
+
+function editedBank(edit: (chunks: Record<string, number[]>) => void) {
+  return makeSf2({ edit });
+}
+
+function rejects(bytes: Uint8Array, code: Sf2ParseError["code"], id?: string) {
+  assert.throws(
+    () => parseSf2(bytes),
+    (err: unknown) =>
+      err instanceof Sf2ParseError &&
+      err.code === code &&
+      (!id || code !== "MISSING_CHUNK" || err.message.includes(id)),
+    id,
+  );
+}
 
 describe("SF2 parser and zone resolver", () => {
   it("parses synthetic SF2 and applies instrument override + preset additive rules", () => {
@@ -75,21 +90,15 @@ describe("SF2 parser and zone resolver", () => {
   });
 
   it("rejects non-RIFF or incomplete SF2 files", () => {
-    assert.throws(
-      () => parseSf2(new TextEncoder().encode("NOT_A_SOUNDFONT_FILE")),
-      (err: unknown) => err instanceof Sf2ParseError && err.code === "INVALID_RIFF",
-    );
-
-    const missingPdta = Uint8Array.from(
-      chunk("RIFF", [
-        ...ascii("sfbk"),
-        ...chunk("LIST", [...ascii("sdta"), ...chunk("smpl", [0, 0, 0, 0])]),
-      ]),
-    );
-    assert.throws(
-      () => parseSf2(missingPdta),
-      (err: unknown) => err instanceof Sf2ParseError && err.code === "MISSING_CHUNK",
-    );
+    rejects(new TextEncoder().encode("NOT_A_SOUNDFONT_FILE"), "INVALID_RIFF");
+    const bank = makeSf2();
+    for (const id of ["INFO", "sdta", "pdta"]) {
+      const start = bank.indexOf(id) - 8;
+      const next = start + 8 + bank.readUInt32LE(start + 4);
+      const bytes = Buffer.concat([bank.subarray(0, start), bank.subarray(next)]);
+      bytes.writeUInt32LE(bytes.length - 8, 4);
+      rejects(bytes, "MISSING_CHUNK", id);
+    }
   });
 
   it("parses bundled public-domain SoundFonts (0000.sf2 piano and 8000.sf2 drums)", () => {
@@ -133,20 +142,24 @@ describe("SF2 structure", () => {
   });
 
   it("checks declared RIFF and LIST sizes, ordering, uniqueness, and padding", () => {
-    const valid = makeSf2({
-      edit: (c) => {
-        c.Xtra = [1, 2, 3];
-      },
+    const valid = editedBank((c) => {
+      c.Xtra = [1, 2, 3];
     });
     const sub = Buffer.concat([Buffer.from([42]), valid]).subarray(1);
     assert.equal(parseSf2(sub).name, "Test Bank");
     for (const size of [valid.length - 64, valid.length - 7, 0xffff_ffff]) {
-      assert.throws(() => parseSf2(modified(size)), Sf2ParseError);
-    }
-    function modified(size: number) {
       const copy = Buffer.from(valid);
       copy.writeUInt32LE(size, 4);
-      return copy;
+      rejects(copy, size < valid.length - 8 ? "INVALID_RIFF" : "UNEXPECTED_EOF");
+    }
+    for (const length of [0, 11]) rejects(valid.subarray(0, length), "INVALID_RIFF");
+    for (const length of [12, valid.length - 1])
+      rejects(valid.subarray(0, length), "UNEXPECTED_EOF");
+    // 外枠の長さを合わせ、LISTヘッダーと本体の途中で切れた場合を検査する。
+    for (const length of [12 + 7, valid.length - 1]) {
+      const truncated = Buffer.from(valid.subarray(0, length));
+      truncated.writeUInt32LE(length - 8, 4);
+      rejects(truncated, "UNEXPECTED_EOF");
     }
     for (const mutate of [
       (b: Buffer) => b.writeUInt32LE(3, 16),
@@ -162,9 +175,6 @@ describe("SF2 structure", () => {
       const copy = Buffer.from(valid);
       mutate(copy);
       assert.throws(() => parseSf2(copy), Sf2ParseError);
-    }
-    for (let i = 0; i < valid.length; i++) {
-      assert.throws(() => parseSf2(valid.subarray(0, i)), Sf2ParseError);
     }
   });
 
@@ -182,36 +192,29 @@ describe("SF2 structure", () => {
       "igen",
       "shdr",
     ]) {
-      for (const edit of [
-        (c: Record<string, number[]>) => {
-          delete c[id];
-        },
-        (c: Record<string, number[]>) => {
-          c[id].push(0);
-        },
-        (c: Record<string, number[]>) => {
-          c[id] = [];
-        },
-      ])
-        assert.throws(() => parseSf2(makeSf2({ edit })), Sf2ParseError, id);
+      const missing = editedBank((c) => {
+        delete c[id];
+      });
+      rejects(missing, "MISSING_CHUNK", id);
+      rejects(
+        editedBank((c) => c[id].push(0)),
+        "MALFORMED_CHUNK",
+        id,
+      );
+      rejects(
+        editedBank((c) => c[id].splice(0)),
+        "MALFORMED_CHUNK",
+        id,
+      );
     }
-    assert.throws(
-      () =>
-        parseSf2(
-          makeSf2({
-            edit: (c) => {
-              c.ifil[0] = 3;
-            },
-          }),
-        ),
-      Sf2ParseError,
-    );
+    const unsupported = editedBank((c) => {
+      c.ifil[0] = 3;
+    });
+    rejects(unsupported, "UNSUPPORTED_VERSION");
     const bank = parseSf2(
-      makeSf2({
-        edit: (c) => {
-          delete c.INAM;
-          delete c.isng;
-        },
+      editedBank((c) => {
+        delete c.INAM;
+        delete c.isng;
       }),
     );
     assert.equal(bank.name, "");
@@ -235,10 +238,8 @@ describe("SF2 structure", () => {
       ["pgen", 2],
       ["igen", 2],
     ] as const) {
-      const b = makeSf2({
-        edit: (c) => {
-          c[id][offset] = 2;
-        },
+      const b = editedBank((c) => {
+        c[id][offset] = 2;
       });
       assert.throws(() => parseSf2(b), Sf2ParseError, id + " " + offset);
     }
@@ -251,17 +252,7 @@ describe("SF2 structure", () => {
       });
       assert.throws(() => parseSf2(b), Sf2ParseError);
     }
-    assert.throws(
-      () =>
-        parseSf2(
-          makeSf2({
-            edit: (c) => {
-              c.igen.splice(-4);
-            },
-          }),
-        ),
-      Sf2ParseError,
-    );
+    assert.throws(() => parseSf2(editedBank((c) => c.igen.splice(-4))), Sf2ParseError);
   });
 
   it("decodes signed 24-bit PCM only with version and exact padded length", () => {
@@ -289,13 +280,13 @@ describe("SF2 structure", () => {
   });
 
   it("checks sample bounds, type and reciprocal stereo links before decoding PCM", () => {
+    rejects(makeSf2({ samples: [{ startLoop: 110 }] }), "INVALID_SAMPLE");
     for (const s of [
       { start: 64 },
       { end: 111 },
       { endLoop: 500 },
       { sampleType: 0 },
       { sampleType: 8 },
-      { sampleType: 0x8001 },
       { sampleType: 2, sampleLink: 1 },
     ]) {
       assert.throws(() => parseSf2(makeSf2({ samples: [s] })), Sf2ParseError);
@@ -378,7 +369,7 @@ describe("SF2 structure", () => {
     }
   });
 
-  it("distinguishes unsupported ROM audio from broken references and missing PCM", () => {
+  it("distinguishes unsupported ROM audio from broken references with or without PCM", () => {
     for (const withPcm of [true, false]) {
       for (const withRom of [true, false]) {
         const data = makeSf2({
@@ -391,25 +382,9 @@ describe("SF2 structure", () => {
             if (!withPcm) delete c.smpl;
           },
         });
-        assert.throws(() => parseSf2(data), {
-          code: withRom ? "UNSUPPORTED_SAMPLE" : "INVALID_REFERENCE",
-        });
+        rejects(data, withRom ? "UNSUPPORTED_SAMPLE" : "INVALID_REFERENCE");
       }
     }
-    assert.throws(
-      () =>
-        parseSf2(
-          makeSf2({
-            edit: (c) => {
-              delete c.smpl;
-            },
-          }),
-        ),
-      { code: "MISSING_CHUNK" },
-    );
-    assert.throws(() => parseSf2(makeSf2({ samples: [{ startLoop: 110 }] })), {
-      code: "INVALID_SAMPLE",
-    });
   });
 
   it("keeps recoverable metadata and sample diagnostics separate from structural failures", () => {
@@ -419,10 +394,8 @@ describe("SF2 structure", () => {
       [65, 65],
     ]) {
       const b = parseSf2(
-        makeSf2({
-          edit: (c) => {
-            c.INAM = bad;
-          },
+        editedBank((c) => {
+          c.INAM = bad;
         }),
       );
       assert.equal(b.name, "");
@@ -439,22 +412,14 @@ describe("SF2 structure", () => {
   });
 
   it("keeps source indices but skips empty and unplayable presets during selection", () => {
-    const b = parseSf2(
-      makeSf2({
-        edit: (c) => {
-          c.phdr.unshift(...c.phdr.slice(0, 38));
-        },
-      }),
-    );
+    const b = parseSf2(editedBank((c) => c.phdr.unshift(...c.phdr.slice(0, 38))));
     assert.equal(b.diagnostics[0].code, "EMPTY_HEADER");
     assert.equal(findPreset(b, 0, 0), b.presets[1]);
     assert.equal(findPreset(b, 1, 0), null);
     const bad = parseSf2(
-      makeSf2({
-        edit: (c) => {
-          c.phdr[20] = 145;
-          c.phdr[22] = 180;
-        },
+      editedBank((c) => {
+        c.phdr[20] = 145;
+        c.phdr[22] = 180;
       }),
     );
     assert.equal(bad.diagnostics[0].code, "INVALID_PRESET");

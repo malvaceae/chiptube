@@ -18,11 +18,11 @@ export function word(value: number): number[] {
   return [value & 0xff, (value >>> 8) & 0xff];
 }
 
-export function dword(value: number): number[] {
+function dword(value: number): number[] {
   return [...word(value), ...word(value >>> 16)];
 }
 
-export function chunk(id: string, body: number[]): number[] {
+function chunk(id: string, body: number[]): number[] {
   return [...ascii(id), ...dword(body.length), ...body, ...(body.length % 2 ? [0] : [])];
 }
 
