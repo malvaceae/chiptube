@@ -1,9 +1,10 @@
 "use client";
 
-import { useCallback, useLayoutEffect, useRef, useEffectEvent } from "react";
+import { useCallback, useLayoutEffect, useRef, useEffectEvent, type RefObject } from "react";
 import type { PlaybackSession, PsgWaveform } from "@/lib/audio";
 import { midiChannelIndex } from "@/lib/midi";
 import type { EditorState } from "./editor";
+import { StudioRecorder } from "./recorder";
 import { audibleStudioTracks, studioProjectToMidiSong, type StudioProject } from "./project";
 
 function waveforms(project: StudioProject) {
@@ -20,6 +21,7 @@ export function useStudioPlayback(
   { project, performance: version }: EditorState,
   { playing, starting }: { playing: boolean; starting: boolean },
   loop: boolean,
+  recorderRef: RefObject<StudioRecorder | null>,
   setError: (message: string | null) => void,
 ) {
   const muted = useRef(new Set<number>());
@@ -93,6 +95,7 @@ export function useStudioPlayback(
           });
           if (!updated || signal.aborted) return;
           sent.current = next;
+          recorderRef.current?.synchronize(performance.now());
           next = latest();
         }
       } catch (error) {
@@ -105,6 +108,16 @@ export function useStudioPlayback(
     };
     const timer = setTimeout(() => void update(), delay);
     return () => clearTimeout(timer);
-  }, [player, play, active, starting, version, setError]);
-  return play;
+  }, [player, play, active, starting, version, setError, recorderRef]);
+  const startRecording = (quantize: boolean) => {
+    const current = player.getSnapshot();
+    recorderRef.current = new StudioRecorder(
+      project,
+      loop,
+      quantize,
+      current.playing ? sent.current?.project : undefined,
+    );
+    if (!current.playing && !current.starting) play();
+  };
+  return { play, startRecording };
 }

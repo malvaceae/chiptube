@@ -50,8 +50,8 @@ import {
   type WorkspaceDrafts,
 } from "@/lib/studio/use-studio-drafts";
 import { editorReducer, openProject, type StudioEdit, type TrackFields } from "@/lib/studio/editor";
+import type { StudioRecorder } from "@/lib/studio/recorder";
 import { useWebMidi } from "@/lib/studio/use-web-midi";
-import { StudioRecorder } from "@/lib/studio/recorder";
 import {
   MAX_DESCRIPTION_LENGTH,
   MAX_TAGS_PER_TUNE,
@@ -182,7 +182,14 @@ function StudioEditor({
   const durationSeconds = tempoMap.tickToSeconds(getTotalTicks(project));
   const nextChannel = useMemo(() => nextStudioChannel(project), [project]);
 
-  const playProject = useStudioPlayback(player, editor, status, loop, setPreviewError);
+  const { play: playProject, startRecording } = useStudioPlayback(
+    player,
+    editor,
+    status,
+    loop,
+    recorder,
+    setPreviewError,
+  );
 
   const beginEdit = useCallback(() => {
     initialLoad.current?.abort();
@@ -360,10 +367,8 @@ function StudioEditor({
     initialLoad.current?.abort();
     cancelImport();
     setLoadingTune(false);
-    recorder.current = new StudioRecorder(project, loop, quantize);
+    startRecording(quantize);
     setRecording(true);
-    const current = player.getSnapshot();
-    if (!current.playing && !current.starting) playProject();
   };
 
   // キーボードショートカット: Space (再生/停止), Ctrl+Z (Undo), Ctrl+Shift+Z / Ctrl+Y (Redo), Del/Backspace (選択ノート削除)

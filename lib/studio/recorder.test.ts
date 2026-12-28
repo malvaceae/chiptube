@@ -128,3 +128,36 @@ it("measures a release while the audio context still reports position zero", () 
   const release = input.press("track", 60, 70, 0, 3500)!;
   assert.equal(release(3800, 64)!.notes[0].durationTicks, 288);
 });
+
+it("uses the audible clock before a pending tempo edit and splits elapsed time at the update", () => {
+  const before = sheet();
+  before.bars = 2;
+  const after = { ...before, bpm: before.bpm * 2 };
+  const input = new StudioRecorder(after, false, false, before);
+  const early = input.press("a", 50, 70, 0.125, 1000)!(1125, 0)!.notes[0];
+  assert.deepEqual([early.startTick, early.durationTicks], [120, 120]);
+  const crossing = input.press("a", 51, 70, 0.125, 1200)!;
+  input.synchronize(1325);
+  input.synchronize(1450);
+  const held = crossing(1450, 0)!.notes[0];
+  assert.deepEqual([held.startTick, held.durationTicks], [120, 360]);
+  const next = input.press("a", 52, 70, 0.125, 1450)!(1512.5, 0)!.notes[0];
+  assert.deepEqual([next.startTick, next.durationTicks], [240, 120]);
+});
+
+it("keeps a late non-looping press when a faster first tempo is not audible yet", () => {
+  const before = sheet();
+  const after = { ...before, bpm: 240 };
+  const input = new StudioRecorder(after, false, false, before);
+  const tail = input.press("a", 60, 90, 1.375, 1500)!(1562.5, 53)!.notes[0];
+  assert.deepEqual([tail.startTick, tail.durationTicks, tail.releaseVelocity], [900, 30, 53]);
+  const looping = new StudioRecorder(after, true, false, before);
+  const split = looping.press("a", 60, 90, 2.875, 1500)!(1750, 42)!.notes;
+  assert.deepEqual(
+    split.map((n) => [n.startTick, n.durationTicks]),
+    [
+      [900, 60],
+      [0, 120],
+    ],
+  );
+});
