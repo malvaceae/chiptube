@@ -19,6 +19,7 @@ import { loadTuneSong, useRecordPlay, checkPlayback } from "@/components/tune-pl
 import { useCurrentUser } from "@/components/use-auth";
 import { useLocale } from "@/components/use-preferences";
 import { formatRelativeDate, formatSeconds, getTrackColor } from "@/lib/format";
+import { handleTuneAccessError } from "@/lib/tune-access";
 import { finishRemoval } from "@/lib/removal";
 import { t } from "@/lib/i18n";
 import { GM_DRUM_CHANNEL, midiChannelIndex, getGmInstrumentName, type MidiSong } from "@/lib/midi";
@@ -50,10 +51,37 @@ export function TunePlayer(props: TunePlayerProps) {
   const { user, loading } = useCurrentUser();
   const locale = useLocale();
   if (loading) return <output>{t(locale, "loading")}</output>;
-  return <TunePlayback key={JSON.stringify([props.tuneId, user?.id])} {...props} />;
+  return <TuneAccess key={JSON.stringify([props.tuneId, user?.id])} {...props} />;
 }
 
-function TunePlayback({ tuneId, initialTune, initialComments }: TunePlayerProps) {
+function TuneAccess(props: TunePlayerProps) {
+  const locale = useLocale();
+  const [notFoundState, setNotFoundState] = useState(false);
+  const onUnavailable = useCallback(() => setNotFoundState(true), []);
+  if (notFoundState) {
+    return (
+      <div className="py-12 text-center">
+        <p className="font-accent text-xs tracking-wider text-text-muted">404</p>
+        <p className="mt-2 text-sm text-text">{t(locale, "tuneNotFound")}</p>
+        <Link
+          href="/"
+          className="mt-4 inline-flex rounded-control border border-border bg-elevated px-3.5 py-1.5 text-xs font-medium text-text hover:border-accent/60"
+        >
+          {t(locale, "backToHome")}
+        </Link>
+      </div>
+    );
+  }
+
+  return <TunePlayback {...props} onUnavailable={onUnavailable} />;
+}
+
+function TunePlayback({
+  tuneId,
+  initialTune,
+  initialComments,
+  onUnavailable,
+}: TunePlayerProps & { onUnavailable: () => void }) {
   const router = useRouter();
   const { user, problem, signIn } = useCurrentUser();
   const locale = useLocale();
@@ -67,7 +95,6 @@ function TunePlayback({ tuneId, initialTune, initialComments }: TunePlayerProps)
   const recordPlay = useRecordPlay();
 
   const [tune, setTune] = useState<TuneListItem | null>(initialTune);
-  const [notFoundState, setNotFoundState] = useState(false);
   const [song, setSong] = useState<MidiSong | null>(null);
   const accountId = user?.deleting ? null : (user?.id ?? null);
   const downloading = useRef<AbortController | null>(null);
@@ -131,7 +158,7 @@ function TunePlayback({ tuneId, initialTune, initialComments }: TunePlayerProps)
     void player.load(async (signal) => {
       const { song } = await loadTuneSong(tuneId, signal, accountId, (detail) => {
         if (!detail) {
-          setNotFoundState(true);
+          onUnavailable();
           return;
         }
         setTune(detail.tune);
@@ -142,7 +169,7 @@ function TunePlayback({ tuneId, initialTune, initialComments }: TunePlayerProps)
       setSong(song);
       return song;
     });
-  }, [player, tuneId, accountId]);
+  }, [player, tuneId, accountId, onUnavailable]);
 
   useEffect(load, [load]);
 
@@ -167,13 +194,12 @@ function TunePlayback({ tuneId, initialTune, initialComments }: TunePlayerProps)
       player.pause();
       return;
     }
-    if (!(await player.play(checkPlayback(tuneId, accountId, () => setNotFoundState(true)))))
-      return;
+    if (!(await player.play(checkPlayback(tuneId, accountId, onUnavailable)))) return;
     setHasStarted(true);
     if (tune && (await recordPlay(tune))) {
       setTune((prev) => (prev ? { ...prev, playCount: prev.playCount + 1 } : prev));
     }
-  }, [player, recordPlay, tune, tuneId, accountId]);
+  }, [player, recordPlay, tune, tuneId, accountId, onUnavailable]);
 
   const handleToggleMasterMute = useCallback(() => {
     const next = !masterMuted;
@@ -304,11 +330,11 @@ function TunePlayback({ tuneId, initialTune, initialComments }: TunePlayerProps)
     const { signal } = controller;
     setActionError(null);
     try {
-      const file = await tunes.download(tune.id, accountId);
+      const file = await tunes.download(tune.id, accountId).catch(handleTuneAccessError);
       signal.throwIfAborted();
       if (!file) {
         player.stop();
-        setNotFoundState(true);
+        onUnavailable();
         return;
       }
       const response = await fetch(file.getUrl(), { signal });
@@ -382,21 +408,6 @@ function TunePlayback({ tuneId, initialTune, initialComments }: TunePlayerProps)
       setDeleting(false);
     }
   };
-
-  if (notFoundState) {
-    return (
-      <div className="py-12 text-center">
-        <p className="font-accent text-xs tracking-wider text-text-muted">404</p>
-        <p className="mt-2 text-sm text-text">{t(locale, "tuneNotFound")}</p>
-        <Link
-          href="/"
-          className="mt-4 inline-flex rounded-control border border-border bg-elevated px-3.5 py-1.5 text-xs font-medium text-text hover:border-accent/60"
-        >
-          {t(locale, "backToHome")}
-        </Link>
-      </div>
-    );
-  }
 
   const errorNotice = loadError && (
     <p role="alert" className="flex items-center gap-2 text-xs text-danger">
