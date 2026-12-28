@@ -105,6 +105,7 @@ describe("validation schemas and thumbnail extraction", () => {
 
     assert.equal(sanitizeUsername("Demo Composer!"), "democomposer");
     assert.equal(sanitizeUsername("a"), "composer");
+    assert.equal(sanitizeUsername("a".repeat(29) + "-rest"), "a".repeat(29));
   });
 
   it("enforces file size, content type, pagination, and field length limits", () => {

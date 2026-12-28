@@ -82,7 +82,8 @@ export function sanitizeUsername(raw: string): string {
     .toLowerCase()
     .replace(/[^a-z0-9_-]/g, "")
     .replace(/^[_-]+|[_-]+$/g, "")
-    .slice(0, MAX_USERNAME_LENGTH);
+    .slice(0, MAX_USERNAME_LENGTH)
+    .replace(/[_-]+$/g, "");
   return base.length >= 3 ? base : "composer";
 }
 

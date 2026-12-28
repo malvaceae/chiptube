@@ -15,12 +15,19 @@ export interface DatabaseTables {
     id: string;
     deleting_at: NullableTimestampColumn;
     oidc_user_id: string | null;
+    account_key: string | null;
+    legacy_email_verified: boolean | null;
+    legacy_google_sub: string | null;
     email: string;
     username: string;
     display_name: string;
     bio: Generated<string>;
     created_at: TimestampColumn;
     updated_at: TimestampColumn;
+  };
+  user_handles: {
+    username: string;
+    user_id: string;
   };
   tunes: {
     id: string;

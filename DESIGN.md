@@ -67,10 +67,11 @@ ChipTubeは、MIDIファイルの再生・投稿・共有を行うWebサービ�
 
 - **認証方式**: `Auth` を `store: 'builtin'` で構成し、本番のGoogleログインは `type: 'oidc'` のプロバイダー (issuer: `https://accounts.google.com`) として直接連携する。Cognito経由 (既定の `store`) では `stubIdp()` を利用できないため採用しない。
 - **OAuthコールバックURL**: `Auth` の既定値 `/cdk-blocks/auth/callback` を使う。DNS切り替え前に、Google Cloudの承認済みリダイレクトURIへ `https://chiptu.be/cdk-blocks/auth/callback` を追加する。稼働中の環境が使う登録済みURIは、切り替えが完了するまで削除しない。
-- **資格情報管理**: Google OAuthのClient ID / Client Secretは `Secret` (AWS Secrets Manager) で管理し、ローカル開発時は環境変数またはCDK Blocksのローカル設定で代替する。
+- **資格情報管理**: Google OAuthのClient Secretは `Secret` (AWS Secrets Manager) で管理する。本番では合成時に `GOOGLE_OAUTH_CLIENT_ID` の指定を必須にし、同じ値をAPIの実行環境に渡す。
 - **ユーザー識別と既存ユーザー紐付け**:
-  - 通常はOIDCのユーザー識別子 (`oidcUserId`) を基準にユーザーアカウントを一意に紐付ける。
-  - 旧環境のCognitoからGoogleとの直接連携へ移行するため、既存ユーザーの識別子は変わる。Googleログイン時に、IDトークンの `email_verified === true` を検証したうえで `email` をキーに既存ユーザーレコードへ自動紐付けし、`oidcUserId` を更新する。
+  - ログイン成功時に発行者とsubjectを組み合わせた `userSub` で既存の連携先を特定する。プロフィールの閲覧や投稿では登録しない。新規登録では検証済みメールを保存し、公開名はメールやGoogleでの名前と独立した初期値を使う。改名した場合は以前のユーザー名も同じアカウントに予約し、旧URLで他人を表示しない。
+  - 旧環境との自動紐付けには、未連携の1件、旧側のメール検証記録、GoogleのIDトークンの `email_verified === true` と同一メールを必要とする。旧Google識別子が分かる場合はsubjectの一致も要求する。分からない場合は[Googleが現在のメール所有を確認できる条件](https://developers.google.com/identity/gsi/web/guides/verify-google-id-token)を考慮し、Gmailか、メールのドメインと `hd` が一致するWorkspaceに限る。不明・競合時は自動連携と重複登録を止める。旧側の検証記録や所有関係を確認し、移行元を訂正するまで保留する。
+  - 匿名閲覧にCookieは不要。本人の操作にはCDK Blocksの認証と、登録ごとに生成するランダムな値がDBとHttpOnlyのCookieで一致することを要求する。Cookieは30日間有効で、ログアウト時に削除する。本番はSecure、SameSite=Laxとし、sandboxは異なるオリジンからの検証のためSecure、SameSite=Noneとする。旧セッションだけでは再登録後のアカウントに紐付かない。導入前のセッションは再ログインが必要。
 - **検証環境の認証**: `stubIdp()` はローカル開発とsandboxでのみ動作し、本番スタックに含めるとデプロイ前の合成 (synth) でエラーになる。`getDeploymentType()` でプロバイダーを切り替え、`'production'` ではGoogle、それ以外では `stubIdp()` を使う。sandboxの `stubIdp()` は資格情報なしでログインできるため、sandboxには実データを置かない。
 
 ---

@@ -3,15 +3,12 @@ import {
   ApiNamespace,
   Auth,
   Database,
-  DatabaseErrors,
   FileBucket,
   Scope,
   Secret,
   getDeploymentType,
-  isBlocksError,
   sql,
   stubIdp,
-  type AuthenticatedUser,
   type BlocksContext,
 } from "aws-cdk-blocks";
 import { DEFAULT_SMF_LIMITS } from "../lib/midi";
@@ -28,7 +25,6 @@ import {
   listTunesInputSchema,
   normalizeTagSlug,
   requestUploadInputSchema,
-  sanitizeUsername,
   updateProfileInputSchema,
   updateTuneInputSchema,
   type TuneStatus,
@@ -53,21 +49,42 @@ export type {
 } from "./api";
 import { cancelUpload, finishUpload, startUpload } from "./uploads";
 import { updateTune } from "./tune-write";
+import {
+  accountKey,
+  lookupAccount,
+  signInAccount,
+  setAccountCookie,
+  publicProfile,
+  updateProfile,
+} from "./accounts";
 import { createKysely } from "./db";
 
 const scope = new Scope("chiptube");
 
-const isProduction = getDeploymentType() === "production";
+const deployment = getDeploymentType();
+const isProduction = deployment === "production";
+const db = new Database(scope, "db");
+const kysely = createKysely(db);
+const googleClientId = process.env.GOOGLE_OAUTH_CLIENT_ID?.trim();
+if (isProduction && !googleClientId)
+  throw new Error("GOOGLE_OAUTH_CLIENT_ID is required in production");
 const googleClientSecret = new Secret(scope, "google-oauth-client-secret");
 
 const auth = new Auth(scope, "auth", {
   store: "builtin",
+  async onSignIn(user, context) {
+    const key = await signInAccount(kysely, user);
+    setAccountCookie(context.response.headers, deployment, key);
+  },
+  async onSignOut(_user, context) {
+    setAccountCookie(context.response.headers, deployment, null);
+  },
   providers: {
     google: isProduction
       ? {
           type: "oidc",
           issuer: "https://accounts.google.com",
-          clientId: process.env.GOOGLE_OAUTH_CLIENT_ID ?? "",
+          clientId: googleClientId!,
           clientSecret: googleClientSecret,
         }
       : stubIdp({
@@ -90,9 +107,6 @@ const auth = new Auth(scope, "auth", {
 });
 
 export const authApi = auth.createApi();
-
-const db = new Database(scope, "db");
-const kysely = createKysely(db);
 
 const uploadOrigins = isProduction
   ? ["https://chiptu.be"]
@@ -122,135 +136,21 @@ const midiFiles = new FileBucket(scope, "midi-files", {
   ],
 });
 
-function extractVerifiedEmail(authUser: AuthenticatedUser): {
-  email: string | null;
-  verified: boolean;
-} {
-  const claimEmail = typeof authUser.claims?.email === "string" ? authUser.claims.email : null;
-  const attrEmail =
-    typeof authUser.attributes.email === "string" ? authUser.attributes.email : null;
-  const rawEmail = (claimEmail ?? attrEmail)?.trim().toLowerCase() ?? null;
-  const verified = authUser.claims?.email_verified === true;
-  return { email: rawEmail && rawEmail.length > 0 ? rawEmail : null, verified };
+async function getOptionalUser(context: BlocksContext) {
+  const identity = await auth.getCurrentUser(context);
+  return identity ? lookupAccount(kysely, identity.userSub, accountKey(context, deployment)) : null;
 }
 
-async function syncUserRecord(authUser: AuthenticatedUser): Promise<UserProfile> {
-  const existing = await kysely
-    .selectFrom("users")
-    .select(["id", "username", "display_name", "bio", "created_at"])
-    .where("oidc_user_id", "=", authUser.userSub)
-    .executeTakeFirst();
-
-  if (existing) {
-    return {
-      id: existing.id,
-      username: existing.username,
-      displayName: existing.display_name,
-      bio: existing.bio,
-      createdAt: toIsoString(existing.created_at) ?? new Date().toISOString(),
-    };
-  }
-
-  const { email, verified } = extractVerifiedEmail(authUser);
-
-  // 旧環境からの移行ユーザー自動紐付けは ID トークンの email_verified === true のみ許可する
-  if (email && verified) {
-    const legacy = await kysely
-      .selectFrom("users")
-      .select(["id", "oidc_user_id", "username", "display_name", "bio", "created_at"])
-      .where("email", "=", email)
-      .executeTakeFirst();
-
-    if (legacy && legacy.oidc_user_id === null) {
-      await kysely
-        .updateTable("users")
-        .set({
-          oidc_user_id: authUser.userSub,
-          updated_at: new Date(),
-        })
-        .where("id", "=", legacy.id)
-        .execute();
-
-      return {
-        id: legacy.id,
-        username: legacy.username,
-        displayName: legacy.display_name,
-        bio: legacy.bio,
-        createdAt: toIsoString(legacy.created_at) ?? new Date().toISOString(),
-      };
-    }
-  }
-
-  const displayNameRaw =
-    (typeof authUser.claims?.name === "string" && authUser.claims.name.trim()) ||
-    (email ? email.split("@")[0] : "") ||
-    "Composer";
-  const displayName = displayNameRaw.slice(0, 60);
-  const baseUsername = sanitizeUsername(email ? email.split("@")[0] : displayName);
-  const id = generateId();
-  const userEmail = email ?? `${id}@users.chiptu.be`;
-  const now = new Date();
-
-  for (let attempt = 0; attempt < 5; attempt++) {
-    const candidateUsername =
-      attempt === 0 ? baseUsername : `${baseUsername.slice(0, 23)}_${generateId(4).toLowerCase()}`;
-
-    try {
-      await kysely
-        .insertInto("users")
-        .values({
-          id,
-          oidc_user_id: authUser.userSub,
-          email: userEmail,
-          username: candidateUsername,
-          display_name: displayName,
-          bio: "",
-          created_at: now,
-          updated_at: now,
-        })
-        .execute();
-
-      return {
-        id,
-        username: candidateUsername,
-        displayName,
-        bio: "",
-        createdAt: now.toISOString(),
-      };
-    } catch (err: unknown) {
-      if (!isBlocksError(err, DatabaseErrors.UniqueConstraintViolation)) {
-        throw err;
-      }
-      // 同時ログインで既に作成されていた場合は既存レコードを返す
-      const raced = await kysely
-        .selectFrom("users")
-        .select(["id", "username", "display_name", "bio", "created_at"])
-        .where("oidc_user_id", "=", authUser.userSub)
-        .executeTakeFirst();
-      if (raced) {
-        return {
-          id: raced.id,
-          username: raced.username,
-          displayName: raced.display_name,
-          bio: raced.bio,
-          createdAt: toIsoString(raced.created_at) ?? now.toISOString(),
-        };
-      }
-    }
-  }
-
-  throw new ApiError("Could not create user profile", 500);
-}
-
-async function getOptionalUser(context: BlocksContext): Promise<UserProfile | null> {
-  const authUser = await auth.getCurrentUser(context);
-  if (!authUser) return null;
-  return syncUserRecord(authUser);
-}
-
-async function requireAppUser(context: BlocksContext): Promise<UserProfile> {
-  const authUser = await auth.requireAuth(context);
-  return syncUserRecord(authUser);
+async function requireAppUser(context: BlocksContext, includeDeleting = false) {
+  const identity = await auth.requireAuth(context);
+  const user = await lookupAccount(
+    kysely,
+    identity.userSub,
+    accountKey(context, deployment),
+    includeDeleting,
+  );
+  if (!user) throw new ApiError("Sign in again", 401);
+  return user;
 }
 
 export const users = new ApiNamespace(scope, "users", (context) => ({
@@ -264,11 +164,7 @@ export const users = new ApiNamespace(scope, "users", (context) => ({
   } | null> {
     const clean = parseOrThrow(profileLookupSchema, username);
 
-    const user = await kysely
-      .selectFrom("users")
-      .select(["id", "username", "display_name", "bio", "created_at"])
-      .where("username", "=", clean)
-      .executeTakeFirst();
+    const user = await publicProfile(kysely, clean);
 
     if (!user) return null;
 
@@ -280,13 +176,7 @@ export const users = new ApiNamespace(scope, "users", (context) => ({
       .execute();
 
     return {
-      profile: {
-        id: user.id,
-        username: user.username,
-        displayName: user.display_name,
-        bio: user.bio,
-        createdAt: toIsoString(user.created_at) ?? new Date().toISOString(),
-      },
+      profile: user,
       tunes: await hydrateTunes(kysely, rows),
     };
   },
@@ -297,32 +187,7 @@ export const users = new ApiNamespace(scope, "users", (context) => ({
     bio: string;
   }): Promise<UserProfile> {
     const me = await requireAppUser(context);
-    const parsed = parseOrThrow(updateProfileInputSchema, input);
-
-    try {
-      await kysely
-        .updateTable("users")
-        .set({
-          username: parsed.username,
-          display_name: parsed.displayName,
-          bio: parsed.bio,
-          updated_at: new Date(),
-        })
-        .where("id", "=", me.id)
-        .execute();
-    } catch (err: unknown) {
-      if (isBlocksError(err, DatabaseErrors.UniqueConstraintViolation)) {
-        throw new ApiError("Username is already taken", 409);
-      }
-      throw err;
-    }
-
-    return {
-      ...me,
-      username: parsed.username,
-      displayName: parsed.displayName,
-      bio: parsed.bio,
-    };
+    return updateProfile(kysely, me.id, parseOrThrow(updateProfileInputSchema, input));
   },
 
   async listMyTunes(): Promise<TuneListItem[]> {

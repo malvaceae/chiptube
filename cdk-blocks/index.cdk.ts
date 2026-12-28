@@ -1,6 +1,6 @@
 import * as cdk from "aws-cdk-lib";
 
-import { Hosting, HostingPresets, BlocksStack, BlocksPresets } from "aws-cdk-blocks/cdk";
+import { Scope, Hosting, HostingPresets, BlocksStack, BlocksPresets } from "aws-cdk-blocks/cdk";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 import { getStackName } from "aws-cdk-blocks/scripts";
@@ -33,6 +33,14 @@ export const blocksStack = await BlocksStack.create(app, stackName, {
   backendCDKPath: join(__dirname, "index.ts"),
   defaults,
 });
+
+if (!sandboxMode) {
+  const clientId = process.env.GOOGLE_OAUTH_CLIENT_ID?.trim();
+  if (!clientId) throw new Error("GOOGLE_OAUTH_CLIENT_ID is required in production");
+  const backend = blocksStack.node.findChild("chiptube");
+  if (!(backend instanceof Scope)) throw new Error("Missing backend scope");
+  backend.defaultCompute.setEnv("GOOGLE_OAUTH_CLIENT_ID", clientId);
+}
 
 // Add Next.js SSR hosting when deploying, and to a preview sandbox in preview
 // shape (served by API Gateway, no CloudFront). A plain sandbox is backend-only.

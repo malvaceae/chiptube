@@ -6,11 +6,19 @@ import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { simulateConflict } from "@aws-cdk-blocks/bb-database/testing";
 import { Database, FileBucket, Scope } from "aws-cdk-blocks";
+import {
+  lookupAccount,
+  publicProfile,
+  signInAccount,
+  updateProfile,
+  setAccountCookie,
+} from "../cdk-blocks/accounts";
 import { createKysely } from "../cdk-blocks/db";
 import { hydrateTunes, tuneQuery } from "../cdk-blocks/catalog";
 import { collectFiles, purgeFile, uploadKey } from "../cdk-blocks/files";
 import { cancelUpload, expireUploads, finishUpload, startUpload } from "../cdk-blocks/uploads";
 import { updateTune } from "../cdk-blocks/tune-write";
+import { updateProfileInputSchema } from "../lib/validation/schemas";
 import { encodeSmf } from "../lib/midi";
 
 // CDK Blocksのローカルエンジンは作業ディレクトリをデータの保存先とする。
@@ -210,4 +218,101 @@ test("a public result never includes a tag added while withdrawing the tune", as
   assert.deepEqual(published.tags, []);
   const [draft] = await hydrateTunes(db, [await read(id)]);
   assert.equal(draft.tags[0].name, "Private");
+});
+
+function identity(name: string, verified: unknown = true, hd?: string) {
+  return {
+    userSub: "https://accounts.google.com:" + name,
+    claims: {
+      iss: "https://accounts.google.com",
+      sub: name,
+      email: name + "@example.test",
+      email_verified: verified,
+      hd,
+    },
+  };
+}
+
+test("reading a session cannot create an account or restore a deleted one", async () => {
+  const id = identity("registration");
+  assert.equal(await lookupAccount(db, id.userSub, null), null);
+  const key = await signInAccount(db, id);
+  assert.equal(await signInAccount(db, id), key);
+  const user = await lookupAccount(db, id.userSub, key);
+  assert.ok(user);
+  assert.doesNotMatch(user.username, /registration/);
+  assert.doesNotMatch(user.displayName, /registration/);
+  assert.ok(updateProfileInputSchema.safeParse(user).success);
+  assert.equal(await lookupAccount(db, id.userSub, "invalid"), null);
+  assert.equal(await lookupAccount(db, "wrong", key), null);
+  const headers = new Headers();
+  setAccountCookie(headers, "production", key);
+  assert.match(
+    headers.getSetCookie()[0],
+    /^__Host-ct_account=.+; Path=\/; HttpOnly; SameSite=Lax; Secure;/,
+  );
+  const renamed = await updateProfile(db, user.id, {
+    username: "renamed",
+    displayName: "Composer",
+    bio: "new",
+  });
+  assert.deepEqual(await publicProfile(db, user.username), renamed);
+  assert.deepEqual(await publicProfile(db, "renamed"), renamed);
+  await assert.rejects(
+    updateProfile(db, "listener", { username: user.username, displayName: "Composer", bio: "" }),
+    { status: 409 },
+  );
+});
+
+test("legacy linking requires a verified identity, a verified source and a single matching account", async () => {
+  const id = identity("existing", true, "example.test");
+  await db
+    .insertInto("users")
+    .values({ id: "legacy", email: id.claims.email, username: "initial", display_name: "Test" })
+    .execute();
+  await assert.rejects(signInAccount(db, id), { status: 409 });
+  await db
+    .updateTable("users")
+    .set({ legacy_email_verified: true })
+    .where("id", "=", "legacy")
+    .execute();
+  for (const verified of [false, "true", null]) {
+    await assert.rejects(signInAccount(db, identity("existing", verified, "example.test")), {
+      status: 403,
+    });
+  }
+  await assert.rejects(signInAccount(db, identity("existing")), { status: 409 });
+  const key = await signInAccount(db, id);
+  assert.equal((await lookupAccount(db, id.userSub, key))?.id, "legacy");
+  await assert.rejects(
+    signInAccount(db, {
+      ...id,
+      userSub: "https://accounts.google.com:other",
+      claims: { ...id.claims, sub: "other" },
+    }),
+    { status: 409 },
+  );
+  assert.equal(await lookupAccount(db, "https://accounts.google.com:other", key), null);
+});
+
+test("a known legacy Google subject takes precedence over matching email addresses", async () => {
+  const id = identity("subject", true, "example.test");
+  await db
+    .insertInto("users")
+    .values({
+      id: "linked",
+      email: id.claims.email,
+      username: "linked",
+      display_name: "Test",
+      legacy_google_sub: "different",
+      legacy_email_verified: true,
+    })
+    .execute();
+  await assert.rejects(signInAccount(db, id), { status: 409 });
+  const other = {
+    userSub: "https://accounts.google.com:different",
+    claims: { ...id.claims, sub: "different" },
+  };
+  const key = await signInAccount(db, other);
+  assert.equal((await lookupAccount(db, other.userSub, key))?.id, "linked");
 });
