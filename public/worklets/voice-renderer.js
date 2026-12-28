@@ -24,6 +24,11 @@ export class VoiceRenderer {
     return this.pausedSong !== null;
   }
 
+  get quiet() {
+    // 残響の左右の遅延経路を合わせても1秒未満。最後の入力から最低1秒は応答を待つ。
+    return this.mixer === this.pausedSong?.mixer || this.mixer.quietFrames >= this.pool.sampleRate;
+  }
+
   suspendSong() {
     this.pausedSong = {
       frame: this.pool.frame,
@@ -156,6 +161,16 @@ export class VoiceRenderer {
     }
     const voices = pool.active;
     const mixer = this.mixer;
+    if (!voices.length) {
+      for (let f = start; f < end; f++) {
+        // ミュートで残響を消さないよう、マスター音量を掛ける前の左右の電力で約−193dBFSを判定する。
+        const power = mixer.write(gain, leftOut, rightOut, f);
+        mixer.quietFrames = power < 2 ** -64 ? mixer.quietFrames + 1 : 0;
+      }
+      pool.frame += end - start;
+      return;
+    }
+    mixer.quietFrames = 0;
     for (let f = start; f < end; f++) {
       const frame = pool.frame;
       if (frame === pool.nextControlFrame) this.updateVoices();

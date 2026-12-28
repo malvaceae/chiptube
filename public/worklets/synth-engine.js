@@ -38,6 +38,10 @@ export class SynthEngine {
     return this.sequencer.playing;
   }
 
+  get idle() {
+    return !this.playing && !this.voices.length && this.renderer.quiet;
+  }
+
   get ended() {
     return this.sequencer.ended;
   }

@@ -95,6 +95,30 @@ describe("AudioWorklet status and silence", () => {
     assert.equal(reports.length, 2);
   });
 
+  it("keeps delay lines running while muted, idles after the tail and wakes on the next live key", () => {
+    const { send, process, reports } = setup();
+    const voice = createPsgVoiceSpec({ waveform: "triangle", pitch: 61, velocity: 110 });
+    voice.reverbSend = 0.8;
+    voice.chorusSend = 0.8;
+    const key = { type: "noteOn", channel: 0, isDrum: false, pitch: 61, velocity: 110 } as const;
+    const press = () => send({ ...key, voices: [voice] });
+    press();
+    for (let i = 0; i < 40; i++) process();
+    send({ type: "noteOff", channel: 0, pitch: 61 });
+    send({ type: "setMasterGain", gain: 0 });
+    for (let i = 0; i < 500; i++) assert.ok(process().every((v) => v === 0));
+    send({ type: "setMasterGain", gain: 1 });
+    assert.ok(process().some((v) => v !== 0));
+    for (let i = 0; i < 4000; i++) process();
+    assert.ok(process().every((v) => v === 0));
+    assert.deepEqual(
+      reports.map((m) => m.activeVoices),
+      [1, 0],
+    );
+    press();
+    assert.ok(process().some((v) => v !== 0));
+  });
+
   it("notifies the end and the last released voice once without cutting off the reverb", () => {
     const { send, process, reports } = setup();
     const voice = createPsgVoiceSpec({ waveform: "pulse50", pitch: 60, velocity: 110 });

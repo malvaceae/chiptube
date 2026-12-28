@@ -272,6 +272,7 @@ export class VoiceMix {
 }
 
 export class StereoMixer {
+  quietFrames = Infinity;
   left = 0;
   right = 0;
   reverbSend = 0;
@@ -285,6 +286,7 @@ export class StereoMixer {
   }
 
   clear() {
+    this.quietFrames = Infinity;
     this.reverb.clear();
     this.chorus.clear();
     this.left = this.right = this.reverbSend = this.chorusSend = 0;
@@ -314,8 +316,11 @@ export class StereoMixer {
     this.left += this.wet[0];
     this.right += this.wet[1];
     this.chorus.processSample(softLimit(this.chorusSend), this.wet);
-    left[index] = softLimit((this.left + this.wet[0]) * gain);
-    right[index] = softLimit((this.right + this.wet[1]) * gain);
+    const l = this.left + this.wet[0];
+    const r = this.right + this.wet[1];
+    left[index] = softLimit(l * gain);
+    right[index] = softLimit(r * gain);
     this.left = this.right = this.reverbSend = this.chorusSend = 0;
+    return l * l + r * r;
   }
 }
