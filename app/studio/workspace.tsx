@@ -122,12 +122,8 @@ function StudioEditor({
   );
   const { project, past, future, activeTrackId, selectedNoteId } = editor;
   const [edited, setEdited] = useState(Boolean(library?.recovery));
-  const { draft, canSave, saving, saved, entries, activate, flush, listFailed } = useStudioDrafts(
-    library,
-    project,
-    edited,
-    closeRecording,
-  );
+  const { draft, editorKey, canSave, saving, saved, entries, activate, flush, listFailed } =
+    useStudioDrafts(library, project, edited, closeRecording);
   const player = usePlaybackSession();
   function closeRecording() {
     const take = recorder.current;
@@ -666,7 +662,7 @@ function StudioEditor({
   return (
     <>
       <StudioHeader
-        key={JSON.stringify([draft.id, viewerId])}
+        key={JSON.stringify([editorKey, viewerId])}
         title={project.title}
         saved={saved}
         saving={saving}
@@ -726,7 +722,7 @@ function StudioEditor({
             </button>
           </div>
           <TimingFields
-            key={draft.id}
+            key={editorKey}
             project={project}
             position={position}
             seconds={seconds}
@@ -793,7 +789,7 @@ function StudioEditor({
               onGrid={(gridDivision) => commitEdit({ type: "project", patch: { gridDivision } })}
             />
             <StudioPianoRoll
-              key={draft.id + ":" + activeTrack.id}
+              key={editorKey + ":" + activeTrack.id}
               project={project}
               activeTrack={activeTrack}
               selectedNoteId={selectedNoteId}

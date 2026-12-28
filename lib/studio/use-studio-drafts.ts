@@ -58,9 +58,11 @@ export function useStudioDrafts(
   closeRecording: () => StudioProject | null,
 ) {
   const [canSave, setCanSave] = useState(library !== null && !library.unreadable);
-  const [draft, setDraft] = useState(
-    () => library?.recovery ?? new StudioDraft(project, library?.revision),
-  );
+  // 別タブと保存が競合して下書きIDが変わっても、開いている編集画面は維持する。
+  const [{ draft, editorKey }, setActive] = useState(() => ({
+    draft: library?.recovery ?? new StudioDraft(project, library?.revision),
+    editorKey: 0,
+  }));
   const [entries, setEntries] = useState(library?.entries ?? []);
   const pending = useRef<PendingSave | null>(null);
   const [lastSave, setLastSave] = useState<{ project: StudioProject; ok: boolean } | null>(
@@ -82,7 +84,8 @@ export function useStudioDrafts(
 
   const activate = useCallback((next: StudioProject, revision = 0, catalog?: DraftInfo[]) => {
     pending.current = null;
-    setDraft(new StudioDraft(next, revision));
+    const draft = new StudioDraft(next, revision);
+    setActive(({ editorKey }) => ({ draft, editorKey: editorKey + 1 }));
     setLastSave(revision ? { project: next, ok: true } : null);
     if (catalog) {
       setCanSave(true);
@@ -169,6 +172,7 @@ export function useStudioDrafts(
     canSave,
     entries,
     draft,
+    editorKey,
     activate,
     saved,
     saving: canSave && edited && saved === null,
