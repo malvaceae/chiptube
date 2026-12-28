@@ -140,11 +140,17 @@ const midiFiles = new FileBucket(scope, "midi-files", {
   ],
 });
 
-async function getOptionalUser(context: BlocksContext, includeDeleting = false) {
+async function getOptionalUser(context: BlocksContext, checkSession = false) {
   const identity = await auth.getCurrentUser(context);
-  return identity
-    ? lookupAccount(kysely, identity.userSub, accountKey(context, deployment), includeDeleting)
-    : null;
+  if (!identity) return null;
+  const user = await lookupAccount(
+    kysely,
+    identity.userSub,
+    accountKey(context, deployment),
+    checkSession,
+  );
+  if (checkSession && !user) throw new ApiError("Sign in again", 401);
+  return user;
 }
 
 async function requireAppUser(context: BlocksContext, includeDeleting = false) {
@@ -157,6 +163,12 @@ async function requireAppUser(context: BlocksContext, includeDeleting = false) {
   );
   if (!user) throw new ApiError("Sign in again", 401);
   return user;
+}
+
+async function requireAccount(context: BlocksContext, accountId: string, includeDeleting = false) {
+  const me = await requireAppUser(context, includeDeleting);
+  if (me.id !== parseOrThrow(idSchema, accountId)) throw new ApiError("Account changed", 409);
+  return me;
 }
 
 export const users = new ApiNamespace(scope, "users", (context) => ({
@@ -179,29 +191,32 @@ export const users = new ApiNamespace(scope, "users", (context) => ({
     };
   },
 
-  async updateProfile(input: {
-    username: string;
-    displayName: string;
-    bio: string;
-  }): Promise<UserProfile> {
-    const me = await requireAppUser(context);
+  async updateProfile(
+    accountId: string,
+    input: {
+      username: string;
+      displayName: string;
+      bio: string;
+    },
+  ): Promise<UserProfile> {
+    const me = await requireAccount(context, accountId);
     return updateProfile(kysely, me.id, parseOrThrow(updateProfileInputSchema, input));
   },
 
-  async listMyTunes(input?: PageRequest) {
-    const me = await requireAppUser(context);
+  async listMyTunes(accountId: string, input?: PageRequest) {
+    const me = await requireAccount(context, accountId);
     const page = parseOrThrow(pageSchema, input === undefined ? {} : input);
     return listTunes(kysely, { ...page, sort: "latest" }, { kind: "owned", userId: me.id });
   },
 
-  async listMyLikes(input?: PageRequest) {
-    const me = await requireAppUser(context);
+  async listMyLikes(accountId: string, input?: PageRequest) {
+    const me = await requireAccount(context, accountId);
     const page = parseOrThrow(pageSchema, input === undefined ? {} : input);
     return listTunes(kysely, { ...page, sort: "latest" }, { kind: "liked", userId: me.id });
   },
 
-  async pendingRemovals() {
-    const me = await requireAppUser(context);
+  async pendingRemovals(accountId: string) {
+    const me = await requireAccount(context, accountId);
     const rows = await kysely
       .selectFrom("tunes")
       .select("id")
@@ -213,8 +228,7 @@ export const users = new ApiNamespace(scope, "users", (context) => ({
   },
 
   async deleteAccount(accountId: string) {
-    const me = await requireAppUser(context, true);
-    if (me.id !== parseOrThrow(idSchema, accountId)) throw new ApiError("Account changed", 409);
+    const me = await requireAccount(context, accountId, true);
     return resumeRemoval(() => removeAccount(kysely, midiFiles, me.id));
   },
 }));
@@ -316,8 +330,8 @@ export const tunes = new ApiNamespace(scope, "tunes", (context) => ({
     return resumeRemoval(() => removeTune(kysely, midiFiles, me.id, tuneId));
   },
 
-  async setLike(input: { tuneId: string; liked: boolean }) {
-    const me = await requireAppUser(context);
+  async setLike(accountId: string, input: { tuneId: string; liked: boolean }) {
+    const me = await requireAccount(context, accountId);
     return setLike(kysely, me.id, parseOrThrow(likeInputSchema, input));
   },
 
@@ -328,17 +342,20 @@ export const tunes = new ApiNamespace(scope, "tunes", (context) => ({
     return listComments(kysely, cleanId, viewer?.id, page);
   },
 
-  async addComment(input: {
-    tuneId: string;
-    body: string;
-    requestId: string;
-  }): Promise<TuneCommentItem> {
-    const me = await requireAppUser(context);
+  async addComment(
+    accountId: string,
+    input: {
+      tuneId: string;
+      body: string;
+      requestId: string;
+    },
+  ): Promise<TuneCommentItem> {
+    const me = await requireAccount(context, accountId);
     return addComment(kysely, me, parseOrThrow(addCommentInputSchema, input));
   },
 
-  async deleteComment(commentId: string) {
-    const me = await requireAppUser(context);
+  async deleteComment(accountId: string, commentId: string) {
+    const me = await requireAccount(context, accountId);
     await deleteComment(kysely, me.id, parseOrThrow(idSchema, commentId));
     return { ok: true };
   },

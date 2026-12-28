@@ -106,7 +106,7 @@ function StudioEditor({
   initialTuneId,
   library,
 }: StudioWorkspaceProps & { library: WorkspaceDrafts | null }) {
-  const { user, signIn } = useCurrentUser();
+  const { user, signIn, problem, loading: accountLoading } = useCurrentUser();
   const publication = usePublication(user?.id);
   const locale = useLocale();
   const importInputRef = useRef<HTMLInputElement | null>(null);
@@ -1356,7 +1356,11 @@ function StudioEditor({
               </button>
             </div>
 
-            {!user || user.deleting ? (
+            {accountLoading || problem || user?.deleting ? (
+              <output>
+                {t(locale, problem ?? (accountLoading ? "loading" : "removalPending"))}
+              </output>
+            ) : !user ? (
               <div className="mt-4 space-y-4 text-center">
                 <p className="text-sm text-text-muted">{t(locale, "studioSignInToPublish")}</p>
                 <button

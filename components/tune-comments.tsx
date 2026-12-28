@@ -17,7 +17,7 @@ interface TuneCommentsProps {
 }
 
 export function TuneComments({ tuneId, tuneOwnerId, initialComments }: TuneCommentsProps) {
-  const { authState, user, signIn } = useCurrentUser();
+  const { problem, loading, user, signIn } = useCurrentUser();
   const locale = useLocale();
   const {
     items: comments,
@@ -42,7 +42,7 @@ export function TuneComments({ tuneId, tuneOwnerId, initialComments }: TuneComme
       if (pending.current?.body !== trimmed || pending.current.user !== user.id) {
         pending.current = { user: user.id, body: trimmed, requestId: crypto.randomUUID() };
       }
-      const created = await tunes.addComment({
+      const created = await tunes.addComment(user.id, {
         tuneId,
         body: trimmed,
         requestId: pending.current.requestId,
@@ -59,7 +59,8 @@ export function TuneComments({ tuneId, tuneOwnerId, initialComments }: TuneComme
 
   const handleDelete = async (commentId: string) => {
     try {
-      await tunes.deleteComment(commentId);
+      if (!user) return;
+      await tunes.deleteComment(user.id, commentId);
       update((prev) => prev.filter((c) => c.id !== commentId));
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : "Failed to delete comment.");
@@ -75,7 +76,7 @@ export function TuneComments({ tuneId, tuneOwnerId, initialComments }: TuneComme
         <span className="font-mono text-xs text-text-muted">{total}</span>
       </div>
 
-      {authState?.state === "signedIn" && user ? (
+      {loading || problem || user?.deleting ? null : user ? (
         <form onSubmit={(e) => void handleSubmit(e)} className="space-y-2">
           <textarea
             rows={2}

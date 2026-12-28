@@ -85,7 +85,7 @@ function HeaderSearchWithParams() {
 
 export function SiteHeader() {
   const pathname = usePathname();
-  const { authState, user, loading, signIn, signOut } = useCurrentUser();
+  const { problem, retry, user, loading, signIn, signOut } = useCurrentUser();
   const locale = useLocale();
   const theme = useTheme();
   const [menuOpen, setMenuOpen] = useState(false);
@@ -113,8 +113,8 @@ export function SiteHeader() {
   const isHome = pathname === "/";
   const isStudio = pathname === "/studio";
   const isUpload = pathname === "/upload";
-  const signedIn = authState?.state === "signedIn";
-  const displayName = user?.displayName ?? authState?.user?.username ?? t(locale, "navSettings");
+  const signedIn = Boolean(user);
+  const displayName = user?.displayName ?? t(locale, "navSettings");
   const initialLetter = displayName.trim().charAt(0).toUpperCase() || "C";
 
   return (
@@ -201,6 +201,19 @@ export function SiteHeader() {
           <div ref={menuRef} className="relative flex items-center gap-2">
             {loading ? (
               <span className="h-8 w-20 rounded-control border border-border bg-elevated" />
+            ) : problem ? (
+              <>
+                <output>{t(locale, problem)}</output>
+                {problem === "sessionExpired" || problem === "signOutFailed" ? (
+                  <button type="button" onClick={() => void signOut()}>
+                    {t(locale, "signOut")}
+                  </button>
+                ) : (
+                  <button type="button" onClick={retry}>
+                    {t(locale, "tryAgain")}
+                  </button>
+                )}
+              </>
             ) : signedIn ? (
               <button
                 type="button"

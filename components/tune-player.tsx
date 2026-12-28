@@ -37,12 +37,15 @@ interface ChannelMeta {
 }
 
 export function TunePlayer(props: TunePlayerProps) {
-  return <TunePlayback key={props.tuneId} {...props} />;
+  const { user, loading } = useCurrentUser();
+  const locale = useLocale();
+  if (loading) return <output>{t(locale, "loading")}</output>;
+  return <TunePlayback key={JSON.stringify([props.tuneId, user?.id])} {...props} />;
 }
 
 function TunePlayback({ tuneId, initialTune }: TunePlayerProps) {
   const router = useRouter();
-  const { authState, signIn } = useCurrentUser();
+  const { user, problem, signIn } = useCurrentUser();
   const locale = useLocale();
 
   const stageRef = useRef<HTMLDivElement | null>(null);
@@ -244,14 +247,15 @@ function TunePlayback({ tuneId, initialTune }: TunePlayerProps) {
 
   const handleToggleLike = async () => {
     if (!tune) return;
-    if (authState?.state !== "signedIn") {
+    if (problem || user?.deleting) return;
+    if (!user) {
       signIn();
       return;
     }
     setActionError(null);
     setLikePending(true);
     try {
-      const result = await tunes.setLike({ tuneId: tune.id, liked: !likedByMe });
+      const result = await tunes.setLike(user.id, { tuneId: tune.id, liked: !likedByMe });
       setLikedByMe(result.liked);
       setTune((prev) => (prev ? { ...prev, likeCount: result.likeCount } : prev));
     } catch (error) {
@@ -607,7 +611,7 @@ function TunePlayback({ tuneId, initialTune }: TunePlayerProps) {
           <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
-              disabled={likePending || tune.status !== "published"}
+              disabled={likePending || !!problem || user?.deleting || tune.status !== "published"}
               onClick={() => void handleToggleLike()}
               className={`inline-flex cursor-pointer items-center gap-1.5 rounded-control border px-3 py-1.5 font-mono text-xs transition-colors disabled:opacity-40 ${
                 likedByMe

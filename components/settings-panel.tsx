@@ -46,12 +46,20 @@ function AccountSettings({
   session: ReturnType<typeof useCurrentUser>;
 }) {
   const router = useRouter();
-  const { authState, user, loading, signIn, signOut } = session;
+  const { user, loading, problem, profileSaved, signIn, signOut } = session;
   const locale = useLocale();
 
   const enabled = Boolean(user && !user.deleting);
-  const owned = usePages<TuneListItem>(null, (cursor) => users.listMyTunes({ cursor }), enabled);
-  const liked = usePages<TuneListItem>(null, (cursor) => users.listMyLikes({ cursor }), enabled);
+  const owned = usePages<TuneListItem>(
+    null,
+    (cursor) => users.listMyTunes(user!.id, { cursor }),
+    enabled,
+  );
+  const liked = usePages<TuneListItem>(
+    null,
+    (cursor) => users.listMyLikes(user!.id, { cursor }),
+    enabled,
+  );
   const { items: myTunes, update: setMyTunes } = owned;
   const { items: myLikes } = liked;
 
@@ -59,10 +67,9 @@ function AccountSettings({
   const [tuneFeedback, setTuneFeedback] = useState<string | null>(null);
   const [tuneSaving, setTuneSaving] = useState(false);
 
-  const [username, setUsername] = useState("");
-  const [displayName, setDisplayName] = useState("");
-  const [bio, setBio] = useState("");
-  const [profileInitializedFor, setProfileInitializedFor] = useState<string | null>(null);
+  const [username, setUsername] = useState(user?.username ?? "");
+  const [displayName, setDisplayName] = useState(user?.displayName ?? "");
+  const [bio, setBio] = useState(user?.bio ?? "");
   const [profileSaving, setProfileSaving] = useState(false);
   const [profileMessage, setProfileMessage] = useState<string | null>(null);
   const [profileError, setProfileError] = useState<string | null>(null);
@@ -71,17 +78,10 @@ function AccountSettings({
   const [removalRevision, setRemovalRevision] = useState(0);
   const [deletingAccount, setDeletingAccount] = useState(false);
 
-  if (user && profileInitializedFor !== user.id) {
-    setProfileInitializedFor(user.id);
-    setUsername(user.username);
-    setDisplayName(user.displayName);
-    setBio(user.bio);
-  }
-
   useEffect(() => {
     if (!user || user.deleting) return;
     let active = true;
-    users.pendingRemovals().then(
+    users.pendingRemovals(user.id).then(
       (ids) => {
         if (active) {
           setPendingRemoval(ids);
@@ -150,15 +150,17 @@ function AccountSettings({
 
   const handleSaveProfile = async (e: FormEvent) => {
     e.preventDefault();
+    if (!user) return;
     setProfileSaving(true);
     setProfileMessage(null);
     setProfileError(null);
     try {
-      const updated = await users.updateProfile({
+      const updated = await users.updateProfile(user.id, {
         username: username.trim().toLowerCase(),
         displayName: displayName.trim(),
         bio: bio.trim(),
       });
+      profileSaved(updated);
       setUsername(updated.username);
       setDisplayName(updated.displayName);
       setBio(updated.bio);
@@ -183,8 +185,7 @@ function AccountSettings({
         setProfileError(t(locale, "removalPending"));
         return;
       }
-      await signOut();
-      router.push("/");
+      if (await signOut()) router.replace("/");
     } catch (err: unknown) {
       setProfileError(err instanceof Error ? err.message : "Failed to delete account.");
       setDeletingAccount(false);
@@ -227,7 +228,8 @@ function AccountSettings({
       </div>
     );
   }
-  if (authState?.state !== "signedIn" || !user) {
+  if (problem) return <output>{t(locale, problem)}</output>;
+  if (!user) {
     return (
       <div className="space-y-6">
         {headerBlock}
@@ -279,10 +281,10 @@ function AccountSettings({
         </div>
 
         <Link
-          href={`/users/${encodeURIComponent(username || user.username)}`}
+          href={`/users/${encodeURIComponent(user.username)}`}
           className="rounded-control border border-border bg-surface px-3 py-1.5 font-mono text-xs text-text-muted transition-colors hover:border-accent/60 hover:text-text"
         >
-          @{username || user.username} ↗
+          @{user.username} ↗
         </Link>
       </div>
 

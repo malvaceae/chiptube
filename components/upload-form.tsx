@@ -44,7 +44,7 @@ export function UploadForm() {
   return <UploadEditor key={session.user?.id ?? "anonymous"} {...session} />;
 }
 
-function UploadEditor({ user, loading, signIn }: ReturnType<typeof useCurrentUser>) {
+function UploadEditor({ user, loading, signIn, problem }: ReturnType<typeof useCurrentUser>) {
   const publication = usePublication(user?.id);
   const fileTitle = useRef("");
   const locale = useLocale();
@@ -152,7 +152,9 @@ function UploadEditor({ user, loading, signIn }: ReturnType<typeof useCurrentUse
     );
   }
 
-  if (!user || user.deleting) {
+  if (problem) return <output>{t(locale, problem)}</output>;
+  if (user?.deleting) return <Link href="/settings">{t(locale, "resumeRemoval")}</Link>;
+  if (!user) {
     return (
       <div className="space-y-6">
         <div className="space-y-1">
