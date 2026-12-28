@@ -6,8 +6,11 @@ import {
   useLayoutEffect,
   useRef,
   useState,
+  type KeyboardEvent,
   type PointerEvent as ReactPointerEvent,
 } from "react";
+import { useLocale } from "@/components/shell/preferences";
+import { t } from "@/lib/i18n";
 import { getTrackColor } from "@/components/ui/track-color";
 import {
   STUDIO_DRUM_ROWS,
@@ -23,6 +26,17 @@ const NOTE_NAMES = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", 
 function formatPitchLabel(pitch: number): string {
   const octave = Math.floor(pitch / 12) - 1;
   return `${NOTE_NAMES[pitch % 12]}${octave}`;
+}
+
+function isPlainKey(event: KeyboardEvent) {
+  return (
+    !event.defaultPrevented &&
+    !event.nativeEvent.isComposing &&
+    !event.ctrlKey &&
+    !event.altKey &&
+    !event.metaKey &&
+    !event.shiftKey
+  );
 }
 
 function isBlackKey(pitch: number): boolean {
@@ -49,6 +63,9 @@ interface StudioPianoRollProps {
   activeTrack: StudioTrack;
   selectedNoteId: string | null;
   playheadTick: number;
+  seekTarget: { tick: number };
+  meter: string;
+  onSeek: (tick: number) => void;
   octaveOffset: number;
   showGhostNotes: boolean;
   onSelectNote: (noteId: string | null) => void;
@@ -66,6 +83,9 @@ export function StudioPianoRoll({
   activeTrack,
   selectedNoteId,
   playheadTick,
+  seekTarget,
+  meter,
+  onSeek,
   octaveOffset,
   showGhostNotes,
   onSelectNote,
@@ -74,25 +94,46 @@ export function StudioPianoRoll({
   onMoveOrResizeNote,
   onPreviewPitch,
 }: StudioPianoRollProps) {
+  const locale = useLocale();
   const isDrumTrack = activeTrack.isDrum;
   const totalTicks = getTotalTicks(project);
   const pane = useRef<HTMLDivElement>(null);
-  const [viewport, setViewport] = useState({ left: 0, width: 1000 });
-  const [page, setPage] = useState(0);
+  const keys = useRef<HTMLFieldSetElement>(null);
+  const [viewport, setViewport] = useState({ left: 0, width: 1000, unit: 12, rowHeight: 24 });
+  const [cursor, setCursor] = useState({
+    row: 0,
+    column: 0,
+    page: 0,
+    target: null as typeof seekTarget | null,
+  });
+  // 位置を指定したときだけ表示ページを切り替え、再生中は手動のスクロールを優先する。
+  const page = cursor.target === seekTarget ? cursor.page : seekTarget;
   useLayoutEffect(() => {
-    const element = pane.current!;
-    const measure = () => setViewport({ left: element.scrollLeft, width: element.clientWidth });
+    const element = pane.current;
+    const keyboard = keys.current;
+    if (!element || !keyboard) return;
+    const measure = () => {
+      const unit = Number.parseFloat(getComputedStyle(element).getPropertyValue("--step-unit"));
+      const rowHeight = keyboard.firstElementChild?.getBoundingClientRect().height ?? 24;
+      setViewport({
+        left: element.scrollLeft,
+        width: Math.max(1, element.clientWidth - keyboard.offsetWidth),
+        unit,
+        rowHeight,
+      });
+    };
     const observer = new ResizeObserver(measure);
     observer.observe(element);
+    observer.observe(keyboard);
     measure();
     return () => observer.disconnect();
   }, []);
   const grid = useMemo(
-    () => gridWindow(project, page, viewport.left, viewport.width),
+    () => gridWindow(project, page, viewport.left, viewport.width, viewport.unit),
     [project, page, viewport],
   );
   const { step: stepTicks, pixels: stepWidthPx, width: gridWidthPx } = grid;
-  const rowHeightPx = isDrumTrack ? 34 : 22;
+  const rowHeightPx = viewport.rowHeight;
 
   const [drag, setDrag] = useState<DragState | null>(null);
   const dragRef = useRef<DragState | null>(null);
@@ -272,7 +313,21 @@ export function StudioPianoRoll({
   };
 
   const trackColor = getTrackColor(activeTrack.colorIndex);
+  const placeCursor = (row: number, column: number, page = grid.pageIndex) =>
+    setCursor({ row, column, page, target: seekTarget });
+  const caret = useRef<HTMLButtonElement>(null);
   const playheadX = (playheadTick - grid.startTick) * grid.scale;
+  const lastSeek = useRef<typeof seekTarget | null>(null);
+  useLayoutEffect(() => {
+    const element = pane.current;
+    if (!element || lastSeek.current === seekTarget) return;
+    const tick = Math.min(seekTarget.tick, totalTicks);
+    lastSeek.current = seekTarget;
+    const x = (tick - grid.startTick) * grid.scale;
+    if (x < element.scrollLeft || x >= element.scrollLeft + viewport.width - 2) {
+      element.scrollLeft = Math.max(0, x - viewport.width / 4);
+    }
+  }, [grid, seekTarget, totalTicks, viewport.width]);
   const displayedNotes = useMemo(() => {
     const grouped = new Map<number, StudioNote[]>();
     for (const original of activeTrack.notes) {
@@ -294,19 +349,76 @@ export function StudioPianoRoll({
     return grouped;
   }, [activeTrack.notes, drag, grid.firstTick, grid.lastTick]);
 
+  const rowIndex = Math.min(cursor.row, rows.length - 1);
+  const targetColumn =
+    cursor.target === seekTarget
+      ? cursor.column
+      : Math.floor((seekTarget.tick - grid.startTick) / stepTicks);
+  const column = Math.max(0, Math.min(targetColumn, Math.round(gridWidthPx / stepWidthPx) - 1));
+  const currentRow = rows[rowIndex];
+  const currentTick = Math.round(grid.startTick + column * stepTicks);
+  const endTick = Math.min(totalTicks, Math.round(grid.startTick + gridWidthPx / grid.scale));
+  const rangeStart = Math.round(grid.startTick);
+  const caretLeft = column * stepWidthPx;
+  const jump = (row: number, column: number) => {
+    const nextColumn = Math.max(0, Math.min(Math.round(gridWidthPx / stepWidthPx) - 1, column));
+    placeCursor(Math.max(0, Math.min(rows.length - 1, row)), nextColumn);
+    requestAnimationFrame(() =>
+      caret.current?.scrollIntoView({ block: "nearest", inline: "nearest" }),
+    );
+  };
+
+  const activateCell = (pitch: number, col: number) => {
+    const start = Math.round(grid.startTick + col * stepTicks);
+    if (start >= totalTicks) return;
+    const end = Math.round(grid.startTick + (col + 1) * stepTicks);
+    const hit = activeTrack.notes.find(
+      (note) =>
+        note.pitch === pitch && note.startTick < end && start < note.startTick + note.durationTicks,
+    );
+    if (hit) onSelectNote(hit.id);
+    else onAddNote(pitch, start);
+  };
+  const noteBox = (note: StudioNote) => {
+    const left = Math.max(0, (note.startTick - grid.startTick) * grid.scale);
+    const right = Math.min(
+      gridWidthPx,
+      (note.startTick + note.durationTicks - grid.startTick) * grid.scale,
+    );
+    return { left: left + 1, width: Math.max(6, right - left - 2) };
+  };
+  const playhead =
+    playheadX >= 0 && playheadX <= gridWidthPx ? (
+      <span
+        className="roll-playhead"
+        style={{ left: Math.min(playheadX, gridWidthPx - 2) }}
+        aria-hidden="true"
+      />
+    ) : null;
+
+  const lines = grid.cells.map((cell) => (
+    <i
+      key={cell.column}
+      style={{ left: cell.left }}
+      data-boundary={cell.barBoundary ? "bar" : cell.beatBoundary ? "beat" : undefined}
+    />
+  ));
+
   return (
     <>
       {grid.pages > 1 && (
         <label className="flex items-center gap-1 px-3 py-1 font-mono text-xs text-text-muted">
-          PAGE
+          {t(locale, "rollPage")}
           <input
             type="number"
             min={1}
             max={grid.pages}
             value={grid.pageIndex + 1}
-            className="w-24 bg-canvas text-right text-text"
-            onChange={(e) => {
-              setPage(Math.min(grid.pages, Math.max(1, Math.round(Number(e.target.value)))) - 1);
+            className="field w-24 text-right"
+            onChange={(event) => {
+              const next = event.currentTarget.valueAsNumber;
+              if (!Number.isSafeInteger(next)) return;
+              placeCursor(rowIndex, 0, Math.min(grid.pages, Math.max(1, next)) - 1);
               if (pane.current) pane.current.scrollLeft = 0;
             }}
           />
@@ -315,182 +427,216 @@ export function StudioPianoRoll({
       )}
       <div
         ref={pane}
-        onScroll={(e) => {
-          const left = e.currentTarget.scrollLeft;
-          setViewport((prev) => (prev.left === left ? prev : { ...prev, left }));
+        className="roll-matrix"
+        data-drum={isDrumTrack}
+        onScroll={(event) => {
+          const left = event.currentTarget.scrollLeft;
+          setViewport((previous) => (previous.left === left ? previous : { ...previous, left }));
         }}
-        className="flex-1 overflow-auto bg-canvas select-none"
       >
-        <div className="flex" style={{ minWidth: `${gridWidthPx + 72}px` }}>
-          {/* 左側ピッチ / ドラム鍵盤列 */}
-          <div className="sticky left-0 z-20 w-[72px] shrink-0 border-r border-border bg-surface">
-            <div className="sticky top-0 z-30 h-6 border-b border-border bg-elevated px-2 font-mono text-xs leading-6 text-text-muted">
-              {isDrumTrack ? "KIT" : "KEY"}
+        <div
+          className="roll-paper"
+          style={{ gridTemplateColumns: `var(--key-width) ${gridWidthPx}px` }}
+        >
+          <div className="roll-corner">
+            <span>{t(locale, "barUnit")}</span>
+            <span className="meter" title={t(locale, "meter")}>
+              {meter}
+            </span>
+          </div>
+          <div className="roll-ruler">
+            <div className="roll-lines" aria-hidden="true">
+              {lines}
             </div>
-            {rows.map((row) => (
+            {grid.labels.map(({ bar, left }) => (
+              <b key={bar} style={{ left }}>
+                {bar + 1}
+              </b>
+            ))}
+            {playhead}
+            <input
+              type="range"
+              min={rangeStart}
+              max={endTick}
+              step={1}
+              value={Math.max(rangeStart, Math.min(endTick, playheadTick))}
+              aria-label={t(locale, "timeRuler")}
+              aria-valuetext={`${playheadTick} tick`}
+              onChange={(event) => onSeek(event.currentTarget.valueAsNumber)}
+              onKeyDown={(event) => {
+                if (!isPlainKey(event)) return;
+                if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
+                  event.preventDefault();
+                  onSeek(
+                    Math.round(playheadTick + (event.key === "ArrowLeft" ? -stepTicks : stepTicks)),
+                  );
+                }
+              }}
+            />
+          </div>
+          <fieldset className="roll-keys" ref={keys} aria-label={t(locale, "keyPreview")}>
+            {rows.map((row, index) => (
               <button
                 key={row.pitch}
                 type="button"
+                tabIndex={index === rowIndex ? 0 : -1}
+                onFocus={() => placeCursor(index, column)}
+                aria-keyshortcuts="ArrowUp ArrowDown Home End"
+                onKeyDown={(event) => {
+                  if (!isPlainKey(event)) return;
+                  let next = index;
+                  switch (event.key) {
+                    case "ArrowUp":
+                      next--;
+                      break;
+                    case "ArrowDown":
+                      next++;
+                      break;
+                    case "Home":
+                      next = 0;
+                      break;
+                    case "End":
+                      next = rows.length - 1;
+                      break;
+                    default:
+                      return;
+                  }
+                  event.preventDefault();
+                  keys.current?.querySelectorAll("button")[next]?.focus();
+                }}
+                data-black={row.black}
+                data-anchor={row.pitch % 12 === 0}
+                aria-label={row.label}
                 onClick={() => onPreviewPitch(row.pitch)}
-                style={{ height: `${rowHeightPx}px` }}
-                className={`flex w-full cursor-pointer items-center justify-between border-b border-border/60 px-2 font-mono text-xs transition-colors hover:bg-elevated ${
-                  row.black ? "bg-canvas text-text-muted" : "bg-surface text-text"
-                }`}
               >
-                <span className="truncate">{row.label}</span>
+                {row.black ? "" : row.label}
               </button>
             ))}
-          </div>
-
-          {/* 右側タイムライングリッド */}
-          <div className="relative flex-1 overflow-clip" style={{ width: `${gridWidthPx}px` }}>
-            {/* 小節ルーラー */}
-            <div className="sticky top-0 z-10 flex h-6 border-b border-border bg-elevated">
-              {grid.labels.map(({ bar, left }) => (
-                <div
-                  key={bar}
-                  style={{ left }}
-                  className="absolute border-l border-border px-1.5 font-mono text-xs leading-6 whitespace-nowrap text-text-muted"
-                >
-                  BAR {bar + 1}
-                </div>
-              ))}
-            </div>
-
-            {/* ノートグリッド行 */}
-            <div className="relative">
-              {rows.map((row) => {
-                const ghosts = ghostNotesByPitch.get(row.pitch);
-                const rowNotes = displayedNotes.get(row.pitch) ?? [];
-
-                return (
-                  <div
-                    key={row.pitch}
-                    style={{ height: `${rowHeightPx}px` }}
-                    className={`relative flex border-b border-border/40 ${
-                      row.black ? "bg-surface/40" : "bg-canvas"
-                    }`}
-                  >
-                    {grid.cells.map(
-                      ({
-                        column: stepIdx,
-                        tick: startTick,
-                        left,
-                        barBoundary: isBarBoundary,
-                        beatBoundary: isBeatBoundary,
-                      }) => (
-                        <button
-                          key={stepIdx}
-                          type="button"
-                          aria-label={`Add note ${row.label} at step ${stepIdx + 1}`}
-                          onClick={() => onAddNote(row.pitch, startTick)}
-                          style={{ width: stepWidthPx, left }}
-                          className={`absolute h-full cursor-crosshair border-r transition-colors hover:bg-elevated/60 ${
-                            isBarBoundary
-                              ? "border-l border-r-border/40 border-l-border"
-                              : isBeatBoundary
-                                ? "border-r-border/50"
-                                : "border-r-border/25"
-                          }`}
-                        />
-                      ),
-                    )}
-
-                    {/* 他トラックのゴーストノート */}
-                    {ghosts?.map(({ note, color }) => {
-                      const leftPx = Math.max(0, (note.startTick - grid.startTick) * grid.scale);
-                      const widthPx = Math.max(
-                        10,
-                        Math.min(
-                          gridWidthPx,
-                          (note.startTick + note.durationTicks - grid.startTick) * grid.scale,
-                        ) -
-                          leftPx -
-                          2,
-                      );
-                      return (
-                        <span
-                          key={note.id}
-                          aria-hidden="true"
-                          style={{
-                            left: `${leftPx + 1}px`,
-                            width: `${widthPx}px`,
-                            height: `${rowHeightPx - 6}px`,
-                            backgroundColor: color,
-                          }}
-                          className="pointer-events-none absolute top-[3px] rounded-[2px] opacity-20"
-                        />
-                      );
-                    })}
-
-                    {/* アクティブトラックのノートブロック (ドラッグ移動 + 右端ドラッグ伸縮) */}
-                    {rowNotes.map((note) => {
-                      const leftPx = Math.max(0, (note.startTick - grid.startTick) * grid.scale);
-                      const widthPx = Math.max(
-                        14,
-                        Math.min(
-                          gridWidthPx,
-                          (note.startTick + note.durationTicks - grid.startTick) * grid.scale,
-                        ) -
-                          leftPx -
-                          2,
-                      );
-                      const isSelected = selectedNoteId === note.id;
-                      const opacity = 0.58 + (note.velocity / 127) * 0.42;
-
-                      return (
-                        <div
-                          key={note.id}
-                          style={{
-                            left: `${leftPx + 1}px`,
-                            width: `${widthPx}px`,
-                            height: `${rowHeightPx - 4}px`,
-                            backgroundColor: trackColor,
-                            opacity,
-                          }}
-                          className={`absolute top-[2px] flex items-stretch rounded-[2px] border ${
-                            isSelected ? "z-10 border-text ring-1 ring-text" : "border-canvas/70"
-                          }`}
-                        >
-                          <button
-                            type="button"
-                            aria-label={`${row.label} velocity ${note.velocity}`}
-                            title={`${row.label} · vel ${note.velocity} (drag to move, drag right edge to resize, double-click to remove)`}
-                            onPointerDown={(e) => startDrag(e, note, "move")}
-                            onDoubleClick={(e) => {
-                              e.stopPropagation();
-                              onRemoveNote(note.id);
-                            }}
-                            onContextMenu={(e) => {
-                              e.preventDefault();
-                              e.stopPropagation();
-                              onRemoveNote(note.id);
-                            }}
-                            className="h-full flex-1 cursor-grab active:cursor-grabbing"
-                          />
-                          <button
-                            type="button"
-                            tabIndex={-1}
-                            aria-label={`Resize ${row.label}`}
-                            onPointerDown={(e) => startDrag(e, note, "resize")}
-                            className="h-full w-1.5 shrink-0 cursor-ew-resize bg-canvas/35 hover:bg-canvas/70"
-                          />
-                        </div>
-                      );
-                    })}
-                  </div>
-                );
-              })}
-
-              {playheadX >= 0 && playheadX <= gridWidthPx && (
-                <div
-                  aria-hidden="true"
-                  style={{ left: `${playheadX}px` }}
-                  className="pointer-events-none absolute inset-y-0 z-10 w-[1.5px] bg-accent"
+          </fieldset>
+          <div className="roll-notes">
+            <button
+              type="button"
+              ref={caret}
+              className="roll-caret"
+              aria-label={`${t(locale, "editNotes")} · ${currentRow.label} · ${currentTick} tick`}
+              style={{
+                left: caretLeft,
+                width: stepWidthPx,
+                top: `calc(${rowIndex} * var(--row-height))`,
+              }}
+              onKeyDown={(event) => {
+                if (!isPlainKey(event)) return;
+                switch (event.key) {
+                  case "ArrowLeft":
+                    jump(rowIndex, column - 1);
+                    break;
+                  case "ArrowRight":
+                    jump(rowIndex, column + 1);
+                    break;
+                  case "ArrowUp":
+                    jump(rowIndex - 1, column);
+                    break;
+                  case "ArrowDown":
+                    jump(rowIndex + 1, column);
+                    break;
+                  case "Escape":
+                    onSelectNote(null);
+                    break;
+                  default:
+                    return;
+                }
+                event.preventDefault();
+              }}
+              onClick={() => activateCell(currentRow.pitch, column)}
+            />
+            {rows.map((row, index) => (
+              <div
+                key={row.pitch}
+                className="roll-lane"
+                data-black={row.black}
+                data-anchor={row.pitch % 12 === 0}
+              >
+                <button
+                  type="button"
+                  className="roll-empty"
+                  tabIndex={-1}
+                  aria-label={row.label}
+                  onClick={(event) => {
+                    const x = event.clientX - event.currentTarget.getBoundingClientRect().left;
+                    const col =
+                      event.detail === 0 ? column : Math.max(0, Math.floor(x / stepWidthPx));
+                    placeCursor(index, col);
+                    caret.current?.focus({ preventScroll: true });
+                    activateCell(row.pitch, col);
+                  }}
                 />
-              )}
+                {ghostNotesByPitch.get(row.pitch)?.map(({ note, color }) => (
+                  <i
+                    key={note.id}
+                    aria-hidden="true"
+                    className="note-block ghost-note"
+                    style={{ ...noteBox(note), backgroundColor: color }}
+                  />
+                ))}
+                {displayedNotes.get(row.pitch)?.map((note) => (
+                  <button
+                    type="button"
+                    key={note.id}
+                    tabIndex={-1}
+                    className="note-block"
+                    style={{
+                      ...noteBox(note),
+                      backgroundColor: trackColor,
+                    }}
+                    aria-label={`${row.label} · ${t(locale, "velocity")} ${note.velocity}`}
+                    aria-pressed={note.id === selectedNoteId}
+                    onPointerDown={(event) => {
+                      placeCursor(
+                        index,
+                        Math.max(0, Math.floor((note.startTick - grid.startTick) / stepTicks)),
+                      );
+                      startDrag(
+                        event,
+                        note,
+                        event.target === event.currentTarget ? "move" : "resize",
+                      );
+                    }}
+                    onClick={() => onSelectNote(note.id)}
+                    onDoubleClick={() => onRemoveNote(note.id)}
+                    onContextMenu={(event) => {
+                      event.preventDefault();
+                      onRemoveNote(note.id);
+                    }}
+                  >
+                    {row.label}
+                    <span aria-hidden="true" />
+                  </button>
+                ))}
+              </div>
+            ))}
+            <div className="roll-lines" aria-hidden="true">
+              {lines}
             </div>
+            {playhead}
           </div>
+        </div>
+      </div>
+      <div className="velocity-lane" aria-hidden="true">
+        <b>VEL</b>
+        <div style={{ width: gridWidthPx, transform: `translateX(${-viewport.left}px)` }}>
+          <div className="roll-lines">{lines}</div>
+          {Array.from(displayedNotes.values())
+            .flat()
+            .map((note) => (
+              <i
+                key={note.id}
+                style={{
+                  height: `${(note.velocity / 127) * 95}%`,
+                  left: (note.startTick - grid.startTick) * grid.scale,
+                  backgroundColor: trackColor,
+                }}
+              />
+            ))}
         </div>
       </div>
     </>

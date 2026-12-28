@@ -3,6 +3,8 @@
 @import "../components/shell/header.css";
 @import "../components/tunes/catalog.css";
 @import "./tunes/[id]/player.css";
+@import "./studio/studio.css";
+@import "./studio/piano-roll.css";
 
 :root {
   color-scheme: dark;
@@ -20,7 +22,6 @@
   --on-color: #071821;
   --line: #32394b;
   --page-width: 1560px;
-  --page-inset: clamp(18px, 4vw, 72px);
   --soft: color-mix(in srgb, var(--accent) 12%, var(--surface));
 
   --white-key: #f1f5f9;
@@ -81,7 +82,7 @@
   --radius-panel: 6px;
 
   --font-sans: var(--font-inter), var(--font-ibm-plex-sans-jp), system-ui, sans-serif;
-  --font-mono: var(--font-jetbrains-mono), var(--font-ibm-plex-sans-jp), ui-monospace, monospace;
+  --font-mono: var(--font-jetbrains-mono), ui-monospace, Consolas, monospace;
 }
 
 @layer base {
@@ -134,6 +135,10 @@
     width: 1px;
     height: 1px;
     padding: 0;
+  }
+
+  :root {
+    --page-inset: clamp(18px, 4vw, 72px);
   }
 
   .page-frame {

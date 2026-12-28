@@ -15,7 +15,13 @@ import { flushSync } from "react-dom";
 import { usePublication } from "@/components/tunes/use-publication";
 import { usePlaybackSession, usePlaybackStatus } from "@/components/playback/provider";
 import { TimingFields } from "./timing-fields";
-import { PlayButton, ChannelButtons } from "@/components/playback/controls";
+import { StudioHeader } from "./header";
+import { ProjectMenu } from "./project-menu";
+import { EditOptions, PianoTools } from "./piano-tools";
+import { TrackList, TrackSettings } from "./track-list";
+import { Dialog } from "@/components/ui/dialog";
+import { measureAt } from "@/lib/studio/grid";
+import { PlayButton } from "@/components/playback/controls";
 import { Slider } from "@/components/ui/slider";
 import { Icon } from "@/components/ui/icon";
 import { StudioPianoRoll } from "./piano-roll";
@@ -23,21 +29,13 @@ import { loadTuneSong } from "@/components/playback/tune-session";
 import { useCurrentUser } from "@/components/shell/current-user";
 import { useLocale } from "@/components/shell/preferences";
 import { useStudioPlayback } from "@/lib/studio/use-studio-playback";
-import { getTrackColor } from "@/components/ui/track-color";
-import { formatSeconds } from "@/lib/format";
 import { t } from "@/lib/i18n";
-import {
-  createMidiSong,
-  getGmInstrumentName,
-  parseSmfDocumentBlob,
-  type MidiDocument,
-} from "@/lib/midi";
+import { createMidiSong, parseSmfDocumentBlob, type MidiDocument } from "@/lib/midi";
 import { exportStudioMidi, type StudioMidiTarget } from "@/lib/studio/export";
 import {
   audibleStudioTracks,
   nextStudioChannel,
   studioTempoMap,
-  STUDIO_PRESET_OPTIONS,
   createDefaultStudioProject,
   createEmptyStudioProject,
   createStudioId,
@@ -111,6 +109,11 @@ function StudioEditor({
   const { user, signIn, problem, loading: accountLoading } = useCurrentUser();
   const publication = usePublication(user?.id);
   const locale = useLocale();
+  const [panel, setPanel] = useState<
+    "projects" | "tracks" | "edit" | "midi" | "help" | "export" | null
+  >(null);
+  const [soundId, setSoundId] = useState<string | null>(null);
+  const [cursor, setCursor] = useState({ tick: 0 });
   const importInputRef = useRef<HTMLInputElement | null>(null);
   const initialLoad = useRef<AbortController | null>(null);
   const fileLoad = useRef<AbortController | null>(null);
@@ -151,7 +154,8 @@ function StudioEditor({
   const [loadedFromTitle, setLoadedFromTitle] = useState<string | null>(null);
   const [tuneLoadError, setTuneLoadError] = useState<string | null>(null);
   const [previewError, setPreviewError] = useState<string | null>(null);
-  const loadNoticeError = tuneLoadError ?? previewError ?? status.error?.message;
+  const loadNoticeError =
+    tuneLoadError ?? (previewError || status.error ? t(locale, "playbackFailed") : null);
   useEffect(() => {
     if (initialTuneId && edited && saved) clearTuneParameter();
   }, [initialTuneId, edited, saved]);
@@ -168,7 +172,6 @@ function StudioEditor({
     [project.tracks],
   );
 
-  // Publish モーダル状態
   const [publishOpen, setPublishOpen] = useState(false);
   const [publishDescription, setPublishDescription] = useState("");
   const [publishTags, setPublishTags] = useState("chiptune, studio");
@@ -181,7 +184,13 @@ function StudioEditor({
   );
 
   const tempoMap = useMemo(() => studioTempoMap(project), [project]);
-  const durationSeconds = tempoMap.tickToSeconds(getTotalTicks(project));
+  const totalTicks = getTotalTicks(project);
+  const durationSeconds = tempoMap.tickToSeconds(totalTicks);
+  const playheadTick = playing
+    ? tempoMap.secondsToTick(status.currentTime)
+    : Math.min(cursor.tick, totalTicks);
+  const position = measureAt(project, playheadTick);
+  const seconds = playing ? status.currentTime : tempoMap.tickToSeconds(playheadTick);
   const nextChannel = useMemo(() => nextStudioChannel(project), [project]);
 
   const { play: playProject, startRecording } = useStudioPlayback(
@@ -284,15 +293,13 @@ function StudioEditor({
           if (signal.aborted) return;
           const imported = midiSongToStudioProject(song, `${detail.tune.title} (Remix)`);
           player.stop();
+          setCursor({ tick: 0 });
           activate(imported);
           dispatch({ type: "open", project: imported });
           setEdited(false);
           setLoadedFromTitle(detail.tune.title);
-        } catch (err: unknown) {
-          if (!signal.aborted)
-            setTuneLoadError(
-              err instanceof Error ? err.message : "Failed to load tune into Studio.",
-            );
+        } catch {
+          if (!signal.aborted) setTuneLoadError(t(locale, "playbackLoadingFailed"));
         } finally {
           if (!signal.aborted) setLoadingTune(false);
         }
@@ -301,7 +308,16 @@ function StudioEditor({
     return () => {
       controller.abort();
     };
-  }, [activate, initialTuneId, player, library?.recovery, loadingTune, accountLoading, viewerId]);
+  }, [
+    activate,
+    initialTuneId,
+    player,
+    library?.recovery,
+    loadingTune,
+    accountLoading,
+    viewerId,
+    locale,
+  ]);
 
   const pressNote = useCallback(
     (track: StudioTrack, pitch: number, velocity: number, durationMs?: number) => {
@@ -352,15 +368,22 @@ function StudioEditor({
     if (recording && !playing) stopRecording();
   }, [playing, recording, stopRecording]);
 
+  const seekTick = (tick: number) => {
+    stopRecording();
+    const next = Math.max(0, Math.min(totalTicks, Math.round(tick)));
+    setCursor({ tick: next });
+    if (playing) player.seek(tempoMap.tickToSeconds(next));
+  };
   const handleTogglePlay = useCallback(() => {
-    const { playing, starting } = player.getSnapshot();
-    if (playing || starting) {
+    const state = player.getSnapshot();
+    if (state.playing || state.starting) {
       stopRecording();
+      setCursor({ tick: tempoMap.secondsToTick(state.currentTime) });
       player.stop();
       return;
     }
-    playProject();
-  }, [player, playProject, stopRecording]);
+    playProject(cursor.tick >= totalTicks ? 0 : tempoMap.tickToSeconds(cursor.tick));
+  }, [player, playProject, stopRecording, cursor.tick, tempoMap, totalTicks]);
 
   const toggleRecord = () => {
     if (recorder.current) {
@@ -371,7 +394,7 @@ function StudioEditor({
     initialLoad.current?.abort();
     cancelImport();
     setLoadingTune(false);
-    startRecording(quantize);
+    startRecording(quantize, seconds >= durationSeconds ? 0 : seconds);
     setRecording(true);
   };
 
@@ -384,7 +407,7 @@ function StudioEditor({
         e.altKey ||
         !(target instanceof HTMLElement) ||
         target.isContentEditable ||
-        target.closest("dialog, input, textarea, select")
+        target.closest("dialog, input, textarea, select,[popover]")
       )
         return;
 
@@ -408,7 +431,7 @@ function StudioEditor({
         return;
       }
 
-      if (!selectedNoteId) return;
+      if (!selectedNoteId || !target.closest(".roll-notes")) return;
       if (e.key !== "Delete" && e.key !== "Backspace") return;
 
       e.preventDefault();
@@ -460,6 +483,7 @@ function StudioEditor({
 
   const openDraft = (next: StudioProject, revision = 0, entries?: DraftInfo[], save = true) => {
     player.stop();
+    setCursor({ tick: 0 });
     activate(next, revision, entries);
     dispatch({ type: "open", project: next });
     setEdited(save);
@@ -499,7 +523,6 @@ function StudioEditor({
   };
 
   const deleteProject = async () => {
-    if (!window.confirm(t(locale, "studioConfirmDelete"))) return;
     const signal = startReplacement();
     try {
       const entries = await draft.remove(signal);
@@ -516,9 +539,8 @@ function StudioEditor({
     try {
       const song = createMidiSong(document, { patternIndex });
       await replaceProject(midiSongToStudioProject(song, title), signal);
-    } catch (err: unknown) {
-      if (!signal.aborted)
-        window.alert(err instanceof Error ? err.message : "Failed to import MIDI file.");
+    } catch {
+      if (!signal.aborted) setTuneLoadError(t(locale, "readMidiFailed"));
     }
   };
 
@@ -533,9 +555,8 @@ function StudioEditor({
       const request = { document, title: file.name.replace(/\.(mid|midi)$/i, ""), signal };
       if (document.format === 2) setPendingImport(request);
       else await openImport(request);
-    } catch (err: unknown) {
-      if (!signal.aborted)
-        window.alert(err instanceof Error ? err.message : "Failed to import MIDI file.");
+    } catch {
+      if (!signal.aborted) setTuneLoadError(t(locale, "readMidiFailed"));
     }
   };
 
@@ -568,8 +589,8 @@ function StudioEditor({
     try {
       bytes = prepareMidi(exportAll ? "all" : "mix");
       if (!bytes) return;
-    } catch (err: unknown) {
-      window.alert(err instanceof Error ? err.message : "Failed to export MIDI file.");
+    } catch {
+      setTuneLoadError(t(locale, "exportFailed"));
       return;
     }
     const blob = new Blob([bytes], { type: "audio/midi" });
@@ -600,539 +621,278 @@ function StudioEditor({
       const bytes = prepareMidi("publish");
       if (!bytes) return;
       await publication.send(new Blob([bytes], { type: "audio/midi" }), fields.data);
-    } catch (err: unknown) {
-      setPublishError(err instanceof Error ? err.message : "Failed to publish from Studio.");
+    } catch {
+      setPublishError(t(locale, "publishFailed"));
     }
   };
 
   const selectedNote = activeTrack.notes.find((n) => n.id === selectedNoteId) ?? null;
-  const isDrumActive = activeTrack.isDrum;
+  const editTools = {
+    octave: octaveOffset,
+    ghost: showGhostNotes,
+    canUndo: past.length > 0,
+    canRedo: future.length > 0,
+    onOctave: setOctaveOffset,
+    onGhost: () => setShowGhostNotes((value) => !value),
+    onUndo: handleUndo,
+    onRedo: handleRedo,
+  };
+  const dismiss = () => setPanel(null);
+  const trackSettings = project.tracks.find((track) => track.id === soundId);
+  const canRecord = webMidi.devices.length > 0 && durationSeconds > 0;
+  const trackList = (
+    <TrackList
+      tracks={project.tracks}
+      activeId={activeTrack.id}
+      canAdd={!!nextChannel}
+      onAdd={() => {
+        handleAddTrack();
+        dismiss();
+      }}
+      onSelect={(id) => {
+        dispatch({ type: "selectTrack", id });
+        dismiss();
+      }}
+      onSettings={(id) => {
+        dismiss();
+        setSoundId(id);
+      }}
+      onUpdate={handleUpdateTrack}
+      endGroup={endGroup}
+    />
+  );
+  const recordLabel = t(
+    locale,
+    recording ? "studioStopRecording" : canRecord ? "studioRecord" : "recordOptions",
+  );
+  const inputOptions = (
+    <>
+      {webMidi.supported === null ? (
+        <output>{t(locale, "checkingWebMidi")}</output>
+      ) : webMidi.supported ? (
+        <>
+          <button type="button" className="button" onClick={() => void webMidi.connect()}>
+            {webMidi.connected && <Icon name="check" />}
+            {t(locale, webMidi.connected ? "midiConnected" : "connectWebMidi")}
+          </button>
+          {webMidi.connected && (
+            <p className="text-sm text-text-muted">
+              {webMidi.devices.length
+                ? webMidi.devices.map((device) => device.name).join(", ")
+                : t(locale, "noMidiDevice")}
+            </p>
+          )}
+          {webMidi.error && (
+            <p role="alert" className="text-danger">
+              {t(locale, "midiInputFailed")}
+            </p>
+          )}
+          <label className="flex items-center gap-2">
+            <input
+              type="checkbox"
+              checked={quantize}
+              onChange={(event) => {
+                stopRecording();
+                setQuantize(event.currentTarget.checked);
+              }}
+            />
+            {t(locale, "studioQuantize")}
+          </label>
+          <button
+            type="button"
+            className="button button-record"
+            disabled={!recording && !canRecord}
+            onClick={() => {
+              toggleRecord();
+              dismiss();
+            }}
+          >
+            <Icon name={recording ? "stop" : "record"} />
+            {t(locale, recording ? "studioStopRecording" : "studioRecord")}
+          </button>
+        </>
+      ) : (
+        <p className="text-sm text-text-muted">{t(locale, "webMidiUnsupported")}</p>
+      )}
+    </>
+  );
 
   return (
-    <div className="flex flex-1 flex-col bg-canvas lg:h-[calc(100dvh-var(--header-height))] lg:overflow-y-auto">
-      {/* 上部DAWトランスポートバー */}
-      <div className="shrink-0 border-b border-border bg-surface px-3 py-2 sm:px-4">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex min-w-0 flex-wrap items-center gap-2">
-            <span className="rounded-control border border-border bg-elevated px-2 py-0.5 text-xs font-semibold tracking-wider text-accent">
-              Studio
-            </span>
-            <input
-              type="text"
-              value={project.title}
-              maxLength={MAX_TITLE_LENGTH}
-              aria-label={t(locale, "projectTitle")}
-              onChange={(e) => updateTitle(e.target.value)}
-              onBlur={endGroup}
-              className="field w-44 font-medium sm:w-56"
-            />
-            {(saved || saving) && (
-              <output className="font-mono text-xs text-success">
-                {t(locale, saving ? "studioSaving" : "studioSaved")}
-              </output>
-            )}
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2 text-xs text-text-muted">
-            {entries.length > 0 && (
-              <select
-                aria-label={t(locale, "studioProjects")}
-                className="field w-56"
-                value={entries.some((entry) => entry.id === draft.id) ? draft.id : ""}
-                onChange={(e) => void openLocalProject(e.target.value)}
-              >
-                <option value="" disabled>
-                  {t(locale, "studioProjects")}
-                </option>
-                {entries.map((entry) => (
-                  <option key={entry.id} value={entry.id}>
-                    {entry.title || t(locale, "studioUntitled")} ·{" "}
-                    {new Date(entry.updatedAt).toLocaleString(locale)}
-                  </option>
-                ))}
-              </select>
-            )}
+    <>
+      <StudioHeader
+        title={project.title}
+        saved={saved}
+        saving={saving}
+        onProjects={() => setPanel("projects")}
+        onImport={() => importInputRef.current?.click()}
+        onExport={() => (hasExcludedTracks ? setPanel("export") : handleExportSmf())}
+        onPublish={() => {
+          stopRecording();
+          setPublishOpen(true);
+        }}
+      />
+      <input
+        ref={importInputRef}
+        type="file"
+        accept=".mid,.midi,audio/midi,audio/x-midi"
+        onChange={(event) => void handleImportSmf(event)}
+        hidden
+      />
+      <main className="workspace" id="content" tabIndex={-1}>
+        <div className="transport-bar">
+          <div className="transport-buttons">
             <button
               type="button"
-              className="button button-quiet button-compact"
-              onClick={() =>
-                void replaceProject(createEmptyStudioProject(t(locale, "studioUntitled")))
-              }
+              className="button button-icon button-quiet rewind"
+              aria-label={t(locale, "beginning")}
+              title={t(locale, "beginning")}
+              onClick={() => seekTick(0)}
             >
-              {t(locale, "studioNew")}
+              <Icon name="back" />
             </button>
-            {canSave && (
-              <>
-                <button
-                  type="button"
-                  className="button button-quiet button-compact"
-                  onClick={() =>
-                    void replaceProject({
-                      ...finishForOutput(),
-                      id: createStudioId("proj"),
-                      title: (project.title + " (" + t(locale, "studioCopy") + ")").slice(
-                        0,
-                        MAX_TITLE_LENGTH,
-                      ),
-                    })
-                  }
-                >
-                  {t(locale, "studioDuplicate")}
-                </button>
-                {!saved && !saving && (
-                  <button
-                    type="button"
-                    className="button button-quiet button-compact"
-                    onClick={() => (saved === false ? void flush() : beginEdit())}
-                  >
-                    {t(locale, "save")}
-                  </button>
-                )}
-                {saved && !recording && (
-                  <button
-                    type="button"
-                    className="button button-danger button-compact"
-                    onClick={() => void deleteProject()}
-                  >
-                    {t(locale, "delete")}
-                  </button>
-                )}
-              </>
-            )}
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2">
-            <PlayButton locale={locale} status={status} mode="studio" onClick={handleTogglePlay} />
+            <PlayButton locale={locale} status={status} onClick={handleTogglePlay} />
             <button
               type="button"
+              className="button button-icon button-quiet button-record"
               aria-pressed={recording}
-              disabled={!recording && (!webMidi.devices.length || durationSeconds <= 0)}
-              aria-label={t(locale, recording ? "studioStopRecording" : "studioRecord")}
-              title={t(locale, recording ? "studioStopRecording" : "studioRecord")}
-              onClick={toggleRecord}
-              className="button button-record px-2"
+              aria-label={recordLabel}
+              title={recordLabel}
+              onClick={() => (recording || canRecord ? toggleRecord() : setPanel("midi"))}
             >
-              <Icon name={recording ? "stop" : "record"} />
-              {recording && <span>{t(locale, "recording")}</span>}
+              <Icon name={recording ? "stop" : "record"} size={15} />
             </button>
-            {webMidi.devices.length > 0 && (
-              <label className="flex items-center gap-1 text-xs text-text-muted">
-                <input
-                  type="checkbox"
-                  checked={quantize}
-                  onChange={(e) => {
-                    stopRecording();
-                    setQuantize(e.target.checked);
-                  }}
-                />
-                {t(locale, "studioQuantize")}
-              </label>
-            )}
-
             <button
               type="button"
-              onClick={() => {
-                stopRecording();
-                const next = !loop;
-                setLoop(next);
-                player.setLoop(next);
-              }}
+              className="button button-icon button-quiet"
               aria-pressed={loop}
               aria-label={t(locale, "loop")}
               title={t(locale, "loop")}
-              className="button button-icon"
+              onClick={() => {
+                stopRecording();
+                player.setLoop(!loop);
+                setLoop(!loop);
+              }}
             >
               <Icon name="loop" />
             </button>
-
-            <span className="inline-flex min-h-(--control-height) flex-wrap items-center gap-1 rounded-control border border-border bg-canvas px-2 font-mono text-sm font-semibold text-accent">
-              {formatSeconds(status.currentTime)}{" "}
-              <span className="text-text-muted">/ {formatSeconds(durationSeconds)}</span>
-            </span>
-            <TimingFields
-              locale={locale}
-              project={project}
-              commitEdit={commitEdit}
-              endGroup={endGroup}
-              noteDivision={noteDivision}
-              setNoteDivision={setNoteDivision}
-              noteVelocity={noteVelocity}
-              setNoteVelocity={setNoteVelocity}
-            />
           </div>
-
-          {/* 右側アクション */}
-          <div className="flex flex-wrap items-center gap-1.5">
-            <button
-              type="button"
-              disabled={past.length === 0}
-              onClick={handleUndo}
-              aria-label={t(locale, "undo")}
-              title={`${t(locale, "undo")} (Ctrl+Z)`}
-              className="button button-icon"
-            >
-              <Icon name="undo" />
-            </button>
-            <button
-              type="button"
-              disabled={future.length === 0}
-              onClick={handleRedo}
-              aria-label={t(locale, "redo")}
-              title={`${t(locale, "redo")} (Ctrl+Shift+Z)`}
-              className="button button-icon"
-            >
-              <Icon name="redo" />
-            </button>
-
-            <input
-              ref={importInputRef}
-              type="file"
-              accept=".mid,.midi,audio/midi,audio/x-midi"
-              onChange={(e) => void handleImportSmf(e)}
-              className="hidden"
-            />
-            <button
-              type="button"
-              onClick={() => importInputRef.current?.click()}
-              className="button"
-            >
-              {t(locale, "importMid")}
-            </button>
-            {pendingImport && (
-              <>
-                <select
-                  aria-label={t(locale, "midiChoosePattern")}
-                  value=""
-                  onChange={(e) => void openImport(pendingImport, Number(e.target.value))}
-                  className="field"
-                >
-                  <option disabled value="">
-                    {t(locale, "midiChoosePattern")}
-                  </option>
-                  {pendingImport.document.tracks.map((_, index) => (
-                    <option value={index} key={index}>
-                      {t(locale, "midiPattern")} {index + 1}
-                    </option>
-                  ))}
-                </select>
-                <button type="button" onClick={cancelImport} className="button button-quiet">
-                  {t(locale, "cancel")}
-                </button>
-              </>
-            )}
-            {hasExcludedTracks && (
-              <select
-                aria-label={t(locale, "midiScope")}
-                value={exportAll ? "all" : "mix"}
-                onChange={(e) => setExportAll(e.target.value === "all")}
-                className="field"
-              >
-                <option value="mix">{t(locale, "midiMix")}</option>
-                <option value="all">{t(locale, "midiAll")}</option>
-              </select>
-            )}
-            <button
-              type="button"
-              title={t(locale, "midiStudioInfo")}
-              onClick={handleExportSmf}
-              className="button"
-            >
-              {t(locale, "exportMid")}
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                stopRecording();
-                setPublishOpen(true);
-              }}
-              className="button button-primary"
-            >
-              {t(locale, "publishToChipTube")}
-            </button>
-          </div>
+          <TimingFields
+            key={draft.id}
+            project={project}
+            position={position}
+            seconds={seconds}
+            duration={durationSeconds}
+            seekTick={seekTick}
+            seekSeconds={(time) => seekTick(tempoMap.secondsToTick(time))}
+            commitEdit={commitEdit}
+            endGroup={endGroup}
+          />
+          <div className="transport-space" />
+          <button type="button" className="button midi-input" onClick={() => setPanel("midi")}>
+            {webMidi.connected && <Icon name="check" />}
+            {t(locale, "midiInput")}
+          </button>
+          <button
+            type="button"
+            className="button button-icon button-quiet edit-settings"
+            aria-label={t(locale, "editOptions")}
+            title={t(locale, "editOptions")}
+            onClick={() => setPanel("edit")}
+          >
+            <Icon name="mixer" />
+          </button>
         </div>
-
         {draft.copied && (
-          <output className="mt-2 text-xs text-text-muted">{t(locale, "studioCopied")}</output>
+          <output className="studio-notice text-warning">{t(locale, "studioCopied")}</output>
         )}
         {listFailed && (
-          <p role="alert" className="mt-2 text-xs text-danger">
+          <p role="alert" className="studio-notice text-danger">
             {t(locale, "studioProjectFailed")}
           </p>
         )}
         {(!canSave || saved === false) && (
-          <p className="mt-2 text-xs text-danger" role="alert">
-            {t(locale, canSave ? "studioSaveFailed" : "studioStorageUnavailable")}
+          <p className="studio-notice text-danger" role="alert">
+            {t(locale, !canSave ? "studioStorageUnavailable" : "studioSaveFailed")}
           </p>
         )}
-        {(loadingTune || loadedFromTitle || loadNoticeError) && (
-          <div className="mt-2 flex items-center justify-between border-t border-border pt-1.5 text-xs">
-            {loadingTune && <output>{t(locale, "loading")}</output>}
-            {loadedFromTitle && (
-              <span className="font-mono text-accent">
-                {t(locale, "loadedFrom")} {loadedFromTitle}
-              </span>
-            )}
-            {loadNoticeError && <span className="text-danger">{loadNoticeError}</span>}
-          </div>
+        {loadingTune && <output className="studio-notice">{t(locale, "studioOpening")}</output>}
+        {loadedFromTitle && (
+          <output className="studio-notice text-accent">
+            {t(locale, "loadedFrom")} {loadedFromTitle}
+          </output>
         )}
-      </div>
+        {loadNoticeError && (
+          <p role="alert" className="studio-notice text-danger">
+            {loadNoticeError}
+          </p>
+        )}
+        {recording && (
+          <output className="studio-notice text-danger">{t(locale, "recording")}</output>
+        )}
 
-      {/* メイン2ペイン: 左トラックラック ＋ 右全面ピアノロール */}
-      <div className="flex min-h-0 flex-1 flex-col lg:flex-row">
-        {/* 左トラックラック */}
-        <aside className="flex w-full shrink-0 flex-col border-b border-border bg-surface lg:w-72 lg:border-r lg:border-b-0">
-          <div className="flex items-center justify-between border-b border-border px-3 py-2">
-            <h2 className="font-mono text-xs font-semibold text-text-muted">
-              {t(locale, "statTracks")} ({project.tracks.length})
-            </h2>
-            <button
-              type="button"
-              disabled={!nextChannel}
-              onClick={handleAddTrack}
-              className="button button-compact"
-            >
-              {t(locale, "addTrack")}
-            </button>
-          </div>
-
-          <div className="max-h-60 divide-y divide-border overflow-y-auto lg:max-h-none lg:flex-1">
-            {project.tracks.map((track) => {
-              const isActive = track.id === activeTrack.id;
-              const color = getTrackColor(track.colorIndex);
-              const presetIdx = STUDIO_PRESET_OPTIONS.findIndex(
-                (opt) =>
-                  opt.synthMode === track.synthMode &&
-                  (opt.synthMode === "psg"
-                    ? opt.psgWaveform === track.psgWaveform
-                    : track.bank === 0 &&
-                      Boolean(opt.isDrum) === track.isDrum &&
-                      opt.program === track.program),
-              );
-
-              return (
-                <div
-                  key={track.id}
-                  style={isActive ? { boxShadow: `inset 3px 0 0 ${color}` } : undefined}
-                  className={`space-y-2 p-2.5 transition-colors ${
-                    isActive ? "bg-elevated" : "bg-surface hover:bg-canvas/50"
-                  }`}
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        dispatch({ type: "selectTrack", id: track.id });
-                      }}
-                      aria-pressed={isActive}
-                      className="button button-quiet min-w-0 flex-1 justify-start gap-2 px-1 text-left"
-                    >
-                      <span
-                        className="size-2 shrink-0 rounded-full"
-                        style={{ backgroundColor: color, opacity: track.muted ? 0.25 : 1 }}
-                        aria-hidden="true"
-                      />
-                      <span className="truncate text-xs font-semibold text-text">{track.name}</span>
-                    </button>
-
-                    <div className="flex items-center gap-1">
-                      <ChannelButtons
-                        locale={locale}
-                        name={track.name}
-                        muted={track.muted}
-                        solo={track.solo}
-                        onMute={() => handleUpdateTrack(track.id, { muted: !track.muted })}
-                        onSolo={() => handleUpdateTrack(track.id, { solo: !track.solo })}
-                      />
-                      {project.tracks.length > 1 && (
-                        <button
-                          type="button"
-                          aria-label={`${t(locale, "removeTrack")} ${track.name}`}
-                          onClick={() => handleDeleteTrack(track.id)}
-                          className="button button-icon button-quiet hover:text-danger"
-                        >
-                          <Icon name="close" />
-                        </button>
-                      )}
-                    </div>
-                  </div>
-
-                  <select
-                    aria-label={`${t(locale, "instrument")} ${track.name}`}
-                    value={presetIdx}
-                    onChange={(e) => {
-                      const opt = STUDIO_PRESET_OPTIONS[Number(e.target.value)];
-                      if (!opt) return;
-                      commitEdit({ type: "instrument", trackId: track.id, preset: opt });
-                    }}
-                    className="field w-full"
-                  >
-                    {presetIdx < 0 && (
-                      <option value={-1} disabled>
-                        SF2: {getGmInstrumentName(track.program, track.isDrum)} ({track.program})
-                        {track.bank !== 0 && ` · Bank ${track.bank}`}
-                      </option>
-                    )}
-                    {STUDIO_PRESET_OPTIONS.map((opt, idx) => (
-                      <option key={opt.label} value={idx}>
-                        {opt.label}
-                      </option>
-                    ))}
-                  </select>
-
-                  <div className="flex items-center justify-between gap-2 font-mono text-xs text-text-muted">
-                    <span>
-                      {track.port ? `P${track.port + 1} ` : ""}
-                      {`CH${String(track.channel + 1).padStart(2, "0")}`} · {track.notes.length}N
-                    </span>
-                    <div className="flex flex-1 items-center gap-3">
-                      {(["volume", "pan"] as const).map((key) => (
-                        <label key={key} className="flex min-w-0 flex-1 items-center gap-1">
-                          {key === "volume" ? "V" : "P"}
-                          <Slider
-                            className="w-full"
-                            label={`${t(locale, key)} ${track.name}`}
-                            max={127}
-                            value={track[key]}
-                            onCommit={endGroup}
-                            onChange={(value) =>
-                              handleUpdateTrack(track.id, { [key]: value }, `${key}-${track.id}`)
-                            }
-                          />
-                        </label>
-                      ))}
-                    </div>
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-
-          {/* Web MIDI 接続パネル (サイドバー下部) */}
-          <div className="border-t border-border bg-canvas px-3 py-2 text-xs">
-            {webMidi.supported === null ? (
-              <span className="font-mono text-text-muted">{t(locale, "checkingWebMidi")}</span>
-            ) : webMidi.supported ? (
-              <div className="space-y-1">
-                <button
-                  type="button"
-                  onClick={() => void webMidi.connect()}
-                  className="button w-full"
-                >
-                  <span
-                    className={`size-1.5 rounded-full ${
-                      webMidi.connected && webMidi.devices.length > 0
-                        ? "bg-success"
-                        : webMidi.connected
-                          ? "bg-warning"
-                          : "bg-border"
-                    }`}
-                    aria-hidden="true"
-                  />
-                  {webMidi.connected ? t(locale, "midiConnected") : t(locale, "connectWebMidi")}
-                </button>
-                {webMidi.connected && (
-                  <p className="truncate font-mono text-xs text-text-muted">
-                    {webMidi.devices.length > 0
-                      ? webMidi.devices.map((d) => d.name).join(", ")
-                      : t(locale, "noMidiDevice")}
-                  </p>
-                )}
-                {webMidi.error && <p className="text-xs text-danger">{webMidi.error}</p>}
-              </div>
-            ) : (
-              <p className="text-xs leading-relaxed text-text-muted">
-                {t(locale, "webMidiUnsupported")}
-              </p>
-            )}
-          </div>
-        </aside>
-
-        {/* 右側メイン: ピアノロール + ツールバー + ステータスバー */}
-        <div className="flex min-h-[420px] min-w-0 flex-1 flex-col">
-          {/* ピアノロール上部ミニバー */}
-          <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-border bg-surface px-3 py-1.5 text-xs">
-            <div className="flex flex-wrap items-center gap-2">
-              <span
-                className="size-2 rounded-full"
-                style={{ backgroundColor: getTrackColor(activeTrack.colorIndex) }}
-                aria-hidden="true"
-              />
-              <span className="font-semibold text-text">{activeTrack.name}</span>
-
-              {!isDrumActive && (
-                <div className="flex items-center gap-1 rounded-control border border-border bg-canvas px-1 py-0.5 font-mono text-xs">
+        <div className="studio-area">
+          <aside className="track-rack" aria-label={t(locale, "trackList")}>
+            {trackList}
+          </aside>
+          <section className="piano-editor" aria-label={t(locale, "roll")}>
+            <PianoTools
+              track={activeTrack}
+              tools={editTools}
+              grid={project.gridDivision}
+              onTracks={() => setPanel("tracks")}
+              onOptions={() => setPanel("edit")}
+              onGrid={(gridDivision) => commitEdit({ type: "project", patch: { gridDivision } })}
+            />
+            <StudioPianoRoll
+              key={draft.id + ":" + activeTrack.id}
+              project={project}
+              activeTrack={activeTrack}
+              selectedNoteId={selectedNoteId}
+              playheadTick={playheadTick}
+              seekTarget={cursor}
+              meter={position.meter}
+              onSeek={seekTick}
+              octaveOffset={octaveOffset}
+              showGhostNotes={showGhostNotes}
+              onSelectNote={(id) => dispatch({ type: "selectNote", id })}
+              onAddNote={handleAddNote}
+              onRemoveNote={handleRemoveNote}
+              onMoveOrResizeNote={handleMoveOrResizeNote}
+              onPreviewPitch={(pitch) => void auditionNote(activeTrack, pitch, noteVelocity)}
+            />
+            <div className="roll-footer">
+              {selectedNote ? (
+                <>
                   <button
                     type="button"
-                    disabled={octaveOffset <= -4}
-                    onClick={() => setOctaveOffset((o) => Math.max(-4, o - 1))}
                     className="button button-compact"
-                    aria-label={t(locale, "octaveDown")}
+                    aria-label={t(locale, "shorten")}
+                    disabled={selectedNote.durationTicks <= 1}
+                    onClick={() =>
+                      handleUpdateSelectedNote({
+                        durationTicks: Math.max(1, selectedNote.durationTicks - lengthStep),
+                      })
+                    }
                   >
-                    OCT-
+                    <Icon name="minus" size={14} />
                   </button>
-                  <span className="px-1 text-text">
-                    {octaveOffset >= 0 ? `+${octaveOffset}` : octaveOffset}
-                  </span>
                   <button
                     type="button"
-                    disabled={octaveOffset >= 4}
-                    onClick={() => setOctaveOffset((o) => Math.min(4, o + 1))}
                     className="button button-compact"
-                    aria-label={t(locale, "octaveUp")}
+                    aria-label={t(locale, "lengthen")}
+                    disabled={selectedNote.startTick + selectedNote.durationTicks >= totalTicks}
+                    onClick={() =>
+                      handleUpdateSelectedNote({
+                        durationTicks: Math.min(
+                          totalTicks - selectedNote.startTick,
+                          selectedNote.durationTicks + lengthStep,
+                        ),
+                      })
+                    }
                   >
-                    OCT+
+                    <Icon name="plus" size={14} />
                   </button>
-                </div>
-              )}
-
-              {!isDrumActive && (
-                <button
-                  type="button"
-                  onClick={() => setShowGhostNotes((v) => !v)}
-                  className="button button-compact"
-                  aria-pressed={showGhostNotes}
-                >
-                  {t(locale, "ghost")}
-                </button>
-              )}
-            </div>
-
-            {selectedNote && (
-              <div className="flex flex-wrap items-center gap-2 font-mono text-xs">
-                <button
-                  type="button"
-                  disabled={selectedNote.durationTicks <= 1}
-                  onClick={() =>
-                    handleUpdateSelectedNote({
-                      durationTicks: Math.max(1, selectedNote.durationTicks - lengthStep),
-                    })
-                  }
-                  className="button button-compact"
-                >
-                  {t(locale, "shorten")}
-                </button>
-                <button
-                  type="button"
-                  disabled={
-                    selectedNote.startTick + selectedNote.durationTicks >= getTotalTicks(project)
-                  }
-                  onClick={() =>
-                    handleUpdateSelectedNote({
-                      durationTicks: Math.min(
-                        getTotalTicks(project) - selectedNote.startTick,
-                        selectedNote.durationTicks + lengthStep,
-                      ),
-                    })
-                  }
-                  className="button button-compact"
-                >
-                  {t(locale, "lengthen")}
-                </button>
-                <label className="flex items-center gap-1 text-text-muted">
-                  {t(locale, "velocity")}
                   <Slider
-                    className="w-20"
                     label={t(locale, "velocity")}
                     min={1}
                     max={127}
@@ -1140,192 +900,307 @@ function StudioEditor({
                     onCommit={endGroup}
                     onChange={(velocity) => handleUpdateSelectedNote({ velocity }, "velocity")}
                   />
-                  <span>{selectedNote.velocity}</span>
-                </label>
-                <button
-                  type="button"
-                  onClick={() => handleRemoveNote(selectedNote.id)}
-                  className="button button-compact button-danger"
-                >
-                  {t(locale, "delete")}
-                </button>
-              </div>
-            )}
-          </div>
-
-          <StudioPianoRoll
-            key={draft.id + ":" + activeTrack.id}
-            project={project}
-            activeTrack={activeTrack}
-            selectedNoteId={selectedNoteId}
-            playheadTick={tempoMap.secondsToTick(status.currentTime)}
-            octaveOffset={octaveOffset}
-            showGhostNotes={showGhostNotes}
-            onSelectNote={(id) => dispatch({ type: "selectNote", id })}
-            onAddNote={handleAddNote}
-            onRemoveNote={handleRemoveNote}
-            onMoveOrResizeNote={handleMoveOrResizeNote}
-            onPreviewPitch={(pitch) => void auditionNote(activeTrack, pitch, noteVelocity)}
-          />
-
-          {/* 下部DAWステータスバー */}
-          <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-t border-border bg-surface px-3 py-1.5 font-mono text-xs text-text-muted">
-            <span>{t(locale, "studioHint")}</span>
-            <div className="flex items-center gap-3">
-              <span>
-                {t(locale, "voices")} {status.activeVoices}
-              </span>
-              <button
-                type="button"
-                onClick={() => void replaceProject(createDefaultStudioProject())}
-                className="button button-quiet button-compact"
-              >
-                {t(locale, "studioTemplate")}
-              </button>
-            </div>
-          </div>
-        </div>
-      </div>
-
-      {/* ChipTube への直接投稿ダイアログ */}
-      {publishOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-canvas/80 p-4">
-          <dialog
-            open
-            aria-labelledby="studio-publish-title"
-            className="static m-0 w-full max-w-md rounded-panel border border-border bg-surface p-5 text-text shadow-lg"
-          >
-            <div className="flex items-center justify-between">
-              <h2 id="studio-publish-title" className="text-base font-semibold text-text">
-                {t(locale, "publishToChipTube")}
-              </h2>
-              <button
-                type="button"
-                disabled={publication.phase === "committing"}
-                onClick={() => {
-                  if (publication.phase === "unknown" || publication.cancel())
-                    setPublishOpen(false);
-                }}
-                className="button button-quiet"
-              >
-                {t(locale, "close")}
-              </button>
-            </div>
-
-            {accountLoading || problem || user?.deleting ? (
-              <output>
-                {t(locale, problem ?? (accountLoading ? "loading" : "removalPending"))}
-              </output>
-            ) : !user ? (
-              <div className="mt-4 space-y-4 text-center">
-                <p className="text-sm text-text-muted">{t(locale, "studioSignInToPublish")}</p>
-                <button type="button" onClick={signIn} className="button button-primary">
-                  {t(locale, "signIn")}
-                </button>
-              </div>
-            ) : (
-              <form onSubmit={(e) => void handlePublish(e)} className="mt-4 space-y-3">
-                <div>
-                  <label htmlFor="pub-title" className="block text-xs font-medium text-text">
-                    {t(locale, "fieldTitle")}
-                  </label>
-                  <input
-                    id="pub-title"
-                    disabled={publication.locked}
-                    type="text"
-                    required
-                    maxLength={MAX_TITLE_LENGTH}
-                    value={project.title}
-                    onChange={(e) => updateTitle(e.target.value)}
-                    onBlur={endGroup}
-                    className="mt-1 w-full rounded-control border border-border bg-elevated px-3 py-2 text-sm text-text"
-                  />
-                </div>
-
-                <div>
-                  <label htmlFor="pub-desc" className="block text-xs font-medium text-text">
-                    {t(locale, "fieldDescription")}
-                  </label>
-                  <textarea
-                    id="pub-desc"
-                    rows={3}
-                    maxLength={MAX_DESCRIPTION_LENGTH}
-                    disabled={publication.locked}
-                    value={publishDescription}
-                    onChange={(e) => setPublishDescription(e.target.value)}
-                    placeholder={t(locale, "studioDescPlaceholder")}
-                    className="mt-1 w-full rounded-control border border-border bg-elevated px-3 py-2 text-sm text-text placeholder:text-text-muted"
-                  />
-                </div>
-
-                <div>
-                  <label htmlFor="pub-tags" className="block text-xs font-medium text-text">
-                    {t(locale, "fieldTags")} ({splitTags(publishTags).length}/{MAX_TAGS_PER_TUNE})
-                  </label>
-                  <input
-                    id="pub-tags"
-                    type="text"
-                    disabled={publication.locked}
-                    value={publishTags}
-                    onChange={(e) => setPublishTags(e.target.value)}
-                    className="mt-1 w-full rounded-control border border-border bg-elevated px-3 py-2 text-sm text-text"
-                  />
-                </div>
-
-                <div>
-                  <label htmlFor="pub-status" className="block text-xs font-medium text-text">
-                    {t(locale, "fieldVisibility")}
-                  </label>
-                  <select
-                    id="pub-status"
-                    disabled={publication.locked}
-                    value={publishStatus}
-                    onChange={(e) =>
-                      setPublishStatus(e.target.value === "draft" ? "draft" : "published")
-                    }
-                    className="mt-1 w-full rounded-control border border-border bg-elevated px-3 py-2 text-sm text-text"
-                  >
-                    <option value="published">{t(locale, "visibilityPublic")}</option>
-                    <option value="draft">{t(locale, "visibilityDraft")}</option>
-                  </select>
-                </div>
-
-                {(publishError || publication.error) && (
-                  <p role="alert" className="text-xs text-danger">
-                    {publishError || publication.error}
-                  </p>
-                )}
-
-                <div className="flex justify-end gap-2 pt-2">
+                  <span className="font-mono">{selectedNote.velocity}</span>
                   <button
                     type="button"
-                    disabled={publication.phase === "committing" || publication.phase === "unknown"}
-                    onClick={() => {
-                      if (publication.cancel()) setPublishOpen(false);
-                    }}
-                    className="button"
+                    className="button button-compact button-quiet text-danger"
+                    onClick={() => handleRemoveNote(selectedNote.id)}
                   >
-                    {t(locale, "cancel")}
+                    {t(locale, "delete")}
                   </button>
+                </>
+              ) : (
+                <>
+                  <span className="text-text-muted">{t(locale, "placeNote")}</span>
                   <button
-                    type="submit"
-                    disabled={publication.busy}
-                    className="button button-primary"
+                    type="button"
+                    className="button button-compact"
+                    onClick={() => setSoundId(activeTrack.id)}
                   >
-                    {publication.phase === "unknown"
-                      ? t(locale, "checkUpload")
-                      : publication.phase === "committing"
-                        ? t(locale, "finalizing")
-                        : publication.busy
-                          ? t(locale, "uploading")
-                          : t(locale, publishStatus === "draft" ? "saveDraft" : "publishTune")}
+                    {t(locale, "soundLevels")}
                   </button>
-                </div>
-              </form>
-            )}
-          </dialog>
+                </>
+              )}
+              <button
+                type="button"
+                className="button button-compact button-quiet help-button"
+                onClick={() => setPanel("help")}
+              >
+                {t(locale, "howTo")}
+              </button>
+            </div>
+          </section>
         </div>
+      </main>
+      {panel === "projects" && (
+        <ProjectMenu
+          id={draft.id}
+          title={project.title}
+          entries={entries}
+          canSave={canSave && !saved && !saving}
+          canDelete={canSave && !!saved && !recording}
+          canDuplicate={canSave}
+          onTitle={updateTitle}
+          endGroup={endGroup}
+          onDismiss={dismiss}
+          onNew={() => void replaceProject(createEmptyStudioProject(t(locale, "studioUntitled")))}
+          onTemplate={() => void replaceProject(createDefaultStudioProject())}
+          onSelect={(id) => void openLocalProject(id)}
+          onSave={() => (saved === false ? void flush() : beginEdit())}
+          onDuplicate={() =>
+            void replaceProject({
+              ...finishForOutput(),
+              id: createStudioId("proj"),
+              title: (project.title + " (" + t(locale, "studioCopy") + ")").slice(
+                0,
+                MAX_TITLE_LENGTH,
+              ),
+            })
+          }
+          onDelete={deleteProject}
+        />
       )}
-    </div>
+      {panel === "tracks" && (
+        <Dialog
+          title={t(locale, "selectTrack")}
+          closeLabel={t(locale, "close")}
+          onDismiss={dismiss}
+        >
+          <div className="track-dialog">{trackList}</div>
+        </Dialog>
+      )}
+      {trackSettings && (
+        <Dialog
+          title={t(locale, "soundLevels")}
+          closeLabel={t(locale, "close")}
+          onDismiss={() => setSoundId(null)}
+        >
+          <TrackSettings
+            track={trackSettings}
+            canDelete={project.tracks.length > 1}
+            commitEdit={commitEdit}
+            endGroup={endGroup}
+            onRemove={() => {
+              handleDeleteTrack(trackSettings.id);
+              setSoundId(null);
+            }}
+          />
+        </Dialog>
+      )}
+      {panel === "midi" && (
+        <Dialog
+          title={t(locale, "recordOptions")}
+          closeLabel={t(locale, "close")}
+          onDismiss={dismiss}
+        >
+          {inputOptions}
+        </Dialog>
+      )}
+      {panel === "edit" && (
+        <Dialog
+          title={t(locale, "editOptions")}
+          closeLabel={t(locale, "close")}
+          onDismiss={dismiss}
+        >
+          <EditOptions
+            tools={editTools}
+            drums={activeTrack.isDrum}
+            division={noteDivision}
+            velocity={noteVelocity}
+            onDivision={setNoteDivision}
+            onVelocity={setNoteVelocity}
+          />
+          <button type="button" className="button" onClick={() => seekTick(0)}>
+            {t(locale, "beginning")}
+          </button>
+          <button type="button" className="button" onClick={() => setPanel("midi")}>
+            {t(locale, "midiInput")}
+          </button>
+          <button type="button" className="button button-quiet" onClick={() => setPanel("help")}>
+            {t(locale, "howTo")}
+          </button>
+        </Dialog>
+      )}
+      {panel === "help" && (
+        <Dialog title={t(locale, "howTo")} closeLabel={t(locale, "close")} onDismiss={dismiss}>
+          <p>{t(locale, "keyPreview")}</p>
+          <p>{t(locale, "editNotes")}</p>
+          <p>{t(locale, "dragOrTap")}</p>
+          <p>{t(locale, "tempoHint")}</p>
+          <p>{t(locale, "studioHint")}</p>
+          <span className="font-mono text-xs text-text-muted">
+            {t(locale, "voices")} {status.activeVoices}
+          </span>
+          <button type="button" className="button" onClick={() => setPanel("edit")}>
+            {t(locale, "editOptions")}
+          </button>
+        </Dialog>
+      )}
+      {panel === "export" && (
+        <Dialog title={t(locale, "exportMid")} closeLabel={t(locale, "close")} onDismiss={dismiss}>
+          <label className="grid gap-1.5">
+            {t(locale, "midiScope")}
+            <select
+              className="field"
+              value={exportAll ? "all" : "mix"}
+              onChange={(e) => setExportAll(e.currentTarget.value === "all")}
+            >
+              <option value="mix">{t(locale, "midiMix")}</option>
+              <option value="all">{t(locale, "midiAll")}</option>
+            </select>
+          </label>
+          <p>{t(locale, "midiStudioInfo")}</p>
+          <button
+            type="button"
+            className="button button-primary"
+            onClick={() => {
+              dismiss();
+              handleExportSmf();
+            }}
+          >
+            {t(locale, "exportMid")}
+          </button>
+        </Dialog>
+      )}
+      {pendingImport && (
+        <Dialog
+          title={t(locale, "midiChoosePattern")}
+          closeLabel={t(locale, "cancel")}
+          onDismiss={cancelImport}
+        >
+          <select
+            className="field"
+            aria-label={t(locale, "midiChoosePattern")}
+            value=""
+            onChange={(event) => void openImport(pendingImport, Number(event.currentTarget.value))}
+          >
+            <option value="" disabled>
+              {t(locale, "midiChoosePattern")}
+            </option>
+            {pendingImport.document.tracks.map((_, index) => (
+              <option key={index} value={index}>
+                {t(locale, "midiPattern")} {index + 1}
+              </option>
+            ))}
+          </select>
+        </Dialog>
+      )}
+      {publishOpen && (
+        <Dialog
+          title={t(locale, "publishToChipTube")}
+          closeLabel={t(locale, "close")}
+          locked={publication.phase === "committing"}
+          onDismiss={() => {
+            if (publication.phase === "unknown" || publication.cancel()) setPublishOpen(false);
+          }}
+        >
+          {accountLoading || problem || user?.deleting ? (
+            <output>{t(locale, problem ?? (accountLoading ? "loading" : "removalPending"))}</output>
+          ) : !user ? (
+            <div className="mt-4 space-y-4 text-center">
+              <p className="text-sm text-text-muted">{t(locale, "studioSignInToPublish")}</p>
+              <button type="button" onClick={signIn} className="button button-primary">
+                {t(locale, "signIn")}
+              </button>
+            </div>
+          ) : (
+            <form onSubmit={(e) => void handlePublish(e)} className="space-y-3">
+              <div>
+                <label htmlFor="pub-title" className="block text-xs font-medium text-text">
+                  {t(locale, "fieldTitle")}
+                </label>
+                <input
+                  id="pub-title"
+                  disabled={publication.locked}
+                  type="text"
+                  required
+                  maxLength={MAX_TITLE_LENGTH}
+                  value={project.title}
+                  onChange={(e) => updateTitle(e.target.value)}
+                  onBlur={endGroup}
+                  className="field mt-1 w-full"
+                />
+              </div>
+
+              <div>
+                <label htmlFor="pub-desc" className="block text-xs font-medium text-text">
+                  {t(locale, "fieldDescription")}
+                </label>
+                <textarea
+                  id="pub-desc"
+                  rows={3}
+                  maxLength={MAX_DESCRIPTION_LENGTH}
+                  disabled={publication.locked}
+                  value={publishDescription}
+                  onChange={(e) => setPublishDescription(e.target.value)}
+                  placeholder={t(locale, "studioDescPlaceholder")}
+                  className="field mt-1 w-full"
+                />
+              </div>
+
+              <div>
+                <label htmlFor="pub-tags" className="block text-xs font-medium text-text">
+                  {t(locale, "fieldTags")} ({splitTags(publishTags).length}/{MAX_TAGS_PER_TUNE})
+                </label>
+                <input
+                  id="pub-tags"
+                  type="text"
+                  disabled={publication.locked}
+                  value={publishTags}
+                  onChange={(e) => setPublishTags(e.target.value)}
+                  className="field mt-1 w-full"
+                />
+              </div>
+
+              <div>
+                <label htmlFor="pub-status" className="block text-xs font-medium text-text">
+                  {t(locale, "fieldVisibility")}
+                </label>
+                <select
+                  id="pub-status"
+                  disabled={publication.locked}
+                  value={publishStatus}
+                  onChange={(e) =>
+                    setPublishStatus(e.target.value === "draft" ? "draft" : "published")
+                  }
+                  className="field mt-1 w-full"
+                >
+                  <option value="published">{t(locale, "visibilityPublic")}</option>
+                  <option value="draft">{t(locale, "visibilityDraft")}</option>
+                </select>
+              </div>
+
+              {(publishError || publication.error) && (
+                <p role="alert" className="text-xs text-danger">
+                  {publishError || publication.error}
+                </p>
+              )}
+
+              <div className="flex justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  disabled={publication.phase === "committing" || publication.phase === "unknown"}
+                  onClick={() => {
+                    if (publication.cancel()) setPublishOpen(false);
+                  }}
+                  className="button"
+                >
+                  {t(locale, "cancel")}
+                </button>
+                <button type="submit" disabled={publication.busy} className="button button-primary">
+                  {publication.phase === "unknown"
+                    ? t(locale, "checkUpload")
+                    : publication.phase === "committing"
+                      ? t(locale, "finalizing")
+                      : publication.busy
+                        ? t(locale, "uploading")
+                        : t(locale, publishStatus === "draft" ? "saveDraft" : "publishTune")}
+                </button>
+              </div>
+            </form>
+          )}
+        </Dialog>
+      )}
+    </>
   );
 }

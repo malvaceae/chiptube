@@ -8,7 +8,7 @@ import { t, type Locale } from "@/lib/i18n";
 interface PlayButtonProps {
   locale: Locale;
   status: { playing: boolean; starting: boolean };
-  mode?: "preview" | "play" | "studio";
+  mode?: "preview" | "play";
   subject?: string;
   disabled?: boolean;
   className?: string;
@@ -27,9 +27,7 @@ export function PlayButton({
   const action = status.starting
     ? "cancelStart"
     : status.playing
-      ? mode === "studio"
-        ? "stop"
-        : "pause"
+      ? "pause"
       : mode === "preview"
         ? "preview"
         : "play";

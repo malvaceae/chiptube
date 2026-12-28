@@ -42,19 +42,23 @@ export function useStudioPlayback(
     muted.current = next;
   }, [player, project.tracks]);
 
-  const play = useCallback(() => {
-    setError(null);
-    try {
-      // 全パートを用意しておき、ミュートやソロの切り替えでは再生を中断しない。
-      const song = studioProjectToMidiSong(version.project, "all");
-      sent.current = version;
-      player.setLoop(loop);
-      void player.load(song, { psgByChannel: waveforms(version.project), autoplay: true });
-    } catch (error) {
-      player.stop();
-      setError(error instanceof Error ? error.message : "Failed to prepare playback.");
-    }
-  }, [loop, player, version, setError]);
+  const play = useCallback(
+    (seconds = 0) => {
+      setError(null);
+      try {
+        // 全パートを用意しておき、ミュートやソロの切り替えでは再生を中断しない。
+        const song = studioProjectToMidiSong(version.project, "all");
+        sent.current = version;
+        player.setLoop(loop);
+        void player.load(song, { psgByChannel: waveforms(version.project), autoplay: true });
+        if (seconds > 0) player.seek(seconds);
+      } catch (error) {
+        player.stop();
+        setError(error instanceof Error ? error.message : "Failed to prepare playback.");
+      }
+    },
+    [loop, player, version, setError],
+  );
 
   useLayoutEffect(() => {
     return () => {
@@ -72,7 +76,7 @@ export function useStudioPlayback(
     if (!sent.current || sent.current === version || pending.current) return;
     const nextLoop = version.manualRevision === sent.current.manualRevision;
     if (starting) {
-      if (!nextLoop) play();
+      if (!nextLoop) play(player.getSnapshot().currentTime);
       return;
     }
     const delay = Math.min(
@@ -109,7 +113,7 @@ export function useStudioPlayback(
     const timer = setTimeout(() => void update(), delay);
     return () => clearTimeout(timer);
   }, [player, play, active, starting, version, setError, recorderRef]);
-  const startRecording = (quantize: boolean) => {
+  const startRecording = (quantize: boolean, seconds: number) => {
     const current = player.getSnapshot();
     recorderRef.current = new StudioRecorder(
       project,
@@ -117,7 +121,7 @@ export function useStudioPlayback(
       quantize,
       current.playing ? sent.current?.project : undefined,
     );
-    if (!current.playing && !current.starting) play();
+    if (!current.playing && !current.starting) play(seconds);
   };
   return { play, startRecording };
 }

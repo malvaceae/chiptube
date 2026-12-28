@@ -16,11 +16,9 @@ export function AppShell({ children }: { children: ReactNode }) {
       <a href="#content" className="skip-content">
         {t(locale, "skipContent")}
       </a>
-      <SiteHeader />
+      {!studio && <SiteHeader />}
       {studio ? (
-        <main id="content" tabIndex={-1} className="flex flex-1 flex-col">
-          {children}
-        </main>
+        children
       ) : (
         <main id="content" tabIndex={-1} className={`page-frame flex-1 ${catalog ? "" : "py-6"}`}>
           {children}

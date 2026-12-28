@@ -35,6 +35,7 @@
   }
   .brand svg {
     flex: none;
+    height: 100%;
   }
   .brand-label {
     height: 100%;
@@ -48,6 +49,7 @@
     font-weight: 600;
     gap: 6px;
     line-height: 1;
+    white-space: nowrap;
     min-height: var(--control-height);
   }
   .brand:hover,
@@ -181,9 +183,16 @@
     :root {
       --header-height: 56px;
     }
-    .header-row {
-      gap: clamp(6px, 10vw - 26px, 16px);
+    .page-frame.header-row {
+      gap: 0;
       padding-inline: clamp(8px, 16vw - 43px, 16px);
+    }
+    .header-row nav {
+      margin-inline: clamp(4px, 10vw - 26px, 16px);
+      flex: none;
+    }
+    .studio-link {
+      font-size: 0.8125rem;
     }
     .brand {
       gap: 5px;
@@ -194,11 +203,10 @@
     }
     .brand svg {
       width: 28px;
-      height: 28px;
     }
     .header-actions {
       gap: 2px;
-      margin-inline-start: 0;
+      margin-inline-start: 2px;
     }
     .upload-link {
       border: none;
@@ -215,7 +223,7 @@
       margin-inline-start: auto;
       color: var(--text);
     }
-    .header-row:has(.header-search[data-expanded="true"]) {
+    .page-frame.header-row:has(.header-search[data-expanded="true"]) {
       padding-inline: 6px;
       gap: 0;
     }
@@ -278,9 +286,12 @@
     }
     .brand svg {
       width: 24px;
-      height: 24px;
+    }
+    .header-row nav {
+      margin-inline: clamp(4px, 10vw - 28px, 8px);
     }
     .header-actions {
+      margin-inline-start: 0;
       gap: 0;
     }
     .studio-link {
