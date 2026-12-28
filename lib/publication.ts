@@ -14,7 +14,7 @@ interface PublicationApi {
     contentType: "audio/midi";
   }): Promise<{ uploadId: string; uploadHandle: { getUrl(): string } }>;
   create(input: Publication & { uploadId: string }): Promise<{ id: string }>;
-  cancelUpload(uploadId: string): Promise<{ id: string | null }>;
+  cancelUpload(accountId: string, uploadId: string): Promise<{ id: string | null }>;
 }
 
 export class UnknownPublication extends Error {
@@ -29,7 +29,7 @@ export async function publish(
   file: Blob,
   fields: Publication,
   signal: AbortSignal,
-  onCommit: () => void,
+  onCommit: (uploadId: string) => void,
 ) {
   signal.throwIfAborted();
   const contentType = "audio/midi";
@@ -50,12 +50,12 @@ export async function publish(
     });
     if (!response.ok) throw new Error("MIDI upload failed");
     signal.throwIfAborted();
-    onCommit();
+    onCommit(uploadId);
     return (await api.create({ ...fields, uploadId })).id;
   } catch (error) {
     try {
       // 確定応答を失った場合も、同じ受付の取消結果で成功と未確定を区別できる。
-      const result = await api.cancelUpload(uploadId);
+      const result = await api.cancelUpload(accountId, uploadId);
       if (result.id) return result.id;
     } catch {
       if (!signal.aborted) throw new UnknownPublication(uploadId);

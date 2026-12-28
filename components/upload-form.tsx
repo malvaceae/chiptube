@@ -118,12 +118,12 @@ function UploadEditor({ user, loading, signIn, problem }: ReturnType<typeof useC
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
+    if (publication.phase === "unknown") return publication.send();
     if (!preview) {
       setSubmitError("Please select a valid .mid file.");
       return;
     }
 
-    if (publication.phase === "unknown") return publication.send();
     const fields = publishFields.safeParse({
       title,
       description,
@@ -411,7 +411,9 @@ function UploadEditor({ user, loading, signIn, problem }: ReturnType<typeof useC
           )}
           <button
             type="submit"
-            disabled={!preview || !title.trim() || publication.busy}
+            disabled={
+              publication.busy || (publication.phase !== "unknown" && (!preview || !title.trim()))
+            }
             className="cursor-pointer rounded-control bg-accent px-5 py-2 text-sm font-semibold text-accent-foreground transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40"
           >
             {publication.phase === "unknown"

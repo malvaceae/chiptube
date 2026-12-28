@@ -275,8 +275,8 @@ export const tunes = new ApiNamespace(scope, "tunes", (context) => ({
     return startUpload(kysely, midiFiles, me.id, parsed);
   },
 
-  async cancelUpload(uploadId: string) {
-    const me = await requireAppUser(context);
+  async cancelUpload(accountId: string, uploadId: string) {
+    const me = await requireAccount(context, accountId);
     return cancelUpload(kysely, me.id, parseOrThrow(idSchema, uploadId));
   },
 

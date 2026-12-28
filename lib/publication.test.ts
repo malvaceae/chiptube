@@ -27,7 +27,10 @@ function scenario() {
     },
   };
   const send = () =>
-    publish(api, "owner", file, fields, controller.signal, () => events.push("commit"));
+    publish(api, "owner", file, fields, controller.signal, (uploadId) => {
+      assert.equal(uploadId, "upload01");
+      events.push("commit");
+    });
   return { controller, api, events, send };
 }
 
