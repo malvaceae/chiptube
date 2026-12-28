@@ -39,21 +39,34 @@ function safeParseThumbnail(raw: string): PianoRollNotePreview[] {
   }
 }
 
-export async function loadTagsByTuneIds(
+async function loadTagsByTuneIds(
   kysely: AppDatabase,
   tuneIds: string[],
+  visibleDrafts: string[],
 ): Promise<Map<string, TuneTagItem[]>> {
   const map = new Map<string, TuneTagItem[]>();
   if (tuneIds.length === 0) return map;
 
-  const rows = await kysely
+  let query = kysely
     .selectFrom("tune_tags")
     .innerJoin("tags", "tags.id", "tune_tags.tag_id")
+    .innerJoin("tunes", "tunes.id", "tune_tags.tune_id")
+    .innerJoin("users", "users.id", "tunes.user_id")
+    .where("users.deleting_at", "is", null)
     .select(["tune_tags.tune_id", "tags.slug", "tune_tags.display_name"])
     .orderBy("tune_tags.position")
     .orderBy("tags.slug")
-    .where("tune_tags.tune_id", "in", tuneIds)
-    .execute();
+    .where("tune_tags.tune_id", "in", tuneIds);
+  // 一覧を読んだ後で下書きに変更された作品から非公開のタグを拾わない。
+  query = visibleDrafts.length
+    ? query.where((eb) =>
+        eb.or([
+          eb("tunes.status", "=", "published"),
+          eb.and([eb("tunes.status", "=", "draft"), eb("tunes.id", "in", visibleDrafts)]),
+        ]),
+      )
+    : query.where("tunes.status", "=", "published");
+  const rows = await query.execute();
 
   for (const row of rows) {
     const list = map.get(row.tune_id) ?? [];
@@ -70,6 +83,7 @@ export async function hydrateTunes(
   const tagMap = await loadTagsByTuneIds(
     db,
     rows.map((r) => r.id),
+    rows.filter((r) => r.status === "draft").map((r) => r.id),
   );
 
   return rows.map((row) => ({

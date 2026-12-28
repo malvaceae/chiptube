@@ -201,3 +201,13 @@ test("purge removes all versions of the requested key only", async () => {
   assert.deepEqual(await files.listVersions(key), []);
   assert.equal(await purgeFile(files, key), true);
 });
+
+test("a public result never includes a tag added while withdrawing the tune", async () => {
+  const { id } = await finishUpload(db, files, "author", await upload());
+  const snapshot = await read(id);
+  await updateTune(db, "author", { ...fields, id, tags: ["Private"], status: "draft" });
+  const [published] = await hydrateTunes(db, [snapshot]);
+  assert.deepEqual(published.tags, []);
+  const [draft] = await hydrateTunes(db, [await read(id)]);
+  assert.equal(draft.tags[0].name, "Private");
+});
