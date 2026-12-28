@@ -3,6 +3,7 @@
 import {
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -12,8 +13,8 @@ import {
 import { useRouter } from "next/navigation";
 import { tunes } from "cdk-blocks";
 import { usePlaybackSession, usePlaybackStatus } from "@/components/playback-provider";
-import { loadTuneSong } from "@/components/tune-playback";
 import { StudioPianoRoll } from "@/components/studio-piano-roll";
+import { loadTuneSong } from "@/components/tune-playback";
 import { useCurrentUser } from "@/components/use-auth";
 import { useLocale } from "@/components/use-preferences";
 import type { PsgWaveform } from "@/lib/audio";
@@ -114,18 +115,34 @@ export function StudioWorkspace({ initialTuneId = null }: StudioWorkspaceProps) 
     return map;
   }, [project.tracks]);
 
-  // 履歴付きでプロジェクトを更新するヘルパー
-  const commitProject = useCallback((updater: (prev: StudioProject) => StudioProject) => {
-    setProject((prev) => {
-      const next = updater(prev);
-      if (next === prev) return prev;
-      setPast((history) => [...history.slice(-(MAX_HISTORY - 1)), prev]);
-      setFuture([]);
-      return next;
-    });
+  const beginEdit = useCallback(() => {
+    initialLoad.current?.abort();
+    fileLoad.current?.abort();
+    setHydrated(true);
   }, []);
 
+  const updateTitle = (title: string) => {
+    beginEdit();
+    setProject((prev) => ({ ...prev, title }));
+  };
+
+  const commitProject = useCallback(
+    (updater: (prev: StudioProject) => StudioProject) => {
+      beginEdit();
+      setProject((prev) => {
+        const next = updater(prev);
+        if (next === prev) return prev;
+        setPast((history) => [...history.slice(-(MAX_HISTORY - 1)), prev]);
+        setFuture([]);
+        return next;
+      });
+    },
+    [beginEdit],
+  );
+
   const handleUndo = useCallback(() => {
+    if (!past.length) return;
+    beginEdit();
     setPast((prevPast) => {
       if (prevPast.length === 0) return prevPast;
       const previous = prevPast[prevPast.length - 1];
@@ -136,9 +153,11 @@ export function StudioWorkspace({ initialTuneId = null }: StudioWorkspaceProps) 
       setSelectedNoteId(null);
       return prevPast.slice(0, -1);
     });
-  }, []);
+  }, [beginEdit, past.length]);
 
   const handleRedo = useCallback(() => {
+    if (!future.length) return;
+    beginEdit();
     setFuture((prevFuture) => {
       if (prevFuture.length === 0) return prevFuture;
       const next = prevFuture[0];
@@ -149,10 +168,9 @@ export function StudioWorkspace({ initialTuneId = null }: StudioWorkspaceProps) 
       setSelectedNoteId(null);
       return prevFuture.slice(1);
     });
-  }, []);
+  }, [beginEdit, future.length]);
 
-  // 初期ロード: ?tune=<id> 指定時はその曲のMIDIをインポート、なければIndexedDBから復元
-  useEffect(() => {
+  useLayoutEffect(() => {
     const controller = new AbortController();
     initialLoad.current = controller;
     const { signal } = controller;
@@ -424,11 +442,8 @@ export function StudioWorkspace({ initialTuneId = null }: StudioWorkspaceProps) 
   };
 
   const replaceProject = (next: StudioProject) => {
-    initialLoad.current?.abort();
-    fileLoad.current?.abort();
     player.stop();
     commitProject(() => next);
-    setHydrated(true);
     setActiveTrackId(next.tracks[0].id);
     setSelectedNoteId(null);
     setLoadedFromTitle(null);
@@ -547,7 +562,7 @@ export function StudioWorkspace({ initialTuneId = null }: StudioWorkspaceProps) 
               value={project.title}
               maxLength={MAX_TITLE_LENGTH}
               aria-label="Project title"
-              onChange={(e) => setProject((prev) => ({ ...prev, title: e.target.value }))}
+              onChange={(e) => updateTitle(e.target.value)}
               className="w-44 rounded-control border border-border bg-canvas px-2.5 py-1 text-xs font-medium text-text sm:w-56"
             />
             <span className="hidden font-mono text-[10px] text-track-5 xl:inline">
@@ -1143,7 +1158,7 @@ export function StudioWorkspace({ initialTuneId = null }: StudioWorkspaceProps) 
                     required
                     maxLength={MAX_TITLE_LENGTH}
                     value={project.title}
-                    onChange={(e) => setProject((prev) => ({ ...prev, title: e.target.value }))}
+                    onChange={(e) => updateTitle(e.target.value)}
                     className="mt-1 w-full rounded-control border border-border bg-elevated px-3 py-2 text-sm text-text"
                   />
                 </div>
