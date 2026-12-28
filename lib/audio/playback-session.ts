@@ -13,7 +13,7 @@ interface PlaybackSnapshot extends PlaybackStatus {
   error: Error | null;
 }
 
-const EMPTY: PlaybackSnapshot = {
+export const EMPTY_PLAYBACK: PlaybackSnapshot = {
   ...STOPPED,
   ready: false,
   loading: false,
@@ -30,7 +30,7 @@ export class PlaybackSession {
   private loop = false;
   private tempoScale = 1;
   private readonly muted = new Set<number>();
-  private snapshot = EMPTY;
+  private snapshot = EMPTY_PLAYBACK;
   private readonly listeners = new Set<() => void>();
 
   constructor(
@@ -176,7 +176,7 @@ export class PlaybackSession {
     this.manager.release(this.owner);
     this.song = null;
     this.psgByChannel = undefined;
-    this.update(EMPTY);
+    this.update(EMPTY_PLAYBACK);
   }
 
   seek(seconds: number) {
@@ -211,6 +211,7 @@ export class PlaybackSession {
   }
 
   pressNote(params: Parameters<MidiPlayer["pressNote"]>[0]) {
+    if (this.snapshot.error) this.update({ error: null });
     return this.acquire().pressNote(params);
   }
 }

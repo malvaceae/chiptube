@@ -11,10 +11,12 @@ import {
 } from "react";
 import { useRouter } from "next/navigation";
 import { tunes } from "cdk-blocks";
+import { usePlaybackSession, usePlaybackStatus } from "@/components/playback-provider";
+import { loadTuneSong } from "@/components/tune-playback";
 import { StudioPianoRoll } from "@/components/studio-piano-roll";
 import { useCurrentUser } from "@/components/use-auth";
 import { useLocale } from "@/components/use-preferences";
-import { MidiPlayer, type PlaybackStatus, type PsgWaveform } from "@/lib/audio";
+import type { PsgWaveform } from "@/lib/audio";
 import { formatSeconds, getTrackColor } from "@/lib/format";
 import { t } from "@/lib/i18n";
 import { midiChannelIndex, encodeSmf, getGmInstrumentName, parseSmfBlob } from "@/lib/midi";
@@ -63,7 +65,11 @@ export function StudioWorkspace({ initialTuneId = null }: StudioWorkspaceProps) 
   const { authState, signIn } = useCurrentUser();
   const locale = useLocale();
   const importInputRef = useRef<HTMLInputElement | null>(null);
-  const playerRef = useRef<MidiPlayer | null>(null);
+  const initialLoad = useRef<AbortController | null>(null);
+  const fileLoad = useRef<AbortController | null>(null);
+  const player = usePlaybackSession();
+  const status = usePlaybackStatus(player);
+  const playing = status.playing || status.starting;
 
   const [project, setProject] = useState<StudioProject>(() => createDefaultStudioProject());
   const [past, setPast] = useState<StudioProject[]>([]);
@@ -72,7 +78,7 @@ export function StudioWorkspace({ initialTuneId = null }: StudioWorkspaceProps) 
   const [loadedFromTitle, setLoadedFromTitle] = useState<string | null>(null);
   const [tuneLoadError, setTuneLoadError] = useState<string | null>(null);
   const [previewError, setPreviewError] = useState<string | null>(null);
-  const loadNoticeError = tuneLoadError ?? previewError;
+  const loadNoticeError = tuneLoadError ?? previewError ?? status.error?.message;
   const [saveState, setSaveState] = useState<"saved" | "saving">("saved");
   const [activeTrackId, setActiveTrackId] = useState<string>("trk_lead");
   const [selectedNoteId, setSelectedNoteId] = useState<string | null>(null);
@@ -82,14 +88,6 @@ export function StudioWorkspace({ initialTuneId = null }: StudioWorkspaceProps) 
   const [showGhostNotes, setShowGhostNotes] = useState<boolean>(true);
   const [loop, setLoop] = useState(true);
   const [recording, setRecording] = useState(false);
-
-  const [status, setStatus] = useState<PlaybackStatus>({
-    currentTime: 0,
-    durationSeconds: 0,
-    playing: false,
-    ended: false,
-    activeVoices: 0,
-  });
 
   // Publish モーダル状態
   const [publishOpen, setPublishOpen] = useState(false);
@@ -155,49 +153,44 @@ export function StudioWorkspace({ initialTuneId = null }: StudioWorkspaceProps) 
 
   // 初期ロード: ?tune=<id> 指定時はその曲のMIDIをインポート、なければIndexedDBから復元
   useEffect(() => {
-    let cancelled = false;
-    (async () => {
+    const controller = new AbortController();
+    initialLoad.current = controller;
+    const { signal } = controller;
+    player.stop();
+    void (async () => {
       if (initialTuneId) {
         try {
-          const detail = await tunes.get(initialTuneId);
-          if (cancelled) return;
-          if (!detail) {
-            setTuneLoadError("Tune could not be loaded into Studio.");
-          } else {
-            const blob = await detail.midiFileHandle.download();
-            if (cancelled) return;
-            const song = await parseSmfBlob(blob);
-            if (cancelled) return;
-            const imported = midiSongToStudioProject(song, `${detail.tune.title} (Remix)`);
-            setProject(imported);
-            setActiveTrackId(imported.tracks[0].id);
-            setLoadedFromTitle(detail.tune.title);
-            setHydrated(true);
-            return;
-          }
+          const { detail, song } = await loadTuneSong(initialTuneId, signal);
+          if (signal.aborted) return;
+          const imported = midiSongToStudioProject(song, `${detail.tune.title} (Remix)`);
+          player.stop();
+          setProject(imported);
+          setActiveTrackId(imported.tracks[0].id);
+          setLoadedFromTitle(detail.tune.title);
+          setTuneLoadError(null);
+          setHydrated(true);
+          return;
         } catch (err: unknown) {
-          if (!cancelled) {
-            setTuneLoadError(
-              err instanceof Error ? err.message : "Failed to load tune into Studio.",
-            );
-          }
+          if (signal.aborted) return;
+          setTuneLoadError(err instanceof Error ? err.message : "Failed to load tune into Studio.");
         }
       }
-
       const saved = await loadStudioProjectFromDb();
-      if (!cancelled) {
-        if (saved && saved.tracks.length > 0) {
-          setProject(saved);
-          setActiveTrackId(saved.tracks[0].id);
-        }
-        setHydrated(true);
+      if (signal.aborted) return;
+      if (!initialTuneId) setTuneLoadError(null);
+      setLoadedFromTitle(null);
+      if (saved && saved.tracks.length > 0) {
+        player.stop();
+        setProject(saved);
+        setActiveTrackId(saved.tracks[0].id);
       }
+      setHydrated(true);
     })();
-
     return () => {
-      cancelled = true;
+      controller.abort();
+      fileLoad.current?.abort();
     };
-  }, [initialTuneId]);
+  }, [initialTuneId, player]);
 
   // IndexedDB への自動保存 (デバウンス 400ms)
   useEffect(() => {
@@ -211,20 +204,9 @@ export function StudioWorkspace({ initialTuneId = null }: StudioWorkspaceProps) 
     return () => clearTimeout(timer);
   }, [hydrated, project]);
 
-  useEffect(() => {
-    const player = new MidiPlayer();
-    playerRef.current = player;
-    const unsub = player.subscribe((next) => setStatus(next));
-    return () => {
-      unsub();
-      void player.dispose();
-      playerRef.current = null;
-    };
-  }, []);
-
   const pressNote = useCallback(
     (track: StudioTrack, pitch: number, velocity: number, durationMs?: number) => {
-      const note = playerRef.current?.pressNote({
+      const note = player.pressNote({
         port: track.port,
         isDrum: track.isDrum,
         channel: track.channel,
@@ -233,7 +215,6 @@ export function StudioWorkspace({ initialTuneId = null }: StudioWorkspaceProps) 
         program: track.program,
         psgWaveform: track.synthMode === "psg" ? track.psgWaveform : undefined,
       });
-      if (!note) return;
       setPreviewError(null);
       void note.ready.then(
         () => {
@@ -245,7 +226,7 @@ export function StudioWorkspace({ initialTuneId = null }: StudioWorkspaceProps) 
       );
       return note.release;
     },
-    [],
+    [player],
   );
 
   const auditionNote = (track: StudioTrack, pitch: number, velocity: number) =>
@@ -285,22 +266,16 @@ export function StudioWorkspace({ initialTuneId = null }: StudioWorkspaceProps) 
   });
 
   const handleTogglePlay = useCallback(async () => {
-    const player = playerRef.current;
-    if (!player) return;
-
-    if (status.playing) {
-      player.pause();
+    const { playing, starting } = player.getSnapshot();
+    if (playing || starting) {
+      player.stop();
       return;
     }
 
     setPreviewError(null);
     player.setLoop(loop);
-    try {
-      await player.loadSong(compiledSong, { psgByChannel, autoplay: true });
-    } catch (error: unknown) {
-      setPreviewError(error instanceof Error ? error.message : "Failed to play song.");
-    }
-  }, [compiledSong, loop, psgByChannel, status.playing]);
+    await player.load(compiledSong, { psgByChannel, autoplay: true });
+  }, [compiledSong, loop, player, psgByChannel]);
 
   // キーボードショートカット: Space (再生/停止), Ctrl+Z (Undo), Ctrl+Shift+Z / Ctrl+Y (Redo), Del/Backspace (選択ノート削除)
   useEffect(() => {
@@ -448,19 +423,33 @@ export function StudioWorkspace({ initialTuneId = null }: StudioWorkspaceProps) 
     setSelectedNoteId(null);
   };
 
+  const replaceProject = (next: StudioProject) => {
+    initialLoad.current?.abort();
+    fileLoad.current?.abort();
+    player.stop();
+    commitProject(() => next);
+    setHydrated(true);
+    setActiveTrackId(next.tracks[0].id);
+    setSelectedNoteId(null);
+    setLoadedFromTitle(null);
+    setTuneLoadError(null);
+    setPreviewError(null);
+  };
+
   const handleImportSmf = async (e: ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     e.target.value = "";
     if (!file) return;
+    fileLoad.current?.abort();
+    const controller = new AbortController();
+    fileLoad.current = controller;
     try {
-      const song = await parseSmfBlob(file);
-      const imported = midiSongToStudioProject(song, file.name.replace(/\.(mid|midi)$/i, ""));
-      playerRef.current?.pause();
-      commitProject(() => imported);
-      setActiveTrackId(imported.tracks[0].id);
-      setSelectedNoteId(null);
-      setLoadedFromTitle(null);
+      const song = await parseSmfBlob(file, controller.signal);
+      if (controller.signal.aborted) return;
+      fileLoad.current = null;
+      replaceProject(midiSongToStudioProject(song, file.name.replace(/\.(mid|midi)$/i, "")));
     } catch (err: unknown) {
+      if (controller.signal.aborted) return;
       window.alert(err instanceof Error ? err.message : "Failed to import MIDI file.");
     }
   };
@@ -499,11 +488,7 @@ export function StudioWorkspace({ initialTuneId = null }: StudioWorkspaceProps) 
 
   const handleResetProject = () => {
     if (!window.confirm(t(locale, "confirmResetStudio"))) return;
-    const fresh = createDefaultStudioProject();
-    commitProject(() => fresh);
-    setActiveTrackId(fresh.tracks[0].id);
-    setSelectedNoteId(null);
-    setLoadedFromTitle(null);
+    replaceProject(createDefaultStudioProject());
   };
 
   const handlePublish = async (e: FormEvent) => {
@@ -577,8 +562,8 @@ export function StudioWorkspace({ initialTuneId = null }: StudioWorkspaceProps) 
               onClick={() => void handleTogglePlay()}
               className="inline-flex min-w-18 cursor-pointer items-center justify-center gap-1.5 rounded-control bg-accent px-3 py-1 text-xs font-semibold text-accent-foreground transition-opacity hover:opacity-90"
             >
-              <span aria-hidden="true">{status.playing ? "■" : "▶"}</span>
-              {status.playing ? t(locale, "stop") : t(locale, "play")}
+              <span aria-hidden="true">{playing ? "■" : "▶"}</span>
+              {playing ? t(locale, "stop") : t(locale, "play")}
             </button>
 
             <button
@@ -602,7 +587,7 @@ export function StudioWorkspace({ initialTuneId = null }: StudioWorkspaceProps) 
               onClick={() => {
                 const next = !loop;
                 setLoop(next);
-                playerRef.current?.setLoop(next);
+                player.setLoop(next);
               }}
               className={`inline-flex cursor-pointer items-center gap-1 rounded-control border px-2 py-1 font-mono text-[11px] ${
                 loop

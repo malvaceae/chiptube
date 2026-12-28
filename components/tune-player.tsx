@@ -5,18 +5,13 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { tunes, type TuneListItem } from "cdk-blocks";
 import { PianoRollCanvas } from "@/components/piano-roll-canvas";
+import { usePlaybackSession, usePlaybackStatus } from "@/components/playback-provider";
+import { loadTuneSong, useRecordPlay } from "@/components/tune-playback";
 import { useCurrentUser } from "@/components/use-auth";
 import { useLocale } from "@/components/use-preferences";
-import { MidiPlayer, type PlaybackStatus } from "@/lib/audio";
 import { formatRelativeDate, formatSeconds, getTrackColor } from "@/lib/format";
 import { t } from "@/lib/i18n";
-import {
-  GM_DRUM_CHANNEL,
-  midiChannelIndex,
-  getGmInstrumentName,
-  parseSmfBlob,
-  type MidiSong,
-} from "@/lib/midi";
+import { GM_DRUM_CHANNEL, midiChannelIndex, getGmInstrumentName, type MidiSong } from "@/lib/midi";
 import {
   MAX_DESCRIPTION_LENGTH,
   MAX_TAGS_PER_TUNE,
@@ -38,14 +33,22 @@ interface ChannelMeta {
   instrumentName: string;
 }
 
-export function TunePlayer({ tuneId, initialTune }: TunePlayerProps) {
+export function TunePlayer(props: TunePlayerProps) {
+  return <TunePlayback key={props.tuneId} {...props} />;
+}
+
+function TunePlayback({ tuneId, initialTune }: TunePlayerProps) {
   const router = useRouter();
   const { authState, signIn } = useCurrentUser();
   const locale = useLocale();
 
   const stageRef = useRef<HTMLDivElement | null>(null);
-  const playerRef = useRef<MidiPlayer | null>(null);
-  const playRecordedRef = useRef(false);
+  const player = usePlaybackSession(0.75);
+  const status = usePlaybackStatus(player);
+  const { ready } = status;
+  const playing = status.playing || status.starting;
+  const loadError = status.error?.message;
+  const recordPlay = useRecordPlay();
 
   const [tune, setTune] = useState<TuneListItem | null>(initialTune);
   const [notFoundState, setNotFoundState] = useState(false);
@@ -53,18 +56,9 @@ export function TunePlayer({ tuneId, initialTune }: TunePlayerProps) {
   const [downloadUrl, setDownloadUrl] = useState<string | null>(null);
   const [likedByMe, setLikedByMe] = useState(false);
   const [isOwner, setIsOwner] = useState(false);
-  const [loadError, setLoadError] = useState<string | null>(null);
-  const [ready, setReady] = useState(false);
   const [hasStarted, setHasStarted] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(false);
 
-  const [status, setStatus] = useState<PlaybackStatus>({
-    currentTime: 0,
-    durationSeconds: (initialTune?.durationMs ?? 0) / 1000,
-    playing: false,
-    ended: false,
-    activeVoices: 0,
-  });
   const [loop, setLoop] = useState(false);
   const [tempoScale, setTempoScale] = useState<number>(1);
   const [volume, setVolume] = useState(0.75);
@@ -108,17 +102,8 @@ export function TunePlayer({ tuneId, initialTune }: TunePlayerProps) {
   }, [channelMetas, mutedChannels, soloChannel]);
 
   useEffect(() => {
-    const player = new MidiPlayer();
-    playerRef.current = player;
-    const unsubscribe = player.subscribe((nextStatus) => {
-      setStatus(nextStatus);
-    });
-
-    let cancelled = false;
-    (async () => {
-      try {
-        const detail = await tunes.get(tuneId);
-        if (cancelled) return;
+    void player.load(async (signal) => {
+      const { song } = await loadTuneSong(tuneId, signal, (detail) => {
         if (!detail) {
           setNotFoundState(true);
           return;
@@ -127,39 +112,19 @@ export function TunePlayer({ tuneId, initialTune }: TunePlayerProps) {
         setLikedByMe(detail.likedByMe);
         setIsOwner(detail.isOwner);
         setDownloadUrl(detail.midiFileHandle.getUrl());
-
-        const blob = await detail.midiFileHandle.download();
-        if (cancelled) return;
-        const parsed = await parseSmfBlob(blob);
-        if (cancelled) return;
-        setSong(parsed);
-
-        await player.loadSong(parsed);
-        if (!cancelled) {
-          setReady(true);
-        }
-      } catch (err: unknown) {
-        if (!cancelled) {
-          setLoadError(err instanceof Error ? err.message : "Failed to load MIDI audio.");
-        }
-      }
-    })();
-
-    return () => {
-      cancelled = true;
-      unsubscribe();
-      void player.dispose();
-      playerRef.current = null;
-    };
-  }, [tuneId]);
+      });
+      signal.throwIfAborted();
+      setSong(song);
+      return song;
+    });
+  }, [player, tuneId]);
 
   useEffect(() => {
-    const player = playerRef.current;
-    if (!player || !ready) return;
+    if (!ready) return;
     for (const { channel: ch } of channelMetas) {
       player.setChannelMuted(ch, effectiveMutedChannels.has(ch));
     }
-  }, [channelMetas, effectiveMutedChannels, ready]);
+  }, [channelMetas, effectiveMutedChannels, player, ready]);
 
   useEffect(() => {
     const onFullscreenChange = () => {
@@ -170,35 +135,23 @@ export function TunePlayer({ tuneId, initialTune }: TunePlayerProps) {
   }, []);
 
   const handleTogglePlay = useCallback(async () => {
-    const player = playerRef.current;
-    if (!player || !ready) return;
-
-    if (status.playing) {
+    const { playing, starting } = player.getSnapshot();
+    if (playing || starting) {
       player.pause();
       return;
     }
-
+    if (!(await player.play())) return;
     setHasStarted(true);
-    await player.play();
-    if (!playRecordedRef.current && tune && tune.status === "published") {
-      playRecordedRef.current = true;
-      void tunes.recordPlay(tune.id).then(() => {
-        setTune((prev) => (prev ? { ...prev, playCount: prev.playCount + 1 } : prev));
-      });
+    if (tune && (await recordPlay(tune))) {
+      setTune((prev) => (prev ? { ...prev, playCount: prev.playCount + 1 } : prev));
     }
-  }, [ready, status.playing, tune]);
-
-  const handleSeek = useCallback((seconds: number) => {
-    playerRef.current?.seek(seconds);
-  }, []);
+  }, [player, recordPlay, tune]);
 
   const handleToggleMasterMute = useCallback(() => {
-    setMasterMuted((prev) => {
-      const next = !prev;
-      playerRef.current?.setMasterGain(next ? 0 : volume);
-      return next;
-    });
-  }, [volume]);
+    const next = !masterMuted;
+    setMasterMuted(next);
+    player.setMasterGain(next ? 0 : volume);
+  }, [masterMuted, player, volume]);
 
   const handleToggleFullscreen = useCallback(async () => {
     const el = stageRef.current;
@@ -233,11 +186,10 @@ export function TunePlayer({ tuneId, initialTune }: TunePlayerProps) {
         void handleTogglePlay();
       } else if (e.key === "ArrowLeft") {
         e.preventDefault();
-        handleSeek(Math.max(0, status.currentTime - 5));
+        player.seek(player.getSnapshot().currentTime - 5);
       } else if (e.key === "ArrowRight") {
         e.preventDefault();
-        const maxDur = Math.max(0, status.durationSeconds || (tune?.durationMs ?? 0) / 1000);
-        handleSeek(Math.min(maxDur, status.currentTime + 5));
+        player.seek(player.getSnapshot().currentTime + 5);
       } else if (e.key === "m" || e.key === "M") {
         e.preventDefault();
         handleToggleMasterMute();
@@ -248,33 +200,25 @@ export function TunePlayer({ tuneId, initialTune }: TunePlayerProps) {
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [
-    handleSeek,
-    handleToggleFullscreen,
-    handleToggleMasterMute,
-    handleTogglePlay,
-    status.currentTime,
-    status.durationSeconds,
-    tune?.durationMs,
-  ]);
+  }, [handleToggleFullscreen, handleToggleMasterMute, handleTogglePlay, player]);
 
   const handleLoopToggle = () => {
     const next = !loop;
     setLoop(next);
-    playerRef.current?.setLoop(next);
+    player.setLoop(next);
   };
 
   const handleCycleTempo = () => {
     const idx = TEMPO_SCALES.indexOf(tempoScale as (typeof TEMPO_SCALES)[number]);
     const next = TEMPO_SCALES[(idx + 1) % TEMPO_SCALES.length];
     setTempoScale(next);
-    playerRef.current?.setTempoScale(next);
+    player.setTempoScale(next);
   };
 
   const handleVolumeChange = (nextVolume: number) => {
     setVolume(nextVolume);
     setMasterMuted(nextVolume === 0);
-    playerRef.current?.setMasterGain(nextVolume);
+    player.setMasterGain(nextVolume);
   };
 
   const handleToggleMute = (ch: number) => {
@@ -390,7 +334,7 @@ export function TunePlayer({ tuneId, initialTune }: TunePlayerProps) {
   if (!tune) {
     return (
       <div className="flex aspect-video w-full items-center justify-center rounded-panel border border-border bg-surface font-mono text-xs text-text-muted">
-        LOADING TUNE...
+        {loadError ? <span role="alert">{loadError}</span> : "LOADING TUNE..."}
       </div>
     );
   }
@@ -418,12 +362,12 @@ export function TunePlayer({ tuneId, initialTune }: TunePlayerProps) {
           type="button"
           disabled={!ready}
           onClick={() => void handleTogglePlay()}
-          aria-label={status.playing ? t(locale, "pause") : t(locale, "play")}
+          aria-label={playing ? t(locale, "pause") : t(locale, "play")}
           className={`absolute inset-0 z-10 flex cursor-pointer items-center justify-center transition-colors disabled:cursor-wait ${
-            !hasStarted && !status.playing ? "bg-black/30 hover:bg-black/20" : "bg-transparent"
+            !hasStarted && !playing ? "bg-black/30 hover:bg-black/20" : "bg-transparent"
           }`}
         >
-          {!hasStarted && !status.playing && ready && (
+          {!hasStarted && !playing && ready && (
             <span className="inline-flex h-14 w-20 items-center justify-center rounded-panel border border-white/20 bg-black/70 text-xl text-accent backdrop-blur-xs transition-transform group-hover/player:scale-105">
               ▶
             </span>
@@ -434,7 +378,7 @@ export function TunePlayer({ tuneId, initialTune }: TunePlayerProps) {
         {hasStarted && (
           <div
             className={`absolute inset-x-0 bottom-0 z-20 bg-gradient-to-t from-black/85 via-black/55 to-transparent px-3 pt-8 pb-2.5 text-white transition-opacity duration-200 ${
-              status.playing
+              playing
                 ? "opacity-0 group-hover/player:opacity-100 focus-within:opacity-100"
                 : "opacity-100"
             }`}
@@ -447,7 +391,7 @@ export function TunePlayer({ tuneId, initialTune }: TunePlayerProps) {
               step={0.05}
               value={Math.min(duration, status.currentTime)}
               disabled={!ready}
-              onChange={(e) => handleSeek(Number(e.target.value))}
+              onChange={(e) => player.seek(Number(e.target.value))}
               className="mb-2 block h-1 w-full cursor-pointer accent-accent"
             />
 
@@ -457,10 +401,10 @@ export function TunePlayer({ tuneId, initialTune }: TunePlayerProps) {
                   type="button"
                   disabled={!ready}
                   onClick={() => void handleTogglePlay()}
-                  aria-label={status.playing ? t(locale, "pause") : t(locale, "play")}
+                  aria-label={playing ? t(locale, "pause") : t(locale, "play")}
                   className="inline-flex size-7 cursor-pointer items-center justify-center rounded-control bg-white/10 text-xs text-white transition-colors hover:bg-white/20"
                 >
-                  {status.playing ? "❚❚" : "▶"}
+                  {playing ? "❚❚" : "▶"}
                 </button>
 
                 <button

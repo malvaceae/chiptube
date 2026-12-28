@@ -3,6 +3,7 @@
 import Link from "next/link";
 import type { TuneListItem } from "cdk-blocks";
 import { useMiniPlayer } from "@/components/mini-player";
+import { usePlaybackStatus } from "@/components/playback-provider";
 import { TuneThumbnail } from "@/components/tune-thumbnail";
 import { useLocale } from "@/components/use-preferences";
 import { formatDurationMs, formatRelativeDate } from "@/lib/format";
@@ -10,10 +11,11 @@ import { t } from "@/lib/i18n";
 
 export function TuneCard({ tune }: { tune: TuneListItem }) {
   const locale = useLocale();
-  const { currentTune, status, loadingTuneId, playTune } = useMiniPlayer();
+  const { currentTune, player, playTune } = useMiniPlayer();
   const isCurrent = currentTune?.id === tune.id;
-  const isPlaying = isCurrent && status.playing;
-  const isLoading = loadingTuneId === tune.id;
+  const status = usePlaybackStatus(player, isCurrent);
+  const isPlaying = status.playing;
+  const isLoading = status.starting;
   const progressRatio =
     isCurrent && status.durationSeconds > 0 ? status.currentTime / status.durationSeconds : null;
 

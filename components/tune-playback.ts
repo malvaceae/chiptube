@@ -1,0 +1,38 @@
+"use client";
+
+import { useCallback, useRef } from "react";
+import { tunes, type TuneListItem } from "cdk-blocks";
+import { downloadSong } from "@/lib/audio";
+
+export async function loadTuneSong(
+  id: string,
+  signal: AbortSignal,
+  onDetail?: (detail: Awaited<ReturnType<typeof tunes.get>>) => void,
+) {
+  const detail = await tunes.get(id);
+  signal.throwIfAborted();
+  onDetail?.(detail);
+  if (!detail) throw new Error("Tune not found.");
+  // FileBucketのdownloadは中断用のsignalを受け付けない。
+  const song = await downloadSong(detail.midiFileHandle.getUrl(), signal);
+  signal.throwIfAborted();
+  return { song, detail };
+}
+
+export function useRecordPlay() {
+  const recorded = useRef<Set<string> | null>(null);
+  return useCallback(async (tune: TuneListItem) => {
+    if (tune.status !== "published") return false;
+    recorded.current ??= new Set();
+    if (recorded.current.has(tune.id)) return false;
+    recorded.current.add(tune.id);
+    try {
+      await tunes.recordPlay(tune.id);
+      return true;
+    } catch {
+      recorded.current.delete(tune.id);
+      console.warn("Failed to record tune playback.");
+      return false;
+    }
+  }, []);
+}

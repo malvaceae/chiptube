@@ -11,17 +11,16 @@ import {
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { tunes } from "cdk-blocks";
+import { usePlaybackSession, usePlaybackStatus } from "@/components/playback-provider";
 import { TuneThumbnail } from "@/components/tune-thumbnail";
 import { useCurrentUser } from "@/components/use-auth";
 import { useLocale } from "@/components/use-preferences";
-import { MidiPlayer, type PlaybackStatus } from "@/lib/audio";
 import { formatDurationMs, formatSeconds } from "@/lib/format";
 import { t } from "@/lib/i18n";
 import {
   SmfParseError,
   extractPianoRollThumbnail,
   parseSmfBlob,
-  type MidiSong,
   type MidiSongSummary,
   type PianoRollNotePreview,
 } from "@/lib/midi";
@@ -35,7 +34,6 @@ import {
 
 interface ParsedPreview {
   file: File;
-  song: MidiSong;
   summary: MidiSongSummary;
   thumbnail: PianoRollNotePreview[];
 }
@@ -45,19 +43,19 @@ export function UploadForm() {
   const { authState, loading, signIn } = useCurrentUser();
   const locale = useLocale();
   const fileInputRef = useRef<HTMLInputElement | null>(null);
-  const playerRef = useRef<MidiPlayer | null>(null);
+  const player = usePlaybackSession();
+  const previewStatus = usePlaybackStatus(player);
+  const previewReady = previewStatus.ready;
+  const playing = previewStatus.playing || previewStatus.starting;
 
   const [preview, setPreview] = useState<ParsedPreview | null>(null);
   const [dragging, setDragging] = useState(false);
-  const [parseError, setParseError] = useState<string | null>(null);
-  const [previewReady, setPreviewReady] = useState(false);
-  const [previewStatus, setPreviewStatus] = useState<PlaybackStatus>({
-    currentTime: 0,
-    durationSeconds: 0,
-    playing: false,
-    ended: false,
-    activeVoices: 0,
-  });
+  const { error } = previewStatus;
+  const previewError =
+    error &&
+    (previewReady || error instanceof SmfParseError
+      ? error.message
+      : "Selected file is not a valid Standard MIDI File.");
 
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
@@ -67,62 +65,30 @@ export function UploadForm() {
   const [submitError, setSubmitError] = useState<string | null>(null);
 
   useEffect(() => {
-    return () => {
-      if (playerRef.current) {
-        void playerRef.current.dispose();
-        playerRef.current = null;
-      }
-    };
-  }, []);
+    if (authState?.state !== "signedIn") player.pause();
+  }, [authState?.state, player]);
 
-  const loadFile = async (file: File | undefined) => {
-    setParseError(null);
+  const loadFile = (file: File | undefined) => {
     setSubmitError(null);
-    setPreviewReady(false);
-    playerRef.current?.pause();
-
+    setPreview(null);
     if (!file) {
-      setPreview(null);
+      player.stop();
       return;
     }
-
-    try {
-      const song = await parseSmfBlob(file);
+    void player.load(async (signal) => {
+      const song = await parseSmfBlob(file, signal);
+      signal.throwIfAborted();
       const summary = summarizeMidiUpload(song);
       const thumbnail = extractPianoRollThumbnail(song);
-      setPreview({ file, song, summary, thumbnail });
-      setPreviewStatus({
-        currentTime: 0,
-        durationSeconds: song.durationSeconds,
-        playing: false,
-        ended: false,
-        activeVoices: 0,
-      });
-
-      if (!title.trim()) {
-        const cleanName = file.name.replace(/\.(mid|midi)$/i, "").slice(0, MAX_TITLE_LENGTH);
-        setTitle(cleanName);
-      }
-
-      if (!playerRef.current) {
-        const player = new MidiPlayer();
-        player.subscribe((next) => setPreviewStatus(next));
-        playerRef.current = player;
-      }
-      await playerRef.current.loadSong(song);
-      setPreviewReady(true);
-    } catch (err: unknown) {
-      setPreview(null);
-      setParseError(
-        err instanceof SmfParseError
-          ? err.message
-          : "Selected file is not a valid Standard MIDI File.",
-      );
-    }
+      setPreview({ file, summary, thumbnail });
+      const cleanName = file.name.replace(/\.(mid|midi)$/i, "").slice(0, MAX_TITLE_LENGTH);
+      setTitle((current) => (current.trim() ? current : cleanName));
+      return song;
+    });
   };
 
   const handleFileChange = (e: ChangeEvent<HTMLInputElement>) => {
-    void loadFile(e.target.files?.[0]);
+    loadFile(e.target.files?.[0]);
   };
 
   const handleDrop = (e: DragEvent<HTMLDivElement>) => {
@@ -130,18 +96,14 @@ export function UploadForm() {
     setDragging(false);
     const file = e.dataTransfer.files?.[0];
     if (file) {
-      void loadFile(file);
+      loadFile(file);
     }
   };
 
   const handleTogglePreviewPlay = async () => {
-    const player = playerRef.current;
-    if (!player || !previewReady) return;
-    if (previewStatus.playing) {
-      player.pause();
-    } else {
-      await player.play();
-    }
+    const { playing, starting } = player.getSnapshot();
+    if (playing || starting) player.pause();
+    else await player.play();
   };
 
   const handleSubmit = async (e: FormEvent) => {
@@ -151,7 +113,7 @@ export function UploadForm() {
       return;
     }
 
-    playerRef.current?.pause();
+    player.pause();
     setSubmitting(true);
     setSubmitError(null);
 
@@ -286,9 +248,9 @@ export function UploadForm() {
             </button>
           </div>
 
-          {parseError && (
+          {previewError && (
             <p role="alert" className="mt-3 text-xs text-danger">
-              {parseError}
+              {previewError}
             </p>
           )}
 
@@ -308,8 +270,8 @@ export function UploadForm() {
                   onClick={() => void handleTogglePreviewPlay()}
                   className="inline-flex min-w-20 shrink-0 cursor-pointer items-center justify-center gap-1.5 rounded-control bg-accent px-3 py-1 text-xs font-semibold text-accent-foreground transition-opacity hover:opacity-90 disabled:opacity-40"
                 >
-                  <span aria-hidden="true">{previewStatus.playing ? "❚❚" : "▶"}</span>
-                  {previewStatus.playing ? t(locale, "pause") : t(locale, "play")}
+                  <span aria-hidden="true">{playing ? "❚❚" : "▶"}</span>
+                  {playing ? t(locale, "pause") : t(locale, "play")}
                 </button>
                 <span className="w-10 shrink-0 text-right font-mono text-[11px] text-text-muted">
                   {formatSeconds(previewStatus.currentTime)}
@@ -321,7 +283,7 @@ export function UploadForm() {
                   step={0.05}
                   value={Math.min(previewStatus.currentTime, previewDuration)}
                   disabled={!previewReady}
-                  onChange={(e) => playerRef.current?.seek(Number(e.target.value))}
+                  onChange={(e) => player.seek(Number(e.target.value))}
                   aria-label="Preview seek"
                   className="h-1 flex-1 cursor-pointer accent-accent"
                 />
