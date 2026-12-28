@@ -3,6 +3,7 @@ import { it } from "node:test";
 import { createMidiSong, timeSignatureEvent, tempoEvent } from "@/lib/midi";
 import {
   midiSongToStudioProject,
+  getTotalTicks,
   nextStudioChannel,
   quantizeTick,
   studioTempoMap,
@@ -80,4 +81,19 @@ it("rounds the same fractional bar boundary on input, output and a meter change"
     gridWindow(project, 0, 0, 1600).labels.map((l) => l.bar),
     [0, 1],
   );
+});
+
+it("rounds half-tick boundaries consistently after a time signature with a different beat scale", () => {
+  const events = [
+    { type: "meta", metaType: 0x58, tick: 404, data: Uint8Array.of(5, 3, 24, 24) },
+  ] as const;
+  const read = (endTick: number) =>
+    midiSongToStudioProject(
+      createMidiSong({ format: 0, division: 101, tracks: [{ events, endTick }] }),
+    );
+  const shortened = { ...read(960), bars: 4 };
+  const end = getTotalTicks(shortened);
+  assert.equal(end, 657);
+  assert.equal(read(end).bars, 4);
+  assert.equal(read(end + 1).bars, 5);
 });

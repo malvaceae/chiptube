@@ -3,7 +3,8 @@ import type { MidiTimeSignatureEvent } from "@/lib/midi";
 export interface MeterSection {
   tick: number;
   bar: number;
-  ticksPerBar: number;
+  barTicks: number;
+  barDivisor: number;
   ticksPerBeat: number;
 }
 
@@ -17,14 +18,16 @@ export function meterSections(
     const { tick, numerator, denominator, thirtySecondNotesPerQuarter } = signature;
     const previous = sections.at(-1);
     const bar = previous
-      ? previous.bar + intervalCount(tick - previous.tick, previous.ticksPerBar)
+      ? previous.bar + intervalCount(tick - previous.tick, previous.barTicks, previous.barDivisor)
       : 0;
-    const ticksPerBeat = (ppq * 32) / ((thirtySecondNotesPerQuarter || 8) * denominator);
+    const units = (thirtySecondNotesPerQuarter || 8) * denominator;
+    const ticksPerBeat = (ppq * 32) / units;
     sections.push({
       tick,
       bar,
       ticksPerBeat: Math.max(1, ticksPerBeat),
-      ticksPerBar: Math.max(1, ticksPerBeat * numerator),
+      barTicks: Math.max(units, ppq * 32 * numerator),
+      barDivisor: units,
     });
   }
   return sections;
@@ -41,24 +44,28 @@ export function sectionAt(sections: readonly MeterSection[], value: number, fiel
   return sections[lo];
 }
 
-// 書き出した小節境界を同じ小節として読み直せるよう、小数tickは境界ごとに丸める。
-export function barAt(section: MeterSection, tick: number) {
-  const elapsed = tick - section.tick;
-  const whole = Math.floor(elapsed / section.ticksPerBar);
-  return section.bar + whole + Number(Math.round((whole + 1) * section.ticksPerBar) <= elapsed);
+// 先に1小節の長さを小数にすると、累積時にちょうど半tickの境界が切り下がる。
+function boundary(count: number, section: MeterSection) {
+  return Math.round((count * section.barTicks) / section.barDivisor);
 }
 
-export function intervalCount(ticks: number, interval: number) {
-  const whole = Math.floor(ticks / interval);
-  return whole + Number(Math.round(whole * interval) < ticks);
+export function barAt(section: MeterSection, tick: number) {
+  const elapsed = tick - section.tick;
+  const whole = Math.floor(elapsed / (section.barTicks / section.barDivisor));
+  return section.bar + whole + Number(boundary(whole + 1, section) <= elapsed);
+}
+
+export function intervalCount(ticks: number, numerator: number, denominator = 1) {
+  const whole = Math.floor(ticks / (numerator / denominator));
+  return whole + Number(Math.round((whole * numerator) / denominator) < ticks);
 }
 
 export function barCount(sections: readonly MeterSection[], endTick: number) {
   const section = sectionAt(sections, endTick, "tick");
-  return section.bar + intervalCount(endTick - section.tick, section.ticksPerBar);
+  return section.bar + intervalCount(endTick - section.tick, section.barTicks, section.barDivisor);
 }
 
 export function tickAtBar(sections: readonly MeterSection[], bar: number) {
   const section = sectionAt(sections, bar, "bar");
-  return Math.round(section.tick + (bar - section.bar) * section.ticksPerBar);
+  return section.tick + boundary(bar - section.bar, section);
 }

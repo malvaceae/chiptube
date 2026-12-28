@@ -28,7 +28,8 @@ export function gridWindow(
       tick: 0,
       bar: 0,
       ticksPerBeat: (project.ppq * 4) / project.beatUnit,
-      ticksPerBar: (project.ppq * 4 * project.beatsPerBar) / project.beatUnit,
+      barTicks: project.ppq * 4 * project.beatsPerBar,
+      barDivisor: project.beatUnit,
     },
   ];
   const cells = Array.from({ length: to - from }, (_, index) => {
