@@ -1,6 +1,7 @@
 import {
   DEFAULT_SMF_LIMITS,
   GM_DRUM_CHANNEL,
+  SmfParseError,
   bpmToMicroseconds,
   createMidiSong,
   gsPartModeEvent,
@@ -13,6 +14,7 @@ import {
   type MidiEventTrack,
   type MidiSong,
 } from "@/lib/midi";
+import { MAX_VLQ } from "@/lib/midi/smf-format";
 import type { StudioNote, StudioProject, StudioTrack } from "./project";
 import { sourceNoteId, type SourcePart, type StudioSource } from "./source";
 
@@ -104,6 +106,7 @@ class TrackEdit {
   private changes = new Map<number, MidiEvent | null>();
   private additions: MidiEvent[] = [];
   private ports = new Map<MidiEvent, number>();
+  private implicit: { on: KeyEvent; id: string; port: number }[] = [];
   private before = new Map<MidiEvent, MidiEvent[]>();
 
   constructor(readonly source: MidiEventTrack) {}
@@ -119,11 +122,15 @@ class TrackEdit {
     if (port !== undefined) this.ports.set(event, port);
   }
 
+  keepEnd(on: KeyEvent, id: string, port: number) {
+    this.implicit.push({ on, id, port });
+  }
+
   insertBefore(event: MidiEvent, settings: MidiEvent[]) {
     this.before.set(event, settings);
   }
 
-  render(endTick: number, extend: boolean): MidiEventTrack {
+  render(endTick: number, extend: boolean, ids: NoteIds): MidiEventTrack {
     if (
       !this.changes.size &&
       !this.additions.length &&
@@ -137,11 +144,28 @@ class TrackEdit {
       const event = this.changes.get(i);
       if (event !== null) sorted.push(event ?? this.source.events[i]);
     }
-    this.additions.sort(
-      (a, b) => a.tick - b.tick || Number(a.type === "noteOn") - Number(b.type === "noteOn"),
-    );
+    const extended =
+      extend ||
+      sorted.some((e) => e.tick > this.source.endTick) ||
+      this.additions.some((e) => e.tick > this.source.endTick);
+    const early = new Set<MidiEvent>(this.additions.filter((e) => e.type === "noteOff"));
+    if (extended)
+      for (const { on, id, port } of this.implicit) {
+        const off: KeyEvent = {
+          type: "noteOff",
+          tick: this.source.endTick,
+          channel: on.channel,
+          pitch: on.pitch,
+          velocity: 0,
+        };
+        ids.set(on, id);
+        ids.set(off, id);
+        this.insert(off, port);
+        if (on.tick < off.tick) early.add(off);
+      }
+    // 追加の離鍵は既存の押鍵より先に置き、元イベント同士の順序は維持する。
     for (const event of this.additions) sorted.push(event);
-    sorted.sort((a, b) => a.tick - b.tick);
+    sorted.sort((a, b) => a.tick - b.tick || Number(early.has(b)) - Number(early.has(a)));
     const trackEnd = extend
       ? endTick
       : Math.min(endTick, Math.max(this.source.endTick, sorted.at(-1)?.tick ?? 0));
@@ -167,6 +191,7 @@ function editPart(
   track: StudioTrack | undefined,
   edits: TrackEdit[],
   endTick: number,
+  cropped: boolean,
   ids: NoteIds,
 ) {
   const current = track?.notes ?? [];
@@ -197,7 +222,7 @@ function editPart(
       note = remaining.get(id);
       remaining.delete(id);
     }
-    if (!note || note.startTick > endTick) {
+    if (!note || note.startTick > endTick || (cropped && note.startTick === endTick)) {
       origin.change(onIndex, null);
       if (offTrackIndex !== null && offIndex !== null) edits[offTrackIndex].change(offIndex, null);
       continue;
@@ -214,6 +239,8 @@ function editPart(
       origin.change(onIndex, on, port);
     }
     include(on, trackIndex);
+    if (!resized && offIndex === null && stop === origin.source.endTick)
+      origin.keepEnd(on, id, port);
     if (!moved && !resized) continue;
     ids.set(on, id);
     if (offTrackIndex !== null && offIndex !== null) {
@@ -279,7 +306,8 @@ function applyEdits(
   const { document, parts, patternIndex } = source;
   const edits = document.tracks.map((track) => new TrackEdit(track));
   const active = new Map(Array.from(audible, (track) => [track.id, track]));
-  for (const [id, part] of parts) editPart(part, active.get(id), edits, endTick, ids);
+  for (const [id, part] of parts)
+    editPart(part, active.get(id), edits, endTick, endTick < source.durationTicks, ids);
   changeTempo(edits, source, project.bpm);
   const extra: MidiEventTrack[] = [];
   for (const track of project.tracks) {
@@ -298,9 +326,39 @@ function applyEdits(
   const tracks = edits.map((edit, i) => {
     if (patternIndex !== undefined && i !== patternIndex) return edit.source;
     // 延長は先頭トラックだけで行い、他トラックの終端で補われる離鍵は動かさない。
-    return edit.render(endTick, extended && i === (patternIndex ?? 0));
+    return edit.render(endTick, extended && i === (patternIndex ?? 0), ids);
   });
   return { ...document, tracks: tracks.concat(extra) };
+}
+
+// ノートの削除やミュートでデルタタイムの上限を超えた休符は、空のテキストで分割する。
+function splitLongRests(document: MidiDocument): MidiDocument {
+  let budget = DEFAULT_SMF_LIMITS.maxEvents;
+  const tracks = document.tracks.map((track) => {
+    budget -= track.events.length + 1;
+    if (budget < 0) throw new SmfParseError("TOO_MANY_EVENTS", "Too many MIDI events");
+    if (track.endTick <= MAX_VLQ) return track;
+    let expanded: MidiEvent[] | undefined;
+    let tick = 0;
+    for (let i = 0; i <= track.events.length; i++) {
+      const event = track.events[i];
+      const next = event?.tick ?? track.endTick;
+      if (next - tick > MAX_VLQ) {
+        budget -= Math.ceil((next - tick) / MAX_VLQ) - 1;
+        if (budget < 0)
+          throw new SmfParseError("TOO_MANY_EVENTS", "MIDI rest exceeds the event limit");
+        expanded ??= track.events.slice(0, i);
+        while (next - tick > MAX_VLQ) {
+          tick += MAX_VLQ;
+          expanded.push({ type: "meta", tick, metaType: 1, data: new Uint8Array() });
+        }
+      }
+      tick = next;
+      if (event) expanded?.push(event);
+    }
+    return expanded ? { events: expanded, endTick: track.endTick } : track;
+  });
+  return { ...document, tracks };
 }
 
 export function compileStudioSong(
@@ -312,7 +370,10 @@ export function compileStudioSong(
   const source = project.source;
   if (source) {
     const document = applyEdits(project, source, endTick, audible, sourceNoteIds);
-    return createMidiSong(document, { patternIndex: source.patternIndex, sourceNoteIds });
+    return createMidiSong(splitLongRests(document), {
+      patternIndex: source.patternIndex,
+      sourceNoteIds,
+    });
   }
   const tracks: MidiEventTrack[] = [
     {
@@ -325,5 +386,7 @@ export function compileStudioSong(
   ];
   for (const track of project.tracks)
     tracks.push(authoredTrack(track, endTick, audible.has(track), sourceNoteIds));
-  return createMidiSong({ format: 1, division: project.ppq, tracks }, { sourceNoteIds });
+  return createMidiSong(splitLongRests({ format: 1, division: project.ppq, tracks }), {
+    sourceNoteIds,
+  });
 }

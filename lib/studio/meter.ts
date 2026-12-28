@@ -17,7 +17,7 @@ export function meterSections(
     const { tick, numerator, denominator, thirtySecondNotesPerQuarter } = signature;
     const previous = sections.at(-1);
     const bar = previous
-      ? previous.bar + Math.ceil((tick - previous.tick) / previous.ticksPerBar)
+      ? previous.bar + intervalCount(tick - previous.tick, previous.ticksPerBar)
       : 0;
     const ticksPerBeat = (ppq * 32) / ((thirtySecondNotesPerQuarter || 8) * denominator);
     sections.push({
@@ -41,9 +41,21 @@ export function sectionAt(sections: readonly MeterSection[], value: number, fiel
   return sections[lo];
 }
 
+// 書き出した小節境界を同じ小節として読み直せるよう、小数tickは境界ごとに丸める。
+export function barAt(section: MeterSection, tick: number) {
+  const elapsed = tick - section.tick;
+  const whole = Math.floor(elapsed / section.ticksPerBar);
+  return section.bar + whole + Number(Math.round((whole + 1) * section.ticksPerBar) <= elapsed);
+}
+
+export function intervalCount(ticks: number, interval: number) {
+  const whole = Math.floor(ticks / interval);
+  return whole + Number(Math.round(whole * interval) < ticks);
+}
+
 export function barCount(sections: readonly MeterSection[], endTick: number) {
   const section = sectionAt(sections, endTick, "tick");
-  return section.bar + Math.ceil((endTick - section.tick) / section.ticksPerBar);
+  return section.bar + intervalCount(endTick - section.tick, section.ticksPerBar);
 }
 
 export function tickAtBar(sections: readonly MeterSection[], bar: number) {

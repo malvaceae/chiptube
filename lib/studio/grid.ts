@@ -1,6 +1,6 @@
 import type { StudioProject } from "./project";
 import { getStepTicks, getTotalTicks } from "./project";
-import { sectionAt, tickAtBar } from "./meter";
+import { intervalCount, barAt, sectionAt, tickAtBar } from "./meter";
 
 // 極端に長い曲でもブラウザのスクロール可能な幅を超えないよう、長さを分割する。
 const PAGE_STEPS = 8192;
@@ -12,7 +12,7 @@ export function gridWindow(
 ) {
   const step = getStepTicks(project.ppq, project.gridDivision);
   const pixels = project.gridDivision === 16 ? 26 : project.gridDivision === 8 ? 36 : 52;
-  const total = Math.max(1, Math.ceil(getTotalTicks(project) / step));
+  const total = Math.max(1, intervalCount(getTotalTicks(project), step));
   const pages = Math.ceil(total / PAGE_STEPS);
   const pageIndex = Math.max(0, Math.min(pages - 1, page));
   const first = pageIndex * PAGE_STEPS;
@@ -36,14 +36,14 @@ export function gridWindow(
     const tick = Math.round(column * step);
     const section = sectionAt(sections, tick, "tick");
     const within = tick - section.tick;
-    const bar = section.bar + Math.floor(within / section.ticksPerBar);
+    const bar = barAt(section, tick);
     return {
       column,
       tick,
       left: (column - first) * pixels,
       barBoundary: tickAtBar(sections, bar) === tick,
       beatBoundary:
-        Math.abs(within - Math.round(within / section.ticksPerBeat) * section.ticksPerBeat) < 0.5,
+        Math.round(Math.round(within / section.ticksPerBeat) * section.ticksPerBeat) === within,
     };
   });
   const labels: { bar: number; left: number }[] = [];
@@ -52,7 +52,7 @@ export function gridWindow(
   // 1マスより短い小節を大量に含む場合も、画面の解像度を超えるラベルは作らない。
   for (const cell of cells) {
     const section = sectionAt(sections, cell.tick, "tick");
-    const bar = section.bar + Math.floor((cell.tick - section.tick) / section.ticksPerBar);
+    const bar = barAt(section, cell.tick);
     if (labels.at(-1)?.bar === bar) continue;
     const left = (tickAtBar(sections, bar) - startTick) * scale;
     if (left < 0 || left - (labels.at(-1)?.left ?? -Infinity) < pixels) continue;

@@ -244,4 +244,100 @@ describe("Studio source document", () => {
     assert.equal(song.tracks[0].notes[0].durationTicks, 120);
     assert.equal(song.durationTicks, getTotalTicks(project));
   });
+  it("excludes source notes exactly at a shortened boundary and preserves the old implicit release on extension", () => {
+    const cropped = projectFrom({
+      format: 0,
+      division: 120,
+      tracks: [
+        {
+          events: [
+            { ...on, tick: 480 },
+            { ...off, tick: 560 },
+          ],
+          endTick: 960,
+        },
+      ],
+    });
+    cropped.bars = 1;
+    assert.equal(studioProjectToMidiSong(cropped).tracks[0].notes.length, 0);
+    const extended = projectFrom({
+      format: 0,
+      division: 120,
+      tracks: [{ events: [on], endTick: 480 }],
+    });
+    extended.bars = 2;
+    const output = parseSmf(encodeSmf(studioProjectToMidiSong(extended)));
+    assert.equal(output.tracks[0].notes[0].durationTicks, 480);
+    assert.equal(output.durationTicks, 960);
+  });
+  it("puts a new release before an existing same-key retrigger without reordering any other source events", () => {
+    const project = projectFrom({
+      format: 0,
+      division: 120,
+      tracks: [
+        {
+          events: [
+            { ...on, tick: 240 },
+            { ...off, tick: 300 },
+          ],
+          endTick: 480,
+        },
+      ],
+    });
+    project.tracks[0].notes.push({
+      id: "draw",
+      pitch: 60,
+      startTick: 120,
+      durationTicks: 120,
+      velocity: 77,
+    });
+    assert.deepEqual(
+      studioProjectToMidiSong(project).sequence.map((e) => e.type),
+      ["noteOn", "noteOff", "noteOn", "noteOff"],
+    );
+  });
+  it("puts additional notes in the earliest sounding source track even when it comes later in the file", () => {
+    const project = projectFrom({
+      format: 1,
+      division: 120,
+      tracks: [240, 120].map((tick) => ({
+        events: [
+          { ...on, tick },
+          { ...off, tick: tick + 40 },
+        ],
+        endTick: 480,
+      })),
+    });
+    project.tracks[0].notes.push({
+      id: "new",
+      pitch: 70,
+      startTick: 60,
+      durationTicks: 10,
+      velocity: 77,
+    });
+    assert.deepEqual(
+      studioProjectToMidiSong(project).tracks.map((t) => t.notes.length),
+      [1, 2],
+    );
+  });
+  it("retains the end tick of a muted track even if the resulting gap is too long for a single delta", () => {
+    const tick = 0xfffffff;
+    const project = projectFrom({
+      format: 0,
+      division: 480,
+      tracks: [
+        {
+          events: [
+            { ...on, tick },
+            { ...off, tick: tick + 240 },
+          ],
+          endTick: tick + 1200,
+        },
+      ],
+    });
+    project.tracks[0].muted = true;
+    const parsed = parseSmf(encodeSmf(studioProjectToMidiSong(project)));
+    assert.equal(parsed.durationTicks, tick + 1200);
+    assert.equal(parsed.tracks[0].notes.length, 0);
+  });
 });

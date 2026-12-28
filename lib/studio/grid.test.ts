@@ -54,3 +54,30 @@ it("bounds grid allocation even near the end of a long silent track and reserves
   assert.ok(page.cells.length < 100);
   assert.ok(page.labels.length <= page.cells.length);
 });
+
+it("rounds the same fractional bar boundary on input, output and a meter change", () => {
+  for (const endTick of [145, 146, 147, 291]) {
+    const project = midiSongToStudioProject(
+      createMidiSong({
+        format: 0,
+        division: 97,
+        tracks: [{ events: [timeSignatureEvent(0, 3, 8)], endTick }],
+      }),
+    );
+    assert.equal(project.bars, endTick <= 146 ? 1 : 2);
+  }
+  const project = midiSongToStudioProject(
+    createMidiSong({
+      format: 0,
+      division: 97,
+      tracks: [
+        { events: [timeSignatureEvent(0, 3, 8), timeSignatureEvent(146, 4, 4)], endTick: 534 },
+      ],
+    }),
+  );
+  assert.equal(project.bars, 2);
+  assert.deepEqual(
+    gridWindow(project, 0, 0, 1600).labels.map((l) => l.bar),
+    [0, 1],
+  );
+});

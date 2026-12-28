@@ -46,12 +46,13 @@ export function importSong(song: MidiSong, id: string, title: string): StudioPro
   );
   const parts = new Map<string, SourcePart>();
   const modes: MidiSystemMode[] = [];
-  const firstModes = new Map<number, MidiSystemMode>();
+  const firstPress = new Map<number, { mode: MidiSystemMode; trackIndex: number }>();
   for (const event of song.sequence) {
     if (event.type === "systemReset") modes[event.port] = event.mode;
     if (event.type !== "noteOn") continue;
     const key = midiChannelIndex(event.note.channel, event.port);
-    if (!firstModes.has(key)) firstModes.set(key, modes[event.port] ?? "gs");
+    if (!firstPress.has(key))
+      firstPress.set(key, { trackIndex: event.trackIndex, mode: modes[event.port] ?? "gs" });
   }
   for (const track of song.tracks) {
     for (const note of track.notes) {
@@ -61,7 +62,7 @@ export function importSong(song: MidiSong, id: string, title: string): StudioPro
       if (!part) {
         const state = initial.get(key);
         if (!state) throw new Error("Missing MIDI channel settings");
-        part = { ...state, trackIndex: track.index, mode: firstModes.get(key) ?? "gs", notes: [] };
+        part = { ...state, ...firstPress.get(key)!, notes: [] };
         parts.set(partId, part);
       }
       part.notes.push(note);
