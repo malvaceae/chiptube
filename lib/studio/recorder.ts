@@ -13,7 +13,7 @@ type Insertion = Extract<StudioEdit, { type: "insert" }>;
 type Key = { trackId: string; pitch: number; velocity: number; start: number; timeStamp: number };
 
 export class StudioRecorder {
-  readonly group = createStudioId("take");
+  readonly group = Symbol("take");
   private readonly held = new Set<Key>();
   private readonly map;
   private readonly ticks;

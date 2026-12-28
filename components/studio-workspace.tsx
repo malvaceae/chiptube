@@ -182,7 +182,6 @@ function StudioEditor({
     const edits = take.finish(performance.now(), player.getSnapshot().ended);
     if (edits.length) beginEdit();
     for (const edit of edits) dispatch({ type: "edit", edit, group: take.group });
-    dispatch({ type: "endGroup" });
     setRecording(false);
     return edits;
   }, [beginEdit, player]);
@@ -219,7 +218,7 @@ function StudioEditor({
   }, [player, stopRecording]);
 
   const commitEdit = useCallback(
-    (edit: StudioEdit, group?: string) => {
+    (edit: StudioEdit, group?: string | symbol) => {
       if (
         edit.type === "deleteTrack" ||
         (edit.type === "project" &&

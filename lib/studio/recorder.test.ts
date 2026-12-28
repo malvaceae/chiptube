@@ -93,13 +93,17 @@ it("splits a held key at the seam and bounds multi-loop holds to one cycle", () 
 it("closes remaining keys on their original tracks once and undoes a take in one operation", () => {
   let state = openProject(sheet());
   state = editorReducer(state, { type: "edit", edit: { type: "addTrack", id: "other" } });
+  state = editorReducer(state, { type: "selectTrack", id: state.project.tracks[0].id });
   const before = state;
   const input = new StudioRecorder(state.project, false, false);
   const a = state.project.tracks[0].id;
   const release = input.press(a, 70, 100, 0.25, 350)!;
-  const held = input.press("other", 65, 110, 1, 1100)!;
   const insert = release(850, 0)!;
   state = editorReducer(state, { type: "edit", edit: insert, group: input.group });
+  state = editorReducer(state, { type: "selectNote", id: insert.notes[0].id });
+  state = editorReducer(state, { type: "selectTrack", id: "other" });
+  state = editorReducer(state, { type: "endGroup" });
+  const held = input.press(state.activeTrackId, 65, 110, 1, 1100)!;
   for (const edit of input.finish(1800, true))
     state = editorReducer(state, { type: "edit", edit, group: input.group });
   assert.deepEqual(

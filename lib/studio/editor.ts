@@ -18,7 +18,7 @@ interface Frame {
 export interface EditorState extends Frame {
   past: Frame[];
   future: Frame[];
-  group?: string;
+  group?: string | symbol;
 }
 
 type ProjectFields = Pick<StudioProject, "title" | "bpm" | "bars" | "gridDivision">;
@@ -40,7 +40,7 @@ type Action =
   | { type: "selectTrack"; id: string }
   | { type: "selectNote"; id: string | null }
   | { type: "undo" | "redo" | "endGroup" }
-  | { type: "edit"; edit: StudioEdit; group?: string };
+  | { type: "edit"; edit: StudioEdit; group?: string | symbol };
 
 export function openProject(project: StudioProject): EditorState {
   return {
@@ -147,12 +147,14 @@ function editFrame(current: Frame, action: StudioEdit): Frame {
 }
 
 export function editorReducer(state: EditorState, action: Action): EditorState {
+  // 録音はテイクごとに一意なので、選択や入力欄のフォーカス移動で区切らない。
+  const take = typeof state.group === "symbol" ? state.group : undefined;
   switch (action.type) {
     case "open":
       return openProject(action.project);
     case "selectTrack":
       if (!state.project.tracks.some((t) => t.id === action.id)) return state;
-      return { ...state, activeTrackId: action.id, selectedNoteId: null, group: undefined };
+      return { ...state, activeTrackId: action.id, selectedNoteId: null, group: take };
     case "selectNote":
       if (
         action.id !== null &&
@@ -161,9 +163,9 @@ export function editorReducer(state: EditorState, action: Action): EditorState {
           ?.notes.some((n) => n.id === action.id)
       )
         return state;
-      return { ...state, selectedNoteId: action.id, group: undefined };
+      return { ...state, selectedNoteId: action.id, group: take };
     case "endGroup":
-      return state.group === undefined ? state : { ...state, group: undefined };
+      return typeof state.group === "string" ? { ...state, group: undefined } : state;
     case "undo": {
       const previous = state.past.at(-1);
       if (!previous) return state;
