@@ -7,60 +7,37 @@ import { tunes, type Page, type PopularTagItem, type TuneListItem } from "cdk-bl
 import { TuneCard } from "@/components/tune-card";
 import { useLocale } from "@/components/use-preferences";
 import { t } from "@/lib/i18n";
-import type { TuneSort } from "@/lib/validation/schemas";
+import { feedHref, toggleTag, type TuneFilters } from "@/lib/tune-search";
 
 interface HomeFeedProps {
   initialPage: Page<TuneListItem>;
   invalidSearch: boolean;
   popularTags: PopularTagItem[];
-  initialSort: TuneSort;
-  initialQuery: string;
-  initialTag: string;
+  filters: TuneFilters;
 }
 
-export function HomeFeed({
-  initialPage,
-  invalidSearch,
-  popularTags,
-  initialSort,
-  initialQuery,
-  initialTag,
-}: HomeFeedProps) {
+export function HomeFeed({ initialPage, invalidSearch, popularTags, filters }: HomeFeedProps) {
   const router = useRouter();
   const locale = useLocale();
-  const { items, controls } = usePages(initialPage, (cursor) =>
-    tunes.list({
-      sort: initialSort,
-      query: initialQuery || undefined,
-      tag: initialTag || undefined,
-      cursor,
-    }),
-  );
+  const { sort = "latest", query, tags } = filters;
+  const filtered = !!query || tags.length > 0;
+  const { items, controls } = usePages(initialPage, (cursor) => tunes.list({ ...filters, cursor }));
 
-  const navigateWith = (next: { sort?: TuneSort; q?: string; tag?: string }) => {
-    const params = new URLSearchParams();
-    const sort = next.sort ?? initialSort;
-    const q = next.q ?? initialQuery;
-    const tag = next.tag ?? initialTag;
-
-    if (sort !== "latest") params.set("sort", sort);
-    if (q.trim()) params.set("q", q.trim());
-    if (tag.trim()) params.set("tag", tag.trim());
-
-    const qs = params.toString();
-    router.push(qs ? `/?${qs}` : "/");
+  const navigateWith = (next: Partial<TuneFilters>) => {
+    router.push(feedHref({ ...filters, ...next }));
   };
+  const selectTag = (slug: string) => navigateWith({ tags: toggleTag(tags, slug) });
 
   return (
     <div className="space-y-5">
-      {/* YouTube風の1行カテゴリ(タグ)チップ ＋ 並び替えバー */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex min-w-0 flex-1 items-center gap-1.5 overflow-x-auto pb-1">
           <button
             type="button"
-            onClick={() => navigateWith({ tag: "" })}
+            aria-pressed={tags.length === 0}
+            onClick={() => navigateWith({ tags: [] })}
             className={`shrink-0 cursor-pointer rounded-control border px-3 py-1 text-xs font-medium transition-colors ${
-              !initialTag
+              tags.length === 0
                 ? "border-accent bg-elevated text-accent"
                 : "border-border bg-surface text-text-muted hover:border-border hover:text-text"
             }`}
@@ -69,12 +46,13 @@ export function HomeFeed({
           </button>
 
           {popularTags.map((tag) => {
-            const active = initialTag.toLowerCase() === tag.slug.toLowerCase();
+            const active = tags.includes(tag.slug);
             return (
               <button
                 key={tag.slug}
                 type="button"
-                onClick={() => navigateWith({ tag: active ? "" : tag.slug })}
+                aria-pressed={active}
+                onClick={() => selectTag(tag.slug)}
                 className={`shrink-0 cursor-pointer rounded-control border px-2.5 py-1 text-xs transition-colors ${
                   active
                     ? "border-accent bg-elevated font-medium text-accent"
@@ -92,11 +70,12 @@ export function HomeFeed({
           className="flex shrink-0 items-center rounded-control border border-border bg-surface p-0.5"
         >
           {(["latest", "popular"] as const).map((mode) => {
-            const active = initialSort === mode;
+            const active = sort === mode;
             return (
               <button
                 key={mode}
                 type="button"
+                aria-pressed={active}
                 onClick={() => navigateWith({ sort: mode })}
                 className={`cursor-pointer rounded-[3px] px-3 py-1 text-xs font-medium transition-colors ${
                   active ? "bg-elevated text-accent" : "text-text-muted hover:text-text"
@@ -109,34 +88,42 @@ export function HomeFeed({
         </fieldset>
       </div>
 
-      {(initialQuery || initialTag) && (
+      {filtered && (
         <div className="flex flex-wrap items-center gap-2 text-xs">
           <span className="font-mono text-text-muted">FILTER:</span>
-          {initialQuery && (
+          {query && (
             <button
               type="button"
-              onClick={() => navigateWith({ q: "" })}
-              className="cursor-pointer rounded-control border border-border bg-surface px-2 py-0.5 text-text hover:border-danger/60"
+              onClick={() => navigateWith({ query: "" })}
+              className="max-w-full cursor-pointer rounded-control border border-border bg-surface px-2 py-0.5 wrap-anywhere text-text hover:border-danger/60"
             >
-              &ldquo;{initialQuery}&rdquo; ×
+              &ldquo;{query}&rdquo; ×
             </button>
           )}
-          {initialTag && (
+          {tags.map((tag) => (
+            <button
+              key={tag}
+              type="button"
+              onClick={() => selectTag(tag)}
+              className="max-w-full cursor-pointer rounded-control border border-accent/50 bg-surface px-2 py-0.5 wrap-anywhere text-accent hover:border-danger/60"
+            >
+              #{tag} ×
+            </button>
+          ))}
+          {tags.length > 1 && (
             <button
               type="button"
-              onClick={() => navigateWith({ tag: "" })}
-              className="cursor-pointer rounded-control border border-accent/50 bg-surface px-2 py-0.5 text-accent hover:border-danger/60"
+              onClick={() => navigateWith({ tags: [] })}
+              className="cursor-pointer text-text-muted hover:text-text"
             >
-              #{initialTag} ×
+              {t(locale, "clearTags")}
             </button>
           )}
         </div>
       )}
 
       <section
-        aria-label={
-          initialSort === "popular" ? t(locale, "popularTunes") : t(locale, "latestTunes")
-        }
+        aria-label={sort === "popular" ? t(locale, "popularTunes") : t(locale, "latestTunes")}
       >
         {invalidSearch ? (
           <output>{t(locale, "invalidSearch")}</output>
@@ -144,15 +131,13 @@ export function HomeFeed({
           <div className="rounded-panel border border-border bg-surface px-6 py-14 text-center">
             <p className="font-accent text-xs tracking-wider text-text-muted">NO TUNES</p>
             <p className="mt-2 text-sm text-text">
-              {initialQuery || initialTag
-                ? t(locale, "noTunesFiltered")
-                : t(locale, "noTunesFound")}
+              {filtered ? t(locale, "noTunesFiltered") : t(locale, "noTunesFound")}
             </p>
             <div className="mt-5 flex flex-wrap justify-center gap-2">
-              {(initialQuery || initialTag) && (
+              {filtered && (
                 <button
                   type="button"
-                  onClick={() => navigateWith({ q: "", tag: "" })}
+                  onClick={() => navigateWith({ query: "", tags: [] })}
                   className="cursor-pointer rounded-control border border-border bg-elevated px-3.5 py-1.5 text-xs font-medium text-text"
                 >
                   {t(locale, "clearFilters")}
@@ -176,7 +161,7 @@ export function HomeFeed({
           <div className="space-y-6">
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
               {items.map((tune) => (
-                <TuneCard key={tune.id} tune={tune} />
+                <TuneCard key={tune.id} tune={tune} filters={filters} />
               ))}
             </div>
 

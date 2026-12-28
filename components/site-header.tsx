@@ -3,7 +3,7 @@
 import { Suspense, useEffect, useRef, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { MAX_QUERY_LENGTH } from "@/lib/validation/schemas";
+import { feedHref, parseTuneSearch } from "@/lib/tune-search";
 import { BrandIcon } from "@/components/brand-icon";
 import { useCurrentUser } from "@/components/use-auth";
 import {
@@ -44,25 +44,29 @@ function HeaderSearchInput({ initialQuery }: { initialQuery: string }) {
 
   const handleSubmit = (e: FormEvent) => {
     e.preventDefault();
-    const trimmed = text.trim();
-    const next = new URLSearchParams();
-    if (path === "/") {
-      if (params.get("sort") === "popular") next.set("sort", "popular");
-      const tag = params.get("tag");
-      if (tag) next.set("tag", tag);
+    const search = parseTuneSearch(text, path === "/" ? params.getAll("tag") : []);
+    inputRef.current?.setCustomValidity(search ? "" : t(locale, "invalidSearch"));
+    if (!search) {
+      inputRef.current?.reportValidity();
+      return;
     }
-    if (trimmed) next.set("q", trimmed);
-    router.push(next.size ? "/?" + next.toString() : "/");
+    const sort = path === "/" ? params.get("sort") : null;
+    setText(search.query);
+    router.push(
+      feedHref({ ...search, sort: sort === "popular" || sort === "latest" ? sort : undefined }),
+    );
   };
 
   return (
-    <form onSubmit={handleSubmit} className="relative flex w-full max-w-md items-center">
+    <form noValidate onSubmit={handleSubmit} className="relative flex w-full max-w-md items-center">
       <input
         ref={inputRef}
         type="search"
-        maxLength={MAX_QUERY_LENGTH}
         value={text}
-        onChange={(e) => setText(e.target.value)}
+        onChange={(e) => {
+          e.target.setCustomValidity("");
+          setText(e.target.value);
+        }}
         placeholder={t(locale, "searchPlaceholder")}
         aria-label={t(locale, "searchButton")}
         className="w-full rounded-control border border-border bg-canvas py-1.5 pr-16 pl-3 text-xs text-text placeholder:text-text-muted focus:border-accent/70 focus:outline-none"

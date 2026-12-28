@@ -1,20 +1,14 @@
 import { ApiError } from "aws-cdk-blocks";
 import { sql } from "kysely";
 import {
-  normalizeTagSlug,
+  tagSlugs,
+  type ListTunesInput,
   type PageInput,
   type PageCursor,
-  type TuneSort,
 } from "../lib/validation/schemas";
 import { toIsoString, type TuneCommentItem, type TuneListItem } from "./api";
 import { tuneQuery, hydrateTunes, readableTune } from "./catalog";
 import type { AppDatabase } from "./db";
-
-interface BrowseOptions extends PageInput {
-  query?: string;
-  tag?: string;
-  sort: TuneSort;
-}
 
 type Library = { kind: "owned" | "liked" | "author"; userId: string };
 
@@ -35,7 +29,7 @@ function invalidCursor(): never {
 
 export async function listTunes(
   db: AppDatabase,
-  input: BrowseOptions,
+  input: ListTunesInput,
   library?: Library,
 ): Promise<Page<TuneListItem>> {
   let query = tuneQuery(db);
@@ -45,14 +39,19 @@ export async function listTunes(
       .innerJoin("tune_likes", "tune_likes.tune_id", "tunes.id")
       .where("tune_likes.user_id", "=", library.userId);
   } else if (library) query = query.where("tunes.user_id", "=", library.userId);
-  if (input.tag) {
-    const slug = normalizeTagSlug(input.tag);
-    if (!slug) return { items: [], next: null, total: library ? 0 : null };
-    const tagged = db
+  if (input.tags?.length) {
+    const slugs = tagSlugs(input.tags);
+    let tagged = db
       .selectFrom("tune_tags")
       .innerJoin("tags", "tags.id", "tune_tags.tag_id")
       .select("tune_tags.tune_id")
-      .where("tags.slug", "=", slug);
+      .where("tags.slug", "in", slugs);
+    if (slugs.length > 1) {
+      // slugと作品・タグの組はそれぞれ一意なので、一致行数で全タグの有無を判定できる。
+      tagged = tagged
+        .groupBy("tune_tags.tune_id")
+        .having((eb) => eb.fn.countAll(), "=", slugs.length);
+    }
     query = query.where("tunes.id", "in", tagged);
   }
   if (input.query) {

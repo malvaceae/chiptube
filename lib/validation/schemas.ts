@@ -66,14 +66,22 @@ export function summarizeMidiUpload(song: MidiSong): MidiSongSummary {
 }
 
 export function normalizeTagSlug(raw: string): string {
-  return raw
-    .normalize("NFKC")
-    .trim()
-    .toLowerCase()
-    .replace(/\s+/g, "-")
-    .replace(/[^\p{L}\p{M}\p{N}_+#♯♭-]/gu, "")
-    .replace(/-+/g, "-")
-    .replace(/^-|-$/g, "");
+  return (
+    raw
+      .normalize("NFKC")
+      .trim()
+      .toLowerCase()
+      .replace(/\s+/g, "-")
+      .replace(/[^\p{L}\p{M}\p{N}_+#♯♭-]/gu, "")
+      .replace(/-+/g, "-")
+      .replace(/^-|-$/g, "")
+      // 記号を除いた後に隣り合った文字と結合記号も、再検索でキーが変わらないよう合成する。
+      .normalize("NFC")
+  );
+}
+
+export function tagSlugs(tags: readonly string[]): string[] {
+  return [...new Set(tags.map(normalizeTagSlug))];
 }
 
 export const tagInputSchema = textField
@@ -144,12 +152,15 @@ export const pageSchema = z.strictObject({
 export type PageInput = z.output<typeof pageSchema>;
 export type PageRequest = z.input<typeof pageSchema>;
 export const commentPageSchema = pageSchema.extend({ limit: commentLimitSchema.default(50) });
+export const searchQuerySchema = textField.max(MAX_QUERY_LENGTH);
 export const listTunesInputSchema = pageSchema.extend({
   sort: z.enum(TUNE_SORT_VALUES).default("latest"),
-  query: textField.max(MAX_QUERY_LENGTH).optional(),
-  tag: textField.max(MAX_TAG_LENGTH).optional(),
+  query: searchQuerySchema.optional(),
+  tags: z.array(tagInputSchema).optional(),
   limit: z.number().int().min(1).max(MAX_PAGE_LIMIT).default(24),
 });
+export type ListTunesRequest = z.input<typeof listTunesInputSchema>;
+export type ListTunesInput = z.output<typeof listTunesInputSchema>;
 
 export const likeInputSchema = z.object({ tuneId: idSchema, liked: z.boolean() });
 export const addCommentInputSchema = z.object({

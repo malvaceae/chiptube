@@ -112,6 +112,7 @@ describe("validation schemas and thumbnail extraction", () => {
   it("normalizes tag slugs while preserving musical symbols and non-Latin text", () => {
     assert.equal(normalizeTagSlug("  8-Bit Chiptune!  "), "8-bit-chiptune");
     assert.equal(normalizeTagSlug("チップチューン 8bit"), "チップチューン-8bit");
+    assert.equal(normalizeTagSlug("か!\u3099"), "が");
     assert.equal(normalizeTagSlug("!!!"), "");
     assert.deepEqual(["Ｃ＃", "C++", "C", "Ｄ♭", "音楽", "가"].map(normalizeTagSlug), [
       "c#",
@@ -121,6 +122,14 @@ describe("validation schemas and thumbnail extraction", () => {
       "音楽",
       "가",
     ]);
+  });
+
+  it("validates each search tag independently of the publication limit", () => {
+    const tags = Array.from({ length: 12 }, (_, i) => "tag" + i);
+    assert.equal(listTunesInputSchema.safeParse({ tags }).success, true);
+    for (const invalid of ["tag", ["8bit", "!!!"], ["x".repeat(33)]]) {
+      assert.equal(listTunesInputSchema.safeParse({ tags: invalid }).success, false);
+    }
   });
 
   it("enforces file size, content type, pagination, and field length limits", () => {

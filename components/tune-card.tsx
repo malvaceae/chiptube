@@ -8,8 +8,15 @@ import { TuneThumbnail } from "@/components/tune-thumbnail";
 import { useLocale } from "@/components/use-preferences";
 import { formatDurationMs, formatRelativeDate } from "@/lib/format";
 import { t } from "@/lib/i18n";
+import { feedHref, toggleTag, type TuneFilters } from "@/lib/tune-search";
 
-export function TuneCard({ tune }: { tune: TuneListItem }) {
+export function TuneCard({
+  tune,
+  filters = { query: "", tags: [] },
+}: {
+  tune: TuneListItem;
+  filters?: TuneFilters;
+}) {
   const locale = useLocale();
   const { currentTune, player, playTune } = useMiniPlayer();
   const isCurrent = currentTune?.id === tune.id;
@@ -82,8 +89,10 @@ export function TuneCard({ tune }: { tune: TuneListItem }) {
             {tune.tags.slice(0, 3).map((tag) => (
               <Link
                 key={tag.slug}
-                href={`/?tag=${encodeURIComponent(tag.slug)}`}
-                className="rounded-control bg-surface px-1.5 py-0.5 text-[11px] text-text-muted transition-colors hover:text-accent"
+                href={feedHref({ ...filters, tags: toggleTag(filters.tags, tag.slug) })}
+                className={`rounded-control bg-surface px-1.5 py-0.5 text-[11px] transition-colors hover:text-accent ${
+                  filters.tags.includes(tag.slug) ? "text-accent" : "text-text-muted"
+                }`}
               >
                 #{tag.name}
               </Link>

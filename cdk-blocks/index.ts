@@ -17,7 +17,7 @@ import {
   pageSchema,
   commentPageSchema,
   type PageRequest,
-  type TuneSort,
+  type ListTunesRequest,
   idSchema,
   profileLookupSchema,
   relatedLimitSchema,
@@ -223,7 +223,7 @@ export const users = new ApiNamespace(scope, "users", (context) => ({
 }));
 
 export const tunes = new ApiNamespace(scope, "tunes", (context) => ({
-  async list(input?: PageRequest & { sort?: TuneSort; query?: string; tag?: string }) {
+  async list(input?: ListTunesRequest) {
     return listTunes(kysely, parseOrThrow(listTunesInputSchema, input === undefined ? {} : input));
   },
 

@@ -571,9 +571,33 @@ test("browsing reaches all pages, including time ties, with literal search and p
     .insertInto("tune_tags")
     .values(rows.slice(-3).map((r) => ({ tune_id: r.id, tag_id: "plus" })))
     .execute();
-  assert.equal((await listTunes(db, { ...query, tag: "Page-Ｃ++" })).items.length, 2);
+  const tags = ["Page-Ｃ++", "page-c++"];
+  assert.equal((await listTunes(db, { ...query, tags })).items.length, 2);
   assert.equal((await relatedTunes(db, rows[100].id, 2))[0].id, rows[101].id);
   assert.deepEqual(await relatedTunes(db, rows[102].id, 2), []);
+
+  await db.insertInto("tags").values({ id: "chip", slug: "8bit", name: "8bit" }).execute();
+  await db
+    .insertInto("tune_tags")
+    .values([99, 100, 102].map((n) => ({ tune_id: rows[n].id, tag_id: "chip" })))
+    .execute();
+  const both = { ...popular, tags: [...tags, "８bit"] };
+  const filtered = await listTunes(db, { ...both, query: "literal" });
+  assert.deepEqual(
+    filtered.items.map((item) => item.id),
+    [rows[100].id],
+  );
+  assert.deepEqual((await listTunes(db, { ...both, query: "%_" })).items, []);
+  const missing = Array.from({ length: 9 }, (_, i) => "missing" + i);
+  assert.deepEqual((await listTunes(db, { ...both, tags: [...tags, ...missing] })).items, []);
+  await db.insertInto("tune_tags").values({ tune_id: rows[101].id, tag_id: "chip" }).execute();
+  const page = await listTunes(db, { ...both, limit: 1 });
+  assert.ok(page.next);
+  const rest = await listTunes(db, { ...both, cursor: page.next });
+  assert.deepEqual(
+    [...page.items, ...rest.items].map((item) => item.id),
+    [rows[101].id, rows[100].id],
+  );
 });
 
 test("comment cursors survive deletion of the boundary and keep private discussions private", async () => {
