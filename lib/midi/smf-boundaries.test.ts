@@ -11,29 +11,9 @@ import {
   createMidiSong,
   summarizeSong,
 } from "./index";
+import { chunk, end, file, header } from "./smf-fixture";
 
-const end = [0, 0xff, 0x2f, 0];
 const note = [0, 0x90, 60, 100, 1, 0x80, 60, 55];
-
-function chunk(id: string, data: number[]): number[] {
-  const n = data.length;
-  return [
-    ...new TextEncoder().encode(id),
-    n >>> 24,
-    (n >>> 16) & 255,
-    (n >>> 8) & 255,
-    n & 255,
-    ...data,
-  ];
-}
-
-function header(format = 0, count = 1, division = 480): number[] {
-  return chunk("MThd", [0, format, count >>> 8, count & 255, division >>> 8, division & 255]);
-}
-
-function file(...events: number[]): Uint8Array {
-  return Uint8Array.from([...header(), ...chunk("MTrk", events)]);
-}
 
 function repeated(count: number, events: number[]): Uint8Array {
   const size = count * events.length + end.length;
@@ -240,12 +220,17 @@ describe("SMF boundaries", () => {
     assert.equal(song.tempos[0].bpm, 150);
     assert.equal(song.timeSignatures[0].denominator, 2 ** 31);
   });
-  it("enforces the note and event limits across all tracks including meta events", () => {
+  it("enforces individual track, note and event limits including meta events", () => {
     const t = chunk("MTrk", [...note, ...end]);
     const input = Uint8Array.from([...header(1, 2), ...t, ...t]);
+    assert.throws(
+      () => parseSmf(input, { maxTracks: 1 }),
+      (err: unknown) => err instanceof SmfParseError && err.code === "TOO_MANY_TRACKS",
+    );
     assert.throws(() => parseSmf(input, { maxNotes: 1 }), { code: "TOO_MANY_NOTES" });
     assert.throws(() => parseSmf(input, { maxEvents: 5 }), { code: "TOO_MANY_EVENTS" });
-    assert.equal(summarizeSong(parseSmf(input, { maxNotes: 2, maxEvents: 6 })).noteCount, 2);
+    const song = parseSmf(input, { maxTracks: 2, maxNotes: 2, maxEvents: 6 });
+    assert.equal(summarizeSong(song).noteCount, 2);
   });
   it("rejects non-minimal VLQs in delta times and event lengths", () => {
     assert.throws(() => parseSmf(file(0x81, 0x80, 0x80, 0x80, 0, 255, 47, 0)), {
@@ -281,12 +266,11 @@ describe("SMF boundaries", () => {
     }
   });
   it("round-trips 128 tracks without adding conductors", () => {
-    const count = DEFAULT_SMF_LIMITS.maxTracks;
-    const input = Uint8Array.from([
-      ...header(1, count),
-      ...Array.from({ length: count }, () => chunk("MTrk", end)).flat(),
-    ]);
-    assert.equal(parseSmf(encodeSmf(parseSmf(input))).tracks.length, count);
+    const track = chunk("MTrk", end);
+    const tracks = (count: number) =>
+      Uint8Array.from([...header(1, count), ...Array<number[]>(count).fill(track).flat()]);
+    assert.equal(parseSmf(encodeSmf(parseSmf(tracks(128)))).tracks.length, 128);
+    assert.throws(() => parseSmf(tracks(129)), { code: "TOO_MANY_TRACKS" });
   });
   it("encodes a large single track and summarizes dense tempo changes", () => {
     const bytes = repeated(20_000, note);
