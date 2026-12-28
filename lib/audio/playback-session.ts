@@ -92,9 +92,11 @@ export class PlaybackSession {
     source: SongSource,
     options?: { autoplay?: boolean; psgByChannel?: ReadonlyMap<number, PsgWaveform> },
   ) {
-    this.stop();
+    const autoplay = options?.autoplay ?? false;
+    // 同じ画面で試奏から用意済みの曲へ移るときは取得中の音源も使い回す。
+    this.reset(!autoplay || typeof source === "function");
     this.psgByChannel = options?.psgByChannel;
-    return this.run(source, options?.autoplay ?? false);
+    return this.run(source, autoplay);
   }
 
   play(): Promise<boolean> {
@@ -172,8 +174,13 @@ export class PlaybackSession {
   }
 
   stop() {
+    this.reset(true);
+  }
+
+  private reset(releaseOutput: boolean) {
     this.cancel();
-    this.manager.release(this.owner);
+    if (releaseOutput) this.manager.release(this.owner);
+    this.installed = false;
     this.song = null;
     this.psgByChannel = undefined;
     this.update(EMPTY_PLAYBACK);

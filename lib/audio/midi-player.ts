@@ -34,6 +34,7 @@ export class MidiPlayer {
   private readonly sentBankKeys = new Set<string>();
   private readonly liveNotes = new Map<number, LiveKey>();
   private liveSinceLoad = false;
+  private auditions: AbortController | null = null;
   private readonly initialControls = new Map<string, WorkletInboundMessage>();
   private readonly channelMutes = new Map<number, boolean>();
   private disposed = false;
@@ -141,6 +142,8 @@ export class MidiPlayer {
   unload(): void {
     this.loading?.controller.abort();
     this.clearTimeline(0);
+    this.auditions?.abort();
+    this.auditions = null;
     for (const [channel, muted] of this.channelMutes) {
       if (muted) this.post({ type: "setChannelMuted", channel, muted: false });
     }
@@ -234,8 +237,13 @@ export class MidiPlayer {
   seek(timeSeconds: number): void {
     if (!Number.isFinite(timeSeconds)) return;
     this.liveNotes.clear();
-    if (this.loading && !this.playbackId) this.loading.startTime = timeSeconds;
-    else this.post({ type: "seek", playbackId: this.advancePlaybackId(), time: timeSeconds });
+    if (this.loading && !this.playbackId) {
+      // 保留したシークが届くまでは試奏の離鍵も無効になるため、発音中の音は先に消す。
+      if (this.liveSinceLoad) this.post({ type: "panic" });
+      this.loading.startTime = timeSeconds;
+      return;
+    }
+    this.post({ type: "seek", playbackId: this.advancePlaybackId(), time: timeSeconds });
   }
 
   setLoop(loop: boolean): void {
@@ -316,8 +324,10 @@ export class MidiPlayer {
       }
       const held = { current: release, sounding: this.liveNotes.get(key)?.sounding };
       this.liveNotes.set(key, held);
+      this.auditions ??= new AbortController();
+      const { signal } = this.auditions;
       try {
-        await this.resume();
+        await waitFor(this.resume(), signal);
         if (this.liveNotes.get(key) !== held) return;
         if (psgWaveform) {
           this.post({
@@ -337,7 +347,7 @@ export class MidiPlayer {
           bank: bankNumber,
           program,
         } = soundFontPreset(isDrum, programNumber ?? 0);
-        const bank = await this.loader.load(bankKey);
+        const bank = await this.loader.load(bankKey, signal);
         if (this.liveNotes.get(key) !== held) return;
         const preset = findPreset(bank, bankNumber, program);
         const voices = preset
@@ -367,8 +377,10 @@ export class MidiPlayer {
   async dispose(): Promise<void> {
     this.disposed = true;
     this.loading?.controller.abort();
-    this.loader.dispose();
     this.liveNotes.clear();
+    this.auditions?.abort();
+    this.auditions = null;
+    this.loader.dispose();
     this.initialControls.clear();
     this.channelMutes.clear();
     this.listeners.clear();

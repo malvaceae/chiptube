@@ -191,6 +191,73 @@ describe("shared playback", { timeout: 5000 }, () => {
     );
   });
 
+  it("keeps a pending audition bank for an immediately loaded song from the same session", async (t) => {
+    const { preview, fetching, data, counts, messages, requests } = setup(t);
+    const note = preview.pressNote(key);
+    await fetching.promise;
+    const pending = preview.load(oneNote(960), autoplay);
+    await turn();
+    assert.equal(requests[0].aborted, false);
+    data.resolve();
+    await note.ready;
+    assert.ok(await pending);
+    assert.equal(counts.requests, 1);
+    assert.equal(
+      messages.some((m) => m.type === "noteOn"),
+      false,
+    );
+  });
+
+  it("stops waiting for a live key on handoff and cancels its unshared SoundFont", async (t) => {
+    const { mini, preview, messages, requests, fetching, data } = setup(t);
+    const keyPress = preview.pressNote(key);
+    await fetching.promise;
+    await mini.load(oneNote(960), psg);
+    assert.equal(requests[0].aborted, true);
+    await keyPress.ready;
+    data.resolve();
+    await turn();
+    assert.equal(
+      messages.some((m) => m.type === "noteOn" || m.type === "loadSampleBank"),
+      false,
+    );
+    assert.ok(mini.getSnapshot().playing);
+  });
+
+  it("cancels both the song and the audition sharing a fetch only when the owner stops", async (t) => {
+    const { preview, requests, fetching, data } = setup(t);
+    const pending = preview.load(oneNote(960), autoplay);
+    await fetching.promise;
+    const note = preview.pressNote(key);
+    await turn();
+    assert.equal(requests.length, 1);
+    assert.equal(requests[0].aborted, false);
+    preview.stop();
+    assert.equal(requests[0].aborted, true);
+    assert.equal(await pending, false);
+    await note.ready;
+    data.resolve();
+  });
+
+  it("finishes a cancelled live press even if audio activation is pending", async (t) => {
+    const permission = Promise.withResolvers<void>();
+    const { preview, messages } = setup(t, { resume: () => permission.promise });
+    let ready = false;
+    const press = preview.pressNote(key);
+    void press.ready.then(() => {
+      ready = true;
+    });
+    preview.stop();
+    await turn();
+    permission.resolve();
+    assert.ok(ready);
+    await turn();
+    assert.equal(
+      messages.some((m) => m.type === "noteOn"),
+      false,
+    );
+  });
+
   it("resumes from a gesture even while waiting for metadata and never autoplays a cancelled request", async (t) => {
     let attempts = 0;
     const permission = Promise.withResolvers<void>();

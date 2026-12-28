@@ -746,6 +746,28 @@ describe("MidiPlayer while a SoundFont or worklet is loading", () => {
     assert.equal(messages.at(-1)?.type, "loadTimeline");
   });
 
+  it("silences an audition on a deferred seek while the song is fetching", async (t) => {
+    const { player, workletReady, fetching, data, messages } = playback(t);
+    workletReady.resolve();
+    const pending = player.loadSong(oneNote(960), { autoplay: true });
+    await fetching.promise;
+    const note = player.pressNote({ ...key, psgWaveform: "triangle" });
+    await note.ready;
+    player.seek(0.5);
+    note.release();
+    assert.deepEqual(
+      messages.map((m) => m.type),
+      ["noteOn", "panic"],
+    );
+    data.resolve();
+    assert.ok(await pending);
+    assert.deepEqual(
+      messages.slice(-2).map((m) => m.type),
+      ["seek", "play"],
+    );
+    assert.equal(messages.find((m) => m.type === "seek")?.time, 0.5);
+  });
+
   it("keeps a pause effective while the audio context is resuming", async (t) => {
     const resuming = Promise.withResolvers<void>();
     const resumed = Promise.withResolvers<void>();

@@ -27,10 +27,11 @@ export class SoundFontLoader {
     return bank;
   }
 
-  async load(file: string): Promise<Sf2Bank> {
+  async load(file: string, signal?: AbortSignal): Promise<Sf2Bank> {
+    signal?.throwIfAborted();
     const cached = this.cache.get(file);
     if (cached) return cached;
-    return (await this.loadMany([file])).get(file)!;
+    return (await this.loadMany([file], signal)).get(file)!;
   }
 
   async loadMany(files: readonly string[], signal?: AbortSignal): Promise<Map<string, Sf2Bank>> {
