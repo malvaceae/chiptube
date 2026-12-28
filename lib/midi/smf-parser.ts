@@ -219,7 +219,10 @@ export function parseSmf(
   return createMidiSong(parseSmfDocument(input, customLimits));
 }
 
-export async function parseSmfBlob(blob: Blob, signal?: AbortSignal): Promise<MidiSong> {
+export async function parseSmfDocumentBlob(
+  blob: Blob,
+  signal?: AbortSignal,
+): Promise<MidiDocument> {
   signal?.throwIfAborted();
   if (blob.size > DEFAULT_SMF_LIMITS.maxBytes) {
     throw new SmfParseError(
@@ -229,5 +232,11 @@ export async function parseSmfBlob(blob: Blob, signal?: AbortSignal): Promise<Mi
   }
   const buffer = await blob.arrayBuffer();
   signal?.throwIfAborted();
-  return parseSmf(buffer);
+  return parseSmfDocument(buffer);
+}
+
+export async function parseSmfBlob(blob: Blob, signal?: AbortSignal): Promise<MidiSong> {
+  const document = await parseSmfDocumentBlob(blob, signal);
+  signal?.throwIfAborted();
+  return createMidiSong(document);
 }

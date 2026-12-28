@@ -1,7 +1,13 @@
 export { getGmInstrumentName } from "./gm-instruments";
 export { trackNameEvent, tempoEvent, timeSignatureEvent } from "./meta";
 export { encodeSmf, encodeVlq } from "./smf-encoder";
-export { isSmfHeader, parseSmf, parseSmfBlob, parseSmfDocument } from "./smf-parser";
+export {
+  isSmfHeader,
+  parseSmf,
+  parseSmfBlob,
+  parseSmfDocument,
+  parseSmfDocumentBlob,
+} from "./smf-parser";
 export { createMidiSong, type MidiSongOptions } from "./song";
 export { gsPartModeEvent } from "./system-exclusive";
 export { summarizeSong } from "./summary";

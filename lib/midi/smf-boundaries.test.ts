@@ -7,6 +7,8 @@ import {
   encodeVlq,
   parseSmf,
   parseSmfBlob,
+  parseSmfDocumentBlob,
+  createMidiSong,
   summarizeSong,
 } from "./index";
 
@@ -54,8 +56,24 @@ describe("SMF boundaries", () => {
       }
     }
     await assert.rejects(parseSmfBlob(new OversizedBlob()), { code: "FILE_TOO_LARGE" });
+    await assert.rejects(parseSmfDocumentBlob(new OversizedBlob()), { code: "FILE_TOO_LARGE" });
     const bytes = file(...note, ...end);
     assert.deepEqual(await parseSmfBlob(new Blob([Uint8Array.from(bytes)])), parseSmf(bytes));
+  });
+
+  it("reads an independent-pattern file as a document without choosing a song", async () => {
+    const blob = new Blob([
+      Uint8Array.from([
+        ...header(2, 2),
+        ...chunk("MTrk", end),
+        ...chunk("MTrk", [...note, ...end]),
+      ]),
+    ]);
+    await assert.rejects(parseSmfBlob(blob), { code: "PATTERN_REQUIRED" });
+    const doc = await parseSmfDocumentBlob(blob);
+    assert.equal(doc.tracks.length, 2);
+    assert.equal(createMidiSong(doc, { patternIndex: 1 }).tracks[0].notes.length, 1);
+    assert.equal(createMidiSong(doc, { patternIndex: 0 }).tracks[0].notes.length, 0);
   });
 
   it("skips a cancelled file before reading and before parsing the result", async () => {

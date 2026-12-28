@@ -22,7 +22,12 @@ import { useLocale } from "@/components/use-preferences";
 import { useStudioPlayback } from "@/lib/studio/use-studio-playback";
 import { formatSeconds, getTrackColor } from "@/lib/format";
 import { t } from "@/lib/i18n";
-import { getGmInstrumentName, parseSmfBlob } from "@/lib/midi";
+import {
+  createMidiSong,
+  getGmInstrumentName,
+  parseSmfDocumentBlob,
+  type MidiDocument,
+} from "@/lib/midi";
 import { exportStudioMidi, type StudioMidiTarget } from "@/lib/studio/export";
 import {
   audibleStudioTracks,
@@ -58,6 +63,12 @@ const NOTE_LENGTHS = [16, 8, 4, 2] as const;
 
 interface StudioWorkspaceProps {
   initialTuneId?: string | null;
+}
+
+interface StudioImport {
+  document: MidiDocument;
+  title: string;
+  signal: AbortSignal;
 }
 
 function clearTuneParameter() {
@@ -100,6 +111,12 @@ function StudioEditor({
   const importInputRef = useRef<HTMLInputElement | null>(null);
   const initialLoad = useRef<AbortController | null>(null);
   const fileLoad = useRef<AbortController | null>(null);
+  const [pendingImport, setPendingImport] = useState<StudioImport | null>(null);
+  const cancelImport = useCallback(() => {
+    fileLoad.current?.abort();
+    fileLoad.current = null;
+    setPendingImport(null);
+  }, []);
   const recorder = useRef<StudioRecorder | null>(null);
   const [recording, setRecording] = useState(false);
   const [quantize, setQuantize] = useState(true);
@@ -169,10 +186,10 @@ function StudioEditor({
 
   const beginEdit = useCallback(() => {
     initialLoad.current?.abort();
-    fileLoad.current?.abort();
+    cancelImport();
     setLoadingTune(false);
     setEdited(true);
-  }, []);
+  }, [cancelImport]);
 
   const stopRecording = useCallback(() => {
     const take = recorder.current;
@@ -341,7 +358,7 @@ function StudioEditor({
       return;
     }
     initialLoad.current?.abort();
-    fileLoad.current?.abort();
+    cancelImport();
     setLoadingTune(false);
     recorder.current = new StudioRecorder(project, loop, quantize);
     setRecording(true);
@@ -424,7 +441,7 @@ function StudioEditor({
     if (recorder.current) flushSync(stopRecording);
     initialLoad.current?.abort();
     setLoadingTune(false);
-    fileLoad.current?.abort();
+    cancelImport();
     setTuneLoadError(null);
     const controller = new AbortController();
     fileLoad.current = controller;
@@ -483,21 +500,32 @@ function StudioEditor({
     }
   };
 
+  const openImport = async ({ document, title, signal }: StudioImport, patternIndex?: number) => {
+    if (signal.aborted) return;
+    setPendingImport(null);
+    try {
+      const song = createMidiSong(document, { patternIndex });
+      await replaceProject(midiSongToStudioProject(song, title), signal);
+    } catch (err: unknown) {
+      if (!signal.aborted)
+        window.alert(err instanceof Error ? err.message : "Failed to import MIDI file.");
+    }
+  };
+
   const handleImportSmf = async (e: ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     e.target.value = "";
     if (!file) return;
     const signal = startReplacement();
     try {
-      const song = await parseSmfBlob(file, signal);
+      const document = await parseSmfDocumentBlob(file, signal);
       if (signal.aborted) return;
-      await replaceProject(
-        midiSongToStudioProject(song, file.name.replace(/\.(mid|midi)$/i, "")),
-        signal,
-      );
+      const request = { document, title: file.name.replace(/\.(mid|midi)$/i, ""), signal };
+      if (document.format === 2) setPendingImport(request);
+      else await openImport(request);
     } catch (err: unknown) {
-      if (signal.aborted) return;
-      window.alert(err instanceof Error ? err.message : "Failed to import MIDI file.");
+      if (!signal.aborted)
+        window.alert(err instanceof Error ? err.message : "Failed to import MIDI file.");
     }
   };
 
@@ -881,6 +909,32 @@ function StudioEditor({
             >
               {t(locale, "importMid")}
             </button>
+            {pendingImport && (
+              <>
+                <select
+                  aria-label={t(locale, "midiChoosePattern")}
+                  value=""
+                  onChange={(e) => void openImport(pendingImport, Number(e.target.value))}
+                  className="rounded-control border border-border bg-canvas px-2 py-1 text-[11px] text-text"
+                >
+                  <option disabled value="">
+                    {t(locale, "midiChoosePattern")}
+                  </option>
+                  {pendingImport.document.tracks.map((_, index) => (
+                    <option value={index} key={index}>
+                      {t(locale, "midiPattern")} {index + 1}
+                    </option>
+                  ))}
+                </select>
+                <button
+                  type="button"
+                  onClick={cancelImport}
+                  className="cursor-pointer text-xs text-text-muted hover:text-text"
+                >
+                  {t(locale, "cancel")}
+                </button>
+              </>
+            )}
             {hasExcludedTracks && (
               <select
                 aria-label={t(locale, "midiScope")}

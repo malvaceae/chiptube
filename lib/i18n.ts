@@ -95,6 +95,8 @@ export const MESSAGES = {
     // Studio
     exportMid: "Export .MID",
     importMid: "Import .MID",
+    midiChoosePattern: "Choose a Format 2 pattern",
+    midiPattern: "Pattern",
     midiScope: "MIDI export tracks",
     midiMix: "Use mute and solo",
     midiAll: "All tracks",
@@ -280,6 +282,8 @@ export const MESSAGES = {
     // Studio
     exportMid: ".MID書き出し",
     importMid: ".MID読込",
+    midiChoosePattern: "Format 2のパターンを選択",
+    midiPattern: "パターン",
     midiScope: "MIDI書き出しの対象",
     midiMix: "ミュート・ソロを反映",
     midiAll: "全パート",
