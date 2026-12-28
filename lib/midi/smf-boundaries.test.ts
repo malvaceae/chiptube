@@ -223,10 +223,12 @@ describe("SMF boundaries", () => {
   it("enforces individual track, note and event limits including meta events", () => {
     const t = chunk("MTrk", [...note, ...end]);
     const input = Uint8Array.from([...header(1, 2), ...t, ...t]);
-    assert.throws(
-      () => parseSmf(input, { maxTracks: 1 }),
-      (err: unknown) => err instanceof SmfParseError && err.code === "TOO_MANY_TRACKS",
-    );
+    for (const bytes of [Uint8Array.from(header(1, 2)), input]) {
+      assert.throws(
+        () => parseSmf(bytes, { maxTracks: 1 }),
+        (err: unknown) => err instanceof SmfParseError && err.code === "TOO_MANY_TRACKS",
+      );
+    }
     assert.throws(() => parseSmf(input, { maxNotes: 1 }), { code: "TOO_MANY_NOTES" });
     assert.throws(() => parseSmf(input, { maxEvents: 5 }), { code: "TOO_MANY_EVENTS" });
     const song = parseSmf(input, { maxTracks: 2, maxNotes: 2, maxEvents: 6 });
