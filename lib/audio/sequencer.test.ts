@@ -360,6 +360,59 @@ describe("notes at the seek position", () => {
     assert.equal(engine.voices.length, 0);
   });
 
+  it("advances a long modulated release within one seek slice and preserves the envelope and filter", () => {
+    const { engine, specs } = sample(
+      [
+        [G.ReleaseVolEnv, 2400],
+        [G.ReleaseModEnv, 2400],
+        [G.ModEnvToFilterFc, 1000],
+        [G.ModEnvToPitch, 30],
+        [G.VibLfoToPitch, 16],
+        [G.InitialFilterFc, 8400],
+        [G.ModLfoToVolume, 42],
+      ],
+      [],
+      rate,
+    );
+    const voices = specs().map((v) => ({ ...v, reverbSend: 0, chorusSend: 0 }));
+    const frames = 81619;
+    engine.loadTimeline(
+      [
+        { ...on(), voices },
+        off(0.02),
+        cc(0.53, 7, 82),
+        { type: "pitchBend", time: 1.15, channel: 0, value: -1177 },
+      ],
+      6,
+    );
+    engine.play();
+    render(engine, frames);
+    const capture = () => {
+      const v = engine.voices[0];
+      assert.ok(v.released);
+      return [
+        v.pos,
+        v.phase,
+        v.volume.value,
+        v.volume.ticks,
+        v.modulation.value,
+        v.modLfo.val,
+        v.vibLfo.val,
+        v.targetGain,
+      ];
+    };
+    const expected = capture();
+    const reference = render(engine, 1024).left;
+    const job = engine.beginSeek(frames / rate, 2048);
+    assert.ok(job?.next().done);
+    assert.deepEqual(capture(), expected);
+    const resumed = render(engine, 1024).left;
+    assert.ok(rms(reference) > 1e-6);
+    assert.ok(resumed.every((v, i) => Math.abs(v - reference[i]) < 1e-6));
+    engine.seek(4.5);
+    assert.equal(engine.voices.length, 0);
+  });
+
   it("restores mono legato sample position and returns to a held note, except on a muted channel", () => {
     const { engine, specs } = sample([], [], rate);
     const first = { ...on(), voices: specs() };

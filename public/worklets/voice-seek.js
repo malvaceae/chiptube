@@ -79,7 +79,19 @@ function* skipTo(renderer, frame, warmFrom, budget) {
       renderer.updateVoice(v, warm);
       if (right) renderer.updateVoice(right, warm);
       if (!warm && pool.nextControlFrame === pool.frame + BLOCK_SIZE) {
-        pool.nextControlFrame += skipSteadyBlocks(v, right, until - pool.frame, longSpan, budget);
+        if (v.released && !right && !v.pitchSource) {
+          const skipped = skipRelease(v, until - pool.frame, budget);
+          if (skipped < 0) {
+            pool.removeVoice(i);
+            v = null;
+            if (spent(budget, 2)) yield;
+            break;
+          }
+          pool.frame += skipped;
+          pool.nextControlFrame += skipped;
+        } else {
+          pool.nextControlFrame += skipSteadyBlocks(v, right, until - pool.frame, longSpan, budget);
+        }
       }
       const end = Math.min(pool.nextControlFrame, until);
       if (right && !skipSamples(right, pool.frame, end, warm)) {
@@ -112,6 +124,26 @@ function skipSamples(v, start, end, warm) {
     return false;
   v.gain = v.fadeFactor === 1 ? v.gain + count * v.gainStep : v.gain * v.fadeFactor ** count;
   return true;
+}
+
+/** @param {Voice} v @param {number} available @param {Budget} budget */
+function skipRelease(v, available, budget) {
+  // 残り2区間は通常どおり処理し、直前と現在の利得から補間を復元する。
+  const blocks = Math.min(256, budget.left - 2, Math.floor(available / BLOCK_SIZE) - 3);
+  if (blocks < 2 || v.endFrame !== Infinity || v.volume.stage !== "release") return 0;
+
+  // 音程変調と単精度の減算は1区間ずつ進め、波形を使わない区間の利得とフィルター係数は求めない。
+  const rate = v.outputSampleRate;
+  for (let i = 0; i < blocks; i++) {
+    budget.left--;
+    if (!skipSamples(v, v.nextControlFrame - BLOCK_SIZE, v.nextControlFrame, false)) return -1;
+    v.volume.advance(rate / BLOCK_SIZE);
+    // 音量0の後のフェードは最長でも1区間なので、次の命令までに必ず消える。
+    if (v.volume.value === 0) return -1;
+    v.advanceModulation(v.nextControlFrame - v.startFrame);
+    v.nextControlFrame += BLOCK_SIZE;
+  }
+  return blocks * BLOCK_SIZE;
 }
 
 /**
