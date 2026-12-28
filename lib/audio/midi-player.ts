@@ -1,6 +1,7 @@
 import { GM_DRUM_CHANNEL, midiChannelIndex, type MidiSong } from "@/lib/midi";
 import { findPreset, resolveVoiceParams, type Sf2Bank } from "@/lib/sf2";
 import { createSeekIndex } from "../../public/worklets/midi-seek.js";
+import { AudioOutput } from "./audio-output";
 import { waitFor } from "./cancellation";
 import { requiredPresets, soundFontPreset } from "./presets";
 import type {
@@ -14,7 +15,13 @@ import { compileSongTimeline, createPsgVoiceSpec, toWorkletVoiceSpec } from "./t
 
 type StatusListener = (status: PlaybackStatus) => void;
 
-const WORKLET_URL = "/worklets/synth-processor.js";
+export const STOPPED: PlaybackStatus = {
+  currentTime: 0,
+  durationSeconds: 0,
+  playing: false,
+  ended: false,
+  activeVoices: 0,
+};
 
 interface LiveKey {
   current: () => void;
@@ -22,9 +29,7 @@ interface LiveKey {
 }
 
 export class MidiPlayer {
-  private ctx: AudioContext | null = null;
-  private node: AudioWorkletNode | null = null;
-  private initPromise: Promise<void> | null = null;
+  private readonly output: AudioOutput;
   private readonly loader: SoundFontLoader;
   private readonly sentBankKeys = new Set<string>();
   private readonly liveNotes = new Map<number, LiveKey>();
@@ -35,18 +40,36 @@ export class MidiPlayer {
   private nextTimelineId = 0;
   private loading: { controller: AbortController; autoplay: boolean } | null = null;
   private timelineId = 0;
-  private playRequest = 0;
+  private starting: AbortController | null = null;
   private readonly listeners = new Set<StatusListener>();
-  private status: PlaybackStatus = {
-    currentTime: 0,
-    durationSeconds: 0,
-    playing: false,
-    ended: false,
-    activeVoices: 0,
-  };
+  private status = STOPPED;
 
-  constructor(options?: { soundFontBaseUrl?: string }) {
+  constructor(options?: { soundFontBaseUrl?: string; onFailure?: (error: Error) => void }) {
     this.loader = new SoundFontLoader(options?.soundFontBaseUrl);
+    this.output = new AudioOutput({
+      connected: () => {
+        for (const message of this.initialControls.values()) this.output.post(message);
+        for (const [channel, muted] of this.channelMutes)
+          this.output.post({ type: "setChannelMuted", channel, muted });
+        this.initialControls.clear();
+      },
+      receive: (message) => this.receive(message),
+      failed: (error) => {
+        void this.dispose().catch(() => console.error("Failed to close audio output."));
+        options?.onFailure?.(error);
+      },
+    });
+  }
+
+  private receive(message: WorkletOutboundMessage) {
+    if (this.disposed || message.timelineId !== this.timelineId) return;
+    const { currentTime, durationSeconds, playing, ended, activeVoices } = message;
+    if (!this.timelineId) {
+      if (activeVoices !== this.status.activeVoices)
+        this.emitStatus({ ...this.status, activeVoices });
+      return;
+    }
+    this.emitStatus({ currentTime, durationSeconds, playing, ended, activeVoices });
   }
 
   subscribe(listener: StatusListener): () => void {
@@ -66,18 +89,8 @@ export class MidiPlayer {
 
   private post(message: WorkletInboundMessage): void {
     if (this.disposed) return;
-    if (this.node) {
-      if (message.type === "loadSampleBank") {
-        // このWorklet専用のバンク。転送後の音色選択にはPCM以外の定義だけを使う。
-        this.node.port.postMessage(message, [message.sampleData.buffer]);
-      } else if (message.type === "loadTimeline" && message.seekIndex) {
-        this.node.port.postMessage(
-          message,
-          Object.values(message.seekIndex).map((array) => array.buffer),
-        );
-      } else {
-        this.node.port.postMessage(message);
-      }
+    if (this.output.connected) {
+      this.output.post(message);
       if (message.type === "noteOn") this.liveSinceLoad = true;
       else if (message.type === "loadTimeline" || message.type === "panic")
         this.liveSinceLoad = false;
@@ -90,64 +103,16 @@ export class MidiPlayer {
     }
   }
 
-  async ensureInitialized(): Promise<void> {
-    if (this.disposed || this.node) return;
-    if (this.initPromise) return this.initPromise;
-
-    this.initPromise = this.initialize().finally(() => {
-      this.initPromise = null;
-    });
-    return this.initPromise;
+  ensureInitialized(): Promise<void> {
+    return this.output.ensureInitialized();
   }
 
-  private async initialize(): Promise<void> {
-    const ctx = new AudioContext();
-    this.ctx = ctx;
-    try {
-      await ctx.audioWorklet.addModule(WORKLET_URL);
-      if (this.disposed) return;
-      const node = new AudioWorkletNode(ctx, "chiptube-synth", {
-        numberOfInputs: 0,
-        numberOfOutputs: 1,
-        outputChannelCount: [2],
-      });
-      node.connect(ctx.destination);
-      node.port.onmessage = (event: MessageEvent<WorkletOutboundMessage>) => {
-        if (
-          event.data?.type === "status" &&
-          event.data.timelineId === this.timelineId &&
-          !this.disposed
-        ) {
-          const { currentTime, durationSeconds, playing, ended, activeVoices } = event.data;
-          if (!this.timelineId) {
-            if (activeVoices !== this.status.activeVoices)
-              this.emitStatus({ ...this.status, activeVoices });
-            return;
-          }
-          this.emitStatus({ currentTime, durationSeconds, playing, ended, activeVoices });
-        }
-      };
-
-      for (const message of this.initialControls.values()) node.port.postMessage(message);
-      this.initialControls.clear();
-      for (const [channel, muted] of this.channelMutes)
-        node.port.postMessage({ type: "setChannelMuted", channel, muted });
-      this.node = node;
-    } catch (err) {
-      if (this.ctx === ctx) {
-        this.ctx = null;
-        await ctx.close();
-      }
-      throw err;
-    }
+  resume(): Promise<void> {
+    return this.output.resume();
   }
 
-  /** ブラウザの自動再生制限に対応するため、ユーザー操作を起点に AudioContext を再開する */
-  async resume(): Promise<void> {
-    await this.ensureInitialized();
-    if (this.ctx && this.ctx.state === "suspended") {
-      await this.ctx.resume();
-    }
+  suspend() {
+    this.output.suspend();
   }
 
   private sendBank(bankKey: string, bank: Sf2Bank): void {
@@ -156,32 +121,47 @@ export class MidiPlayer {
     this.sentBankKeys.add(bankKey);
   }
 
-  async loadSong(
-    song: MidiSong,
-    options?: { psgByChannel?: ReadonlyMap<number, PsgWaveform>; autoplay?: boolean },
-  ): Promise<void> {
-    if (this.disposed) return;
-    this.loading?.controller.abort();
-    const timelineId = ++this.nextTimelineId;
-    const controller = new AbortController();
-    const autoplay = options?.autoplay ?? false;
-    this.loading = { controller, autoplay };
-    this.playRequest++;
+  private clearTimeline(durationSeconds: number) {
+    this.starting?.abort();
     this.liveNotes.clear();
     if (this.timelineId || this.liveSinceLoad) {
       // 初回読み込み前の試奏も含め、曲を取得している間に前の発音や残響を残さない。
       this.timelineId = 0;
       this.post({ type: "loadTimeline", timelineId: 0, events: [], durationSeconds: 0 });
     }
-    this.emitStatus({
-      currentTime: 0,
-      durationSeconds: song.durationSeconds,
-      playing: false,
-      ended: false,
-      activeVoices: 0,
-    });
+    this.emitStatus({ ...STOPPED, durationSeconds });
+  }
+
+  unload(): void {
+    this.loading?.controller.abort();
+    this.clearTimeline(0);
+    for (const [channel, muted] of this.channelMutes) {
+      if (muted) this.post({ type: "setChannelMuted", channel, muted: false });
+    }
+    this.channelMutes.clear();
+    this.initialControls.clear();
+  }
+
+  async loadSong(
+    song: MidiSong,
+    options?: { psgByChannel?: ReadonlyMap<number, PsgWaveform>; autoplay?: boolean },
+  ): Promise<boolean> {
+    if (this.disposed) return false;
+    this.loading?.controller.abort();
+    const timelineId = ++this.nextTimelineId;
+    const controller = new AbortController();
+    const autoplay = options?.autoplay ?? false;
+    this.loading = { controller, autoplay };
+    this.clearTimeline(song.durationSeconds);
 
     const { signal } = controller;
+    // 再開を拒否されても曲の準備を完了し、次の再生操作で再試行できるようにする。
+    const activation = autoplay
+      ? this.resume().then(
+          () => null,
+          (error: unknown) => ({ error }),
+        )
+      : null;
     try {
       await waitFor(this.ensureInitialized(), signal);
       signal.throwIfAborted();
@@ -195,34 +175,47 @@ export class MidiPlayer {
         type: "loadTimeline",
         timelineId,
         events,
-        seekIndex: createSeekIndex(events, this.ctx?.sampleRate),
+        seekIndex: createSeekIndex(events, this.output.sampleRate),
         durationSeconds: song.durationSeconds,
       });
       this.timelineId = timelineId;
+      if (activation) {
+        const failed = await waitFor(activation, signal);
+        signal.throwIfAborted();
+        if (failed) throw failed.error;
+        this.post({ type: "play" });
+      }
+      return true;
     } catch (error) {
       if (!signal.aborted) throw error;
-      return;
+      return false;
     } finally {
       if (this.loading?.controller === controller) this.loading = null;
     }
-    if (autoplay) await this.play();
   }
 
-  async play(): Promise<void> {
-    if (this.disposed || !this.timelineId) return;
-    const request = ++this.playRequest;
+  async play(): Promise<boolean> {
+    if (this.disposed || !this.timelineId) return false;
+    if (this.loading?.autoplay) this.loading.controller.abort();
+    this.starting?.abort();
+    const controller = new AbortController();
+    this.starting = controller;
     try {
-      await this.resume();
+      await waitFor(this.resume(), controller.signal);
+      if (controller.signal.aborted) return false;
+      this.post({ type: "play" });
+      return true;
     } catch (error) {
-      if (!this.disposed && request === this.playRequest) throw error;
-      return;
+      if (!controller.signal.aborted) throw error;
+      return false;
+    } finally {
+      if (this.starting === controller) this.starting = null;
     }
-    if (request === this.playRequest) this.post({ type: "play" });
   }
 
   pause(): void {
     if (this.loading?.autoplay) this.loading.controller.abort();
-    this.playRequest++;
+    this.starting?.abort();
     this.liveNotes.clear();
     this.post({ type: "pause" });
   }
@@ -354,7 +347,7 @@ export class MidiPlayer {
 
   panic(): void {
     if (this.loading?.autoplay) this.loading.controller.abort();
-    this.playRequest++;
+    this.starting?.abort();
     this.liveNotes.clear();
     this.post({ type: "panic" });
   }
@@ -367,14 +360,8 @@ export class MidiPlayer {
     this.initialControls.clear();
     this.channelMutes.clear();
     this.listeners.clear();
-    if (this.node) {
-      this.node.port.close();
-      this.node.disconnect();
-      this.node = null;
-    }
+    this.starting?.abort();
     this.sentBankKeys.clear();
-    const ctx = this.ctx;
-    this.ctx = null;
-    if (ctx) await ctx.close();
+    await this.output.dispose();
   }
 }

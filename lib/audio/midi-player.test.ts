@@ -7,7 +7,11 @@ import type { PlaybackStatus, WorkletInboundMessage, WorkletOutboundMessage } fr
 
 function playback(
   t: TestContext,
-  options: { close?: Promise<void>; resume?: () => Promise<void> } = {},
+  options: {
+    close?: Promise<void>;
+    resume?: () => Promise<void>;
+    failure?: (error: Error) => void;
+  } = {},
 ) {
   const messages: WorkletInboundMessage[] = [];
   const requests: AbortSignal[] = [];
@@ -21,6 +25,9 @@ function playback(
     async resume() {
       await options.resume?.();
       this.state = "running";
+    }
+    async suspend() {
+      this.state = "suspended";
     }
     audioWorklet = { addModule: () => workletReady.promise };
     constructor() {
@@ -37,10 +44,13 @@ function playback(
     postMessage: (m: WorkletInboundMessage) => messages.push(m),
     close() {},
   };
+  const nodes: Worklet[] = [];
   class Worklet {
+    onprocessorerror: (() => void) | null = null;
     port = port;
     constructor() {
       counts.nodes++;
+      nodes.push(this);
     }
     connect() {}
     disconnect() {}
@@ -60,9 +70,9 @@ function playback(
     await data.promise;
     return new Response(Uint8Array.from(makeSf2()));
   });
-  const player = new MidiPlayer();
+  const player = new MidiPlayer({ onFailure: options.failure });
   t.after(() => player.dispose());
-  return { player, port, counts, messages, workletReady, fetching, data, requests };
+  return { player, port, counts, messages, workletReady, fetching, data, requests, nodes };
 }
 
 const key = { channel: 0, pitch: 60, velocity: 100 };
@@ -478,6 +488,81 @@ describe("MidiPlayer while a SoundFont or worklet is loading", () => {
     await player.play();
     assert.equal(counts.contexts, 1);
     assert.equal(messages.length, 0);
+  });
+
+  it("starts resume during the gesture for live input and autoplay, before the module is loaded", async (t) => {
+    for (const action of ["live", "autoplay"] as const) {
+      await t.test(action, async (t) => {
+        let resumes = 0;
+        const { player, workletReady, data, counts } = playback(t, {
+          resume: async () => {
+            resumes++;
+          },
+        });
+        const request =
+          action === "live"
+            ? player.pressNote(key).ready
+            : player.loadSong(oneNote(480), { autoplay: true });
+        const immediate = resumes;
+        assert.equal(counts.nodes, 0);
+        workletReady.resolve();
+        data.resolve();
+        await request;
+        assert.equal(immediate, 1);
+        assert.equal(resumes, 1);
+      });
+    }
+  });
+
+  it("settles a cancelled play without waiting for browser permission", async (t) => {
+    const resumed = Promise.withResolvers<void>();
+    const { player, workletReady, messages } = playback(t, { resume: () => resumed.promise });
+    workletReady.resolve();
+    await player.loadSong(oneNote(480), { psgByChannel: new Map([[0, "noise"]]) });
+    let cancelled = false;
+    const pending = player.play().then((result) => {
+      cancelled = !result;
+    });
+    player.pause();
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    const stopped = cancelled;
+    resumed.reject(new Error("permission denied after cancellation"));
+    await pending;
+    assert.ok(stopped);
+    assert.equal(messages.at(-1)?.type, "pause");
+  });
+
+  it("unloads a timeline and clears channel mutes without reopening a Worklet", async (t) => {
+    const { player, workletReady, messages, data, counts } = playback(t);
+    workletReady.resolve();
+    data.resolve();
+    player.setChannelMuted(8, true);
+    await player.loadSong(oneNote(480), { autoplay: true });
+    player.unload();
+    assert.equal(await player.play(), false);
+    assert.equal(messages.findLast((m) => m.type === "loadTimeline")?.timelineId, 0);
+    assert.equal(messages.findLast((m) => m.type === "setChannelMuted")?.muted, false);
+    await player.pressNote({ ...key, channel: 8 }).ready;
+    assert.equal(messages.at(-1)?.type, "noteOn");
+    assert.equal(counts.nodes, 1);
+    assert.equal(counts.requests, 1);
+  });
+
+  it("disconnects a failed processor once and ignores messages after disposal", async (t) => {
+    const errors: Error[] = [];
+    const { player, workletReady, counts, nodes, port } = playback(t, {
+      failure: (e) => errors.push(e),
+    });
+    workletReady.resolve();
+    await player.ensureInitialized();
+    const fail = nodes[0].onprocessorerror;
+    assert.ok(fail);
+    fail();
+    fail();
+    await player.dispose();
+    assert.equal(errors.length, 1);
+    assert.equal(counts.closed, 1);
+    assert.equal(port.onmessage, null);
   });
 
   it("closes a failed audio context and permits a retry", async (t) => {
