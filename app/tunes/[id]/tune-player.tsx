@@ -90,8 +90,6 @@ function TunePlayback({
   const [actionError, setActionError] = useState<MessageKey | null>(null);
   const [likePending, setLikePending] = useState(false);
 
-  // 本人向けその場編集フォーム状態
-
   const channelMetas = useMemo<ChannelMeta[]>(() => {
     if (!song) return [];
     return song.initialChannels.map(({ port, channel, program, isDrum }) => {

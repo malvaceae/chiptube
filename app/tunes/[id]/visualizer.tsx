@@ -112,7 +112,6 @@ export function PianoRollCanvas({
     return flat;
   }, [song]);
 
-  // 現在時刻におけるテンポと拍子を解決する (鍵盤左上の BPM / BEAT 表示用)
   const hudInfo = useMemo(() => {
     if (!song) return null;
     let bpm = song.tempos[0]?.bpm ?? 120;
@@ -130,7 +129,7 @@ export function PianoRollCanvas({
         break;
       }
     }
-    return { bpm: Math.round(bpm), beat: `${num}/${den}` };
+    return { bpm, beat: `${num}/${den}` };
   }, [currentTime, song]);
 
   useEffect(() => {
@@ -144,12 +143,12 @@ export function PianoRollCanvas({
     const height = Math.max(180, Math.floor(rect.height));
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
 
-    if (canvas.width !== width * dpr || canvas.height !== height * dpr) {
-      canvas.width = width * dpr;
-      canvas.height = height * dpr;
-    }
+    const pixelWidth = Math.round(width * dpr);
+    const pixelHeight = Math.round(height * dpr);
+    if (canvas.width !== pixelWidth) canvas.width = pixelWidth;
+    if (canvas.height !== pixelHeight) canvas.height = pixelHeight;
 
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.setTransform(pixelWidth / width, 0, 0, pixelHeight / height, 0, 0);
 
     const colors = palette.current;
     if (!colors) return;
@@ -161,11 +160,9 @@ export function PianoRollCanvas({
     const rollH = height - keyboardH;
     const pxPerSec = rollH / LOOKAHEAD_SECONDS;
 
-    // 1. 背景
     ctx.fillStyle = colors.background;
     ctx.fillRect(0, 0, width, height);
 
-    // 2. 縦のオクターブ / C-F 境界ガイド線
     ctx.strokeStyle = colors.line;
     ctx.lineWidth = 1;
     for (const pos of OCTAVE_GUIDE_POSITIONS) {
@@ -176,23 +173,21 @@ export function PianoRollCanvas({
       ctx.stroke();
     }
 
-    // 3. 上から下へ流れる拍ガイド線
-    const secPerBeat = hudInfo ? 60 / Math.max(40, hudInfo.bpm) : 0.5;
-    const firstBeat = Math.floor(currentTime / secPerBeat);
-    const lastBeat = Math.ceil((currentTime + LOOKAHEAD_SECONDS) / secPerBeat);
-    ctx.globalAlpha = 0.65;
-    ctx.lineWidth = 1;
-    for (let b = firstBeat; b <= lastBeat; b++) {
-      const beatTime = b * secPerBeat;
-      const y = rollH - (beatTime - currentTime) * pxPerSec;
-      if (y < 0 || y > rollH) continue;
+    const secPerBeat = 60 / (hudInfo?.bpm ?? 120);
+    const spacing = secPerBeat * pxPerSec;
+    // SMFでは四分音符が最短1µsになる。線が重なる密度では拍線を省く。
+    if (spacing >= 1) {
+      const nextBeat = rollH - (secPerBeat - (currentTime % secPerBeat)) * pxPerSec;
+      ctx.globalAlpha = 0.65;
       ctx.beginPath();
-      ctx.moveTo(0, Math.round(y) + 0.5);
-      ctx.lineTo(width, Math.round(y) + 0.5);
+      for (let pos = nextBeat; pos >= 0; pos -= spacing) {
+        const y = Math.round(pos) + 0.5;
+        ctx.moveTo(0, y);
+        ctx.lineTo(width, y);
+      }
       ctx.stroke();
     }
 
-    // 4. 縦落ちノート描画 ＋ 現在発音中ピッチの記録
     ctx.globalAlpha = 1;
     const activeKeyColors = new Map<number, string>();
     const windowEnd = currentTime + LOOKAHEAD_SECONDS;
@@ -203,7 +198,7 @@ export function PianoRollCanvas({
     ctx.clip();
 
     for (const note of allNotes) {
-      const noteEnd = note.startTime + Math.max(0.05, note.duration);
+      const noteEnd = note.startTime + note.duration;
       if (noteEnd < currentTime || note.startTime > windowEnd) continue;
 
       const key = KEY_BY_PITCH.get(note.pitch);
@@ -212,7 +207,8 @@ export function PianoRollCanvas({
       const isMuted = mutedChannels.has(midiChannelIndex(note.channel, note.port));
       const isDrum = note.isDrum;
       const color = colors.tracks[isDrum ? 2 : note.channel % colors.tracks.length];
-      const isActive = !isMuted && currentTime >= note.startTime && currentTime <= noteEnd;
+      const isActive =
+        playing && !isMuted && currentTime >= note.startTime && currentTime < noteEnd;
 
       if (isActive && !isDrum) {
         activeKeyColors.set(note.pitch, color);
@@ -234,11 +230,9 @@ export function PianoRollCanvas({
     ctx.restore();
     ctx.globalAlpha = 1;
 
-    // 5. 鍵盤上端のアクセント境界線
     ctx.fillStyle = colors.line;
     ctx.fillRect(0, rollH - 1, width, 1.5);
 
-    // 6. 88鍵盤: 白鍵 → 黒鍵の順に描画
     for (const key of WHITE_KEYS) {
       const x = key.whitePos * whiteKeyW;
       const litColor = activeKeyColors.get(key.pitch);
@@ -258,7 +252,7 @@ export function PianoRollCanvas({
       ctx.lineWidth = 0.8;
       ctx.strokeRect(x, rollH, blackKeyW, blackKeyH);
     }
-  }, [allNotes, currentTime, hudInfo, mutedChannels, resolvedTheme, sizeTick]);
+  }, [allNotes, currentTime, hudInfo, mutedChannels, playing, resolvedTheme, sizeTick]);
 
   return (
     <div className="absolute inset-0 overflow-hidden bg-canvas">
@@ -269,7 +263,7 @@ export function PianoRollCanvas({
       />
       {hudInfo && (
         <div className="stage-hud">
-          <b>{hudInfo.bpm}</b> BPM <i aria-hidden="true" />
+          <b>{Math.round(hudInfo.bpm)}</b> BPM <i aria-hidden="true" />
           {hudInfo.beat}
         </div>
       )}
