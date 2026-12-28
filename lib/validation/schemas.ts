@@ -66,16 +66,14 @@ export function summarizeMidiUpload(song: MidiSong): MidiSongSummary {
 }
 
 export function normalizeTagSlug(raw: string): string {
-  return (
-    raw
-      .trim()
-      .toLowerCase()
-      .replace(/\s+/g, "-")
-      // 長音記号「ー」(\u30fc) は Unicode Script=Common のため明示的に許可する
-      .replace(/[^a-z0-9\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Han}\u30fc_-]/gu, "")
-      .replace(/-+/g, "-")
-      .replace(/^-|-$/g, "")
-  );
+  return raw
+    .normalize("NFKC")
+    .trim()
+    .toLowerCase()
+    .replace(/\s+/g, "-")
+    .replace(/[^\p{L}\p{M}\p{N}_+#♯♭-]/gu, "")
+    .replace(/-+/g, "-")
+    .replace(/^-|-$/g, "");
 }
 
 export function sanitizeUsername(raw: string): string {
@@ -91,7 +89,10 @@ export function sanitizeUsername(raw: string): string {
 export const tagInputSchema = textField
   .min(1)
   .max(MAX_TAG_LENGTH)
-  .refine((value) => normalizeTagSlug(value).length > 0, "Invalid tag");
+  .refine((value) => {
+    const slug = normalizeTagSlug(value);
+    return slug.length > 0 && slug.length <= MAX_TAG_LENGTH && !/[,、]/.test(value);
+  }, "Invalid tag");
 
 export const requestUploadInputSchema = z.object({
   fileSize: z.number().int().min(14).max(DEFAULT_SMF_LIMITS.maxBytes),

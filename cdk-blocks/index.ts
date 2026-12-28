@@ -14,13 +14,7 @@ import {
   type AuthenticatedUser,
   type BlocksContext,
 } from "aws-cdk-blocks";
-import {
-  DEFAULT_SMF_LIMITS,
-  SmfParseError,
-  extractPianoRollThumbnail,
-  parseSmf,
-  type PianoRollNotePreview,
-} from "../lib/midi";
+import { DEFAULT_SMF_LIMITS } from "../lib/midi";
 import {
   ALLOWED_MIDI_CONTENT_TYPES,
   MAX_PAGE_LIMIT,
@@ -35,7 +29,6 @@ import {
   normalizeTagSlug,
   requestUploadInputSchema,
   sanitizeUsername,
-  summarizeMidiUpload,
   updateProfileInputSchema,
   updateTuneInputSchema,
   type TuneStatus,
@@ -49,7 +42,7 @@ import {
   type TuneCommentItem,
   type PopularTagItem,
 } from "./api";
-import { hydrateTunes, loadTagsByTuneIds, tuneQuery } from "./catalog";
+import { hydrateTunes, tuneQuery } from "./catalog";
 export type {
   UserProfile,
   TuneAuthor,
@@ -58,6 +51,8 @@ export type {
   TuneListItem,
   TuneCommentItem,
 } from "./api";
+import { cancelUpload, finishUpload, startUpload } from "./uploads";
+import { updateTune } from "./tune-write";
 import { createKysely } from "./db";
 
 const scope = new Scope("chiptube");
@@ -109,6 +104,7 @@ const uploadOrigins = isProduction
     ];
 
 const midiFiles = new FileBucket(scope, "midi-files", {
+  lifecycleRules: [{ prefix: "uploads/", expirationDays: 1 }],
   maxUploadBytes: DEFAULT_SMF_LIMITS.maxBytes,
   allowedContentTypes: [...ALLOWED_MIDI_CONTENT_TYPES],
   corsRules: [
@@ -255,45 +251,6 @@ async function getOptionalUser(context: BlocksContext): Promise<UserProfile | nu
 async function requireAppUser(context: BlocksContext): Promise<UserProfile> {
   const authUser = await auth.requireAuth(context);
   return syncUserRecord(authUser);
-}
-
-async function syncTuneTags(tuneId: string, rawTags: string[]): Promise<void> {
-  await kysely.deleteFrom("tune_tags").where("tune_id", "=", tuneId).execute();
-
-  const deduped = new Map<string, string>();
-  for (const raw of rawTags) {
-    const slug = normalizeTagSlug(raw);
-    if (slug && !deduped.has(slug)) {
-      deduped.set(slug, raw.trim());
-    }
-  }
-
-  for (const [slug, name] of deduped) {
-    let tag = await kysely
-      .selectFrom("tags")
-      .select(["id"])
-      .where("slug", "=", slug)
-      .executeTakeFirst();
-
-    if (!tag) {
-      const tagId = generateId();
-      try {
-        await kysely.insertInto("tags").values({ id: tagId, slug, name }).execute();
-        tag = { id: tagId };
-      } catch (err: unknown) {
-        if (!isBlocksError(err, DatabaseErrors.UniqueConstraintViolation)) throw err;
-        tag = await kysely
-          .selectFrom("tags")
-          .select(["id"])
-          .where("slug", "=", slug)
-          .executeTakeFirst();
-      }
-    }
-
-    if (tag) {
-      await kysely.insertInto("tune_tags").values({ tune_id: tuneId, tag_id: tag.id }).execute();
-    }
-  }
 }
 
 export const users = new ApiNamespace(scope, "users", (context) => ({
@@ -510,7 +467,7 @@ export const tunes = new ApiNamespace(scope, "tunes", (context) => ({
       : undefined;
 
     const midiFileHandle = await midiFiles.getFileHandle(row.midi_file_key, {
-      expiresIn: 3600,
+      expiresIn: 60,
     });
 
     return {
@@ -592,16 +549,12 @@ export const tunes = new ApiNamespace(scope, "tunes", (context) => ({
   }) {
     const me = await requireAppUser(context);
     const parsed = parseOrThrow(requestUploadInputSchema, input);
-    const uploadId = generateId(12);
-    const tempKey = `uploads/${me.id}/${uploadId}.mid`;
+    return startUpload(kysely, midiFiles, me.id, parsed);
+  },
 
-    const uploadHandle = await midiFiles.createUploadHandle(tempKey, {
-      contentType: parsed.contentType,
-      contentLength: parsed.fileSize,
-      expiresIn: 600,
-    });
-
-    return { uploadId, uploadHandle };
+  async cancelUpload(uploadId: string) {
+    const me = await requireAppUser(context);
+    return cancelUpload(kysely, me.id, parseOrThrow(idSchema, uploadId));
   },
 
   async create(input: {
@@ -610,95 +563,9 @@ export const tunes = new ApiNamespace(scope, "tunes", (context) => ({
     description?: string;
     tags?: string[];
     status?: TuneStatus;
-  }): Promise<TuneListItem> {
+  }) {
     const me = await requireAppUser(context);
-    const parsed = parseOrThrow(createTuneInputSchema, input);
-    const tempKey = `uploads/${me.id}/${parsed.uploadId}.mid`;
-
-    const uploaded = await midiFiles.get(tempKey);
-    if (!uploaded) {
-      throw new ApiError("Uploaded MIDI file not found or expired", 404);
-    }
-
-    let summary;
-    let thumbnail: PianoRollNotePreview[];
-    try {
-      const song = parseSmf(uploaded.body);
-      summary = summarizeMidiUpload(song);
-      thumbnail = extractPianoRollThumbnail(song);
-    } catch (err: unknown) {
-      await midiFiles.delete(tempKey);
-      if (err instanceof SmfParseError) {
-        throw new ApiError(`Invalid MIDI file: ${err.message}`, 400);
-      }
-      throw new ApiError("Failed to parse MIDI file", 400);
-    }
-
-    const tuneId = generateId();
-    const finalKey = `tunes/${tuneId}.mid`;
-    const now = new Date();
-    const publishedAt = parsed.status === "published" ? now : null;
-
-    await midiFiles.put(finalKey, uploaded.body, {
-      contentType: "audio/midi",
-      cacheControl: "public, max-age=31536000, immutable",
-    });
-
-    try {
-      await kysely
-        .insertInto("tunes")
-        .values({
-          id: tuneId,
-          user_id: me.id,
-          title: parsed.title,
-          description: parsed.description,
-          midi_file_key: finalKey,
-          status: parsed.status,
-          duration_ms: summary.durationMs,
-          bpm: Math.round(summary.initialBpm),
-          track_count: summary.trackCount,
-          note_count: summary.noteCount,
-          play_count: 0,
-          like_count: 0,
-          comment_count: 0,
-          thumbnail_json: JSON.stringify(thumbnail),
-          published_at: publishedAt,
-          created_at: now,
-          updated_at: now,
-        })
-        .execute();
-
-      await syncTuneTags(tuneId, parsed.tags);
-    } catch (err: unknown) {
-      await midiFiles.delete(finalKey);
-      throw err;
-    }
-
-    await midiFiles.delete(tempKey);
-
-    const tagMap = await loadTagsByTuneIds(kysely, [tuneId]);
-    return {
-      id: tuneId,
-      title: parsed.title,
-      description: parsed.description,
-      status: parsed.status,
-      durationMs: summary.durationMs,
-      bpm: Math.round(summary.initialBpm),
-      trackCount: summary.trackCount,
-      noteCount: summary.noteCount,
-      playCount: 0,
-      likeCount: 0,
-      commentCount: 0,
-      thumbnail,
-      tags: tagMap.get(tuneId) ?? [],
-      author: {
-        id: me.id,
-        username: me.username,
-        displayName: me.displayName,
-      },
-      publishedAt: publishedAt ? publishedAt.toISOString() : null,
-      createdAt: now.toISOString(),
-    };
+    return finishUpload(kysely, midiFiles, me.id, parseOrThrow(createTuneInputSchema, input));
   },
 
   async update(input: {
@@ -709,35 +576,7 @@ export const tunes = new ApiNamespace(scope, "tunes", (context) => ({
     status: TuneStatus;
   }): Promise<{ ok: true }> {
     const me = await requireAppUser(context);
-    const parsed = parseOrThrow(updateTuneInputSchema, input);
-
-    const existing = await kysely
-      .selectFrom("tunes")
-      .select(["id", "user_id", "published_at"])
-      .where("id", "=", parsed.id)
-      .executeTakeFirst();
-
-    if (!existing) throw new ApiError("Tune not found", 404);
-    if (existing.user_id !== me.id) throw new ApiError("Forbidden", 403);
-
-    const now = new Date();
-    const publishedAt =
-      parsed.status === "published" ? (existing.published_at ?? now) : existing.published_at;
-
-    await kysely
-      .updateTable("tunes")
-      .set({
-        title: parsed.title,
-        description: parsed.description,
-        status: parsed.status,
-        published_at: publishedAt,
-        updated_at: now,
-      })
-      .where("id", "=", parsed.id)
-      .execute();
-
-    await syncTuneTags(parsed.id, parsed.tags);
-    return { ok: true };
+    return updateTune(kysely, me.id, parseOrThrow(updateTuneInputSchema, input));
   },
 
   async remove(id: string): Promise<{ ok: true }> {
@@ -918,13 +757,13 @@ export const tunes = new ApiNamespace(scope, "tunes", (context) => ({
   async listPopularTags(limit = 12): Promise<PopularTagItem[]> {
     const safeLimit = parseOrThrow(popularLimitSchema, limit);
     const rows = await db.query<{ slug: string; name: string; tune_count: number | string }>(
-      sql`SELECT tags.slug, tags.name, COUNT(tune_tags.tune_id) AS tune_count
+      sql`SELECT tags.slug, tags.slug AS name, COUNT(tune_tags.tune_id) AS tune_count
           FROM tune_tags
           INNER JOIN tags ON tags.id = tune_tags.tag_id
           INNER JOIN tunes ON tunes.id = tune_tags.tune_id
           WHERE tunes.status = 'published'
-          GROUP BY tags.id, tags.slug, tags.name
-          ORDER BY tune_count DESC, tags.name ASC
+          GROUP BY tags.id, tags.slug
+          ORDER BY tune_count DESC, tags.slug ASC
           LIMIT ${safeLimit}`,
     );
     return rows.map((row) => ({

@@ -7,6 +7,8 @@ export function tuneQuery(db: AppDatabase) {
   return db
     .selectFrom("tunes")
     .innerJoin("users", "users.id", "tunes.user_id")
+    .where("users.deleting_at", "is", null)
+    .where("tunes.status", "in", ["published", "draft"])
     .select([
       "tunes.id",
       "tunes.title",
@@ -47,13 +49,15 @@ export async function loadTagsByTuneIds(
   const rows = await kysely
     .selectFrom("tune_tags")
     .innerJoin("tags", "tags.id", "tune_tags.tag_id")
-    .select(["tune_tags.tune_id", "tags.slug", "tags.name"])
+    .select(["tune_tags.tune_id", "tags.slug", "tune_tags.display_name"])
+    .orderBy("tune_tags.position")
+    .orderBy("tags.slug")
     .where("tune_tags.tune_id", "in", tuneIds)
     .execute();
 
   for (const row of rows) {
     const list = map.get(row.tune_id) ?? [];
-    list.push({ slug: row.slug, name: row.name });
+    list.push({ slug: row.slug, name: row.display_name ?? row.slug });
     map.set(row.tune_id, list);
   }
   return map;

@@ -94,6 +94,14 @@ describe("validation schemas and thumbnail extraction", () => {
     assert.equal(normalizeTagSlug("  8-Bit Chiptune!  "), "8-bit-chiptune");
     assert.equal(normalizeTagSlug("チップチューン 8bit"), "チップチューン-8bit");
     assert.equal(normalizeTagSlug("!!!"), "");
+    assert.deepEqual(["Ｃ＃", "C++", "C", "Ｄ♭", "音楽", "가"].map(normalizeTagSlug), [
+      "c#",
+      "c++",
+      "c",
+      "d♭",
+      "音楽",
+      "가",
+    ]);
 
     assert.equal(sanitizeUsername("Demo Composer!"), "democomposer");
     assert.equal(sanitizeUsername("a"), "composer");
