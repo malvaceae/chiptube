@@ -108,4 +108,8 @@ export interface PlaybackStatus {
   activeVoices: number;
 }
 
-export type WorkletOutboundMessage = { type: "status"; playbackId: number } & PlaybackStatus;
+export type WorkletOutboundMessage = {
+  type: "status";
+  playbackId: number;
+  clock?: { contextTime: number; position: number; tempoScale: number };
+} & PlaybackStatus;

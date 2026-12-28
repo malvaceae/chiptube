@@ -27,6 +27,20 @@ export class AudioOutput {
     return this.context?.sampleRate;
   }
 
+  contextTimeAt(timeStamp: number) {
+    const ctx = this.context;
+    if (!ctx || ctx.state !== "running" || !Number.isFinite(timeStamp)) return null;
+    const stamp = ctx.getOutputTimestamp?.();
+    if (stamp?.performanceTime && stamp.contextTime !== undefined)
+      return stamp.contextTime + (timeStamp - stamp.performanceTime) / 1000;
+    return (
+      ctx.currentTime +
+      (timeStamp - performance.now()) / 1000 -
+      (ctx.outputLatency ?? 0) -
+      (ctx.baseLatency ?? 0)
+    );
+  }
+
   async ensureInitialized(): Promise<void> {
     if (this.disposed || this.node) return;
     this.initializing ??= this.initialize().finally(() => {

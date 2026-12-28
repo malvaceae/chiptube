@@ -17,6 +17,7 @@ let Processor: new () => Worklet & { process(inputs: never[], outputs: Float32Ar
 before(async () => {
   Object.assign(globalThis, {
     sampleRate: 48000,
+    currentTime: 0,
     AudioWorkletProcessor: Worklet,
     registerProcessor: (name: string, ctor: typeof Processor) => {
       assert.equal(name, "chiptube-synth");
@@ -26,7 +27,7 @@ before(async () => {
   await import("../../public/worklets/synth-processor.js");
 });
 after(() => {
-  for (const key of ["sampleRate", "AudioWorkletProcessor", "registerProcessor"])
+  for (const key of ["sampleRate", "currentTime", "AudioWorkletProcessor", "registerProcessor"])
     Reflect.deleteProperty(globalThis, key);
 });
 
@@ -204,6 +205,7 @@ describe("AudioWorklet seek messages", () => {
       type: "status",
       playbackId: 3,
       currentTime: 1,
+      clock: { contextTime: 0, position: 1, tempoScale: 1 },
       durationSeconds: 4,
       playing: true,
       ended: false,
@@ -255,4 +257,30 @@ describe("AudioWorklet seek messages", () => {
       assert.equal(reports[0].currentTime, replace ? 0 : 1);
     }
   });
+});
+
+it("anchors continuous loop time to the end of the rendered quantum", () => {
+  const { send, process, reports } = setup();
+  const duration = 0.01;
+  send({ type: "loadTimeline", playbackId: 2, timeline: prepareTimeline([], duration, 48000) });
+  send({ type: "setLoop", loop: true });
+  send({ type: "play", playbackId: 3 });
+  const original = Reflect.get(globalThis, "currentTime");
+  try {
+    for (let i = 0; i < 13; i++) {
+      Reflect.set(globalThis, "currentTime", (i * 128) / 48000);
+      process();
+    }
+    const at = (13 * 128) / 48000;
+    const last = reports.at(-1)!;
+    assert.ok(last.clock);
+    assert.ok(Math.abs(last.clock.contextTime - at) < 1e-12);
+    assert.ok(Math.abs(last.clock.position - at) < 1e-12);
+    assert.ok(Math.abs(last.currentTime - (at - 3 * duration)) < 1e-12);
+    send({ type: "seek", playbackId: 4, time: 0.005 });
+    process();
+    assert.equal(reports.at(-1)?.clock?.position, 0.005);
+  } finally {
+    Reflect.set(globalThis, "currentTime", original);
+  }
 });

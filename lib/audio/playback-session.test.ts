@@ -399,3 +399,32 @@ describe("shared playback", { timeout: 5000 }, () => {
     assert.equal(counts.closed, 2);
   });
 });
+
+it("maps MIDI timestamps to audible time including earlier messages and discards stale anchors", async (t) => {
+  const { preview, contexts, messages, port } = setup(t);
+  await preview.load(oneNote(1920), psg);
+  const id = messages.findLast((m) => m.type === "play")!.playbackId;
+  const status = {
+    type: "status",
+    playbackId: id,
+    currentTime: 0.5,
+    durationSeconds: 2,
+    playing: true,
+    activeVoices: 0,
+    ended: false,
+    clock: { contextTime: 11, position: 2.5, tempoScale: 1.5 },
+  } satisfies WorkletOutboundMessage;
+  contexts[0].outputTimestamp = { contextTime: 10.875, performanceTime: 12500 };
+  const report = () => port.onmessage?.(new MessageEvent("message", { data: status }));
+  assert.equal(preview.positionAt(12500), null);
+  report();
+  assert.equal(preview.positionAt(12500), 2.3125);
+  assert.equal(preview.positionAt(12375), 2.125);
+  assert.equal(preview.positionAt(12750), 2.6875);
+  assert.equal(preview.positionAt(NaN), null);
+  preview.seek(1);
+  report();
+  assert.equal(preview.positionAt(12500), null);
+  preview.stop();
+  assert.equal(preview.positionAt(13600), null);
+});

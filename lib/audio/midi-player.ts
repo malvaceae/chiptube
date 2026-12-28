@@ -45,6 +45,7 @@ export class MidiPlayer {
   private starting: AbortController | null = null;
   private readonly listeners = new Set<StatusListener>();
   private status = STOPPED;
+  private clock: WorkletOutboundMessage["clock"];
 
   constructor(options?: { soundFontBaseUrl?: string; onFailure?: (error: Error) => void }) {
     this.loader = new SoundFontLoader(options?.soundFontBaseUrl);
@@ -66,12 +67,21 @@ export class MidiPlayer {
   private receive(message: WorkletOutboundMessage) {
     if (this.disposed || message.playbackId !== this.playbackId) return;
     const { currentTime, durationSeconds, playing, ended, activeVoices } = message;
+    this.clock = playing ? message.clock : undefined;
     if (!this.playbackId) {
       if (activeVoices !== this.status.activeVoices)
         this.emitStatus({ ...this.status, activeVoices });
       return;
     }
     this.emitStatus({ currentTime, durationSeconds, playing, ended, activeVoices });
+  }
+
+  positionAt(timeStamp: number) {
+    if (!this.playbackId || !this.clock || this.disposed) return null;
+    const time = this.output.contextTimeAt(timeStamp);
+    if (time === null) return null;
+    const { position, contextTime, tempoScale } = this.clock;
+    return Math.max(0, position + (time - contextTime) * tempoScale);
   }
 
   subscribe(listener: StatusListener): () => void {
@@ -124,11 +134,13 @@ export class MidiPlayer {
   }
 
   private advancePlaybackId() {
+    this.clock = undefined;
     if (this.playbackId) this.playbackId = ++this.nextPlaybackId;
     return this.playbackId;
   }
 
   private clearTimeline(durationSeconds: number) {
+    this.clock = undefined;
     this.starting?.abort();
     this.liveNotes.clear();
     if (this.playbackId || this.liveSinceLoad) {

@@ -195,6 +195,12 @@ export class PlaybackSession {
     this.player?.seek(currentTime);
   }
 
+  positionAt(timeStamp: number) {
+    return this.installed && this.snapshot.playing
+      ? (this.player?.positionAt(timeStamp) ?? null)
+      : null;
+  }
+
   setLoop(loop: boolean) {
     this.loop = loop;
     this.player?.setLoop(loop);

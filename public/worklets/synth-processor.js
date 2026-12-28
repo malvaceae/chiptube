@@ -7,6 +7,7 @@ import { SynthEngine } from "./synth-engine.js";
 // DOMの型定義にはAudioWorkletのスレッドにだけあるグローバルが含まれない。
 const scope = /** @type {typeof globalThis & {
   sampleRate: number,
+  currentTime:number,
   AudioWorkletProcessor: new () => { port: MessagePort },
   registerProcessor: (name: string, processor: new (options?: AudioWorkletNodeOptions) => {
     process(inputs: Float32Array[][], outputs: Float32Array[][]): boolean
@@ -96,6 +97,7 @@ class ChipTubeSynthProcessor extends scope.AudioWorkletProcessor {
       }
       case "setTempoScale":
         this.engine.setTempoScale(msg.tempoScale);
+        if (this.engine.playing) this.postStatus();
         break;
       case "setMasterGain":
         this.engine.setMasterGain(msg.gain);
@@ -131,7 +133,7 @@ class ChipTubeSynthProcessor extends scope.AudioWorkletProcessor {
     }
   }
 
-  postStatus() {
+  postStatus(rendered = 0) {
     if (this.seekJob) return;
     /** @type {import("../../lib/audio/protocol").WorkletOutboundMessage} */
     const status = {
@@ -143,6 +145,15 @@ class ChipTubeSynthProcessor extends scope.AudioWorkletProcessor {
       ended: this.engine.ended,
       activeVoices: this.engine.voices.length,
     };
+    if (status.playing) {
+      const seq = this.engine.sequencer;
+      // process内のcurrentTimeは出力ブロックの先頭なので、描画済みの標本数だけ進める。
+      status.clock = {
+        contextTime: scope.currentTime + rendered / scope.sampleRate,
+        position: seq.iteration * seq.durationSeconds + seq.currentTime,
+        tempoScale: seq.tempoScale,
+      };
+    }
     this.reportedVoices = status.activeVoices;
     this.samplesSinceReport = 0;
     this.port.postMessage(status);
@@ -173,11 +184,11 @@ class ChipTubeSynthProcessor extends scope.AudioWorkletProcessor {
     this.engine.render(left, right);
 
     this.samplesSinceReport += left.length;
-    if (wasPlaying && !this.engine.playing) this.postStatus();
+    if (wasPlaying && !this.engine.playing) this.postStatus(left.length);
     else if (this.samplesSinceReport >= this.reportIntervalSamples) {
       this.samplesSinceReport = 0;
       if (this.engine.playing || this.engine.voices.length !== this.reportedVoices)
-        this.postStatus();
+        this.postStatus(left.length);
     }
     return true;
   }

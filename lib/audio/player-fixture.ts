@@ -20,6 +20,11 @@ export function mockAudio(
   const contexts: Context[] = [];
   class Context {
     sampleRate = 48000;
+    currentTime = 0;
+    outputTimestamp: AudioTimestamp = { contextTime: 0, performanceTime: 0 };
+    getOutputTimestamp() {
+      return this.outputTimestamp;
+    }
     onstatechange: (() => void) | null = null;
     state = options.resume ? "suspended" : "running";
     async resume() {
