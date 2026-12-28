@@ -1,22 +1,23 @@
 import { test } from "node:test";
-import assert from "node:assert";
+import assert from "node:assert/strict";
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { setTimeout as sleep } from "node:timers/promises";
 import { ApiNamespaceClient } from "aws-cdk-blocks/client";
 import type { tunes as tunesType, users as usersType } from "../cdk-blocks/index.js";
 
-// npm is npm.cmd on Windows, which spawn won't resolve without a shell.
 const isWin = process.platform === "win32";
 
 const serverPort: number =
   JSON.parse(readFileSync("package.json", "utf-8")).blocks?.dev?.port ?? 3000;
 const baseUrl = process.env.TEST_URL || `http://localhost:${serverPort}`;
 let server: ChildProcess | null = null;
+let api: Awaited<ReturnType<typeof connectApi>>;
 
 async function isServerReady() {
   try {
     const res = await fetch(baseUrl);
+    await res.body?.cancel();
     return res.status === 200;
   } catch {
     return false;
@@ -32,20 +33,20 @@ async function waitForServer() {
 }
 
 test.before(async () => {
-  console.log(`Testing ${baseUrl}...`);
-
-  if (!process.env.TEST_URL && !(await isServerReady())) {
-    server = spawn("npm", ["run", "dev:server"], {
-      cwd: process.cwd(),
-      stdio: ["ignore", "pipe", "pipe"],
+  const ready = await isServerReady();
+  if (!process.env.TEST_URL && !ready) {
+    // Windowsではnpm.cmdの起動にシェルが必要なため、引数を含む固定コマンドを渡す。
+    server = spawn("npm run dev:server", {
+      stdio: "ignore",
       detached: !isWin,
-      shell: isWin,
+      shell: true,
       env: { ...process.env, NODE_OPTIONS: "" },
     });
     server.unref();
   }
 
-  await waitForServer();
+  if (!ready) await waitForServer();
+  api = await connectApi();
 });
 
 function signalServer(pid: number, signal: NodeJS.Signals | 0) {
@@ -75,57 +76,39 @@ test.after(async () => {
   await waitForServerExit(server.pid, 2_000);
 });
 
-async function getApiUrl(): Promise<string> {
+async function connectApi() {
   const configUrl = `${baseUrl.replace(/\/$/, "")}/.blocks-sandbox/config.json`;
   const response = await fetch(configUrl);
   assert.ok(response.ok, `expected ${configUrl} to respond ok`);
   const config = await response.json();
-  assert.strictEqual(
-    typeof config.apiUrl,
-    "string",
-    "AWS CDK Blocks config should contain an API URL",
+  assert.ok(
+    typeof config.apiUrl === "string" && config.apiUrl.trim(),
+    "missing CDK Blocks API URL",
   );
-  return new URL(config.apiUrl, baseUrl).href;
+  const url = new URL(config.apiUrl, baseUrl).href;
+  return {
+    tunes: ApiNamespaceClient<typeof tunesType>("tunes", { url }),
+    users: ApiNamespaceClient<typeof usersType>("users", { url }),
+  };
 }
 
-test("home page loads", async () => {
+test("home page renders the application", async () => {
   const res = await fetch(baseUrl);
-  assert.strictEqual(res.status, 200, "Home page should return 200");
-});
-
-test("app: server serves its AWS CDK Blocks config", async () => {
-  await getApiUrl();
+  assert.equal(res.status, 200);
+  assert.ok(/<main[\s>]/.test(await res.text()), "missing main content");
 });
 
 test("tunes.list returns public list and users.me returns null when signed out", async () => {
-  const apiUrl = await getApiUrl();
-  const tunes = ApiNamespaceClient<typeof tunesType>("tunes", { url: apiUrl });
-  const users = ApiNamespaceClient<typeof usersType>("users", { url: apiUrl });
-
-  const listResult = await tunes.list({ limit: 10 });
+  const listResult = await api.tunes.list({ limit: 10 });
   assert.ok(Array.isArray(listResult.items));
   assert.ok(listResult.next === null || typeof listResult.next.id === "string");
-  assert.strictEqual(listResult.total, null);
-
-  const me = await users.me();
-  assert.strictEqual(me, null);
-});
-
-test("tunes.requestUpload rejects unauthenticated callers with 401", async () => {
-  const apiUrl = await getApiUrl();
-  const tunes = ApiNamespaceClient<typeof tunesType>("tunes", { url: apiUrl });
-
-  await assert.rejects(
-    () => tunes.requestUpload({ accountId: "synthetic", fileSize: 256, contentType: "audio/midi" }),
-    (err: unknown) => {
-      return typeof err === "object" && err !== null && "status" in err && err.status === 401;
-    },
-  );
+  assert.equal(listResult.total, null);
+  assert.equal(await api.users.me(), null);
 });
 
 test("anonymous detail pages consistently reject missing and invalid ids without requiring cookies", async () => {
   const id = "missing-" + crypto.randomUUID();
-  const tunes = ApiNamespaceClient<typeof tunesType>("tunes", { url: await getApiUrl() });
+  const { tunes } = api;
   assert.equal(await tunes.get(id), null);
   assert.equal(await tunes.open(id, null), null);
   assert.equal(await tunes.canPlay(id, null), false);
@@ -141,10 +124,9 @@ test("anonymous detail pages consistently reject missing and invalid ids without
 });
 
 test("a supplied account id never replaces authentication", async () => {
-  const url = await getApiUrl();
-  const tunes = ApiNamespaceClient<typeof tunesType>("tunes", { url });
-  const users = ApiNamespaceClient<typeof usersType>("users", { url });
+  const { tunes, users } = api;
   for (const call of [
+    () => tunes.requestUpload({ accountId: "synthetic", fileSize: 256, contentType: "audio/midi" }),
     () => users.listMyTunes("test"),
     () => users.listMyLikes("test"),
     () => tunes.open("test", "test"),
@@ -152,9 +134,5 @@ test("a supplied account id never replaces authentication", async () => {
     () => tunes.download("test", "test"),
     () => tunes.listComments("test", "test"),
   ])
-    await assert.rejects(
-      call,
-      (err: unknown) =>
-        typeof err === "object" && err !== null && "status" in err && err.status === 401,
-    );
+    await assert.rejects(call, { status: 401 });
 });
