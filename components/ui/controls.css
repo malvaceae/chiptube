@@ -123,7 +123,7 @@
 
   .button-icon {
     flex: none;
-    min-inline-size: var(--control-height);
+    min-inline-size: min(44px, var(--control-height));
     padding: 0.375rem;
   }
 

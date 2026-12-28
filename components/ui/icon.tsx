@@ -12,6 +12,7 @@ const paths = {
   collapse: "M10 4v6H4m10-6v6h6m0 4h-6v6m-4 0v-6H4",
   undo: "M4 11h10a6 6 0 0 1 6 6v2M9 6l-5 5 5 5",
   redo: "M20 11H10a6 6 0 0 0-6 6v2m11-13 5 5-5 5",
+  back: "M20 12H4m7-7-7 7 7 7",
   search: "M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0Zm-2 5 6 6",
   upload: "M12 16V3M7 8l5-5 5 5M4 15v5h16v-5",
   download: "M12 3v13m-5-5 5 5 5-5M4 17v3h16v-3",

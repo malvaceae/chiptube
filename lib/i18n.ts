@@ -4,6 +4,11 @@ export type ResolvedTheme = "dark" | "light";
 
 export const MESSAGES = {
   en: {
+    accountMenu: "Account and preferences",
+    back: "Back",
+    clearSearch: "Clear search",
+    removeFilter: "Remove filter",
+    sortOrder: "Sort order",
     projectTitle: "Project title",
     totalBars: "Total measures",
     barUnit: "bars",
@@ -36,7 +41,6 @@ export const MESSAGES = {
     undo: "Undo",
     redo: "Redo",
     voices: "Voices",
-    navHome: "Home",
     navStudio: "Studio",
     navUpload: "Upload",
     navSettings: "Settings",
@@ -241,6 +245,11 @@ export const MESSAGES = {
     tryAgain: "Try again",
   },
   ja: {
+    accountMenu: "アカウントと表示設定",
+    back: "戻る",
+    clearSearch: "検索欄をクリア",
+    removeFilter: "条件を解除",
+    sortOrder: "並び順",
     projectTitle: "プロジェクト名",
     totalBars: "総小節数",
     barUnit: "小節",
@@ -273,7 +282,6 @@ export const MESSAGES = {
     undo: "取り消す",
     redo: "やり直す",
     voices: "発音数",
-    navHome: "ホーム",
     navStudio: "Studio",
     navUpload: "投稿",
     navSettings: "設定",

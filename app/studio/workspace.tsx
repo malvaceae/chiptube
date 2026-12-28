@@ -609,7 +609,7 @@ function StudioEditor({
   const isDrumActive = activeTrack.isDrum;
 
   return (
-    <div className="flex flex-1 flex-col bg-canvas lg:h-[calc(100dvh-3.5rem)] lg:overflow-y-auto">
+    <div className="flex flex-1 flex-col bg-canvas lg:h-[calc(100dvh-var(--header-height))] lg:overflow-y-auto">
       {/* 上部DAWトランスポートバー */}
       <div className="shrink-0 border-b border-border bg-surface px-3 py-2 sm:px-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
