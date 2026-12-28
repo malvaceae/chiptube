@@ -8,7 +8,7 @@ import {
   useState,
   type PointerEvent as ReactPointerEvent,
 } from "react";
-import { getTrackColor } from "@/components/track-color";
+import { getTrackColor } from "@/components/ui/track-color";
 import {
   STUDIO_DRUM_ROWS,
   getTotalTicks,

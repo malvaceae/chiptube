@@ -1,11 +1,11 @@
 "use client";
 
-import { usePages } from "@/components/use-pages";
+import { usePages } from "@/components/tunes/use-pages";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { tunes, type Page, type PopularTagItem, type TuneListItem } from "cdk-blocks";
-import { TuneCard } from "@/components/tune-card";
-import { useLocale } from "@/components/use-preferences";
+import { TuneCard } from "@/components/tunes/tune-card";
+import { useLocale } from "@/components/shell/preferences";
 import { t } from "@/lib/i18n";
 import { feedHref, toggleTag, type TuneFilters } from "@/lib/tune-search";
 

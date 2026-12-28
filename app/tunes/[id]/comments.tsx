@@ -2,10 +2,10 @@
 
 import { useRef, useState, type FormEvent } from "react";
 import Link from "next/link";
-import { usePages } from "@/components/use-pages";
+import { usePages } from "@/components/tunes/use-pages";
 import { tunes, type Page, type TuneCommentItem } from "cdk-blocks";
-import { useCurrentUser } from "@/components/use-auth";
-import { useLocale } from "@/components/use-preferences";
+import { useCurrentUser } from "@/components/shell/current-user";
+import { useLocale } from "@/components/shell/preferences";
 import { formatRelativeDate } from "@/lib/format";
 import { t } from "@/lib/i18n";
 import { MAX_COMMENT_LENGTH } from "@/lib/validation/schemas";

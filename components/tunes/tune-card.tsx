@@ -2,10 +2,10 @@
 
 import Link from "next/link";
 import type { TuneListItem } from "cdk-blocks";
-import { useMiniPlayer } from "@/components/mini-player";
-import { usePlaybackStatus } from "@/components/playback-provider";
-import { TuneThumbnail } from "@/components/tune-thumbnail";
-import { useLocale } from "@/components/use-preferences";
+import { useMiniPlayer } from "@/components/playback/mini-player";
+import { usePlaybackStatus } from "@/components/playback/provider";
+import { TuneThumbnail } from "./thumbnail";
+import { useLocale } from "@/components/shell/preferences";
 import { formatDurationMs, formatRelativeDate } from "@/lib/format";
 import { t } from "@/lib/i18n";
 import { feedHref, toggleTag, type TuneFilters } from "@/lib/tune-search";

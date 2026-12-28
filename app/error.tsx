@@ -1,6 +1,6 @@
 "use client";
 
-import { useLocale } from "@/components/use-preferences";
+import { useLocale } from "@/components/shell/preferences";
 import { t } from "@/lib/i18n";
 
 export default function Error({

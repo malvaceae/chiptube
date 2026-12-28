@@ -1,10 +1,10 @@
 "use client";
 
 import Link from "next/link";
-import { usePages } from "@/components/use-pages";
+import { usePages } from "@/components/tunes/use-pages";
 import { users, type Page, type TuneListItem, type UserProfile } from "cdk-blocks";
-import { TuneCard } from "@/components/tune-card";
-import { useLocale } from "@/components/use-preferences";
+import { TuneCard } from "@/components/tunes/tune-card";
+import { useLocale } from "@/components/shell/preferences";
 import { formatRelativeDate } from "@/lib/format";
 import { t } from "@/lib/i18n";
 

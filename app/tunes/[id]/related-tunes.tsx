@@ -2,8 +2,8 @@
 
 import Link from "next/link";
 import type { TuneListItem } from "cdk-blocks";
-import { TuneThumbnail } from "@/components/tune-thumbnail";
-import { useLocale } from "@/components/use-preferences";
+import { TuneThumbnail } from "@/components/tunes/thumbnail";
+import { useLocale } from "@/components/shell/preferences";
 import { formatDurationMs, formatRelativeDate } from "@/lib/format";
 import { t } from "@/lib/i18n";
 

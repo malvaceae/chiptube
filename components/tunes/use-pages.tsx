@@ -4,7 +4,7 @@ import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { appendPost, mergePage, type LoadedPage } from "@/lib/pages";
 import type { Page } from "cdk-blocks";
 import type { PageCursor } from "@/lib/validation/schemas";
-import { useLocale } from "@/components/use-preferences";
+import { useLocale } from "@/components/shell/preferences";
 import { t } from "@/lib/i18n";
 
 export function usePages<T extends { id: string }>(

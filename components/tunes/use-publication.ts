@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { tunes } from "cdk-blocks";
 import { publish, UnknownPublication } from "@/lib/publication";
 import { t } from "@/lib/i18n";
-import { useLocale } from "./use-preferences";
+import { useLocale } from "@/components/shell/preferences";
 
 // 署名や作品データは保存しない。ストレージを利用できない場合もタブ内の画面遷移では受付を失わない。
 const reservations = new Map<string, string | null>();

@@ -1,8 +1,8 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { useLocale, useResolvedTheme } from "@/components/use-preferences";
-import { readPianoColors } from "@/components/track-color";
+import { useLocale, useResolvedTheme } from "@/components/shell/preferences";
+import { readPianoColors } from "@/components/ui/track-color";
 import { t } from "@/lib/i18n";
 import { midiChannelIndex, type MidiNote, type MidiSong } from "@/lib/midi";
 

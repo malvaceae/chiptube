@@ -9,11 +9,11 @@ import {
   type FormEvent,
 } from "react";
 import Link from "next/link";
-import { usePublication } from "./use-publication";
-import { usePlaybackSession, usePlaybackStatus } from "@/components/playback-provider";
-import { TuneThumbnail } from "@/components/tune-thumbnail";
-import { useCurrentUser } from "@/components/use-auth";
-import { useLocale } from "@/components/use-preferences";
+import { usePublication } from "@/components/tunes/use-publication";
+import { usePlaybackSession, usePlaybackStatus } from "@/components/playback/provider";
+import { TuneThumbnail } from "@/components/tunes/thumbnail";
+import { useCurrentUser } from "@/components/shell/current-user";
+import { useLocale } from "@/components/shell/preferences";
 import { formatDurationMs, formatSeconds } from "@/lib/format";
 import { t } from "@/lib/i18n";
 import {

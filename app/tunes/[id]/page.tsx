@@ -5,8 +5,8 @@ import { headers } from "next/headers";
 import { withAuth } from "aws-cdk-blocks/server";
 import { idSchema } from "@/lib/validation/schemas";
 import { tunes } from "cdk-blocks";
-import { RelatedTuneList } from "@/components/related-tune-list";
-import { TunePlayer } from "@/components/tune-player";
+import { RelatedTuneList } from "./related-tunes";
+import { TunePlayer } from "./tune-player";
 import { formatDurationMs } from "@/lib/format";
 
 export const dynamic = "force-dynamic";

@@ -2,7 +2,7 @@
 
 import type { ReactNode } from "react";
 import { usePathname } from "next/navigation";
-import { useMiniPlayer } from "@/components/mini-player";
+import { useMiniPlayer } from "@/components/playback/mini-player";
 
 export function AppShell({ children }: { children: ReactNode }) {
   const pathname = usePathname();

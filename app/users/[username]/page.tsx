@@ -3,7 +3,7 @@ import { profileLookupSchema } from "@/lib/validation/schemas";
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { users } from "cdk-blocks";
-import { UserProfileView } from "@/components/user-profile-view";
+import { UserProfileView } from "./profile";
 
 export const dynamic = "force-dynamic";
 

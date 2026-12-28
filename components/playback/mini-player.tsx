@@ -13,9 +13,9 @@ import {
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import type { TuneListItem } from "cdk-blocks";
-import { usePlaybackSession, usePlaybackStatus } from "@/components/playback-provider";
-import { loadTuneSong, useRecordPlay, checkPlayback } from "@/components/tune-playback";
-import { useLocale } from "@/components/use-preferences";
+import { usePlaybackSession, usePlaybackStatus } from "./provider";
+import { loadTuneSong, useRecordPlay, checkPlayback } from "./tune-session";
+import { useLocale } from "@/components/shell/preferences";
 import type { PlaybackSession } from "@/lib/audio";
 import { formatSeconds } from "@/lib/format";
 import { t } from "@/lib/i18n";

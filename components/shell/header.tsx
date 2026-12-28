@@ -4,14 +4,9 @@ import { Suspense, useEffect, useRef, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { feedHref, parseTuneSearch } from "@/lib/tune-search";
-import { BrandIcon } from "@/components/brand-icon";
-import { useCurrentUser } from "@/components/use-auth";
-import {
-  setLocalePreference,
-  setThemePreference,
-  useLocale,
-  useTheme,
-} from "@/components/use-preferences";
+import { BrandIcon } from "./brand";
+import { useCurrentUser } from "./current-user";
+import { setLocalePreference, setThemePreference, useLocale, useTheme } from "./preferences";
 import { t, type Locale, type ThemeMode } from "@/lib/i18n";
 
 function HeaderSearchInput({ initialQuery }: { initialQuery: string }) {

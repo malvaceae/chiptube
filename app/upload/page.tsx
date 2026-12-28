@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { UploadForm } from "@/components/upload-form";
+import { UploadForm } from "./upload-form";
 
 export const metadata: Metadata = {
   title: "Upload MIDI",

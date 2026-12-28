@@ -1,10 +1,10 @@
 import type { Metadata, Viewport } from "next";
 import { IBM_Plex_Sans_JP, Inter, JetBrains_Mono } from "next/font/google";
-import { CurrentUserProvider } from "@/components/use-auth";
-import { AppShell } from "@/components/app-shell";
-import { MiniPlayerProvider } from "@/components/mini-player";
-import { PlaybackProvider } from "@/components/playback-provider";
-import { SiteHeader } from "@/components/site-header";
+import { CurrentUserProvider } from "@/components/shell/current-user";
+import { AppShell } from "@/components/shell/app-shell";
+import { MiniPlayerProvider } from "@/components/playback/mini-player";
+import { PlaybackProvider } from "@/components/playback/provider";
+import { SiteHeader } from "@/components/shell/header";
 import "./globals.css";
 
 const inter = Inter({

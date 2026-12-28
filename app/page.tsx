@@ -1,5 +1,5 @@
 import { tunes } from "cdk-blocks";
-import { HomeFeed } from "@/components/home-feed";
+import { HomeFeed } from "./home-feed";
 import { tuneSearch } from "@/lib/tune-search";
 
 export const dynamic = "force-dynamic";

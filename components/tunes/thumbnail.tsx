@@ -1,4 +1,4 @@
-import { getTrackColor } from "@/components/track-color";
+import { getTrackColor } from "@/components/ui/track-color";
 import type { PianoRollNotePreview } from "@/lib/midi";
 
 interface TuneThumbnailProps {
