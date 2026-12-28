@@ -5,6 +5,7 @@ import {
   type MidiDocument,
   type MidiSong,
 } from "@/lib/midi";
+import { META_MIN_LENGTH } from "@/lib/midi/smf-format";
 import {
   audibleStudioTracks,
   getTotalTicks,
@@ -26,7 +27,10 @@ type Notice =
   | "midiEmbeddedData";
 
 function changesPairing(song: MidiSong, patternIndex?: number) {
-  if (!song.diagnostics.unclosedNotes && !song.diagnostics.unmatchedNoteOffs) {
+  if (
+    !song.diagnostics.unmatchedNoteOffs &&
+    !song.tracks.some((t) => t.notes.some((n) => n.offIndex === null))
+  ) {
     // 各ノートに明示的な離鍵があれば、同じ鍵の離鍵が押鍵ID順ならSMFのFIFOと一致する。
     const released = new Map<number, number>();
     for (const event of song.sequence) {
@@ -38,7 +42,7 @@ function changesPairing(song: MidiSong, patternIndex?: number) {
     }
     return false;
   }
-  // トラック終端での補完や対応のない離鍵がある場合だけ、IDを外した結果と照合する。
+  // 一斉離鍵、終端での補完や対応のない離鍵がある場合だけ、IDを外した結果と照合する。
   const output = createMidiSong(song.document, { patternIndex });
   return song.tracks.some((track, i) =>
     track.notes.some((note, j) => {
@@ -62,7 +66,9 @@ function containsExtraData(document: MidiDocument) {
           event.type === "sysex" ||
           (event.type === "meta" &&
             event.data.length &&
-            ![0x20, 0x21, 0x51, 0x54, 0x58, 0x59].includes(event.metaType)),
+            (event.metaType === 0x00 ||
+              event.metaType === 0x7f ||
+              event.data.length > (META_MIN_LENGTH[event.metaType] ?? 0))),
       ),
     )
   );
@@ -98,7 +104,6 @@ export function exportStudioMidi(project: StudioProject, target: StudioMidiTarge
       notices.push("midiOnePattern");
     } else if (document.tracks.length > 1) notices.push("midiAllPatterns");
   }
-  if (source && target === "publish" && containsExtraData(document))
-    notices.push("midiEmbeddedData");
+  if (target === "publish" && containsExtraData(document)) notices.push("midiEmbeddedData");
   return { bytes: encodeSmf(document), notices };
 }

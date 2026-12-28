@@ -58,7 +58,7 @@ export function validateTempo(us: number) {
   if (!Number.isInteger(us) || us < 1 || us > 0xffffff) throw new RangeError("Invalid MIDI tempo");
 }
 
-const META_MIN_LENGTH: Readonly<Record<number, number>> = {
+export const META_MIN_LENGTH: Readonly<Record<number, number>> = {
   0x00: 2,
   0x20: 1,
   0x21: 1,

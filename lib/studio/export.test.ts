@@ -37,7 +37,10 @@ it("keeps muted notes on full downloads and omits them from mixes and uploads", 
   );
   for (const target of ["mix", "publish"] as const) {
     const mix = exportStudioMidi(project, target);
-    assert.deepEqual(mix.notices, ["midiOmitMuted"]);
+    assert.deepEqual(
+      mix.notices,
+      target === "publish" ? ["midiOmitMuted", "midiEmbeddedData"] : ["midiOmitMuted"],
+    );
     assert.deepEqual(
       parseSmf(mix.bytes)
         .tracks.slice(1)
@@ -150,4 +153,80 @@ it("detects a reassigned unmatched release and ignores an unchanged implicit end
   const changed = exportStudioMidi(project, "all");
   assert.deepEqual(changed.notices, ["midiPairing"]);
   assert.equal(parseSmf(changed.bytes).tracks[0].notes[0].durationTicks, 120);
+});
+
+it("recognizes extra bytes after the defined data of fixed MIDI meta events", () => {
+  for (const [metaType, data] of [
+    [0x20, [1]],
+    [0x21, [1]],
+    [0x51, [7, 161, 32]],
+    [0x54, [0, 1, 2, 3, 4]],
+    [0x58, [4, 2, 24, 8]],
+    [0x59, [0, 0]],
+  ] as const) {
+    function prepare(extra: number[]) {
+      const project = midiSongToStudioProject(
+        createMidiSong({
+          format: 0,
+          division: 480,
+          tracks: [
+            {
+              endTick: 480,
+              events: [
+                { type: "meta", tick: 0, metaType, data: Uint8Array.from([...data, ...extra]) },
+                on,
+                off,
+              ],
+            },
+          ],
+        }),
+      );
+      return exportStudioMidi(project, "publish");
+    }
+    assert.deepEqual(prepare([]).notices, []);
+    const withBytes = prepare([97, 98, 99]);
+    assert.deepEqual(withBytes.notices, ["midiEmbeddedData"]);
+    const meta = parseSmf(withBytes.bytes).document.tracks[0].events[0];
+    assert.ok(meta.type === "meta");
+    assert.deepEqual(meta.data, Uint8Array.from([...data, 97, 98, 99]));
+  }
+});
+
+it("warns when a nested key would change the note ended by a channel message", () => {
+  for (const controller of [120, 123]) {
+    const project = midiSongToStudioProject(
+      createMidiSong({
+        format: 0,
+        division: 480,
+        tracks: [
+          {
+            endTick: 480,
+            events: [on, { type: "cc", controller, tick: 240, value: 0, channel: 0 }],
+          },
+        ],
+      }),
+    );
+    assert.deepEqual(exportStudioMidi(project, "mix").notices, []);
+    project.tracks[0].notes.push({
+      id: "nested",
+      startTick: 120,
+      durationTicks: 60,
+      pitch: on.pitch,
+      velocity: 80,
+    });
+    const output = exportStudioMidi(project, "mix");
+    assert.deepEqual(
+      parseSmf(output.bytes).tracks[0].notes.map((n) => n.durationTicks),
+      [180, 120],
+    );
+    assert.deepEqual(output.notices, ["midiPairing"]);
+  }
+});
+
+it("warns before sending track names even for a project without a source document", () => {
+  const project = createEmptyStudioProject("Local");
+  project.tracks[0].name = "Custom track";
+  assert.deepEqual(exportStudioMidi(project, "publish").notices, ["midiEmbeddedData"]);
+  project.tracks[0].name = "";
+  assert.deepEqual(exportStudioMidi(project, "publish").notices, []);
 });
