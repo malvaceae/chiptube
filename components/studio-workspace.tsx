@@ -11,6 +11,7 @@ import {
   type ChangeEvent,
   type FormEvent,
 } from "react";
+import { flushSync } from "react-dom";
 import { useRouter } from "next/navigation";
 import { tunes } from "cdk-blocks";
 import { usePlaybackSession, usePlaybackStatus } from "@/components/playback-provider";
@@ -30,10 +31,8 @@ import {
   createDefaultStudioProject,
   createEmptyStudioProject,
   createStudioId,
-  getStepTicks,
   getTotalTicks,
   midiSongToStudioProject,
-  quantizeTick,
   studioProjectToMidiSong,
   type StudioGridDivision,
   type StudioProject,
@@ -47,6 +46,7 @@ import {
 } from "@/lib/studio/use-studio-drafts";
 import { editorReducer, openProject, type StudioEdit, type TrackFields } from "@/lib/studio/editor";
 import { useWebMidi } from "@/lib/studio/use-web-midi";
+import { StudioRecorder } from "@/lib/studio/recorder";
 import {
   MAX_DESCRIPTION_LENGTH,
   MAX_TAGS_PER_TUNE,
@@ -100,10 +100,9 @@ function StudioEditor({
   const importInputRef = useRef<HTMLInputElement | null>(null);
   const initialLoad = useRef<AbortController | null>(null);
   const fileLoad = useRef<AbortController | null>(null);
-  const player = usePlaybackSession();
-  const status = usePlaybackStatus(player);
-  const playing = status.playing || status.starting;
-
+  const recorder = useRef<StudioRecorder | null>(null);
+  const [recording, setRecording] = useState(false);
+  const [quantize, setQuantize] = useState(true);
   const [editor, dispatch] = useReducer(editorReducer, library, (initial) =>
     openProject(initial?.project ?? createDefaultStudioProject()),
   );
@@ -113,7 +112,21 @@ function StudioEditor({
     library,
     project,
     edited,
+    closeRecording,
   );
+  const player = usePlaybackSession();
+  function closeRecording() {
+    const take = recorder.current;
+    if (!take) return null;
+    const edits = take.finish(performance.now(), player.getSnapshot().ended);
+    recorder.current = null;
+    let final = editor;
+    for (const edit of edits)
+      final = editorReducer(final, { type: "edit", edit, group: take.group });
+    return final === editor ? null : final.project;
+  }
+  const status = usePlaybackStatus(player);
+  const playing = status.playing || status.starting;
   const [loadingTune, setLoadingTune] = useState(Boolean(initialTuneId && !library?.recovery));
   const [loadedFromTitle, setLoadedFromTitle] = useState<string | null>(null);
   const [tuneLoadError, setTuneLoadError] = useState<string | null>(null);
@@ -129,7 +142,6 @@ function StudioEditor({
   const [octaveOffset, setOctaveOffset] = useState<number>(0);
   const [showGhostNotes, setShowGhostNotes] = useState<boolean>(true);
   const [loop, setLoop] = useState(true);
-  const [recording, setRecording] = useState(false);
 
   // Publish モーダル状態
   const [publishOpen, setPublishOpen] = useState(false);
@@ -165,25 +177,76 @@ function StudioEditor({
     setEdited(true);
   }, []);
 
+  const stopRecording = useCallback(() => {
+    const take = recorder.current;
+    if (!take) return;
+    recorder.current = null;
+    const edits = take.finish(performance.now(), player.getSnapshot().ended);
+    if (edits.length) beginEdit();
+    for (const edit of edits) dispatch({ type: "edit", edit, group: take.group });
+    dispatch({ type: "endGroup" });
+    setRecording(false);
+    return edits;
+  }, [beginEdit, player]);
+
+  useEffect(() => {
+    const finishHeld = (event: BeforeUnloadEvent) => {
+      if (!recorder.current?.holding) return;
+      flushSync(stopRecording);
+      void flush();
+      event.preventDefault();
+      event.returnValue = true;
+    };
+    window.addEventListener("beforeunload", finishHeld);
+    return () => window.removeEventListener("beforeunload", finishHeld);
+  }, [flush, stopRecording]);
+
+  function finishForOutput() {
+    let next = editor;
+    flushSync(() => {
+      const edits = stopRecording();
+      if (edits) for (const edit of edits) next = editorReducer(next, { type: "edit", edit });
+    });
+    return next.project;
+  }
+
+  useLayoutEffect(() => {
+    let running = player.getSnapshot().playing;
+    return player.subscribe(() => {
+      const status = player.getSnapshot();
+      if (status.error || status.ended || (running && !status.playing && !status.starting))
+        stopRecording();
+      running = status.playing;
+    });
+  }, [player, stopRecording]);
+
   const commitEdit = useCallback(
     (edit: StudioEdit, group?: string) => {
+      if (
+        edit.type === "deleteTrack" ||
+        (edit.type === "project" &&
+          ("bpm" in edit.patch || "bars" in edit.patch || "gridDivision" in edit.patch))
+      )
+        stopRecording();
       beginEdit();
       dispatch({ type: "edit", edit, group });
     },
-    [beginEdit],
+    [beginEdit, stopRecording],
   );
   const endGroup = () => dispatch({ type: "endGroup" });
   const updateTitle = (title: string) => commitEdit({ type: "project", patch: { title } }, "title");
   const handleUndo = useCallback(() => {
+    stopRecording();
     if (!past.length) return;
     beginEdit();
     dispatch({ type: "undo" });
-  }, [beginEdit, past.length]);
+  }, [beginEdit, past.length, stopRecording]);
   const handleRedo = useCallback(() => {
+    stopRecording();
     if (!future.length) return;
     beginEdit();
     dispatch({ type: "redo" });
-  }, [beginEdit, future.length]);
+  }, [beginEdit, future.length, stopRecording]);
 
   useLayoutEffect(() => {
     const controller = new AbortController();
@@ -244,47 +307,59 @@ function StudioEditor({
   const auditionNote = (track: StudioTrack, pitch: number, velocity: number) =>
     pressNote(track, pitch, velocity, 200);
 
-  const webMidi = useWebMidi((pitch, velocity) => {
+  const webMidi = useWebMidi((pitch, velocity, timeStamp) => {
     const release = pressNote(activeTrack, pitch, velocity);
-    if (recording) {
-      const stepTicks = getStepTicks(project.ppq, project.gridDivision);
-      const totalTicks = getTotalTicks(project);
-      const currentTick = quantizeTick(tempoMap.secondsToTick(status.currentTime), stepTicks);
-      const wrappedTick = totalTicks ? currentTick % totalTicks : 0;
-
-      commitEdit({
-        type: "insert",
-        trackId: activeTrack.id,
-        notes: [
-          {
-            id: createStudioId("n"),
-            pitch,
-            startTick: wrappedTick,
-            durationTicks: noteDurationTicks,
-            velocity,
-          },
-        ],
-      });
-    }
-    return release;
+    const take = recorder.current;
+    if (!take) return release;
+    const start = player.positionAt(timeStamp) ?? 0;
+    const finish = take.press(activeTrack.id, pitch, velocity, start, timeStamp);
+    if (!finish) return release;
+    return (off, releaseVelocity) => {
+      release();
+      if (recorder.current !== take) return;
+      const edit = finish(off, releaseVelocity);
+      if (edit) commitEdit(edit, take.group);
+    };
   });
 
-  const handleTogglePlay = useCallback(async () => {
-    const { playing, starting } = player.getSnapshot();
-    if (playing || starting) {
-      player.stop();
-      return;
-    }
-
+  const playProject = useCallback(async () => {
     setPreviewError(null);
     try {
       const song = studioProjectToMidiSong(project);
       player.setLoop(loop);
-      await player.load(song, { psgByChannel, autoplay: true });
+      return await player.load(song, { psgByChannel, autoplay: true });
     } catch (error) {
       setPreviewError(error instanceof Error ? error.message : "Failed to prepare playback.");
+      return false;
     }
   }, [project, loop, player, psgByChannel]);
+
+  const handleTogglePlay = useCallback(async () => {
+    const { playing, starting } = player.getSnapshot();
+    if (playing || starting) {
+      stopRecording();
+      player.stop();
+      return;
+    }
+    await playProject();
+  }, [player, playProject, stopRecording]);
+
+  const toggleRecord = async () => {
+    if (recorder.current) {
+      stopRecording();
+      if (player.getSnapshot().starting) player.stop();
+      return;
+    }
+    initialLoad.current?.abort();
+    fileLoad.current?.abort();
+    setLoadingTune(false);
+    const take = new StudioRecorder(project, loop, quantize);
+    const current = player.getSnapshot();
+    const start = current.playing || current.starting ? null : playProject();
+    recorder.current = take;
+    setRecording(true);
+    if (start && !(await start) && recorder.current === take) stopRecording();
+  };
 
   // キーボードショートカット: Space (再生/停止), Ctrl+Z (Undo), Ctrl+Shift+Z / Ctrl+Y (Redo), Del/Backspace (選択ノート削除)
   useEffect(() => {
@@ -358,6 +433,7 @@ function StudioEditor({
     commitEdit({ type: "track", trackId, patch }, group);
   const handleDeleteTrack = (trackId: string) => commitEdit({ type: "deleteTrack", trackId });
   const startReplacement = () => {
+    if (recorder.current) flushSync(stopRecording);
     initialLoad.current?.abort();
     setLoadingTune(false);
     fileLoad.current?.abort();
@@ -380,13 +456,13 @@ function StudioEditor({
     setPublishTags("chiptune, studio");
     setPublishStatus("published");
     setPublishError(null);
-    setRecording(false);
     fileLoad.current = null;
     if (!save) clearTuneParameter();
   };
   const canLeave = async (signal: AbortSignal) => {
     if (signal.aborted) return false;
-    if (!canSave && edited && !window.confirm(t(locale, "studioDiscard"))) return false;
+    if (!canSave && (edited || recording) && !window.confirm(t(locale, "studioDiscard")))
+      return false;
     return (await flush()) && !signal.aborted;
   };
 
@@ -447,7 +523,8 @@ function StudioEditor({
   const handleExportSmf = () => {
     let bytes;
     try {
-      bytes = encodeSmf(studioProjectToMidiSong(project));
+      const current = finishForOutput();
+      bytes = encodeSmf(studioProjectToMidiSong(current));
     } catch (err: unknown) {
       window.alert(err instanceof Error ? err.message : "Failed to export MIDI file.");
       return;
@@ -563,7 +640,7 @@ function StudioEditor({
                   className="cursor-pointer hover:text-text"
                   onClick={() =>
                     void replaceProject({
-                      ...project,
+                      ...finishForOutput(),
                       id: createStudioId("proj"),
                       title: (project.title + " (" + t(locale, "studioCopy") + ")").slice(
                         0,
@@ -583,7 +660,7 @@ function StudioEditor({
                     {t(locale, "save")}
                   </button>
                 )}
-                {saved && (
+                {saved && !recording && (
                   <button
                     type="button"
                     className="cursor-pointer hover:text-danger"
@@ -609,7 +686,10 @@ function StudioEditor({
 
             <button
               type="button"
-              onClick={() => setRecording((r) => !r)}
+              aria-pressed={recording}
+              disabled={!recording && (!webMidi.devices.length || durationSeconds <= 0)}
+              title={t(locale, recording ? "studioStopRecording" : "studioRecord")}
+              onClick={() => void toggleRecord()}
               className={`inline-flex cursor-pointer items-center gap-1 rounded-control border px-2 py-1 font-mono text-[11px] ${
                 recording
                   ? "border-danger bg-elevated text-danger"
@@ -622,10 +702,24 @@ function StudioEditor({
               />
               REC
             </button>
+            {webMidi.devices.length > 0 && (
+              <label className="flex items-center gap-1 text-xs text-text-muted">
+                <input
+                  type="checkbox"
+                  checked={quantize}
+                  onChange={(e) => {
+                    stopRecording();
+                    setQuantize(e.target.checked);
+                  }}
+                />
+                {t(locale, "studioQuantize")}
+              </label>
+            )}
 
             <button
               type="button"
               onClick={() => {
+                stopRecording();
                 const next = !loop;
                 setLoop(next);
                 player.setLoop(next);
@@ -791,7 +885,10 @@ function StudioEditor({
             </button>
             <button
               type="button"
-              onClick={() => setPublishOpen(true)}
+              onClick={() => {
+                stopRecording();
+                setPublishOpen(true);
+              }}
               className="cursor-pointer rounded-control bg-accent px-3 py-1 text-xs font-semibold text-accent-foreground transition-opacity hover:opacity-90"
             >
               {t(locale, "publishToChipTube")}

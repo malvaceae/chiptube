@@ -25,9 +25,9 @@ it("records elapsed ticks across tempo changes and retains attack and release ve
   const project = sheet();
   const recorder = new StudioRecorder(project, false, false);
   const state = openProject(project);
-  const release = recorder.press(state.activeTrackId, 65, 113, 0.25)!;
-  const edit = release(1, 37)!;
-  assert.equal(release(1.3, 50), undefined);
+  const release = recorder.press(state.activeTrackId, 65, 113, 0.25, 350)!;
+  const edit = release(1100, 37)!;
+  assert.equal(release(1400, 50), undefined);
   assert.deepEqual(edit.notes, [
     {
       id: edit.notes[0].id,
@@ -54,20 +54,20 @@ it("records elapsed ticks across tempo changes and retains attack and release ve
 
 it("snaps only the attack and keeps short and long notes separate", () => {
   const recorder = new StudioRecorder(sheet(), false, true);
-  const first = recorder.press("part", 60, 127, 0.27)!;
-  const second = recorder.press("part", 61, 59, 0.28)!;
-  const a = first(0.37, 0)!.notes[0];
-  const b = second(0.48, 0)!.notes[0];
+  const first = recorder.press("part", 60, 127, 0.27, 370)!;
+  const second = recorder.press("part", 61, 59, 0.28, 380)!;
+  const a = first(470, 0)!.notes[0];
+  const b = second(580, 0)!.notes[0];
   assert.deepEqual(
     [a.startTick, a.durationTicks, b.startTick, b.durationTicks],
     [240, 96, 240, 192],
   );
-  assert.equal(recorder.press("part", 62, 90, 0.325)!(0.325, 0)!.notes[0].durationTicks, 1);
+  assert.equal(recorder.press("part", 62, 90, 0.325, 425)!(425, 0)!.notes[0].durationTicks, 1);
 });
 
 it("splits a held key at the seam and bounds multi-loop holds to one cycle", () => {
   const recorder = new StudioRecorder(sheet(), true, false);
-  const split = recorder.press("part", 64, 80, 4.25)!(4.75, 55)!;
+  const split = recorder.press("part", 64, 80, 4.25, 4350)!(4850, 55)!;
   assert.deepEqual(
     split.notes.map((n) => [n.startTick, n.durationTicks, n.releaseVelocity]),
     [
@@ -75,7 +75,7 @@ it("splits a held key at the seam and bounds multi-loop holds to one cycle", () 
       [0, 240, 55],
     ],
   );
-  const full = recorder.press("part", 63, 110, 0.25)!(500.4, 0)!;
+  const full = recorder.press("part", 63, 110, 0.25, 350)!(500500, 0)!;
   assert.deepEqual(
     full.notes.map((n) => [n.startTick, n.durationTicks]),
     [
@@ -83,7 +83,7 @@ it("splits a held key at the seam and bounds multi-loop holds to one cycle", () 
       [0, 240],
     ],
   );
-  const next = new StudioRecorder(sheet(), true, true).press("part", 62, 60, 1.49)!(1.6, 0)!;
+  const next = new StudioRecorder(sheet(), true, true).press("part", 62, 60, 1.49, 1590)!(1700, 0)!;
   assert.deepEqual(
     next.notes.map((n) => [n.startTick, n.durationTicks]),
     [[0, 101]],
@@ -96,25 +96,31 @@ it("closes remaining keys on their original tracks once and undoes a take in one
   const before = state;
   const input = new StudioRecorder(state.project, false, false);
   const a = state.project.tracks[0].id;
-  const release = input.press(a, 70, 100, 0.25)!;
-  const held = input.press("other", 65, 110, 1)!;
-  const insert = release(0.75, 0)!;
+  const release = input.press(a, 70, 100, 0.25, 350)!;
+  const held = input.press("other", 65, 110, 1, 1100)!;
+  const insert = release(850, 0)!;
   state = editorReducer(state, { type: "edit", edit: insert, group: input.group });
-  for (const edit of input.finish(null, true))
+  for (const edit of input.finish(1800, true))
     state = editorReducer(state, { type: "edit", edit, group: input.group });
   assert.deepEqual(
     state.project.tracks.map((t) => t.notes.map((n) => [n.pitch, n.durationTicks])),
     [[[70, 360]], [[65, 240]]],
   );
-  assert.deepEqual(input.finish(2), []);
-  assert.equal(held(2, 5), undefined);
+  assert.deepEqual(input.finish(2100), []);
+  assert.equal(held(2100, 5), undefined);
   assert.equal(editorReducer(state, { type: "undo" }).project, before.project);
 });
 
 it("does not wrap a non-looping take or accept invalid timing", () => {
   const recorder = new StudioRecorder(sheet(), false, false);
   for (const time of [1.5, 1.51, Infinity, -1, NaN])
-    assert.equal(recorder.press("track", 60, 90, time), undefined);
-  const note = recorder.press("track", 60, 90, 1.25)!(2, 0)!.notes[0];
+    assert.equal(recorder.press("track", 60, 90, time, 100), undefined);
+  const note = recorder.press("track", 60, 90, 1.25, 1350)!(2100, 0)!.notes[0];
   assert.deepEqual([note.startTick, note.durationTicks], [840, 120]);
+});
+
+it("measures a release while the audio context still reports position zero", () => {
+  const input = new StudioRecorder(sheet(), false, false);
+  const release = input.press("track", 60, 70, 0, 3500)!;
+  assert.equal(release(3800, 64)!.notes[0].durationTicks, 288);
 });

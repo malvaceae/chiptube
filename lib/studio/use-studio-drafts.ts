@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useLayoutEffect, useEffect, useRef, useCallback } from "react";
+import { useEffectEvent, useState, useLayoutEffect, useEffect, useRef, useCallback } from "react";
 import type { StudioProject } from "./project";
 import {
   StudioDraft,
@@ -55,6 +55,7 @@ export function useStudioDrafts(
   library: WorkspaceDrafts | null,
   project: StudioProject,
   edited: boolean,
+  closeRecording: () => StudioProject | null,
 ) {
   const [canSave, setCanSave] = useState(library !== null && !library.unreadable);
   const [draft, setDraft] = useState(
@@ -145,9 +146,14 @@ export function useStudioDrafts(
     };
   }, [canSave, edited, flush, refresh]);
 
+  const finishOnExit = useEffectEvent(() => {
+    const final = closeRecording();
+    if (final) pending.current = { project: final, draft, writable: canSave };
+  });
   useLayoutEffect(() => {
     if (interrupted && library?.recovery === interrupted.draft) forget(interrupted);
     return () => {
+      finishOnExit();
       const item = pending.current;
       if (!item) return;
       interrupted = item;

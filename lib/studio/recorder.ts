@@ -10,7 +10,7 @@ import {
 import type { StudioEdit } from "./editor";
 
 type Insertion = Extract<StudioEdit, { type: "insert" }>;
-type Key = { trackId: string; pitch: number; velocity: number; start: number };
+type Key = { trackId: string; pitch: number; velocity: number; start: number; timeStamp: number };
 
 export class StudioRecorder {
   readonly group = createStudioId("take");
@@ -19,7 +19,6 @@ export class StudioRecorder {
   private readonly ticks;
   private readonly duration;
   private readonly step;
-  private last = 0;
   private stopped = false;
   constructor(
     project: StudioProject,
@@ -32,46 +31,49 @@ export class StudioRecorder {
     this.step = quantize ? getStepTicks(project.ppq, project.gridDivision) : null;
   }
 
-  press(trackId: string, pitch: number, velocity: number, time: number) {
+  get holding() {
+    return this.held.size > 0;
+  }
+
+  press(trackId: string, pitch: number, velocity: number, time: number, timeStamp: number) {
     if (
       this.stopped ||
       !(this.duration > 0) ||
       !Number.isFinite(time) ||
+      !Number.isFinite(timeStamp) ||
       time < 0 ||
       (!this.loop && time >= this.duration)
     )
       return;
-    const key = { trackId, pitch, velocity, start: time };
+    const key = { trackId, pitch, velocity, start: time, timeStamp };
     this.held.add(key);
-    this.last = Math.max(this.last, time);
-    return (end: number | null, releaseVelocity: number): Insertion | undefined => {
+    return (end: number, releaseVelocity: number): Insertion | undefined => {
       if (!this.held.delete(key)) return;
       return { type: "insert", trackId, notes: this.capture(key, end, releaseVelocity) };
     };
   }
 
-  finish(time: number | null, ended = false): Insertion[] {
+  finish(timeStamp: number, ended = false): Insertion[] {
     this.stopped = true;
     const groups = new Map<string, StudioNote[]>();
     for (const key of this.held) {
       const notes = groups.get(key.trackId) ?? [];
-      const stop = ended ? (Math.floor(key.start / this.duration) + 1) * this.duration : time;
-      notes.push(...this.capture(key, stop, 0));
+      notes.push(...this.capture(key, timeStamp, 0, ended));
       groups.set(key.trackId, notes);
     }
     this.held.clear();
     return Array.from(groups, ([trackId, notes]) => ({ type: "insert", trackId, notes }));
   }
 
-  private capture(key: Key, end: number | null, releaseVelocity: number) {
+  private capture(key: Key, end: number, releaseVelocity: number, ended = false) {
     const { duration, ticks, map, step } = this;
     const { pitch, velocity, start } = key;
-    const stop = Math.max(start, end !== null && Number.isFinite(end) ? end : this.last);
-    this.last = Math.max(this.last, stop);
     const cycle = Math.floor(start / duration) * duration;
     const onset = map.secondsToTick(start - cycle);
+    // 出力デバイスが起動中でも入力の時刻は進む。Studioは等速再生で、離鍵時には出力遅延を引き直さない。
+    const held = Number.isFinite(end) ? Math.max(0, (end - key.timeStamp) / 1000) : 0;
+    const elapsed = ended ? duration - (start - cycle) : Math.min(duration, held);
     // テンポ変更をまたぐため両端を別々に変換する。スナップは押鍵だけに適用する。
-    const elapsed = Math.min(duration, stop - start);
     const offset = start - cycle + elapsed;
     const release =
       offset > duration ? ticks + map.secondsToTick(offset - duration) : map.secondsToTick(offset);
