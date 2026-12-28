@@ -82,6 +82,14 @@ function read(id: string) {
   return tuneQuery(db).where("tunes.id", "=", id).executeTakeFirstOrThrow();
 }
 
+function storedTune(id: string) {
+  return db
+    .selectFrom("tunes")
+    .select(["midi_file_key", "status"])
+    .where("id", "=", id)
+    .executeTakeFirstOrThrow();
+}
+
 const brokenTags = db.withPlugin({
   transformQuery({ node }) {
     if (node.kind === "InsertQueryNode" && node.into?.table.identifier.name === "tune_tags")
@@ -111,13 +119,7 @@ test("publication is atomic with tags, protects the original and survives a lost
   });
   const existing = await read(first.id);
   assert.equal(existing.duration_ms, 625);
-  const key = (
-    await db
-      .selectFrom("tunes")
-      .select("midi_file_key")
-      .where("id", "=", first.id)
-      .executeTakeFirstOrThrow()
-  ).midi_file_key;
+  const key = (await storedTune(first.id)).midi_file_key;
   await db
     .updateTable("file_cleanup")
     .set({ due_at: new Date(0) })
@@ -163,14 +165,17 @@ test("only the uploader can finish and cancellation blocks a late write", async 
   const input = await upload();
   await assert.rejects(finishUpload(db, files, "listener", input), { status: 404 });
   await cancelUpload(db, "listener", input.uploadId);
-  const originalGet = files.get.bind(files);
+  let cancelledDuringRead = false;
   const paused = Object.create(files) as FileBucket;
   paused.get = async (key) => {
-    const raw = await originalGet(key);
+    assert.equal(key, uploadKey("author", input.uploadId));
+    const raw = await files.get(key);
     await cancelUpload(db, "author", input.uploadId);
+    cancelledDuringRead = true;
     return raw;
   };
   await assert.rejects(finishUpload(db, paused, "author", input), { status: 404 });
+  assert.ok(cancelledDuringRead, "a listener must not be able to cancel the author's upload");
   await assert.rejects(finishUpload(db, files, "author", input), { status: 404 });
   const stale = await upload();
   await db
@@ -210,6 +215,8 @@ test("tag names belong to each tune, including private drafts", async () => {
 
 test("purge removes all versions of the requested key only", async () => {
   const key = "uploads/versioned.mid";
+  const other = key + ".backup";
+  await files.put(other, midi, { contentType: "audio/midi" });
   await files.put(key, midi, { contentType: "audio/midi" });
   await delay(5);
   await files.put(key, midi, { contentType: "audio/midi" });
@@ -217,6 +224,7 @@ test("purge removes all versions of the requested key only", async () => {
   assert.equal(await purgeFile(files, key), true);
   assert.deepEqual(await files.listVersions(key), []);
   assert.equal(await purgeFile(files, key), true);
+  assert.deepEqual((await files.get(other))?.body, midi);
 });
 
 test("a public result never includes a tag added while withdrawing the tune", async () => {
@@ -374,25 +382,14 @@ test("a failed file deletion hides the tune but keeps the key and can be resumed
   const input = await upload();
   const { id } = await finishUpload(db, files, "author", input);
   await assert.rejects(removeTune(db, files, "listener", id), { status: 404 });
-  const key = (
-    await db
-      .selectFrom("tunes")
-      .select("midi_file_key")
-      .where("id", "=", id)
-      .executeTakeFirstOrThrow()
-  ).midi_file_key;
+  const key = (await storedTune(id)).midi_file_key;
   const broken = Object.create(files) as FileBucket;
   broken.delete = async () => {
     throw new Error("Simulated file failure");
   };
   await assert.rejects(removeTune(db, broken, "author", id), /Simulated file failure/);
   assert.equal(await tuneQuery(db).where("tunes.id", "=", id).executeTakeFirst(), undefined);
-  const pending = await db
-    .selectFrom("tunes")
-    .select(["midi_file_key", "status"])
-    .where("id", "=", id)
-    .executeTakeFirstOrThrow();
-  assert.deepEqual(pending, { midi_file_key: key, status: "deleting" });
+  assert.deepEqual(await storedTune(id), { midi_file_key: key, status: "deleting" });
   assert.ok(await files.get(key));
   await assert.rejects(updateTune(db, "author", { id, ...fields }), { status: 404 });
   await assert.rejects(setLike(db, "listener", { tuneId: id, liked: true }), { status: 404 });
