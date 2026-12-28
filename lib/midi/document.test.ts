@@ -66,6 +66,36 @@ describe("MIDI documents", () => {
     assert.deepEqual(parseSmf(encodeSmf(parsed)).document, doc);
   });
 
+  it("locates both source events across tracks and leaves implicit releases unbound", () => {
+    const song = createMidiSong({
+      format: 1,
+      division: 480,
+      tracks: [
+        { endTick: 960, events: [trackNameEvent("Keys"), on, on, on] },
+        {
+          endTick: 960,
+          events: [
+            off,
+            { ...on, tick: 480, velocity: 0 },
+            { type: "cc", channel: 0, tick: 500, controller: 123, value: 0 },
+            { ...on, tick: 720 },
+          ],
+        },
+      ],
+    });
+    assert.deepEqual(
+      song.tracks.flatMap((t) =>
+        t.notes.map((n) => [n.trackIndex, n.onIndex, n.offTrackIndex, n.offIndex, n.durationTicks]),
+      ),
+      [
+        [0, 1, 1, 0, 480],
+        [0, 2, 1, 1, 480],
+        [0, 3, null, null, 500],
+        [1, 3, null, null, 240],
+      ],
+    );
+  });
+
   it("retains uninterpreted bytes and per-track rests across a targeted edit", () => {
     const original: MidiDocument = {
       format: 1,

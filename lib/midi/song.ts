@@ -134,16 +134,20 @@ function projectTrack(track: MidiEventTrack, index: number) {
   };
 }
 
-type PendingNote = MidiNote & { duration: number; durationTicks: number };
+type PendingNote = MidiNote & {
+  duration: number;
+  durationTicks: number;
+  offTrackIndex: number | null;
+  offIndex: number | null;
+};
 
 function visitEvents(
   tracks: readonly MidiEventTrack[],
-  visit: (event: MidiEvent, trackIndex: number) => void,
+  visit: (event: MidiEvent, trackIndex: number, eventIndex: number) => void,
 ) {
   if (tracks.length === 1) {
-    for (const e of tracks[0].events) {
-      visit(e, 0);
-    }
+    const events = tracks[0].events;
+    for (let i = 0; i < events.length; i++) visit(events[i], 0, i);
     return;
   }
 
@@ -168,8 +172,8 @@ function visitEvents(
   for (let i = Math.floor(heap.length / 2) - 1; i >= 0; i--) siftDown(i);
   while (heap.length) {
     const cursor = heap[0];
-    const e = cursor.events[cursor.index++];
-    visit(e, cursor.trackIndex);
+    visit(cursor.events[cursor.index], cursor.trackIndex, cursor.index);
+    cursor.index++;
     if (cursor.index === cursor.events.length) {
       const last = heap.pop();
       if (!last || !heap.length) break;
@@ -274,13 +278,13 @@ export function createMidiSong(
     state.pending.clear();
   }
 
-  function handle(ev: MidiEvent, trackIndex: number) {
+  function handle(ev: MidiEvent, trackIndex: number, eventIndex: number) {
     if (ev.type === "meta") {
       if (ev.metaType === 0x21) ports[trackIndex] = ev.data[0];
       return;
     }
     if (ev.type !== "sysex") {
-      handleChannel(ev, trackIndex, ports[trackIndex]);
+      handleChannel(ev, trackIndex, ports[trackIndex], eventIndex);
       return;
     }
     const message = sysex.read(ev, trackIndex, ports[trackIndex]);
@@ -318,6 +322,7 @@ export function createMidiSong(
         { type: "cc", tick, channel, controller: command.controller, value: command.value },
         trackIndex,
         port,
+        eventIndex,
       );
       return;
     }
@@ -327,11 +332,13 @@ export function createMidiSong(
           { type: "cc", tick, channel, controller: 0, value: command.msb },
           trackIndex,
           port,
+          eventIndex,
         );
       handleChannel(
         { type: "programChange", tick, channel, program: command.program },
         trackIndex,
         port,
+        eventIndex,
       );
       return;
     }
@@ -362,7 +369,12 @@ export function createMidiSong(
     });
   }
 
-  function handleChannel(ev: MidiChannelEvent, trackIndex: number, port: number) {
+  function handleChannel(
+    ev: MidiChannelEvent,
+    trackIndex: number,
+    port: number,
+    eventIndex: number,
+  ) {
     const { tick, channel } = ev;
     const track = tracks[trackIndex];
     const group = channelModes[port] ?? defaultChannelMode;
@@ -407,6 +419,9 @@ export function createMidiSong(
           }
           const note = {
             id: nextId++,
+            onIndex: eventIndex,
+            offTrackIndex: null,
+            offIndex: null,
             trackIndex: track.index,
             port,
             channel,
@@ -434,6 +449,8 @@ export function createMidiSong(
           });
         } else if (queue && queue.head < queue.notes.length) {
           const note = queue.notes[queue.head++];
+          note.offTrackIndex = track.index;
+          note.offIndex = eventIndex;
           finishNote(note, tick, time);
           sequence.push({ type: "noteOff", trackIndex: track.index, port, tick, time, note });
           if (queue.head === queue.notes.length) {

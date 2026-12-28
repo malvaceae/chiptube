@@ -111,6 +111,9 @@ export type MidiSystemMode = "gm" | "gm2" | "gs" | "xg";
 
 export interface MidiNote {
   readonly id: number;
+  readonly onIndex: number;
+  readonly offTrackIndex: number | null;
+  readonly offIndex: number | null;
   readonly trackIndex: number;
   readonly port: number;
   readonly channel: number;
