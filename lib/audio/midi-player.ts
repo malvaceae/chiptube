@@ -1,6 +1,7 @@
 import { GM_DRUM_CHANNEL, midiChannelIndex, type MidiSong } from "@/lib/midi";
 import { findPreset, resolveVoiceParams, type Sf2Bank } from "@/lib/sf2";
 import { createSeekIndex } from "../../public/worklets/midi-seek.js";
+import { waitFor } from "./cancellation";
 import { requiredPresets, soundFontPreset } from "./presets";
 import type {
   PlaybackStatus,
@@ -31,7 +32,8 @@ export class MidiPlayer {
   private readonly initialControls = new Map<string, WorkletInboundMessage>();
   private readonly channelMutes = new Map<number, boolean>();
   private disposed = false;
-  private loadRequest = 0;
+  private nextTimelineId = 0;
+  private loading: { controller: AbortController; autoplay: boolean } | null = null;
   private timelineId = 0;
   private playRequest = 0;
   private readonly listeners = new Set<StatusListener>();
@@ -159,9 +161,12 @@ export class MidiPlayer {
     options?: { psgByChannel?: ReadonlyMap<number, PsgWaveform>; autoplay?: boolean },
   ): Promise<void> {
     if (this.disposed) return;
-    const timelineId = ++this.loadRequest;
-    const request = ++this.playRequest;
-    const autoplay = options?.autoplay;
+    this.loading?.controller.abort();
+    const timelineId = ++this.nextTimelineId;
+    const controller = new AbortController();
+    const autoplay = options?.autoplay ?? false;
+    this.loading = { controller, autoplay };
+    this.playRequest++;
     this.liveNotes.clear();
     if (this.timelineId || this.liveSinceLoad) {
       // 初回読み込み前の試奏も含め、曲を取得している間に前の発音や残響を残さない。
@@ -176,16 +181,13 @@ export class MidiPlayer {
       activeVoices: 0,
     });
 
-    const isCurrent = () =>
-      !this.disposed &&
-      this.loadRequest === timelineId &&
-      (!autoplay || this.playRequest === request);
+    const { signal } = controller;
     try {
-      await this.ensureInitialized();
-      if (!isCurrent()) return;
+      await waitFor(this.ensureInitialized(), signal);
+      signal.throwIfAborted();
       const files = requiredPresets(song, options?.psgByChannel).map((p) => p.soundFontFile);
-      const banks = await this.loader.loadMany(files);
-      if (!isCurrent()) return;
+      const banks = await this.loader.loadMany(files, signal);
+      signal.throwIfAborted();
       const events = compileSongTimeline(song, banks, options);
       this.liveNotes.clear();
       for (const [key, bank] of banks) this.sendBank(key, bank);
@@ -198,8 +200,10 @@ export class MidiPlayer {
       });
       this.timelineId = timelineId;
     } catch (error) {
-      if (isCurrent()) throw error;
+      if (!signal.aborted) throw error;
       return;
+    } finally {
+      if (this.loading?.controller === controller) this.loading = null;
     }
     if (autoplay) await this.play();
   }
@@ -217,6 +221,7 @@ export class MidiPlayer {
   }
 
   pause(): void {
+    if (this.loading?.autoplay) this.loading.controller.abort();
     this.playRequest++;
     this.liveNotes.clear();
     this.post({ type: "pause" });
@@ -348,6 +353,7 @@ export class MidiPlayer {
   }
 
   panic(): void {
+    if (this.loading?.autoplay) this.loading.controller.abort();
     this.playRequest++;
     this.liveNotes.clear();
     this.post({ type: "panic" });
@@ -355,6 +361,8 @@ export class MidiPlayer {
 
   async dispose(): Promise<void> {
     this.disposed = true;
+    this.loading?.controller.abort();
+    this.loader.dispose();
     this.liveNotes.clear();
     this.initialControls.clear();
     this.channelMutes.clear();

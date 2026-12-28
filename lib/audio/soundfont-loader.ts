@@ -1,45 +1,77 @@
 import { parseSf2, type Sf2Bank } from "@/lib/sf2";
+import { waitFor } from "./cancellation";
+
+interface PendingBank {
+  controller: AbortController;
+  result: Promise<Sf2Bank>;
+  users: number;
+}
 
 export class SoundFontLoader {
   private readonly baseUrl: string;
   private readonly cache = new Map<string, Sf2Bank>();
-  private readonly inflight = new Map<string, Promise<Sf2Bank>>();
+  private readonly inflight = new Map<string, PendingBank>();
 
   constructor(baseUrl = "/soundfonts") {
     this.baseUrl = baseUrl.replace(/\/$/, "");
   }
 
-  async load(fileName: string): Promise<Sf2Bank> {
-    const cached = this.cache.get(fileName);
+  private async fetchBank(file: string, signal: AbortSignal): Promise<Sf2Bank> {
+    const response = await fetch(`${this.baseUrl}/${file}`, { signal });
+    signal.throwIfAborted();
+    if (!response.ok) throw new Error(`Failed to fetch SoundFont "${file}" (${response.status})`);
+    const buffer = await response.arrayBuffer();
+    signal.throwIfAborted();
+    const bank = parseSf2(buffer);
+    this.cache.set(file, bank);
+    return bank;
+  }
+
+  async load(file: string): Promise<Sf2Bank> {
+    const cached = this.cache.get(file);
     if (cached) return cached;
+    return (await this.loadMany([file])).get(file)!;
+  }
 
-    const pending = this.inflight.get(fileName);
-    if (pending) return pending;
-
-    const task = (async () => {
-      const response = await fetch(`${this.baseUrl}/${fileName}`);
-      if (!response.ok) {
-        throw new Error(`Failed to fetch SoundFont "${fileName}" (${response.status})`);
+  async loadMany(files: readonly string[], signal?: AbortSignal): Promise<Map<string, Sf2Bank>> {
+    signal?.throwIfAborted();
+    const pending = new Map<string, PendingBank>();
+    const entries = [...new Set(files)].map(async (file) => {
+      const cached = this.cache.get(file);
+      if (cached) return [file, cached] as const;
+      let bank = this.inflight.get(file);
+      if (!bank) {
+        const controller = new AbortController();
+        bank = { controller, result: this.fetchBank(file, controller.signal), users: 0 };
+        this.inflight.set(file, bank);
       }
-      const buffer = await response.arrayBuffer();
-      const bank = parseSf2(buffer);
-      this.cache.set(fileName, bank);
-      return bank;
-    })();
+      bank.users++;
+      pending.set(file, bank);
+      return [file, await bank.result] as const;
+    });
 
-    this.inflight.set(fileName, task);
+    // 直後の再要求が中断済みの通信に合流しないよう、取り消した時点で登録を外す。
+    const release = () => {
+      for (const [file, bank] of pending) {
+        if (--bank.users || this.inflight.get(file) !== bank) continue;
+        this.inflight.delete(file);
+        if (!this.cache.has(file)) bank.controller.abort();
+      }
+      pending.clear();
+    };
+    signal?.addEventListener("abort", release, { once: true });
     try {
-      return await task;
+      const task = Promise.all(entries);
+      return new Map(await (signal ? waitFor(task, signal) : task));
     } finally {
-      this.inflight.delete(fileName);
+      signal?.removeEventListener("abort", release);
+      release();
     }
   }
 
-  async loadMany(fileNames: readonly string[]): Promise<Map<string, Sf2Bank>> {
-    const unique = [...new Set(fileNames)];
-    const entries = await Promise.all(
-      unique.map(async (fileName) => [fileName, await this.load(fileName)] as const),
-    );
-    return new Map(entries);
+  dispose() {
+    for (const bank of this.inflight.values()) bank.controller.abort();
+    this.inflight.clear();
+    this.cache.clear();
   }
 }

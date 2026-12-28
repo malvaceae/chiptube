@@ -10,6 +10,7 @@ function playback(
   options: { close?: Promise<void>; resume?: () => Promise<void> } = {},
 ) {
   const messages: WorkletInboundMessage[] = [];
+  const requests: AbortSignal[] = [];
   const counts = { contexts: 0, closed: 0, nodes: 0, requests: 0 };
   const workletReady = Promise.withResolvers<void>();
   const fetching = Promise.withResolvers<void>();
@@ -52,7 +53,8 @@ function playback(
       else Reflect.deleteProperty(globalThis, key);
     });
   }
-  t.mock.method(globalThis, "fetch", async () => {
+  t.mock.method(globalThis, "fetch", async (_url: string, init: RequestInit) => {
+    if (init.signal) requests.push(init.signal);
     counts.requests++;
     fetching.resolve();
     await data.promise;
@@ -60,7 +62,7 @@ function playback(
   });
   const player = new MidiPlayer();
   t.after(() => player.dispose());
-  return { player, port, counts, messages, workletReady, fetching, data };
+  return { player, port, counts, messages, workletReady, fetching, data, requests };
 }
 
 const key = { channel: 0, pitch: 60, velocity: 100 };
@@ -566,6 +568,31 @@ describe("MidiPlayer while a SoundFont or worklet is loading", () => {
     const live = received.find((m) => m.type === "noteOn");
     assert.ok(live?.voices.length);
     assert.equal(live.voices[0].bankKey, bank.bankKey);
+  });
+
+  it("cancels unshared SoundFonts immediately on replacement, autoplay cancellation and disposal", async (t) => {
+    const { player, requests, workletReady, messages, data } = playback(t);
+    workletReady.resolve();
+    for (const action of ["replace", "pause", "panic", "dispose"] as const) {
+      const count = requests.length;
+      const song = player.loadSong(oneNote(480), { autoplay: action !== "replace" });
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      assert.equal(requests.length, count + 1);
+      const request = requests[count];
+      assert.equal(request.aborted, false);
+      if (action === "replace") {
+        await player.loadSong(oneNote(960), { psgByChannel: new Map([[0, "triangle"]]) });
+      } else {
+        await player[action]();
+      }
+      assert.equal(request.aborted, true);
+      await song;
+    }
+    data.resolve();
+    assert.equal(
+      messages.some((m) => m.type === "play" || m.type === "loadSampleBank"),
+      false,
+    );
   });
 
   it("never sends a stale SoundFont or replaces a newer timeline after a delayed fetch", async (t) => {
