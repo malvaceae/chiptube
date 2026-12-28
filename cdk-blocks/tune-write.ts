@@ -1,5 +1,6 @@
 import { ApiError } from "aws-cdk-blocks";
 import { normalizeTagSlug, type TuneStatus } from "../lib/validation/schemas";
+import { hydrateTunes, tuneQuery } from "./catalog";
 import { generateId } from "./api";
 import { lockAccount, write, type AppDatabase } from "./db";
 
@@ -72,7 +73,11 @@ export function updateTune(db: AppDatabase, owner: string, input: TuneFields & {
         .where("id", "=", row.id)
         .execute();
       await replaceTags(tx, row.id, input.tags);
-      return { ok: true as const };
+      const [updated] = await hydrateTunes(
+        tx,
+        await tuneQuery(tx).where("tunes.id", "=", row.id).execute(),
+      );
+      return updated;
     },
     true,
   );

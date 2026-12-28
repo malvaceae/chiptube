@@ -16,6 +16,8 @@ import { GM_DRUM_CHANNEL, midiChannelIndex, getGmInstrumentName, type MidiSong }
 import {
   MAX_DESCRIPTION_LENGTH,
   MAX_TAGS_PER_TUNE,
+  splitTags,
+  updateTuneInputSchema,
   MAX_TITLE_LENGTH,
   type TuneStatus,
 } from "@/lib/validation/schemas";
@@ -285,24 +287,23 @@ function TunePlayback({ tuneId, initialTune }: TunePlayerProps) {
     setSavingEdit(true);
     setEditError(null);
     try {
-      const tags = editTags
-        .split(",")
-        .map((item) => item.trim())
-        .filter(Boolean)
-        .slice(0, MAX_TAGS_PER_TUNE);
-
-      await tunes.update({
+      const input = updateTuneInputSchema.safeParse({
         id: tune.id,
-        title: editTitle.trim(),
-        description: editDescription.trim(),
-        tags,
+        title: editTitle,
+        description: editDescription,
+        tags: splitTags(editTags),
         status: editStatus,
       });
-
-      const refreshed = await tunes.get(tune.id);
-      if (refreshed) {
-        setTune(refreshed.tune);
+      if (!input.success) {
+        setEditError(
+          t(
+            locale,
+            input.error.issues[0].path[0] === "tags" ? "studioCheckTags" : "studioCheckTitle",
+          ),
+        );
+        return;
       }
+      setTune(await tunes.update(input.data));
       setEditing(false);
       router.refresh();
     } catch (err: unknown) {
@@ -718,7 +719,7 @@ function TunePlayback({ tuneId, initialTune }: TunePlayerProps) {
             </div>
             <div>
               <label htmlFor="inline-edit-tags" className="block text-xs text-text-muted">
-                {t(locale, "fieldTags")}
+                {t(locale, "fieldTags")} ({splitTags(editTags).length}/{MAX_TAGS_PER_TUNE})
               </label>
               <input
                 id="inline-edit-tags"

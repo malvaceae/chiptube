@@ -115,7 +115,7 @@ test("tunes.requestUpload rejects unauthenticated callers with 401", async () =>
   const tunes = ApiNamespaceClient<typeof tunesType>("tunes", { url: apiUrl });
 
   await assert.rejects(
-    () => tunes.requestUpload({ fileSize: 256, contentType: "audio/midi" }),
+    () => tunes.requestUpload({ accountId: "synthetic", fileSize: 256, contentType: "audio/midi" }),
     (err: unknown) => {
       return typeof err === "object" && err !== null && "status" in err && err.status === 401;
     },

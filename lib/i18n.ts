@@ -67,6 +67,10 @@ export const MESSAGES = {
     publishTune: "Publish Tune",
     saveDraft: "Save Draft",
     uploading: "Uploading...",
+    finalizing: "Saving tune...",
+    uploadUnknown: "The upload could not be confirmed. Check its status before sending again.",
+    uploadNotSaved: "The tune was not saved. Try submitting again.",
+    checkUpload: "Check upload",
 
     // Player & Detail
     play: "Play",
@@ -259,6 +263,10 @@ export const MESSAGES = {
     publishTune: "公開する",
     saveDraft: "下書き保存",
     uploading: "アップロード中...",
+    finalizing: "保存を確定しています...",
+    uploadUnknown: "投稿結果を確認できませんでした。再送する前に結果を確認してください。",
+    uploadNotSaved: "保存されませんでした。もう一度投稿してください。",
+    checkUpload: "投稿結果を確認",
 
     // Player & Detail
     play: "再生",

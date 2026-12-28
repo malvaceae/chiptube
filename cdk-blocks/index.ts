@@ -396,11 +396,13 @@ export const tunes = new ApiNamespace(scope, "tunes", (context) => ({
   },
 
   async requestUpload(input: {
+    accountId: string;
     fileSize: number;
     contentType?: "audio/midi" | "audio/x-midi" | "application/octet-stream";
   }) {
     const me = await requireAppUser(context);
-    const parsed = parseOrThrow(requestUploadInputSchema, input);
+    const parsed = parseOrThrow(requestUploadInputSchema.extend({ accountId: idSchema }), input);
+    if (parsed.accountId !== me.id) throw new ApiError("Account changed", 409);
     return startUpload(kysely, midiFiles, me.id, parsed);
   },
 
@@ -426,7 +428,7 @@ export const tunes = new ApiNamespace(scope, "tunes", (context) => ({
     description: string;
     tags: string[];
     status: TuneStatus;
-  }): Promise<{ ok: true }> {
+  }): Promise<TuneListItem> {
     const me = await requireAppUser(context);
     return updateTune(kysely, me.id, parseOrThrow(updateTuneInputSchema, input));
   },

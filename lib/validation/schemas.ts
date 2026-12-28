@@ -95,6 +95,13 @@ export const tagInputSchema = textField
     return slug.length > 0 && slug.length <= MAX_TAG_LENGTH && !/[,、]/.test(value);
   }, "Invalid tag");
 
+export function splitTags(raw: string) {
+  return raw
+    .split(/[,、]/)
+    .map((value) => value.trim())
+    .filter(Boolean);
+}
+
 export const requestUploadInputSchema = z.object({
   fileSize: z.number().int().min(14).max(DEFAULT_SMF_LIMITS.maxBytes),
   contentType: z.enum(ALLOWED_MIDI_CONTENT_TYPES).default("audio/midi"),
@@ -110,6 +117,8 @@ export const createTuneInputSchema = z.object({
   tags: z.array(tagInputSchema).max(MAX_TAGS_PER_TUNE).default([]),
   status: z.enum(TUNE_STATUS_VALUES).default("published"),
 });
+
+export const publishFields = createTuneInputSchema.omit({ uploadId: true });
 
 export const updateTuneInputSchema = z.object({
   id: idSchema,

@@ -12,8 +12,7 @@ import {
   type FormEvent,
 } from "react";
 import { flushSync } from "react-dom";
-import { useRouter } from "next/navigation";
-import { tunes } from "cdk-blocks";
+import { usePublication } from "./use-publication";
 import { usePlaybackSession, usePlaybackStatus } from "@/components/playback-provider";
 import { StudioPianoRoll } from "@/components/studio-piano-roll";
 import { loadTuneSong } from "@/components/tune-playback";
@@ -53,14 +52,15 @@ import { editorReducer, openProject, type StudioEdit, type TrackFields } from "@
 import type { StudioRecorder } from "@/lib/studio/recorder";
 import { useWebMidi } from "@/lib/studio/use-web-midi";
 import {
-  createTuneInputSchema,
+  publishFields,
+  splitTags,
+  MAX_TAGS_PER_TUNE,
   MAX_DESCRIPTION_LENGTH,
   MAX_TITLE_LENGTH,
   type TuneStatus,
 } from "@/lib/validation/schemas";
 
 const NOTE_LENGTHS = [16, 8, 4, 2] as const;
-const publishFields = createTuneInputSchema.omit({ uploadId: true });
 
 interface StudioWorkspaceProps {
   initialTuneId?: string | null;
@@ -106,8 +106,8 @@ function StudioEditor({
   initialTuneId,
   library,
 }: StudioWorkspaceProps & { library: WorkspaceDrafts | null }) {
-  const router = useRouter();
-  const { authState, signIn } = useCurrentUser();
+  const { user, signIn } = useCurrentUser();
+  const publication = usePublication(user?.id);
   const locale = useLocale();
   const importInputRef = useRef<HTMLInputElement | null>(null);
   const initialLoad = useRef<AbortController | null>(null);
@@ -171,7 +171,6 @@ function StudioEditor({
   const [publishDescription, setPublishDescription] = useState("");
   const [publishTags, setPublishTags] = useState("chiptune, studio");
   const [publishStatus, setPublishStatus] = useState<TuneStatus>("published");
-  const [publishing, setPublishing] = useState(false);
   const [publishError, setPublishError] = useState<string | null>(null);
 
   const activeTrack: StudioTrack = useMemo(
@@ -462,7 +461,7 @@ function StudioEditor({
     setLoadedFromTitle(null);
     setTuneLoadError(null);
     setPreviewError(null);
-    setPublishOpen(false);
+    if (publication.cancel()) setPublishOpen(false);
     setExportAll(false);
     setPublishDescription("");
     setPublishTags("chiptune, studio");
@@ -580,14 +579,12 @@ function StudioEditor({
   const handlePublish = async (e: FormEvent) => {
     e.preventDefault();
     setPublishError(null);
+    if (publication.phase === "unknown") return publication.send();
     try {
       const fields = publishFields.safeParse({
         title: project.title,
         description: publishDescription,
-        tags: publishTags
-          .split(",")
-          .map((item) => item.trim())
-          .filter(Boolean),
+        tags: splitTags(publishTags),
         status: publishStatus,
       });
       if (!fields.success) {
@@ -597,24 +594,9 @@ function StudioEditor({
       }
       const bytes = prepareMidi("publish");
       if (!bytes) return;
-      setPublishing(true);
-      const file = new File([bytes], `${fields.data.title}.mid`, {
-        type: "audio/midi",
-      });
-
-      const { uploadId, uploadHandle } = await tunes.requestUpload({
-        fileSize: file.size,
-        contentType: "audio/midi",
-      });
-
-      await uploadHandle.upload(file);
-
-      const created = await tunes.create({ uploadId, ...fields.data });
-
-      router.push(`/tunes/${created.id}`);
+      await publication.send(new Blob([bytes], { type: "audio/midi" }), fields.data);
     } catch (err: unknown) {
       setPublishError(err instanceof Error ? err.message : "Failed to publish from Studio.");
-      setPublishing(false);
     }
   };
 
@@ -1363,14 +1345,18 @@ function StudioEditor({
               </h2>
               <button
                 type="button"
-                onClick={() => setPublishOpen(false)}
+                disabled={publication.phase === "committing"}
+                onClick={() => {
+                  if (publication.phase === "unknown" || publication.cancel())
+                    setPublishOpen(false);
+                }}
                 className="cursor-pointer text-xs text-text-muted hover:text-text"
               >
                 {t(locale, "close")}
               </button>
             </div>
 
-            {authState?.state !== "signedIn" ? (
+            {!user || user.deleting ? (
               <div className="mt-4 space-y-4 text-center">
                 <p className="text-sm text-text-muted">{t(locale, "studioSignInToPublish")}</p>
                 <button
@@ -1389,6 +1375,7 @@ function StudioEditor({
                   </label>
                   <input
                     id="pub-title"
+                    disabled={publication.locked}
                     type="text"
                     required
                     maxLength={MAX_TITLE_LENGTH}
@@ -1407,6 +1394,7 @@ function StudioEditor({
                     id="pub-desc"
                     rows={3}
                     maxLength={MAX_DESCRIPTION_LENGTH}
+                    disabled={publication.locked}
                     value={publishDescription}
                     onChange={(e) => setPublishDescription(e.target.value)}
                     placeholder={t(locale, "studioDescPlaceholder")}
@@ -1416,11 +1404,12 @@ function StudioEditor({
 
                 <div>
                   <label htmlFor="pub-tags" className="block text-xs font-medium text-text">
-                    {t(locale, "fieldTags")}
+                    {t(locale, "fieldTags")} ({splitTags(publishTags).length}/{MAX_TAGS_PER_TUNE})
                   </label>
                   <input
                     id="pub-tags"
                     type="text"
+                    disabled={publication.locked}
                     value={publishTags}
                     onChange={(e) => setPublishTags(e.target.value)}
                     className="mt-1 w-full rounded-control border border-border bg-elevated px-3 py-2 text-sm text-text"
@@ -1433,6 +1422,7 @@ function StudioEditor({
                   </label>
                   <select
                     id="pub-status"
+                    disabled={publication.locked}
                     value={publishStatus}
                     onChange={(e) =>
                       setPublishStatus(e.target.value === "draft" ? "draft" : "published")
@@ -1444,26 +1434,35 @@ function StudioEditor({
                   </select>
                 </div>
 
-                {publishError && (
+                {(publishError || publication.error) && (
                   <p role="alert" className="text-xs text-danger">
-                    {publishError}
+                    {publishError || publication.error}
                   </p>
                 )}
 
                 <div className="flex justify-end gap-2 pt-2">
                   <button
                     type="button"
-                    onClick={() => setPublishOpen(false)}
+                    disabled={publication.phase === "committing" || publication.phase === "unknown"}
+                    onClick={() => {
+                      if (publication.cancel()) setPublishOpen(false);
+                    }}
                     className="cursor-pointer rounded-control border border-border bg-elevated px-3.5 py-1.5 text-xs font-medium text-text"
                   >
                     {t(locale, "cancel")}
                   </button>
                   <button
                     type="submit"
-                    disabled={publishing}
+                    disabled={publication.busy}
                     className="cursor-pointer rounded-control bg-accent px-4 py-1.5 text-xs font-semibold text-accent-foreground disabled:opacity-40"
                   >
-                    {publishing ? t(locale, "uploading") : t(locale, "publishTune")}
+                    {publication.phase === "unknown"
+                      ? t(locale, "checkUpload")
+                      : publication.phase === "committing"
+                        ? t(locale, "finalizing")
+                        : publication.busy
+                          ? t(locale, "uploading")
+                          : t(locale, publishStatus === "draft" ? "saveDraft" : "publishTune")}
                   </button>
                 </div>
               </form>

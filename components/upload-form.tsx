@@ -9,8 +9,7 @@ import {
   type FormEvent,
 } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
-import { tunes } from "cdk-blocks";
+import { usePublication } from "./use-publication";
 import { usePlaybackSession, usePlaybackStatus } from "@/components/playback-provider";
 import { TuneThumbnail } from "@/components/tune-thumbnail";
 import { useCurrentUser } from "@/components/use-auth";
@@ -26,6 +25,8 @@ import {
 } from "@/lib/midi";
 import {
   MAX_DESCRIPTION_LENGTH,
+  publishFields,
+  splitTags,
   MAX_TAGS_PER_TUNE,
   MAX_TITLE_LENGTH,
   summarizeMidiUpload,
@@ -39,8 +40,13 @@ interface ParsedPreview {
 }
 
 export function UploadForm() {
-  const router = useRouter();
-  const { authState, loading, signIn } = useCurrentUser();
+  const session = useCurrentUser();
+  return <UploadEditor key={session.user?.id ?? "anonymous"} {...session} />;
+}
+
+function UploadEditor({ user, loading, signIn }: ReturnType<typeof useCurrentUser>) {
+  const publication = usePublication(user?.id);
+  const fileTitle = useRef("");
   const locale = useLocale();
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const player = usePlaybackSession();
@@ -61,14 +67,15 @@ export function UploadForm() {
   const [description, setDescription] = useState("");
   const [tagsInput, setTagsInput] = useState("");
   const [status, setStatus] = useState<TuneStatus>("published");
-  const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
 
   useEffect(() => {
-    if (authState?.state !== "signedIn") player.pause();
-  }, [authState?.state, player]);
+    if (!user) player.pause();
+  }, [user, player]);
 
   const loadFile = (file: File | undefined) => {
+    if (publication.locked) return;
+    publication.cancel();
     setSubmitError(null);
     setPreview(null);
     if (!file) {
@@ -82,13 +89,16 @@ export function UploadForm() {
       const thumbnail = extractPianoRollThumbnail(song);
       setPreview({ file, summary, thumbnail });
       const cleanName = file.name.replace(/\.(mid|midi)$/i, "").slice(0, MAX_TITLE_LENGTH);
-      setTitle((current) => (current.trim() ? current : cleanName));
+      const previous = fileTitle.current;
+      fileTitle.current = cleanName;
+      setTitle((current) => (current.trim() && current !== previous ? current : cleanName));
       return song;
     });
   };
 
   const handleFileChange = (e: ChangeEvent<HTMLInputElement>) => {
     loadFile(e.target.files?.[0]);
+    e.target.value = "";
   };
 
   const handleDrop = (e: DragEvent<HTMLDivElement>) => {
@@ -113,37 +123,25 @@ export function UploadForm() {
       return;
     }
 
-    player.pause();
-    setSubmitting(true);
-    setSubmitError(null);
-
-    try {
-      const tags = tagsInput
-        .split(",")
-        .map((item) => item.trim())
-        .filter(Boolean)
-        .slice(0, MAX_TAGS_PER_TUNE);
-
-      const { uploadId, uploadHandle } = await tunes.requestUpload({
-        fileSize: preview.file.size,
-        contentType: "audio/midi",
-      });
-
-      await uploadHandle.upload(preview.file);
-
-      const created = await tunes.create({
-        uploadId,
-        title: title.trim(),
-        description: description.trim(),
-        tags,
-        status,
-      });
-
-      router.push(`/tunes/${created.id}`);
-    } catch (err: unknown) {
-      setSubmitError(err instanceof Error ? err.message : "Upload failed.");
-      setSubmitting(false);
+    if (publication.phase === "unknown") return publication.send();
+    const fields = publishFields.safeParse({
+      title,
+      description,
+      tags: splitTags(tagsInput),
+      status,
+    });
+    if (!fields.success) {
+      setSubmitError(
+        t(
+          locale,
+          fields.error.issues[0].path[0] === "tags" ? "studioCheckTags" : "studioCheckTitle",
+        ),
+      );
+      return;
     }
+    player.pause();
+    setSubmitError(null);
+    await publication.send(preview.file, fields.data);
   };
 
   if (loading) {
@@ -154,7 +152,7 @@ export function UploadForm() {
     );
   }
 
-  if (authState?.state !== "signedIn") {
+  if (!user || user.deleting) {
     return (
       <div className="space-y-6">
         <div className="space-y-1">
@@ -230,6 +228,7 @@ export function UploadForm() {
               ref={fileInputRef}
               id="midi-file"
               type="file"
+              disabled={publication.locked}
               accept=".mid,.midi,audio/midi,audio/x-midi"
               onChange={handleFileChange}
               className="sr-only"
@@ -241,6 +240,7 @@ export function UploadForm() {
             </p>
             <button
               type="button"
+              disabled={publication.locked}
               onClick={() => fileInputRef.current?.click()}
               className="mt-3 cursor-pointer rounded-control border border-border bg-elevated px-3.5 py-1.5 text-xs font-medium text-text transition-colors hover:border-accent/60"
             >
@@ -318,7 +318,10 @@ export function UploadForm() {
           )}
         </section>
 
-        <section className="space-y-4 rounded-panel border border-border bg-surface p-5">
+        <fieldset
+          disabled={publication.locked}
+          className="space-y-4 rounded-panel border border-border bg-surface p-5"
+        >
           <div>
             <label htmlFor="tune-title" className="block text-xs font-semibold text-text">
               {t(locale, "fieldTitle")}
@@ -352,7 +355,7 @@ export function UploadForm() {
 
           <div>
             <label htmlFor="tune-tags" className="block text-xs font-semibold text-text">
-              {t(locale, "fieldTags")} ({MAX_TAGS_PER_TUNE})
+              {t(locale, "fieldTags")} ({splitTags(tagsInput).length}/{MAX_TAGS_PER_TUNE})
             </label>
             <input
               id="tune-tags"
@@ -390,25 +393,34 @@ export function UploadForm() {
               ))}
             </div>
           </div>
-        </section>
+        </fieldset>
 
-        {submitError && (
+        {(submitError || publication.error) && (
           <p role="alert" className="text-xs text-danger">
-            {submitError}
+            {submitError || publication.error}
           </p>
         )}
 
-        <div className="flex justify-end">
+        <div className="flex justify-end gap-2">
+          {publication.phase === "sending" && (
+            <button type="button" onClick={publication.cancel} className="text-sm text-text">
+              {t(locale, "cancel")}
+            </button>
+          )}
           <button
             type="submit"
-            disabled={!preview || !title.trim() || submitting}
+            disabled={!preview || !title.trim() || publication.busy}
             className="cursor-pointer rounded-control bg-accent px-5 py-2 text-sm font-semibold text-accent-foreground transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40"
           >
-            {submitting
-              ? t(locale, "uploading")
-              : status === "published"
-                ? t(locale, "publishTune")
-                : t(locale, "saveDraft")}
+            {publication.phase === "unknown"
+              ? t(locale, "checkUpload")
+              : publication.phase === "committing"
+                ? t(locale, "finalizing")
+                : publication.busy
+                  ? t(locale, "uploading")
+                  : status === "published"
+                    ? t(locale, "publishTune")
+                    : t(locale, "saveDraft")}
           </button>
         </div>
       </form>

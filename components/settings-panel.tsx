@@ -15,6 +15,8 @@ import {
   MAX_DESCRIPTION_LENGTH,
   MAX_DISPLAY_NAME_LENGTH,
   MAX_TAGS_PER_TUNE,
+  splitTags,
+  updateTuneInputSchema,
   MAX_TITLE_LENGTH,
   MAX_USERNAME_LENGTH,
   type TuneStatus,
@@ -106,22 +108,29 @@ export function SettingsPanel({ initialTab = "tunes" }: { initialTab?: SettingsT
     setTuneSaving(true);
     setTuneFeedback(null);
     try {
-      const tags = editing.tagsInput
-        .split(",")
-        .map((item) => item.trim())
-        .filter(Boolean)
-        .slice(0, MAX_TAGS_PER_TUNE);
-
-      await tunes.update({
+      const input = updateTuneInputSchema.safeParse({
         id: editing.id,
-        title: editing.title.trim(),
-        description: editing.description.trim(),
-        tags,
+        title: editing.title,
+        description: editing.description,
+        tags: splitTags(editing.tagsInput),
         status: editing.status,
       });
-
-      const refreshed = await users.listMyTunes();
-      setMyTunes(refreshed);
+      if (!input.success) {
+        setTuneFeedback(
+          t(
+            locale,
+            input.error.issues[0].path[0] === "tags" ? "studioCheckTags" : "studioCheckTitle",
+          ),
+        );
+        return;
+      }
+      const updated = await tunes.update(input.data);
+      setMyTunes((list) => list.map((item) => (item.id === updated.id ? updated : item)));
+      setMyLikes((list) =>
+        list.flatMap((item) =>
+          item.id === updated.id ? (updated.status === "published" ? [updated] : []) : [item],
+        ),
+      );
       setEditing(null);
       setTuneFeedback(t(locale, "tuneUpdated"));
     } catch (err: unknown) {
@@ -357,7 +366,8 @@ export function SettingsPanel({ initialTab = "tunes" }: { initialTab?: SettingsT
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <div>
                   <label htmlFor="edit-tags" className="block text-xs font-medium text-text">
-                    {t(locale, "fieldTags")}
+                    {t(locale, "fieldTags")} ({splitTags(editing.tagsInput).length}/
+                    {MAX_TAGS_PER_TUNE})
                   </label>
                   <input
                     id="edit-tags"
