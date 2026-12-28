@@ -2,25 +2,68 @@
 
 import { useState, useLayoutEffect, useEffect, useRef, useCallback } from "react";
 import type { StudioProject } from "./project";
-import { StudioDraft, type StudioLibrary, type DraftInfo, listStudioDrafts } from "./storage";
+import {
+  StudioDraft,
+  type StudioLibrary,
+  type DraftInfo,
+  listStudioDrafts,
+  loadStudioLibrary,
+} from "./storage";
 
 interface PendingSave {
   project: StudioProject;
   draft: StudioDraft;
+  writable: boolean;
   request?: Promise<boolean>;
 }
 
+export interface WorkspaceDrafts extends StudioLibrary {
+  recovery?: StudioDraft;
+}
+
+// アプリ内の別画面から戻ったとき、書けなかった最後の編集を同じタブ内で再試行する。
+let interrupted: PendingSave | null = null;
+function guard(event: BeforeUnloadEvent) {
+  event.preventDefault();
+  event.returnValue = true;
+}
+function forget(item: PendingSave) {
+  if (interrupted !== item) return;
+  interrupted = null;
+  window.removeEventListener("beforeunload", guard);
+}
+
+export async function restoreWorkspace(): Promise<WorkspaceDrafts> {
+  const item = interrupted;
+  if (!item || (await item.request)) return loadStudioLibrary();
+  let entries: DraftInfo[] = [];
+  let unreadable = false;
+  try {
+    if (item.writable) entries = await listStudioDrafts();
+    else {
+      const last = await loadStudioLibrary();
+      entries = last.entries;
+      unreadable = Boolean(last.unreadable);
+    }
+  } catch {
+    unreadable = !item.writable;
+  }
+  return { project: item.project, entries, revision: 0, recovery: item.draft, unreadable };
+}
+
 export function useStudioDrafts(
-  library: StudioLibrary | null,
+  library: WorkspaceDrafts | null,
   project: StudioProject,
   edited: boolean,
 ) {
   const [canSave, setCanSave] = useState(library !== null && !library.unreadable);
-  const [draft, setDraft] = useState(() => new StudioDraft(project, library?.revision));
+  const [draft, setDraft] = useState(
+    () => library?.recovery ?? new StudioDraft(project, library?.revision),
+  );
   const [entries, setEntries] = useState(library?.entries ?? []);
   const pending = useRef<PendingSave | null>(null);
   const [lastSave, setLastSave] = useState<{ project: StudioProject; ok: boolean } | null>(
-    library?.project ? { project, ok: true } : null,
+    library?.project && !library.recovery ? { project, ok: true } : null,
   );
   const saved = lastSave?.project === project ? lastSave.ok : null;
   const persisted = saved === true;
@@ -49,7 +92,7 @@ export function useStudioDrafts(
 
   const flush = useCallback(() => {
     const item = pending.current;
-    if (!item) return Promise.resolve(true);
+    if (!item || !item.writable) return Promise.resolve(true);
     if (item.request) return item.request;
     setLastSave(null);
     item.request = item.draft.save(item.project).then(
@@ -72,12 +115,13 @@ export function useStudioDrafts(
   }, [refresh]);
 
   useLayoutEffect(() => {
-    if (!canSave || !edited || persisted) {
+    if (!edited || persisted) {
       pending.current = null;
       return;
     }
     // 書き込み中にUndoで保存済みのオブジェクトへ戻った場合も、最後の操作を必ず書く。
-    pending.current = { project, draft };
+    pending.current = { project, draft, writable: canSave };
+    if (!canSave) return;
     const timer = setTimeout(() => void flush(), 400);
     return () => clearTimeout(timer);
   }, [canSave, draft, edited, flush, persisted, project]);
@@ -87,10 +131,9 @@ export function useStudioDrafts(
       if (document.visibilityState === "hidden") void flush();
     };
     const unload = (event: BeforeUnloadEvent) => {
-      if (!pending.current && (canSave || !edited)) return;
+      if (!pending.current) return;
       void flush();
-      event.preventDefault();
-      event.returnValue = true;
+      guard(event);
     };
     window.addEventListener("beforeunload", unload);
     document.addEventListener("visibilitychange", hide);
@@ -102,14 +145,19 @@ export function useStudioDrafts(
     };
   }, [canSave, edited, flush, refresh]);
 
-  useLayoutEffect(
-    () => () => {
-      void flush().then((ok) => {
-        if (!ok) console.warn("Failed to save the Studio draft on navigation.");
-      });
-    },
-    [flush],
-  );
+  useLayoutEffect(() => {
+    if (interrupted && library?.recovery === interrupted.draft) forget(interrupted);
+    return () => {
+      const item = pending.current;
+      if (!item) return;
+      interrupted = item;
+      window.addEventListener("beforeunload", guard);
+      if (item.writable)
+        void flush().then((ok) => {
+          if (ok) forget(item);
+        });
+    };
+  }, [flush, library]);
 
   return {
     canSave,

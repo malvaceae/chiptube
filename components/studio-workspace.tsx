@@ -39,8 +39,12 @@ import {
   type StudioProject,
   type StudioTrack,
 } from "@/lib/studio/project";
-import { loadStudioLibrary, type DraftInfo, type StudioLibrary } from "@/lib/studio/storage";
-import { useStudioDrafts } from "@/lib/studio/use-studio-drafts";
+import { loadStudioLibrary, type DraftInfo } from "@/lib/studio/storage";
+import {
+  restoreWorkspace,
+  useStudioDrafts,
+  type WorkspaceDrafts,
+} from "@/lib/studio/use-studio-drafts";
 import { editorReducer, openProject, type StudioEdit, type TrackFields } from "@/lib/studio/editor";
 import { useWebMidi } from "@/lib/studio/use-web-midi";
 import {
@@ -65,10 +69,10 @@ function clearTuneParameter() {
 
 export function StudioWorkspace(props: StudioWorkspaceProps) {
   const locale = useLocale();
-  const [library, setLibrary] = useState<StudioLibrary | null>();
+  const [library, setLibrary] = useState<WorkspaceDrafts | null>();
   useEffect(() => {
     let active = true;
-    void loadStudioLibrary().then(
+    void restoreWorkspace().then(
       (saved) => {
         if (active) setLibrary(saved);
       },
@@ -89,7 +93,7 @@ export function StudioWorkspace(props: StudioWorkspaceProps) {
 function StudioEditor({
   initialTuneId,
   library,
-}: StudioWorkspaceProps & { library: StudioLibrary | null }) {
+}: StudioWorkspaceProps & { library: WorkspaceDrafts | null }) {
   const router = useRouter();
   const { authState, signIn } = useCurrentUser();
   const locale = useLocale();
@@ -104,13 +108,13 @@ function StudioEditor({
     openProject(initial?.project ?? createDefaultStudioProject()),
   );
   const { project, past, future, activeTrackId, selectedNoteId } = editor;
-  const [edited, setEdited] = useState(false);
+  const [edited, setEdited] = useState(Boolean(library?.recovery));
   const { draft, canSave, saving, saved, entries, activate, flush, listFailed } = useStudioDrafts(
     library,
     project,
     edited,
   );
-  const [loadingTune, setLoadingTune] = useState(Boolean(initialTuneId));
+  const [loadingTune, setLoadingTune] = useState(Boolean(initialTuneId && !library?.recovery));
   const [loadedFromTitle, setLoadedFromTitle] = useState<string | null>(null);
   const [tuneLoadError, setTuneLoadError] = useState<string | null>(null);
   const [previewError, setPreviewError] = useState<string | null>(null);
@@ -185,7 +189,7 @@ function StudioEditor({
     const controller = new AbortController();
     initialLoad.current = controller;
     const { signal } = controller;
-    if (initialTuneId) {
+    if (initialTuneId && !library?.recovery) {
       void (async () => {
         try {
           const { detail, song } = await loadTuneSong(initialTuneId, signal);
@@ -210,7 +214,7 @@ function StudioEditor({
       controller.abort();
       fileLoad.current?.abort();
     };
-  }, [activate, initialTuneId, player]);
+  }, [activate, initialTuneId, player, library?.recovery]);
 
   const pressNote = useCallback(
     (track: StudioTrack, pitch: number, velocity: number, durationMs?: number) => {
