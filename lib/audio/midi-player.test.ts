@@ -85,8 +85,8 @@ describe("MidiPlayer while a SoundFont or worklet is loading", () => {
     assert.deepEqual(messages, [{ type: "noteOn", ...key, voices: [], isDrum: false }]);
   });
 
-  it("cancels a fetch on zero velocity without releasing an unstarted note", async (t) => {
-    const { player, workletReady, fetching, messages, data } = playback(t);
+  it("cancels a pending key on zero velocity and reuses the fetch for the next press", async (t) => {
+    const { player, workletReady, fetching, messages, data, counts } = playback(t);
     workletReady.resolve();
     const first = player.pressNote(key).ready;
     await fetching.promise;
@@ -96,6 +96,7 @@ describe("MidiPlayer while a SoundFont or worklet is loading", () => {
     assert.equal(messages.length, 0);
     await player.pressNote(key).ready;
     await player.pressNote({ ...key, velocity: 0 }).ready;
+    assert.equal(counts.requests, 1);
     assert.deepEqual(
       messages.map((m) => m.type),
       ["loadSampleBank", "noteOn", "noteOff"],

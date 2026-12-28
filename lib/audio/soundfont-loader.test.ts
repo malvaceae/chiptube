@@ -51,7 +51,7 @@ describe("SoundFont requests", { timeout: 5000 }, () => {
     assert.equal(requests.length, 2);
   });
 
-  it("aborts siblings on failure and retries even if a failed request finishes late", async (t) => {
+  it("aborts sibling requests on failure and lets the cancelled file be requested again", async (t) => {
     const { loader, requests, file, data } = setup(t);
     const task = loader.loadMany([file, "0001.sf2"], new AbortController().signal);
     requests[1].response.resolve(new Response(null, { status: 503 }));
