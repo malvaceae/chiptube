@@ -109,9 +109,8 @@ interface MiniPlayerDockProps {
 function MiniPlayerDock({ tune, volume, onVolumeChange, onClose }: MiniPlayerDockProps) {
   const { player, playTune } = useMiniPlayer();
   const status = usePlaybackStatus(player);
-  const loading = status.starting;
-  const error = status.error?.message;
   const locale = useLocale();
+  const action = status.starting ? "cancel" : status.playing ? "pause" : "play";
   const duration = Math.max(0.01, status.durationSeconds || tune.durationMs / 1000);
 
   return (
@@ -122,12 +121,12 @@ function MiniPlayerDock({ tune, volume, onVolumeChange, onClose }: MiniPlayerDoc
       <div className="mx-auto flex max-w-6xl flex-wrap items-center gap-3 px-4 py-2.5 sm:flex-nowrap sm:px-6">
         <button
           type="button"
-          disabled={loading}
           onClick={() => void playTune(tune)}
-          aria-label={status.playing ? t(locale, "pause") : t(locale, "play")}
-          className="inline-flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-control bg-accent text-xs font-bold text-accent-foreground transition-opacity hover:opacity-90 disabled:opacity-40"
+          aria-label={t(locale, action)}
+          title={t(locale, action)}
+          className="inline-flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-control bg-accent text-xs font-bold text-accent-foreground transition-opacity hover:opacity-90"
         >
-          {loading ? "…" : status.playing ? "❚❚" : "▶"}
+          {status.starting ? "■" : status.playing ? "❚❚" : "▶"}
         </button>
 
         <div className="min-w-0 flex-1 sm:max-w-52 sm:flex-none">
@@ -160,6 +159,7 @@ function MiniPlayerDock({ tune, volume, onVolumeChange, onClose }: MiniPlayerDoc
             step={0.1}
             value={Math.min(status.currentTime, duration)}
             onChange={(e) => player.seek(Number(e.target.value))}
+            disabled={!status.ready}
             aria-label="Seek mini player"
             className="h-1 flex-1 cursor-pointer accent-accent"
           />
@@ -182,9 +182,9 @@ function MiniPlayerDock({ tune, volume, onVolumeChange, onClose }: MiniPlayerDoc
           />
         </label>
 
-        {error && (
+        {status.error && (
           <span role="alert" className="text-[11px] text-danger">
-            {error}
+            {status.error.message || t(locale, "errorHeading")}
           </span>
         )}
 

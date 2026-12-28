@@ -14,8 +14,7 @@ export function TuneCard({ tune }: { tune: TuneListItem }) {
   const { currentTune, player, playTune } = useMiniPlayer();
   const isCurrent = currentTune?.id === tune.id;
   const status = usePlaybackStatus(player, isCurrent);
-  const isPlaying = status.playing;
-  const isLoading = status.starting;
+  const action = status.starting ? "cancel" : status.playing ? "pause" : "play";
   const progressRatio =
     isCurrent && status.durationSeconds > 0 ? status.currentTime / status.durationSeconds : null;
 
@@ -34,18 +33,16 @@ export function TuneCard({ tune }: { tune: TuneListItem }) {
 
         <button
           type="button"
-          disabled={isLoading}
           onClick={() => void playTune(tune)}
-          aria-label={
-            isPlaying ? `${t(locale, "pause")} ${tune.title}` : `${t(locale, "play")} ${tune.title}`
-          }
-          className={`absolute bottom-3.5 left-2 inline-flex size-8 cursor-pointer items-center justify-center rounded-control border text-xs font-bold transition-colors disabled:opacity-50 ${
+          aria-label={`${t(locale, action)} ${tune.title}`}
+          title={t(locale, action)}
+          className={`absolute bottom-3.5 left-2 inline-flex size-8 cursor-pointer items-center justify-center rounded-control border text-xs font-bold transition-colors ${
             isCurrent
               ? "border-accent bg-accent text-accent-foreground"
               : "border-border bg-surface/90 text-text hover:border-accent hover:bg-accent hover:text-accent-foreground"
           }`}
         >
-          {isLoading ? "…" : isPlaying ? "❚❚" : "▶"}
+          {status.starting ? "■" : status.playing ? "❚❚" : "▶"}
         </button>
 
         <span className="pointer-events-none absolute right-2 bottom-3.5 rounded-[3px] bg-black/80 px-1.5 py-0.5 font-mono text-[10px] text-white">
