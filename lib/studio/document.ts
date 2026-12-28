@@ -3,6 +3,7 @@ import {
   SmfParseError,
   bpmToMicroseconds,
   createMidiSong,
+  midiChannelIndex,
   tempoEvent,
   timeSignatureEvent,
   trackNameEvent,
@@ -168,13 +169,13 @@ class TrackEdit {
 
 function editPart(
   part: SourcePart,
-  track: StudioTrack | undefined,
+  track: StudioTrack,
   edits: TrackEdit[],
   endTick: number,
   cropped: boolean,
   ids: NoteIds,
 ) {
-  const current = track?.notes ?? [];
+  const current = track.notes;
   let offset = 0;
   let remaining: Map<string, StudioNote> | undefined;
   for (const original of part.notes) {
@@ -231,7 +232,6 @@ function editPart(
       ids.set(off, id);
     }
   }
-  if (!track) return;
   for (const note of remaining?.values() ?? current.slice(offset)) {
     if (note.startTick >= endTick) continue;
     const [on, off] = noteEvents(note, part.channel, endTick, ids);
@@ -271,8 +271,26 @@ function applyEdits(
   const { document, parts, patternIndex } = source;
   const edits = document.tracks.map((track) => new TrackEdit(track));
   const active = new Map(Array.from(audible, (track) => [track.id, track]));
-  for (const [id, part] of parts)
-    editPart(part, active.get(id), edits, endTick, endTick < source.durationTicks, ids);
+  const excluded = new Set<number>();
+  for (const [id, part] of parts) {
+    const track = active.get(id);
+    if (track) editPart(part, track, edits, endTick, endTick < source.durationTicks, ids);
+    else excluded.add(midiChannelIndex(part.channel, part.port));
+  }
+  // 受信範囲外の鍵は演奏用のノート列に現れない。除外したパートは元の命令から取り除く。
+  if (excluded.size)
+    for (const [index, edit] of edits.entries()) {
+      if (patternIndex !== undefined && index !== patternIndex) continue;
+      let port = 0;
+      for (const [i, event] of edit.source.events.entries()) {
+        if (event.type === "meta" && event.metaType === 0x21) port = event.data[0];
+        if (
+          (event.type === "noteOn" || event.type === "noteOff") &&
+          excluded.has(midiChannelIndex(event.channel, port))
+        )
+          edit.change(i, null);
+      }
+    }
   changeTempo(edits, source, project.bpm);
   const extra: MidiEventTrack[] = [];
   for (const track of project.tracks) {

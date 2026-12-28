@@ -230,3 +230,45 @@ it("warns before sending track names even for a project without a source documen
   project.tracks[0].name = "";
   assert.deepEqual(exportStudioMidi(project, "publish").notices, []);
 });
+
+it("removes even ignored key events of excluded parts while preserving other ports and patterns", () => {
+  const keys: MidiEventTrack = {
+    endTick: 480,
+    events: [
+      { ...on, channel: 1 },
+      { ...off, channel: 1, tick: 60 },
+      { type: "cc", tick: 90, channel: 0, controller: 124, value: 0 },
+      { ...on, tick: 120, channel: 1 },
+      { ...off, tick: 240, channel: 1 },
+      { type: "meta", tick: 240, metaType: 0x21, data: Uint8Array.of(3) },
+      { ...on, tick: 250, channel: 1 },
+      { ...off, tick: 360, channel: 1 },
+    ],
+  };
+  for (const format of [0, 1, 2] as const) {
+    const patternIndex = format === 2 ? 1 : undefined;
+    const input: MidiDocument = {
+      format,
+      division: 120,
+      tracks: format === 2 ? [keys, keys] : [keys],
+    };
+    const project = midiSongToStudioProject(createMidiSong(input, { patternIndex }));
+    const muted = project.tracks.find((t) => t.port === 0)!;
+    assert.equal(muted.notes.length, 1);
+    muted.muted = true;
+    assert.deepEqual(parseSmfDocument(exportStudioMidi(project, "all").bytes), input);
+    for (const target of ["mix", "publish"] as const) {
+      const doc = parseSmfDocument(exportStudioMidi(project, target).bytes);
+      const selected = doc.tracks.at(-1)!;
+      assert.deepEqual(
+        selected.events
+          .filter((e) => e.type === "noteOn" || e.type === "noteOff")
+          .map((e) => e.tick),
+        [250, 360],
+      );
+      assert.deepEqual(selected.events[0], keys.events[2]);
+      if (format === 2 && target === "mix") assert.deepEqual(doc.tracks[0], keys);
+    }
+    assert.deepEqual(parseSmfDocument(exportStudioMidi(project, "all").bytes), input);
+  }
+});
