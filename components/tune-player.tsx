@@ -47,7 +47,7 @@ function TunePlayback({ tuneId, initialTune }: TunePlayerProps) {
   const status = usePlaybackStatus(player);
   const { ready } = status;
   const playing = status.playing || status.starting;
-  const loadError = status.error?.message;
+  const loadError = status.error;
   const recordPlay = useRecordPlay();
 
   const [tune, setTune] = useState<TuneListItem | null>(initialTune);
@@ -101,7 +101,7 @@ function TunePlayback({ tuneId, initialTune }: TunePlayerProps) {
     return set;
   }, [channelMetas, mutedChannels, soloChannel]);
 
-  useEffect(() => {
+  const load = useCallback(() => {
     void player.load(async (signal) => {
       const { song } = await loadTuneSong(tuneId, signal, (detail) => {
         if (!detail) {
@@ -118,6 +118,8 @@ function TunePlayback({ tuneId, initialTune }: TunePlayerProps) {
       return song;
     });
   }, [player, tuneId]);
+
+  useEffect(load, [load]);
 
   useEffect(() => {
     if (!ready) return;
@@ -169,6 +171,7 @@ function TunePlayback({ tuneId, initialTune }: TunePlayerProps) {
 
   // YouTube風のキーボードショートカット (Space: 再生/一時停止, ←/→: ±5秒, M: ミュート, F: 全画面)
   useEffect(() => {
+    if (!ready) return;
     const onKeyDown = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
       if (
@@ -200,7 +203,7 @@ function TunePlayback({ tuneId, initialTune }: TunePlayerProps) {
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [handleToggleFullscreen, handleToggleMasterMute, handleTogglePlay, player]);
+  }, [handleToggleFullscreen, handleToggleMasterMute, handleTogglePlay, player, ready]);
 
   const handleLoopToggle = () => {
     const next = !loop;
@@ -331,10 +334,25 @@ function TunePlayback({ tuneId, initialTune }: TunePlayerProps) {
     );
   }
 
+  const errorNotice = loadError && (
+    <p role="alert" className="flex items-center gap-2 text-xs text-danger">
+      {loadError.message || t(locale, "errorHeading")}
+      {!ready && (
+        <button
+          type="button"
+          onClick={load}
+          className="rounded-control border border-border bg-elevated px-3 py-1.5 font-medium text-text hover:border-accent/60"
+        >
+          {t(locale, "tryAgain")}
+        </button>
+      )}
+    </p>
+  );
+
   if (!tune) {
     return (
       <div className="flex aspect-video w-full items-center justify-center rounded-panel border border-border bg-surface font-mono text-xs text-text-muted">
-        {loadError ? <span role="alert">{loadError}</span> : "LOADING TUNE..."}
+        {errorNotice || "LOADING TUNE..."}
       </div>
     );
   }
@@ -476,11 +494,7 @@ function TunePlayback({ tuneId, initialTune }: TunePlayerProps) {
         )}
       </div>
 
-      {loadError && (
-        <p role="alert" className="text-xs text-danger">
-          {loadError}
-        </p>
-      )}
+      {errorNotice}
 
       {/* 2. チャンネルミキサー (細い1行ストリップ) */}
       {channelMetas.length > 0 && (
