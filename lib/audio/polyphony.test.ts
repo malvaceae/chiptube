@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { makeSf2 } from "@/lib/sf2/fixture";
 import { parseSf2, resolveVoiceParams, Sf2Generator as G } from "@/lib/sf2";
-import { SynthEngine } from "../../public/worklets/synth-processor.js";
+import { SynthEngine } from "../../public/worklets/synth-engine.js";
 import { createPsgVoiceSpec, toWorkletVoiceSpec } from "./timeline";
 import { assertSampleVoice, sample } from "./sample-fixture";
 

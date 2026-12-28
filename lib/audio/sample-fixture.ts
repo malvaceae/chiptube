@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import type { Voice } from "../../public/worklets/voice.js";
 import { makeSf2 } from "@/lib/sf2/fixture";
 import { parseSf2, resolveVoiceParams, Sf2Generator as G, type Sf2Modulator } from "@/lib/sf2";
-import { SynthEngine } from "../../public/worklets/synth-processor.js";
+import { SynthEngine } from "../../public/worklets/synth-engine.js";
 import { toWorkletVoiceSpec } from "./timeline";
 
 export { mod } from "@/lib/sf2/fixture";

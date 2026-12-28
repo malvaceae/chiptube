@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { parseSf2, resolveVoiceParams, Sf2Generator as G, type Sf2Modulator } from "@/lib/sf2";
 import { makeSf2, mod } from "@/lib/sf2/fixture";
-import { SynthEngine } from "../../public/worklets/synth-processor.js";
+import { SynthEngine } from "../../public/worklets/synth-engine.js";
 import { createPsgVoiceSpec, toWorkletVoiceSpec } from "./timeline";
 import { assertSampleVoice, sample } from "./sample-fixture";
 
@@ -191,8 +191,17 @@ describe("SynthEngine (AudioWorklet DSP core)", () => {
 
     engine.loadTimeline(
       [
-        { time: 0.0, type: "noteOn", channel: 0, pitch: 60, velocity: 100, voices: noteSpec },
-        { time: 0.05, type: "noteOff", channel: 0, pitch: 60 },
+        {
+          time: 0.0,
+          type: "noteOn",
+          noteId: 1,
+          isDrum: false,
+          channel: 0,
+          pitch: 60,
+          velocity: 100,
+          voices: noteSpec,
+        },
+        { time: 0.05, type: "noteOff", noteId: 1, channel: 0, pitch: 60 },
       ],
       0.1,
     );
@@ -344,22 +353,18 @@ describe("SynthEngine (AudioWorklet DSP core)", () => {
   });
 
   it("advances FluidSynth triangle LFO linearly between -1 and +1", () => {
-    const engine = new SynthEngine(44100);
-    engine.noteOn(0, 60, 100, [
-      {
-        ...createPsgVoiceSpec({ waveform: "pulse50", pitch: 60, velocity: 100 }),
-        vibLfoDelay: 0,
-        vibLfoFreqHz: 10, // 周期 0.1s、0.025s でピーク +1 に到達
-        vibLfoToPitchCents: 50,
-      },
+    const { on, render } = sample([
+      [G.DelayVibLfo, -32768],
+      [G.FreqVibLfo, 349],
+      [G.VibLfoToPitch, 50],
     ]);
-
-    const left = new Float32Array(64);
-    const right = new Float32Array(64);
+    const voice = on(60, 100);
+    assert.ok(Math.abs(voice.vibLfo.freqHz - 10) < 0.01);
+    assert.equal(voice.vibToPitchCents, 50);
     const samples: number[] = [];
     for (let i = 0; i < 80; i++) {
-      engine.render(left, right);
-      samples.push(engine.voices[0].vibLfo.val);
+      render(64);
+      samples.push(voice.vibLfo.val);
     }
 
     const maxVal = Math.max(...samples);

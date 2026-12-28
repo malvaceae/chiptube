@@ -18,7 +18,9 @@ function effectResponse(send: number, pan: number) {
   engine.registerSampleBank("test", impulse);
   engine.setMasterGain(0.2);
   engine.controlChange(0, 7, 127);
-  engine.noteOn(0, 60, 127, [{ ...specs()[0], end: impulse.length, sampleMode: "no-loop" }]);
+  engine.noteOn(0, 60, 127, [
+    { ...specs()[0], end: impulse.length, sampleMode: "no-loop" as const },
+  ]);
   const left = new Float32Array(48000),
     right = new Float32Array(48000);
   engine.render(left, right);

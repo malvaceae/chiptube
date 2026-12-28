@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { Sf2Generator as G } from "@/lib/sf2";
-import { SynthEngine } from "../../public/worklets/synth-processor.js";
+import { SynthEngine } from "../../public/worklets/synth-engine.js";
 import type { TimelineEvent } from "./protocol";
 import { rms, sample } from "./sample-fixture";
 import { createPsgVoiceSpec } from "./timeline";

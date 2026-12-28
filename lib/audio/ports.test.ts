@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { createMidiSong, encodeSmf, parseSmf, type MidiEvent } from "@/lib/midi";
 import { MidiPorts } from "../../public/worklets/midi-ports.js";
-import { SynthEngine } from "../../public/worklets/synth-processor.js";
+import { SynthEngine } from "../../public/worklets/synth-engine.js";
 import { compileSongTimeline } from "./timeline";
 
 const port = (tick: number, id: number): MidiEvent => ({

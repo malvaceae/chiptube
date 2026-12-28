@@ -3,7 +3,7 @@ import { describe, it } from "node:test";
 import { makeSf2 } from "@/lib/sf2/fixture";
 import { parseSf2, resolveVoiceParams, Sf2Generator as G } from "@/lib/sf2";
 import { sampleCubic } from "../../public/worklets/sf2-sample.js";
-import { SynthEngine } from "../../public/worklets/synth-processor.js";
+import { SynthEngine } from "../../public/worklets/synth-engine.js";
 import { sample } from "./sample-fixture";
 import { toWorkletVoiceSpec } from "./timeline";
 
@@ -174,7 +174,7 @@ describe("SoundFont sample playback", () => {
     for (let i = 0; i < 64; i++) pcm[i] = pcm[offset + i] = i % 2 ? 0.5 : -0.5;
     engine.registerSampleBank("test", pcm);
     engine.noteOn(0, 60, 127, [
-      { ...voice, pan: -0.5, stereoLeft: true },
+      { ...voice, pan: -0.5, stereoLeft: true as const },
       {
         ...voice,
         pan: 0.5,

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { createMidiSong, type MidiEvent } from "@/lib/midi";
-import { SynthEngine } from "../../public/worklets/synth-processor.js";
+import { SynthEngine } from "../../public/worklets/synth-engine.js";
 import { compileSongTimeline, createPsgVoiceSpec } from "./timeline";
 
 const cc = (tick: number, controller: number, value = 0, channel = 0): MidiEvent => ({

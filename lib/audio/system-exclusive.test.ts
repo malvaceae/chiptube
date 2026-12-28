@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { describe, it } from "node:test";
 import { encodeSmf, parseSmf, type MidiEvent } from "@/lib/midi";
 import { parseSf2 } from "@/lib/sf2";
-import { SynthEngine } from "../../public/worklets/synth-processor.js";
+import { SynthEngine } from "../../public/worklets/synth-engine.js";
 import { requiredPresets } from "./presets";
 import { compileSongTimeline } from "./timeline";
 

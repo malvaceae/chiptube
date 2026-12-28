@@ -13,7 +13,8 @@ import {
   trackNameEvent,
 } from "@/lib/midi";
 import { parseSf2, type Sf2Bank } from "@/lib/sf2";
-import { SynthEngine } from "../../public/worklets/synth-processor.js";
+import { SynthEngine } from "../../public/worklets/synth-engine.js";
+import type { TimelineEvent } from "./protocol";
 import { requiredPresets, resolveSoundFontFile } from "./presets";
 import { compileSongTimeline, createPsgVoiceSpec } from "./timeline";
 import { sample, rms } from "./sample-fixture";
@@ -530,6 +531,7 @@ describe("MIDI event order through the worklet", () => {
           {
             time: 0,
             type: "noteOn",
+            isDrum: false,
             channel: 0,
             noteId: 1,
             pitch: 60,
@@ -579,6 +581,7 @@ describe("MIDI event order through the worklet", () => {
             {
               time: 0,
               type: "noteOn",
+              isDrum: false,
               channel: 0,
               noteId: 1,
               pitch: 60,
@@ -632,8 +635,17 @@ describe("MIDI event order through the worklet", () => {
 
   it("cancels the unrendered loop exactly at its start while preserving initial play and seek", () => {
     const { engine, specs, render } = sample([], [], 48000);
-    const events = [
-      { time: 0, type: "noteOn", channel: 0, noteId: 1, pitch: 60, velocity: 127, voices: specs() },
+    const events: TimelineEvent[] = [
+      {
+        time: 0,
+        type: "noteOn",
+        isDrum: false,
+        channel: 0,
+        noteId: 1,
+        pitch: 60,
+        velocity: 127,
+        voices: specs(),
+      },
     ];
     engine.loadTimeline(events, 25 / 48000);
     engine.setLoop(true);
@@ -700,6 +712,7 @@ describe("MIDI event order through the worklet", () => {
         {
           time: 0,
           type: "noteOn",
+          isDrum: false,
           channel: 0,
           noteId: 1,
           pitch: 60,
@@ -730,7 +743,7 @@ describe("MIDI event order through the worklet", () => {
             [101, 0],
             [100, 2],
             [6, 76],
-          ].map(([controller, value]) => ({
+          ].map<TimelineEvent>(([controller, value]) => ({
             time: 0.05,
             type: "cc",
             controller,
@@ -740,6 +753,7 @@ describe("MIDI event order through the worklet", () => {
           {
             time: 0.099,
             type: "noteOn",
+            isDrum: false,
             noteId: 1,
             channel: 0,
             pitch: 60,
@@ -771,6 +785,7 @@ describe("MIDI event order through the worklet", () => {
         {
           time: 0,
           type: "noteOn",
+          isDrum: false,
           channel: 0,
           noteId: 1,
           pitch: 60,

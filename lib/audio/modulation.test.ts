@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { makeSf2 } from "@/lib/sf2/fixture";
 import { parseSf2, Sf2Generator as G } from "@/lib/sf2";
-import { SynthEngine } from "../../public/worklets/synth-processor.js";
+import { SynthEngine } from "../../public/worklets/synth-engine.js";
 import { createMidiSong, encodeSmf, parseSmf } from "@/lib/midi";
 import { compileSongTimeline } from "./timeline";
 import { mod, sample } from "./sample-fixture";
@@ -114,6 +114,7 @@ describe("SoundFont modulation in the worklet", () => {
             { type: "cc", channel: 0, time: 0, controller: 84, value: 48 },
             {
               type: "noteOn",
+              isDrum: false,
               channel: 0,
               time: 0.1,
               noteId: 1,

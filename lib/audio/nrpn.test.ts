@@ -3,7 +3,7 @@ import { describe, it } from "node:test";
 import { encodeSmf, parseSmf } from "@/lib/midi";
 import { parseSf2, Sf2Generator as G } from "@/lib/sf2";
 import { makeSf2 } from "@/lib/sf2/fixture";
-import { SynthEngine } from "../../public/worklets/synth-processor.js";
+import { SynthEngine } from "../../public/worklets/synth-engine.js";
 import { compileSongTimeline, createPsgVoiceSpec } from "./timeline";
 import { assertSampleVoice, mod, rms, sample } from "./sample-fixture";
 

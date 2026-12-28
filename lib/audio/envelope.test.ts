@@ -210,6 +210,7 @@ describe("SoundFont envelopes and oscillators", () => {
             {
               time: 0,
               type: "noteOn",
+              isDrum: false,
               channel: 0,
               pitch: 60,
               velocity: 127,
@@ -252,7 +253,16 @@ describe("SoundFont envelopes and oscillators", () => {
         engine.loadTimeline(
           [
             { type: "pitchBend", time, channel: 0, value: -4096 },
-            { type: "noteOn", time, channel: 0, pitch: 60, velocity: 127, noteId: 1, voices },
+            {
+              type: "noteOn",
+              isDrum: false,
+              time,
+              channel: 0,
+              pitch: 60,
+              velocity: 127,
+              noteId: 1,
+              voices,
+            },
           ],
           1,
         );
