@@ -19,6 +19,9 @@ export interface StudioSource {
   patternIndex?: number;
   parts: Map<string, SourcePart>;
   usedChannels: Set<number>;
+  reservedPorts: Set<number>;
+  groupPorts: Set<number>;
+  usedPorts: Set<number>;
   meters: MeterSection[];
   tempos: readonly MidiTempoEvent[];
   durationTicks: number;
@@ -58,24 +61,32 @@ export function importSong(song: MidiSong, id: string, title: string): StudioPro
   }
   const patternIndex = song.format === 2 ? song.tracks[0].index : undefined;
   const usedChannels = new Set<number>();
-  const controlledPorts = new Set<number>();
+  const reservedPorts = new Set<number>();
+  const groupPorts = new Set<number>();
+  const usedPorts = new Set<number>();
   for (const event of song.sequence) {
-    if (event.type === "systemReset" || (event.type === "cc" && event.controller >= 124))
-      controlledPorts.add(event.port);
+    usedPorts.add(event.port);
+    if (event.type === "cc" && event.controller >= 124) groupPorts.add(event.port);
+    if (event.type === "systemReset" || groupPorts.has(event.port)) reservedPorts.add(event.port);
     if ("channel" in event) usedChannels.add(midiChannelIndex(event.channel, event.port));
   }
-  for (const port of controlledPorts)
-    for (let ch = 0; ch < 16; ch++) usedChannels.add(midiChannelIndex(ch, port));
   for (const { index } of song.tracks) {
     let port = 0;
     for (const e of song.document.tracks[index].events) {
       if (e.type === "meta" && e.metaType === 0x21) port = e.data[0];
-      else if ("channel" in e) usedChannels.add(midiChannelIndex(e.channel, port));
+      else if (e.type !== "meta") {
+        usedPorts.add(port);
+        if ("channel" in e) usedChannels.add(midiChannelIndex(e.channel, port));
+      }
     }
   }
   if (!parts.size) {
     let address = 0;
-    while (address < 4096 && (usedChannels.has(address) || address % 16 === 9)) address++;
+    while (
+      address < 4096 &&
+      (reservedPorts.has(address >>> 4) || usedChannels.has(address) || address % 16 === 9)
+    )
+      address++;
     if (address === 4096) address = 0;
     parts.set(`part-${address}`, {
       trackIndex: song.tracks.at(-1)!.index,
@@ -136,6 +147,9 @@ export function importSong(song: MidiSong, id: string, title: string): StudioPro
       patternIndex,
       parts,
       usedChannels,
+      reservedPorts,
+      groupPorts,
+      usedPorts,
       meters,
       tempos: song.tempos,
       durationTicks: song.durationTicks,

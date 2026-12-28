@@ -1,11 +1,8 @@
 import {
   DEFAULT_SMF_LIMITS,
-  GM_DRUM_CHANNEL,
-  midiChannelIndex,
   SmfParseError,
   bpmToMicroseconds,
   createMidiSong,
-  gsPartModeEvent,
   tempoEvent,
   timeSignatureEvent,
   trackNameEvent,
@@ -18,6 +15,7 @@ import {
 import { MAX_VLQ } from "@/lib/midi/smf-format";
 import type { StudioNote, StudioProject, StudioTrack } from "./project";
 import { sourceNoteId, type SourcePart, type StudioSource } from "./source";
+import { portEvent, setup, applyChannelSettings } from "./routing";
 
 type KeyEvent = Extract<MidiChannelEvent, { type: "noteOn" | "noteOff" }>;
 type RoutedEvent = { event: MidiEvent; port: number };
@@ -25,46 +23,6 @@ type NoteIds = Map<MidiChannelEvent, string>;
 
 function midiValue(value: number, minimum = 0) {
   return Math.max(minimum, Math.min(127, Math.round(value)));
-}
-
-function portEvent(port: number, tick: number): MidiEvent {
-  if (!Number.isInteger(port) || port < 0 || port > 255) throw new RangeError("Invalid MIDI port");
-  return { type: "meta", metaType: 0x21, tick, data: Uint8Array.of(port) };
-}
-
-function setup(track: StudioTrack, tick: number, part?: SourcePart) {
-  const events: MidiEvent[] = [];
-  const { isDrum, program, bank, volume, pan } = track;
-  const channel = part?.channel ?? track.channel;
-  const mode = part?.mode ?? "gs";
-  const drumChange = isDrum !== (part?.isDrum ?? channel === GM_DRUM_CHANNEL);
-  if (drumChange && mode === "gs") events.push({ ...gsPartModeEvent(channel, isDrum), tick });
-  if (volume !== part?.volume || drumChange)
-    events.push({ type: "cc", tick, channel, controller: 7, value: midiValue(volume) });
-  if (pan !== part?.pan || drumChange)
-    events.push({ type: "cc", tick, channel, controller: 10, value: midiValue(pan) });
-  if (drumChange || program !== part?.program || bank !== part?.bank) {
-    if (mode === "gm2" || mode === "xg") {
-      const msb = mode === "gm2" ? (isDrum ? 120 : 121) : isDrum ? 127 : 0;
-      events.push(
-        { type: "cc", tick, channel, controller: 0, value: msb },
-        { type: "cc", tick, channel, controller: 32, value: midiValue(bank) },
-      );
-    } else if (!isDrum && (part || bank !== 0)) {
-      events.push({ type: "cc", tick, channel, controller: 0, value: midiValue(bank) });
-    }
-    if (part || !isDrum || program !== 0)
-      events.push({ type: "programChange", tick, channel, program: midiValue(program) });
-    // 先頭の押鍵より前に、次のProgram Change用のバンクが選択済みの場合がある。
-    if (part && mode !== "gm") {
-      const msb = mode === "gs" ? bank : mode === "gm2" ? (isDrum ? 120 : 121) : isDrum ? 127 : 0;
-      if (msb !== part.bankSelectMsb)
-        events.push({ type: "cc", tick, channel, controller: 0, value: part.bankSelectMsb });
-      if (mode !== "gs" && bank !== part.bankSelectLsb)
-        events.push({ type: "cc", tick, channel, controller: 32, value: part.bankSelectLsb });
-    }
-  }
-  return events;
 }
 
 function noteEvents(note: StudioNote, channel: number, endTick: number, ids: NoteIds) {
@@ -118,7 +76,6 @@ class TrackEdit {
   private additions: MidiEvent[] = [];
   private ports = new Map<MidiEvent, number>();
   private implicit: { on: KeyEvent; id: string; port: number }[] = [];
-  private before = new Map<MidiEvent, MidiEvent[]>();
 
   constructor(readonly source: MidiEventTrack) {}
 
@@ -137,18 +94,8 @@ class TrackEdit {
     this.implicit.push({ on, id, port });
   }
 
-  insertBefore(event: MidiEvent, settings: MidiEvent[]) {
-    this.before.set(event, settings);
-  }
-
   render(endTick: number, extend: boolean, ids: NoteIds, parallel: RoutedEvent[]): MidiEventTrack {
-    if (
-      !this.changes.size &&
-      !this.additions.length &&
-      !this.before.size &&
-      !extend &&
-      this.source.endTick <= endTick
-    )
+    if (!this.changes.size && !this.additions.length && !extend && this.source.endTick <= endTick)
       return this.source;
     // 途中で切れたSysExを先に除き、短縮で移動した離鍵を同じトラックに置けるようにする。
     let incomplete = Infinity;
@@ -206,15 +153,12 @@ class TrackEdit {
       }
       // 分割SysExの途中にはチャンネル命令を置けない。移動した命令だけ別トラックに渡す。
       const target = requested ?? port;
-      const before = this.before.get(event);
       if (insidePacket && requested !== undefined) {
-        if (before) for (const setting of before) parallel.push({ event: setting, port: target });
         parallel.push({ event, port: target });
         continue;
       }
       // 移動先でポート指定が異なる場合は、このイベントだけに適用して直後に戻す。
       if (target !== port) events.push(portEvent(target, event.tick));
-      if (before) events.push(...before);
       events.push(event);
       if (target !== port) events.push(portEvent(port, event.tick));
     }
@@ -233,15 +177,6 @@ function editPart(
   const current = track?.notes ?? [];
   let offset = 0;
   let remaining: Map<string, StudioNote> | undefined;
-  let first: { event: MidiEvent; track: number } | undefined;
-  function include(on: MidiEvent, trackIndex: number) {
-    if (
-      !first ||
-      on.tick < first.event.tick ||
-      (on.tick === first.event.tick && trackIndex < first.track)
-    )
-      first = { event: on, track: trackIndex };
-  }
   for (const original of part.notes) {
     const { trackIndex, onIndex, offTrackIndex, offIndex, port } = original;
     const origin = edits[trackIndex];
@@ -274,7 +209,6 @@ function editPart(
       on = { ...sourceOn, tick: start, pitch, velocity: midiValue(note.velocity, 1) };
       origin.change(onIndex, on, port);
     }
-    include(on, trackIndex);
     if (!resized && offIndex === null && stop === origin.source.endTick)
       origin.keepEnd(on, id, port);
     if (!moved && !resized) continue;
@@ -303,11 +237,6 @@ function editPart(
     const [on, off] = noteEvents(note, part.channel, endTick, ids);
     edits[part.trackIndex].insert(on, part.port);
     edits[part.trackIndex].insert(off, part.port);
-    include(on, part.trackIndex);
-  }
-  if (first) {
-    const settings = setup(track, first.event.tick, part.notes.length ? part : undefined);
-    if (settings.length) edits[first.track].insertBefore(first.event, settings);
   }
 }
 
@@ -330,47 +259,6 @@ function changeTempo(edits: TrackEdit[], source: StudioSource, bpm: number) {
     data.set(tempo.data);
     target.change(index, { ...previous, data });
   } else target.insert(tempo);
-}
-
-function routeParts(
-  document: MidiDocument,
-  project: StudioProject,
-  source: StudioSource,
-  ids: NoteIds,
-) {
-  const moved = new Map<number, StudioTrack>();
-  for (const track of project.tracks) {
-    const part = source.parts.get(track.id);
-    if (part && (track.port !== part.port || track.channel !== part.channel))
-      moved.set(midiChannelIndex(part.channel, part.port), track);
-  }
-  if (!moved.size) return document;
-  const tracks = document.tracks.map((track, index) => {
-    if (source.patternIndex !== undefined && index !== source.patternIndex) return track;
-    let port = 0;
-    const events: MidiEvent[] = [];
-    for (const event of track.events) {
-      if (event.type === "meta" && event.metaType === 0x21) port = event.data[0];
-      // チャンネルモードはポート全体を制御するため、1パートの移動先には送らない。
-      if (!("channel" in event) || (event.type === "cc" && event.controller >= 124)) {
-        events.push(event);
-        continue;
-      }
-      const dest = moved.get(midiChannelIndex(event.channel, port));
-      if (!dest) {
-        events.push(event);
-        continue;
-      }
-      const changed = { ...event, channel: dest.channel };
-      const id = ids.get(event);
-      if (id !== undefined) ids.set(changed, id);
-      if (port !== dest.port) events.push(portEvent(dest.port, event.tick));
-      events.push(changed);
-      if (port !== dest.port) events.push(portEvent(port, event.tick));
-    }
-    return { ...track, events };
-  });
-  return { ...document, tracks };
 }
 
 function applyEdits(
@@ -480,10 +368,10 @@ export function compileStudioSong(
   const sourceNoteIds: NoteIds = new Map();
   const source = project.source;
   if (source) {
-    const document = routeParts(
+    const document = applyChannelSettings(
       applyEdits(project, source, endTick, audible, sourceNoteIds),
-      project,
       source,
+      audible,
       sourceNoteIds,
     );
     return createMidiSong(splitLongRests(document), {

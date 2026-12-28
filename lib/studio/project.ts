@@ -105,16 +105,44 @@ export const STUDIO_DRUM_ROWS: readonly { pitch: number; label: string }[] = [
 export const DEFAULT_PPQ = 480;
 export function nextStudioChannel(project: StudioProject, drum = false, exceptId?: string) {
   if (!project.source && project.tracks.length >= DEFAULT_SMF_LIMITS.maxTracks - 1) return null;
-  const used = new Set(
-    project.tracks.filter((t) => t.id !== exceptId).map((t) => midiChannelIndex(t.channel, t.port)),
-  );
-  // 削除した取り込みパートのチャンネルにも元の制御イベントが残る。
-  if (project.source) for (const key of project.source.usedChannels) used.add(key);
-  for (let port = 0; port < 256; port++)
+  const { source } = project;
+  const origin = exceptId ? source?.parts.get(exceptId) : undefined;
+  const used = new Set<number>();
+  const isolated = new Set<number>();
+  const ports = new Set<number>();
+  for (const track of project.tracks) {
+    if (track.id === exceptId) continue;
+    used.add(midiChannelIndex(track.channel, track.port));
+    ports.add(track.port);
+    const part = source?.parts.get(track.id);
+    if (part && part.port !== track.port) isolated.add(track.port);
+  }
+  function free(port: number) {
     for (let channel = 0; channel < 16; channel++) {
-      if ((channel === GM_DRUM_CHANNEL) === drum && !used.has(midiChannelIndex(channel, port)))
+      const key = midiChannelIndex(channel, port);
+      if (
+        (channel === GM_DRUM_CHANNEL) === drum &&
+        !used.has(key) &&
+        !source?.usedChannels.has(key)
+      )
         return { port, channel };
     }
+  }
+  // GM1の移動先は同じポートを優先し、グループの受信範囲が変わる曲では専用のポートを使う。
+  if (source && origin && !source.groupPorts.has(origin.port)) {
+    const address = free(origin.port);
+    if (address) return address;
+  }
+  for (let port = 0; port < 256; port++) {
+    if (
+      origin
+        ? ports.has(port) || source?.usedPorts.has(port)
+        : isolated.has(port) || source?.reservedPorts.has(port)
+    )
+      continue;
+    const address = free(port);
+    if (address) return address;
+  }
   return null;
 }
 

@@ -141,7 +141,7 @@ type PendingNote = MidiNote & {
   offIndex: number | null;
 };
 
-function visitEvents(
+export function visitEvents(
   tracks: readonly MidiEventTrack[],
   visit: (event: MidiEvent, trackIndex: number, eventIndex: number) => void,
 ) {

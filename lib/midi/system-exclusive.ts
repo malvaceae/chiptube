@@ -230,7 +230,7 @@ export class SystemExclusiveReader {
     if (status === 0xf0 && end) {
       if (data.length > MAX_COMMAND_BYTES) return;
       const command = decode(data);
-      return command && { port, command };
+      return command && { port, command, data };
     }
     if (status === 0xf0) {
       if (data.length >= MAX_COMMAND_BYTES) return;
@@ -245,6 +245,6 @@ export class SystemExclusiveReader {
     packet.size += data.length;
     if (!end) return;
     const command = decode(packet.bytes.subarray(0, packet.size));
-    return command && { port: packet.port, command };
+    return command && { port: packet.port, command, data: packet.bytes.subarray(0, packet.size) };
   }
 }
