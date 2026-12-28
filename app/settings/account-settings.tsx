@@ -5,12 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { tunes, users, type TuneListItem } from "cdk-blocks";
 import { usePages } from "@/components/tunes/use-pages";
-import {
-  TuneFields,
-  initialTuneFields,
-  tuneInput,
-  type TuneFormValue,
-} from "@/components/tunes/tune-fields";
+import { EditTuneButton } from "@/components/tunes/edit-tune-button";
 import { TuneCard } from "@/components/tunes/tune-card";
 import { useCurrentUser } from "@/components/shell/current-user";
 import { useLocale } from "@/components/shell/preferences";
@@ -21,14 +16,11 @@ import { t, type MessageKey } from "@/lib/i18n";
 import {
   MAX_BIO_LENGTH,
   MAX_DISPLAY_NAME_LENGTH,
-  updateTuneInputSchema,
   MAX_USERNAME_LENGTH,
   type ProfileChanges,
 } from "@/lib/validation/schemas";
 
 type SettingsTab = "tunes" | "likes" | "profile";
-
-type EditingTune = TuneFormValue & { id: string };
 
 export function SettingsPanel({ initialTab = "tunes" }: { initialTab?: SettingsTab }) {
   const session = useCurrentUser();
@@ -60,9 +52,7 @@ function AccountSettings({
   const { items: myTunes, update: setMyTunes } = owned;
   const { items: myLikes } = liked;
 
-  const [editing, setEditing] = useState<EditingTune | null>(null);
   const [tuneFeedback, setTuneFeedback] = useState<MessageKey | null>(null);
-  const [tuneSaving, setTuneSaving] = useState(false);
 
   const [changes, setChanges] = useState<ProfileChanges>({});
   const editField = (name: keyof ProfileChanges, value: string) => {
@@ -100,32 +90,6 @@ function AccountSettings({
     };
   }, [user, removalRevision]);
 
-  const handleSaveTune = async (e: FormEvent) => {
-    e.preventDefault();
-    if (!editing) return;
-
-    setTuneSaving(true);
-    setTuneFeedback(null);
-    try {
-      const input = updateTuneInputSchema.safeParse({ id: editing.id, ...tuneInput(editing) });
-      if (!input.success) {
-        setTuneFeedback(
-          input.error.issues[0].path[0] === "tags" ? "checkTuneTags" : "checkTuneTitle",
-        );
-        return;
-      }
-      const updated = await tunes.update(input.data);
-      setMyTunes((list) => list.map((item) => (item.id === updated.id ? updated : item)));
-      liked.reload();
-      setEditing(null);
-      setTuneFeedback("tuneUpdated");
-    } catch {
-      setTuneFeedback("updateFailed");
-    } finally {
-      setTuneSaving(false);
-    }
-  };
-
   const handleDeleteTune = async (tuneId: string) => {
     setTuneFeedback(null);
     try {
@@ -133,7 +97,6 @@ function AccountSettings({
       if (!done) setTuneFeedback("removalPending");
       setMyTunes((prev) => prev.filter((item) => item.id !== tuneId));
       liked.reload();
-      if (editing?.id === tuneId) setEditing(null);
     } catch {
       setTuneFeedback("deleteFailed");
     } finally {
@@ -298,36 +261,6 @@ function AccountSettings({
               </p>
             ))}
 
-          {editing && (
-            <form
-              onSubmit={(e) => void handleSaveTune(e)}
-              className="space-y-3 rounded-panel border border-accent/60 bg-surface p-4 sm:p-5"
-            >
-              <div className="flex items-center justify-between">
-                <h2 className="text-sm font-semibold text-text">{t(locale, "editTuneHeading")}</h2>
-                <button
-                  type="button"
-                  disabled={tuneSaving}
-                  onClick={() => setEditing(null)}
-                  className="button button-quiet"
-                >
-                  {t(locale, "cancel")}
-                </button>
-              </div>
-
-              <TuneFields
-                value={editing}
-                onChange={(next) => setEditing({ ...next, id: editing.id })}
-                disabled={tuneSaving}
-              />
-              <div className="flex justify-end gap-2 pt-1">
-                <button type="submit" disabled={tuneSaving} className="button button-primary">
-                  {tuneSaving ? t(locale, "saving") : t(locale, "saveChanges")}
-                </button>
-              </div>
-            </form>
-          )}
-
           {owned.loading ? (
             <div className="rounded-panel border border-border bg-surface p-6 text-xs text-text-muted">
               {t(locale, "loadingTunes")}
@@ -375,16 +308,16 @@ function AccountSettings({
                   </div>
 
                   <div className="flex items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setTuneFeedback(null);
-                        setEditing({ id: tune.id, ...initialTuneFields(tune) });
+                    <EditTuneButton
+                      tune={tune}
+                      onSaved={(updated) => {
+                        setMyTunes((list) =>
+                          list.map((item) => (item.id === updated.id ? updated : item)),
+                        );
+                        liked.reload();
+                        setTuneFeedback("tuneUpdated");
                       }}
-                      className="button"
-                    >
-                      {t(locale, "edit")}
-                    </button>
+                    />
                     <DeleteButton
                       locale={locale}
                       subject={tune.title}

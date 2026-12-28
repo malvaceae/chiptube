@@ -1,26 +1,13 @@
 "use client";
 
-import {
-  useCallback,
-  useEffect,
-  useLayoutEffect,
-  useMemo,
-  useRef,
-  useState,
-  type FormEvent,
-} from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { TuneComments } from "./comments";
 import { tunes, type TuneListItem, type Page, type TuneCommentItem } from "cdk-blocks";
 import { PlayerStage } from "./player-stage";
 import { ChannelMixer, type ChannelMeta } from "./channel-mixer";
-import {
-  TuneFields,
-  initialTuneFields,
-  tuneInput,
-  type TuneFormValue,
-} from "@/components/tunes/tune-fields";
+import { EditTuneButton } from "@/components/tunes/edit-tune-button";
 import { PublishedDate } from "@/components/tunes/published-date";
 import { Avatar } from "@/components/ui/avatar";
 import { Icon } from "@/components/ui/icon";
@@ -34,7 +21,6 @@ import { handleTuneAccessError } from "@/lib/tune-access";
 import { finishRemoval } from "@/lib/removal";
 import { t, type MessageKey } from "@/lib/i18n";
 import { GM_DRUM_CHANNEL, midiChannelIndex, getGmInstrumentName, type MidiSong } from "@/lib/midi";
-import { updateTuneInputSchema } from "@/lib/validation/schemas";
 
 interface TunePlayerProps {
   tuneId: string;
@@ -105,9 +91,6 @@ function TunePlayback({
   const [likePending, setLikePending] = useState(false);
 
   // 本人向けその場編集フォーム状態
-  const [editing, setEditing] = useState<TuneFormValue | null>(null);
-  const [savingEdit, setSavingEdit] = useState(false);
-  const [editError, setEditError] = useState<MessageKey | null>(null);
 
   const channelMetas = useMemo<ChannelMeta[]>(() => {
     if (!song) return [];
@@ -247,33 +230,6 @@ function TunePlayback({
     }
   };
 
-  const openEditForm = () => {
-    if (!tune) return;
-    setEditError(null);
-    setEditing(initialTuneFields(tune));
-  };
-
-  const handleSaveEdit = async (e: FormEvent) => {
-    e.preventDefault();
-    if (!tune || !editing) return;
-    setSavingEdit(true);
-    setEditError(null);
-    try {
-      const input = updateTuneInputSchema.safeParse({ id: tune.id, ...tuneInput(editing) });
-      if (!input.success) {
-        setEditError(input.error.issues[0].path[0] === "tags" ? "checkTuneTags" : "checkTuneTitle");
-        return;
-      }
-      setTune(await tunes.update(input.data));
-      setEditing(null);
-      router.refresh();
-    } catch {
-      setEditError("updateFailed");
-    } finally {
-      setSavingEdit(false);
-    }
-  };
-
   const handleDelete = async () => {
     if (!tune) return;
     try {
@@ -395,9 +351,13 @@ function TunePlayback({
         )}
         {isOwner && (
           <div className="mt-3 flex flex-wrap justify-end gap-2">
-            <button type="button" className="button" onClick={openEditForm}>
-              {t(locale, "edit")}
-            </button>
+            <EditTuneButton
+              tune={tune}
+              onSaved={(updated) => {
+                setTune(updated);
+                router.refresh();
+              }}
+            />
             <DeleteButton
               locale={locale}
               subject={tune.title}
@@ -406,40 +366,6 @@ function TunePlayback({
             />
           </div>
         )}
-        {editing && (
-          <form
-            onSubmit={(e) => void handleSaveEdit(e)}
-            className="space-y-3 rounded-panel border border-accent/60 bg-surface p-4"
-          >
-            <div className="flex items-center justify-between">
-              <h2 className="text-xs font-semibold text-text">{t(locale, "editTuneHeading")}</h2>
-              <button
-                type="button"
-                disabled={savingEdit}
-                onClick={() => setEditing(null)}
-                className="button button-quiet"
-              >
-                {t(locale, "cancel")}
-              </button>
-            </div>
-            <TuneFields value={editing} onChange={setEditing} disabled={savingEdit} />
-            <div className="flex justify-end gap-2">
-              <button
-                type="submit"
-                disabled={savingEdit || !editing.title.trim()}
-                className="button button-primary"
-              >
-                {savingEdit ? t(locale, "saving") : t(locale, "save")}
-              </button>
-            </div>
-            {editError && (
-              <p role="alert" className="text-xs text-danger">
-                {t(locale, editError)}
-              </p>
-            )}
-          </form>
-        )}
-
         <div className="tune-description">
           <div className="tune-facts">
             {formatCount(tune.playCount, locale, "play")}
