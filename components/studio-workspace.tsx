@@ -28,6 +28,7 @@ import {
   STUDIO_PRESET_OPTIONS,
   audibleStudioTracks,
   createDefaultStudioProject,
+  createEmptyStudioProject,
   createStudioId,
   getStepTicks,
   getTotalTicks,
@@ -38,7 +39,8 @@ import {
   type StudioProject,
   type StudioTrack,
 } from "@/lib/studio/project";
-import { loadStudioProjectFromDb, saveStudioProjectToDb } from "@/lib/studio/storage";
+import { loadStudioLibrary, type DraftInfo, type StudioLibrary } from "@/lib/studio/storage";
+import { useStudioDrafts } from "@/lib/studio/use-studio-drafts";
 import { editorReducer, openProject, type StudioEdit, type TrackFields } from "@/lib/studio/editor";
 import { useWebMidi } from "@/lib/studio/use-web-midi";
 import {
@@ -54,17 +56,24 @@ interface StudioWorkspaceProps {
   initialTuneId?: string | null;
 }
 
+function clearTuneParameter() {
+  const url = new URL(window.location.href);
+  if (url.pathname !== "/studio" || !url.searchParams.has("tune")) return;
+  url.searchParams.delete("tune");
+  window.history.replaceState(null, "", url);
+}
+
 export function StudioWorkspace(props: StudioWorkspaceProps) {
   const locale = useLocale();
-  const [draft, setDraft] = useState<StudioProject | null | "unavailable">();
+  const [library, setLibrary] = useState<StudioLibrary | null>();
   useEffect(() => {
     let active = true;
-    void loadStudioProjectFromDb().then(
+    void loadStudioLibrary().then(
       (saved) => {
-        if (active) setDraft(saved);
+        if (active) setLibrary(saved);
       },
       () => {
-        if (active) setDraft("unavailable");
+        if (active) setLibrary(null);
       },
     );
     return () => {
@@ -72,15 +81,15 @@ export function StudioWorkspace(props: StudioWorkspaceProps) {
     };
   }, []);
 
-  if (draft === undefined)
+  if (library === undefined)
     return <output className="p-4 text-sm text-text-muted">{t(locale, "loading")}</output>;
-  return <StudioEditor {...props} draft={draft} />;
+  return <StudioEditor {...props} library={library} />;
 }
 
 function StudioEditor({
   initialTuneId,
-  draft,
-}: StudioWorkspaceProps & { draft: StudioProject | null | "unavailable" }) {
+  library,
+}: StudioWorkspaceProps & { library: StudioLibrary | null }) {
   const router = useRouter();
   const { authState, signIn } = useCurrentUser();
   const locale = useLocale();
@@ -91,23 +100,24 @@ function StudioEditor({
   const status = usePlaybackStatus(player);
   const playing = status.playing || status.starting;
 
-  const canSave = draft !== "unavailable";
-  const [editor, dispatch] = useReducer(editorReducer, draft, (initial) =>
-    openProject(initial && initial !== "unavailable" ? initial : createDefaultStudioProject()),
+  const [editor, dispatch] = useReducer(editorReducer, library, (initial) =>
+    openProject(initial?.project ?? createDefaultStudioProject()),
   );
   const { project, past, future, activeTrackId, selectedNoteId } = editor;
   const [edited, setEdited] = useState(false);
-  const pendingSave = useRef<StudioProject | null>(null);
+  const { draft, canSave, saving, saved, entries, activate, flush, listFailed } = useStudioDrafts(
+    library,
+    project,
+    edited,
+  );
   const [loadingTune, setLoadingTune] = useState(Boolean(initialTuneId));
   const [loadedFromTitle, setLoadedFromTitle] = useState<string | null>(null);
   const [tuneLoadError, setTuneLoadError] = useState<string | null>(null);
   const [previewError, setPreviewError] = useState<string | null>(null);
   const loadNoticeError = tuneLoadError ?? previewError ?? status.error?.message;
-  const [lastSave, setLastSave] = useState<{ project: StudioProject; saved: boolean } | null>(() =>
-    draft === project ? { project, saved: true } : null,
-  );
-  const saved = lastSave?.project === project ? lastSave.saved : null;
-  const saving = canSave && edited && saved === null;
+  useEffect(() => {
+    if (initialTuneId && edited && saved) clearTuneParameter();
+  }, [initialTuneId, edited, saved]);
   const [noteDivision, setNoteDivision] = useState(8);
   const noteDurationTicks = Math.max(1, Math.round((project.ppq * 4) / noteDivision));
   const lengthStep = Math.max(1, Math.round(project.ppq / 4));
@@ -182,6 +192,7 @@ function StudioEditor({
           if (signal.aborted) return;
           const imported = midiSongToStudioProject(song, `${detail.tune.title} (Remix)`);
           player.stop();
+          activate(imported);
           dispatch({ type: "open", project: imported });
           setEdited(false);
           setLoadedFromTitle(detail.tune.title);
@@ -199,38 +210,7 @@ function StudioEditor({
       controller.abort();
       fileLoad.current?.abort();
     };
-  }, [initialTuneId, player]);
-
-  useEffect(() => {
-    if (!canSave || !edited) return;
-    pendingSave.current = project;
-    let active = true;
-    const timer = setTimeout(() => {
-      pendingSave.current = null;
-      // 書き込みの途中でUndoした場合も、最後に確定した内容を保存済みと誤認しない。
-      setLastSave(null);
-      void saveStudioProjectToDb(project).then((ok) => {
-        if (active) setLastSave({ project, saved: ok });
-        else if (!ok) console.warn("Failed to save an earlier Studio draft.");
-      });
-    }, 400);
-    return () => {
-      active = false;
-      clearTimeout(timer);
-    };
-  }, [canSave, edited, project]);
-
-  useEffect(
-    () => () => {
-      const pending = pendingSave.current;
-      if (!pending) return;
-      pendingSave.current = null;
-      void saveStudioProjectToDb(pending).then((ok) => {
-        if (!ok) console.warn("Failed to save the Studio draft on navigation.");
-      });
-    },
-    [],
-  );
+  }, [activate, initialTuneId, player]);
 
   const pressNote = useCallback(
     (track: StudioTrack, pitch: number, velocity: number, durationMs?: number) => {
@@ -373,31 +353,81 @@ function StudioEditor({
   const handleUpdateTrack = (trackId: string, patch: Partial<TrackFields>, group?: string) =>
     commitEdit({ type: "track", trackId, patch }, group);
   const handleDeleteTrack = (trackId: string) => commitEdit({ type: "deleteTrack", trackId });
-  const replaceProject = (next: StudioProject) => {
+  const startReplacement = () => {
+    initialLoad.current?.abort();
+    setLoadingTune(false);
+    fileLoad.current?.abort();
+    setTuneLoadError(null);
+    const controller = new AbortController();
+    fileLoad.current = controller;
+    return controller.signal;
+  };
+
+  const openDraft = (next: StudioProject, revision = 0, entries?: DraftInfo[], save = true) => {
     player.stop();
-    beginEdit();
+    activate(next, revision, entries);
     dispatch({ type: "open", project: next });
+    setEdited(save);
     setLoadedFromTitle(null);
     setTuneLoadError(null);
     setPreviewError(null);
+    setPublishOpen(false);
+    setPublishDescription("");
+    setPublishTags("chiptune, studio");
+    setPublishStatus("published");
+    setPublishError(null);
+    setRecording(false);
+    fileLoad.current = null;
+    if (!save) clearTuneParameter();
+  };
+  const canLeave = async (signal: AbortSignal) => {
+    if (signal.aborted) return false;
+    if (!canSave && edited && !window.confirm(t(locale, "studioDiscard"))) return false;
+    return (await flush()) && !signal.aborted;
+  };
+
+  const replaceProject = async (next: StudioProject, signal = startReplacement()) => {
+    if (await canLeave(signal)) openDraft(next);
+  };
+
+  const openLocalProject = async (id: string) => {
+    const signal = startReplacement();
+    try {
+      if (!(await canLeave(signal))) return;
+      const result = await loadStudioLibrary(id, signal);
+      if (!signal.aborted && result.project)
+        openDraft(result.project, result.revision, result.entries, false);
+    } catch {
+      if (!signal.aborted) setTuneLoadError(t(locale, "studioProjectFailed"));
+    }
+  };
+
+  const deleteProject = async () => {
+    if (!window.confirm(t(locale, "studioConfirmDelete"))) return;
+    const signal = startReplacement();
+    try {
+      const entries = await draft.remove(signal);
+      if (signal.aborted) return;
+      openDraft(createEmptyStudioProject(t(locale, "studioUntitled")), 0, entries, false);
+    } catch {
+      if (!signal.aborted) setTuneLoadError(t(locale, "studioProjectFailed"));
+    }
   };
 
   const handleImportSmf = async (e: ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     e.target.value = "";
     if (!file) return;
-    initialLoad.current?.abort();
-    setLoadingTune(false);
-    fileLoad.current?.abort();
-    const controller = new AbortController();
-    fileLoad.current = controller;
+    const signal = startReplacement();
     try {
-      const song = await parseSmfBlob(file, controller.signal);
-      if (controller.signal.aborted) return;
-      fileLoad.current = null;
-      replaceProject(midiSongToStudioProject(song, file.name.replace(/\.(mid|midi)$/i, "")));
+      const song = await parseSmfBlob(file, signal);
+      if (signal.aborted) return;
+      await replaceProject(
+        midiSongToStudioProject(song, file.name.replace(/\.(mid|midi)$/i, "")),
+        signal,
+      );
     } catch (err: unknown) {
-      if (controller.signal.aborted) return;
+      if (signal.aborted) return;
       window.alert(err instanceof Error ? err.message : "Failed to import MIDI file.");
     }
   };
@@ -425,11 +455,6 @@ function StudioEditor({
     a.download = `${project.title.trim() || "chiptube-studio"}.mid`;
     a.click();
     URL.revokeObjectURL(url);
-  };
-
-  const handleResetProject = () => {
-    if (!window.confirm(t(locale, "confirmResetStudio"))) return;
-    replaceProject(createDefaultStudioProject());
   };
 
   const handlePublish = async (e: FormEvent) => {
@@ -493,9 +518,77 @@ function StudioEditor({
               className="w-44 rounded-control border border-border bg-canvas px-2.5 py-1 text-xs font-medium text-text sm:w-56"
             />
             {(saved || saving) && (
-              <span className="hidden font-mono text-[10px] text-track-5 xl:inline">
-                {saving ? "SAVING..." : "● SAVED"}
-              </span>
+              <output className="font-mono text-[10px] text-track-5">
+                {t(locale, saving ? "studioSaving" : "studioSaved")}
+              </output>
+            )}
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2 text-xs text-text-muted">
+            {entries.length > 0 && (
+              <select
+                aria-label={t(locale, "studioProjects")}
+                className="max-w-56 rounded-control border border-border bg-canvas px-2 py-1 text-text"
+                value={entries.some((entry) => entry.id === draft.id) ? draft.id : ""}
+                onChange={(e) => void openLocalProject(e.target.value)}
+              >
+                <option value="" disabled>
+                  {t(locale, "studioProjects")}
+                </option>
+                {entries.map((entry) => (
+                  <option key={entry.id} value={entry.id}>
+                    {entry.title || t(locale, "studioUntitled")} ·{" "}
+                    {new Date(entry.updatedAt).toLocaleString(locale)}
+                  </option>
+                ))}
+              </select>
+            )}
+            <button
+              type="button"
+              className="cursor-pointer hover:text-text"
+              onClick={() =>
+                void replaceProject(createEmptyStudioProject(t(locale, "studioUntitled")))
+              }
+            >
+              {t(locale, "studioNew")}
+            </button>
+            {canSave && (
+              <>
+                <button
+                  type="button"
+                  className="cursor-pointer hover:text-text"
+                  onClick={() =>
+                    void replaceProject({
+                      ...project,
+                      id: createStudioId("proj"),
+                      title: (project.title + " (" + t(locale, "studioCopy") + ")").slice(
+                        0,
+                        MAX_TITLE_LENGTH,
+                      ),
+                    })
+                  }
+                >
+                  {t(locale, "studioDuplicate")}
+                </button>
+                {!saved && !saving && (
+                  <button
+                    type="button"
+                    className="cursor-pointer hover:text-text"
+                    onClick={() => (saved === false ? void flush() : beginEdit())}
+                  >
+                    {t(locale, "save")}
+                  </button>
+                )}
+                {saved && (
+                  <button
+                    type="button"
+                    className="cursor-pointer hover:text-danger"
+                    onClick={() => void deleteProject()}
+                  >
+                    {t(locale, "delete")}
+                  </button>
+                )}
+              </>
             )}
           </div>
 
@@ -702,6 +795,14 @@ function StudioEditor({
           </div>
         </div>
 
+        {draft.copied && (
+          <output className="mt-2 text-xs text-text-muted">{t(locale, "studioCopied")}</output>
+        )}
+        {listFailed && (
+          <p role="alert" className="mt-2 text-xs text-danger">
+            {t(locale, "studioProjectFailed")}
+          </p>
+        )}
         {(!canSave || saved === false) && (
           <p className="mt-2 text-xs text-danger" role="alert">
             {t(locale, canSave ? "studioSaveFailed" : "studioStorageUnavailable")}
@@ -1037,7 +1138,7 @@ function StudioEditor({
           </div>
 
           <StudioPianoRoll
-            key={project.id + ":" + activeTrack.id}
+            key={draft.id + ":" + activeTrack.id}
             project={project}
             activeTrack={activeTrack}
             selectedNoteId={selectedNoteId}
@@ -1058,10 +1159,10 @@ function StudioEditor({
               <span>VOICES {status.activeVoices}</span>
               <button
                 type="button"
-                onClick={handleResetProject}
+                onClick={() => void replaceProject(createDefaultStudioProject())}
                 className="cursor-pointer hover:text-text"
               >
-                {t(locale, "resetSketch")}
+                {t(locale, "studioTemplate")}
               </button>
             </div>
           </div>

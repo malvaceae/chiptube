@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { it } from "node:test";
-import { createDefaultStudioProject, type StudioProject } from "./project";
-import { loadStudioProjectFromDb, saveStudioProjectToDb } from "./storage";
+import { createDefaultStudioProject } from "./project";
+import { loadStudioLibrary, StudioDraft } from "./storage";
 
 it("restores only after earlier saves including an undo on navigation and distinguishes read failures", async (t) => {
   const previous = Object.getOwnPropertyDescriptor(globalThis, "indexedDB");
@@ -10,7 +10,7 @@ it("restores only after earlier saves including an undo on navigation and distin
     else Reflect.deleteProperty(globalThis, "indexedDB");
   });
 
-  let stored: StudioProject | undefined;
+  let stores = new Map<string, Map<string, unknown>>();
   let opens = 0;
   let closed = 0;
   const pending: ((abort?: boolean) => void)[] = [];
@@ -19,20 +19,32 @@ it("restores only after earlier saves including an undo on navigation and distin
       closed++;
     },
     transaction() {
-      let next: StudioProject | undefined;
+      const next = structuredClone(stores);
+      const read = (result: unknown) => {
+        const request = { result, onsuccess: () => {} };
+        queueMicrotask(() => request.onsuccess());
+        return request;
+      };
       const tx = {
-        objectStore: () => ({
-          get: () => ({ result: stored }),
-          put: (project: StudioProject) => {
-            next = project;
-          },
-        }),
+        objectStore: (name: string) => {
+          const data = next.get(name) ?? new Map<string, unknown>();
+          next.set(name, data);
+          const put = (value: unknown, id: string) => data.set(id, structuredClone(value));
+          return {
+            get: (id: string) => read(data.get(id)),
+            getAll: () => read([...data.values()]),
+            put,
+            add: put,
+            delete: (id: string) => data.delete(id),
+          };
+        },
         oncomplete: () => {},
         onabort: () => {},
+        abort: () => tx.onabort(),
       };
       pending.push((abort) => {
         if (abort) return tx.onabort();
-        if (next) stored = next;
+        stores = next;
         tx.oncomplete();
       });
       return tx;
@@ -52,28 +64,53 @@ it("restores only after earlier saves including an undo on navigation and distin
 
   const turn = () => new Promise<void>((resolve) => setImmediate(resolve));
   const draft = createDefaultStudioProject();
-  const edit = saveStudioProjectToDb({ ...draft, title: "Edited" });
-  const undo = saveStudioProjectToDb(draft);
-  const restored = loadStudioProjectFromDb();
+  const session = new StudioDraft(draft);
+  const edit = session.save({ ...draft, title: "Edited" });
+  const undo = session.save(draft);
+  const restored = loadStudioLibrary();
   await turn();
   assert.equal(opens, 1);
   pending.shift()!();
-  assert.equal(await edit, true);
+  assert.equal((await edit).revision, 1);
   await turn();
   assert.equal(opens, 2);
   pending.shift()!();
-  assert.equal(await undo, true);
+  assert.equal((await undo).revision, 2);
   await turn();
   pending.shift()!();
-  assert.equal((await restored)?.title, draft.title);
+  assert.equal((await restored).project?.title, draft.title);
 
-  const failed = saveStudioProjectToDb({ ...draft, title: "Write failed" });
+  const failed = session.save({ ...draft, title: "Write failed" });
   await turn();
   pending.shift()!(true);
-  assert.equal(await failed, false);
-  const read = loadStudioProjectFromDb();
+  await assert.rejects(failed, /write failed/);
+  const read = loadStudioLibrary();
   await turn();
   pending.shift()!(true);
   await assert.rejects(read, /read failed/);
   assert.equal(closed, 5);
+  const other = new StudioDraft(draft, 2);
+  const first = session.save({ ...draft, title: "One" });
+  const second = other.save({ ...draft, title: "Two" });
+  await turn();
+  pending.shift()!();
+  assert.equal((await first).revision, 3);
+  await turn();
+  pending.shift()!();
+  const copy = await second;
+  assert.equal(other.copied, true);
+  assert.notEqual(copy.id, draft.id);
+  assert.equal(copy.revision, 1);
+  const latest = loadStudioLibrary();
+  await turn();
+  pending.shift()!();
+  const result = await latest;
+  assert.equal(result.project?.title, "Two");
+  assert.deepEqual(result.entries.map((e) => e.title).sort(), ["One", "Two"]);
+  const stale = new StudioDraft(draft, 2);
+  const removal = stale.remove();
+  const denied = assert.rejects(removal, /changed/);
+  await turn();
+  await denied;
+  assert.equal(closed, 9);
 });

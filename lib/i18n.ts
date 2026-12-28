@@ -104,8 +104,20 @@ export const MESSAGES = {
     noMidiDevice: "No MIDI device detected",
     webMidiUnsupported:
       "Web MIDI API is not supported in this browser — piano roll editing and playback remain fully available.",
-    resetSketch: "Reset Sketch",
-    confirmResetStudio: "Reset Studio project to the default starter template?",
+    studioNew: "New",
+    studioUntitled: "Untitled",
+    studioTemplate: "New from template",
+    studioProjects: "Local projects",
+    studioDuplicate: "Duplicate",
+    studioCopy: "Copy",
+    studioConfirmDelete: "Delete this project from this browser? This cannot be undone.",
+    studioDiscard: "Your changes have not been saved. Discard them and switch projects?",
+    studioProjectFailed:
+      "Could not open or update the local project. Check your other tabs and try again.",
+    studioCopied:
+      "Another tab changed or deleted this project. Your edits are saved in a separate copy.",
+    studioSaved: "Saved locally",
+    studioSaving: "Saving…",
     studioStorageUnavailable:
       "Could not read the local draft. Autosave is off. Export your work as a MIDI file before leaving.",
     studioSaveFailed: "Autosave failed. Export your work as a MIDI file before leaving.",
@@ -249,8 +261,19 @@ export const MESSAGES = {
     noMidiDevice: "MIDIデバイス未検出",
     webMidiUnsupported:
       "このブラウザはWeb MIDI API非対応です — ピアノロール編集と音源再生はそのまま利用できます。",
-    resetSketch: "初期状態に戻す",
-    confirmResetStudio: "Studioのプロジェクトを初期テンプレートに戻しますか？",
+    studioNew: "新規作成",
+    studioUntitled: "無題",
+    studioTemplate: "テンプレートから新規作成",
+    studioProjects: "端末内のプロジェクト",
+    studioDuplicate: "複製",
+    studioCopy: "コピー",
+    studioConfirmDelete: "このブラウザからプロジェクトを削除しますか？この操作は取り消せません。",
+    studioDiscard: "変更を保存できていません。変更を破棄して別の曲に切り替えますか？",
+    studioProjectFailed:
+      "端末内のプロジェクトを開くか更新する処理に失敗しました。他のタブの状態を確認して再度お試しください。",
+    studioCopied: "別のタブで更新または削除されたため、編集内容を別のプロジェクトに保存しました。",
+    studioSaved: "端末に保存済み",
+    studioSaving: "保存中…",
     studioStorageUnavailable:
       "下書きを読み込めないため、自動保存を停止しています。画面を離れる前にMIDIファイルに書き出してください。",
     studioSaveFailed: "自動保存に失敗しました。画面を離れる前にMIDIファイルに書き出してください。",
