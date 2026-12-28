@@ -217,7 +217,7 @@ export function quantizeTick(tick: number, stepTicks: number): number {
 }
 
 export function createStudioId(prefix: string): string {
-  return `${prefix}_${Math.random().toString(36).slice(2, 10)}`;
+  return `${prefix}_${crypto.getRandomValues(new Uint32Array(3)).join("-")}`;
 }
 
 export function createDefaultStudioProject(): StudioProject {
@@ -225,7 +225,7 @@ export function createDefaultStudioProject(): StudioProject {
   const step = ppq / 2; // 8th note
 
   return {
-    id: "default",
+    id: createStudioId("proj"),
     title: "Untitled Chip Sketch",
     bpm: 128,
     beatsPerBar: 4,
@@ -307,6 +307,11 @@ export function createDefaultStudioProject(): StudioProject {
       },
     ],
   };
+}
+
+export function createEmptyStudioProject(title: string): StudioProject {
+  const base = createDefaultStudioProject();
+  return { ...base, title, tracks: [{ ...base.tracks[0], notes: [] }] };
 }
 
 export function studioProjectToMidiSong(project: StudioProject): MidiSong {
