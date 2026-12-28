@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { createMidiSong, encodeSmf, parseSmf, type MidiEvent } from "@/lib/midi";
+import { MidiPorts } from "../../public/worklets/midi-ports.js";
 import { SynthEngine } from "../../public/worklets/synth-processor.js";
 import { compileSongTimeline } from "./timeline";
 
@@ -114,14 +115,14 @@ describe("SMF MIDI ports", () => {
       [0, 0, 0, 0],
       [4080, 1000, 91, 82],
     ]) {
-      const ch = e.channels[channel];
+      const ch = e.ports.channels[channel];
       assert.deepEqual(
         [ch.pitchBend, ch.channelPressure, ch.keyPressure[60]],
         [bend, pressure, key],
       );
     }
-    assert.equal(e.portamentoLsbSeen[0], 0);
-    assert.equal(e.portamentoLsbSeen[255], 1);
+    assert.equal(e.ports.portamentoLsbSeen[0], 0);
+    assert.equal(e.ports.portamentoLsbSeen[255], 1);
     e.setChannelMuted(4080, true);
     render(256);
     assert.deepEqual(
@@ -136,11 +137,11 @@ describe("SMF MIDI ports", () => {
       [0],
     );
     e.seek(0.1);
-    assert.equal(e.channels[4080].pitchBend, 1000);
-    assert.equal(e.channels[0].pitchBend, 0);
+    assert.equal(e.ports.channels[4080].pitchBend, 1000);
+    assert.equal(e.ports.channels[0].pitchBend, 0);
     e.seek(0);
-    assert.equal(e.channels[4080].pitchBend, 0);
-    assert.equal(e.portamentoLsbSeen[255], 0);
+    assert.equal(e.ports.channels[4080].pitchBend, 0);
+    assert.equal(e.ports.portamentoLsbSeen[255], 0);
   });
   it("tracks a separate MIDI port in the selected Format 2 pattern", () => {
     const input = createMidiSong(
@@ -162,5 +163,30 @@ describe("SMF MIDI ports", () => {
         [1, 3],
       ],
     );
+  });
+});
+
+describe("MIDI port state", () => {
+  it("initializes late channels from their own port and leaves retained controls intact", () => {
+    const ports = new MidiPorts();
+    assert.ok(ports.resetPort(255, "gm2"));
+    assert.ok(ports.masterControl(255, "volume", 0.25));
+    assert.ok(ports.changeMode(4080, 126, 3));
+    const channel = ports.performanceChannel(4089)!;
+    assert.equal(channel.cc[0], 120);
+    assert.equal(channel.master.volume, 0.25);
+    assert.equal(channel.mono, true);
+    assert.equal(ports.channels[9].master.volume, 1);
+    assert.ok(ports.changeMode(4080, 124, 0));
+    assert.equal(ports.performanceChannel(4089), undefined);
+    channel.muted = true;
+    channel.retained = true;
+    ports.reset();
+    const next = ports.performanceChannel(4089)!;
+    assert.notEqual(next, channel);
+    assert.equal(channel.master.volume, 0.25);
+    assert.equal(next.master.volume, 1);
+    assert.equal(next.muted, true);
+    assert.equal(next.cc[0], 0);
   });
 });

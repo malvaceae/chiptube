@@ -483,7 +483,7 @@ describe("SoundFont modulation in the worklet", () => {
     engine.noteOff(0, 60);
     assert.equal(v.released, false);
     engine.controlChange(0, 121, 0);
-    const c = engine.channels[0];
+    const c = engine.ports.channels[0];
     assert.equal(v.released, true);
     assert.equal(c.pitchBendRangeSemitones, 12);
     assert.equal(c.pitchBend, 0);

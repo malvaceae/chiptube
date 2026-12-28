@@ -331,7 +331,7 @@ describe("MIDI event order through the worklet", () => {
     engine.render(new Float32Array(20000), new Float32Array(20000));
     assert.equal(engine.voices.length, 1);
     assert.equal(engine.voices[0].released, false);
-    assert.equal(engine.channels[0].lastNoteHeld, true);
+    assert.equal(engine.ports.channels[0].lastNoteHeld, true);
   });
 
   it("releases a single channel on CC120/123 and the port group on a basic channel mode change", () => {
@@ -487,9 +487,9 @@ describe("MIDI event order through the worklet", () => {
       engine.play();
       const n = rate * 0.3;
       engine.render(new Float32Array(n), new Float32Array(n));
-      assert.equal(engine.channels[0].cc[7], 100);
+      assert.equal(engine.ports.channels[0].cc[7], 100);
       engine.render(new Float32Array(1), new Float32Array(1));
-      assert.equal(engine.channels[0].cc[7], 48);
+      assert.equal(engine.ports.channels[0].cc[7], 48);
     }
   });
 
@@ -505,7 +505,7 @@ describe("MIDI event order through the worklet", () => {
       assert.equal(engine.ended, false);
       render(1);
       assert.equal(engine.ended, true);
-      assert.equal(engine.channels[0].cc[7], 42);
+      assert.equal(engine.ports.channels[0].cc[7], 42);
       engine.play();
       render(rate / 20);
       engine.setTempoScale(0.5);
@@ -562,7 +562,7 @@ describe("MIDI event order through the worklet", () => {
         assert.ok(engine.voices.includes(live));
         engine.noteOff(0, 64);
       }
-      assert.equal(engine.channels[0].cc[10], 64);
+      assert.equal(engine.ports.channels[0].cc[10], 64);
       engine.setLoop(false);
       render(8192);
       assert.equal(engine.voices.length, 0);
@@ -860,9 +860,9 @@ describe("MIDI event order through the worklet", () => {
           render((rate * 7) / 20);
         }
         if (mode === "smpte") render(24024);
-        assert.equal(engine.channels[0].cc[7], 100);
+        assert.equal(engine.ports.channels[0].cc[7], 100);
         render(1);
-        assert.equal(engine.channels[0].cc[7], 41, mode);
+        assert.equal(engine.ports.channels[0].cc[7], 41, mode);
       }
     }
   });
@@ -877,7 +877,7 @@ describe("MIDI event order through the worklet", () => {
     engine.loadTimeline(events, song.durationSeconds);
     engine.play();
     engine.render(new Float32Array(24000), new Float32Array(24000));
-    assert.equal(engine.channels[0].cc[7], 21);
+    assert.equal(engine.ports.channels[0].cc[7], 21);
     assert.equal(engine.sequencer.cursor, events.length);
     assert.equal(engine.ended, true);
     engine.loadTimeline([{ time: 0, type: "cc", channel: 0, controller: 7, value: 12 }], 0);
@@ -887,7 +887,7 @@ describe("MIDI event order through the worklet", () => {
     assert.equal(engine.playing, false);
     assert.equal(engine.ended, true);
     assert.equal(engine.currentTime, 0);
-    assert.equal(engine.channels[0].cc[7], 12);
+    assert.equal(engine.ports.channels[0].cc[7], 12);
     assert.equal(engine.sequencer.cursor, 1);
   });
 });

@@ -103,9 +103,9 @@ describe("SoundFont NRPN", () => {
     engine.render(new Float32Array(512), new Float32Array(512));
     assert.equal(engine.voices[0].targetPitchCents, 37);
     engine.seek(0);
-    assert.equal(engine.channels[0].generatorOffsets, null);
+    assert.equal(engine.ports.channels[0].generatorOffsets, null);
     engine.controlChange(0, 6, 66);
-    assert.equal(engine.channels[0].generatorOffsets, null);
+    assert.equal(engine.ports.channels[0].generatorOffsets, null);
   });
 
   it("uses the FluidSynth scale for each realtime generator, including signed 14-bit endpoints", () => {
@@ -120,7 +120,7 @@ describe("SoundFont NRPN", () => {
         for (const value of [-8192, -1, 0, 1, 8191]) {
           nrpn(engine, id, value);
           assert.equal(
-            engine.channels[0].generatorOffsets?.[id],
+            engine.ports.channels[0].generatorOffsets?.[id],
             value * (1 << index),
             `generator ${id}, value ${value}`,
           );
@@ -129,7 +129,7 @@ describe("SoundFont NRPN", () => {
     }
     for (const id of [0, 4, 12, 14, 18, 20, 41, 43, 44, 46, 47, 50, 53, 54, 56, 57, 58, 60, 99]) {
       nrpn(engine, id, 111);
-      assert.equal(engine.channels[0].generatorOffsets?.[id] ?? 0, 0);
+      assert.equal(engine.ports.channels[0].generatorOffsets?.[id] ?? 0, 0);
     }
   });
 
@@ -154,7 +154,7 @@ describe("SoundFont NRPN", () => {
     cc(38, 0);
     cc(6, 64);
     assert.equal(v.targetPan, 0.05);
-    assert.equal(engine.channels[0].generatorOffsets?.[0], 0);
+    assert.equal(engine.ports.channels[0].generatorOffsets?.[0], 0);
   });
 
   it("drops unsupported extensions, invalid targets and unrelated RPN data", () => {

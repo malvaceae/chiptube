@@ -202,31 +202,31 @@ describe("SMF playback system messages", () => {
     e.play();
     render(e, 980);
     assert.equal(e.voices.length, 2);
-    assert.equal(e.channels[32].cc[7], 32);
+    assert.equal(e.ports.channels[32].cc[7], 32);
     render(e, 100);
     assert.deepEqual(
       e.voices.map((v) => v.channel),
       [0],
     );
-    assert.equal(e.channels[0].cc[7], 44);
-    assert.equal(e.channels[32].cc[7], 100);
-    assert.equal(e.channels[32].cc[0], 121);
-    assert.equal(e.channels[33].muted, true);
-    assert.equal(e.portamentoLsbSeen[2], 0);
+    assert.equal(e.ports.channels[0].cc[7], 44);
+    assert.equal(e.ports.channels[32].cc[7], 100);
+    assert.equal(e.ports.channels[32].cc[0], 121);
+    assert.equal(e.ports.channels[33].muted, true);
+    assert.equal(e.ports.portamentoLsbSeen[2], 0);
     e.seek(0.01);
     assert.deepEqual(
       e.voices.map((v) => v.channel),
       [0, 32],
     );
-    assert.equal(e.channels[32].cc[7], 32);
+    assert.equal(e.ports.channels[32].cc[7], 32);
     e.seek(0.03);
-    assert.equal(e.channels[32].cc[7], 100);
-    assert.equal(e.channels[32].sustain, false);
+    assert.equal(e.ports.channels[32].cc[7], 100);
+    assert.equal(e.ports.channels[32].sustain, false);
     assert.deepEqual(
       e.voices.map((v) => v.channel),
       [0],
     );
-    assert.equal(e.channels[33].muted, true);
+    assert.equal(e.ports.channels[33].muted, true);
   });
   it("keeps the committed instrument for transposition and mono recall while the next bank is pending", () => {
     const input = read([
@@ -283,15 +283,15 @@ describe("SMF playback system messages", () => {
     const engine = new SynthEngine(48000);
     engine.loadTimeline(compileSongTimeline(input, banks), 1);
     engine.seek(0.006);
-    assert.equal(engine.channels[0].modulationDepthCents, 50);
+    assert.equal(engine.ports.channels[0].modulationDepthCents, 50);
     assert.deepEqual(
       input.tracks[0].notes.map((n) => n.isDrum),
       [false, true, true],
     );
     engine.seek(0.02);
-    assert.equal(engine.channels[0].cc[7], 39);
-    assert.equal(engine.channels[0].sustain, false);
-    assert.equal(engine.channels[0].rhythm, true);
+    assert.equal(engine.ports.channels[0].cc[7], 39);
+    assert.equal(engine.ports.channels[0].sustain, false);
+    assert.equal(engine.ports.channels[0].rhythm, true);
   });
   it("clears the single-port effect tail on reset without changing master gain", () => {
     const engine = new SynthEngine(48000, { masterGain: 0.33 });
@@ -336,7 +336,7 @@ describe("SMF playback system messages", () => {
     assert.equal(v.targetPitchCents, 1250);
     assert.equal(v.mix.right, 0);
     assert.ok(v.mix.left > 0);
-    assert.equal(engine.channels[0].cc[7], 110);
+    assert.equal(engine.ports.channels[0].cc[7], 110);
     assert.equal(engine.masterGain, 0.45);
     render(engine, 1500);
     assert.ok(Math.abs(v.targetGain / gain - (8192 / 16383) ** 2) < 1e-6);
@@ -345,9 +345,9 @@ describe("SMF playback system messages", () => {
     render(engine, 4800);
     assert.ok(v.targetGain > 0);
     engine.seek(0.12);
-    assert.equal(engine.channels[0].master.balance, -1);
+    assert.equal(engine.ports.channels[0].master.balance, -1);
     engine.seek(0.02);
-    assert.equal(engine.channels[0].master.balance, 0);
+    assert.equal(engine.ports.channels[0].master.balance, 0);
   });
 
   it("restores GS and XG master controls per port, accepts a split tune and leaves drum kits untransposed", () => {
@@ -384,15 +384,15 @@ describe("SMF playback system messages", () => {
     engine.registerSampleBank("8000.sf2", kit.sampleData);
     engine.play();
     render(engine, 384);
-    assert.equal(engine.channels[0].master.volume, 96 / 127);
-    assert.equal(engine.channels[0].master.pan, 0.5);
-    assert.equal(engine.channels[4080].master.volume, 32 / 127);
+    assert.equal(engine.ports.channels[0].master.volume, 96 / 127);
+    assert.equal(engine.ports.channels[0].master.pan, 0.5);
+    assert.equal(engine.ports.channels[4080].master.volume, 32 / 127);
     assert.equal(engine.voices.find((v) => v.channel === 0)?.targetPitchCents, 210);
     assert.equal(engine.voices.find((v) => v.channel === 9)?.targetPitchCents, 10);
     assert.equal(engine.voices.find((v) => v.channel === 4080)?.targetPitchCents, -110);
     engine.seek(0.5);
-    assert.equal(engine.channels[0].master.volume, 1);
-    assert.equal(engine.channels[4080].master.volume, 32 / 127);
+    assert.equal(engine.ports.channels[0].master.volume, 1);
+    assert.equal(engine.ports.channels[4080].master.volume, 32 / 127);
   });
 
   it("ignores out-of-range or incomplete master commands", () => {
@@ -454,13 +454,13 @@ describe("SMF playback system messages", () => {
     e.play();
     render(e, 512);
     assert.deepEqual(
-      [7, 10, 93, 91].map((i) => e.channels[0].cc[i]),
+      [7, 10, 93, 91].map((i) => e.ports.channels[0].cc[i]),
       [65, 9, 51, 53],
     );
     assert.equal(e.voices[0].targetPitchCents, 300);
     render(e, 5000);
     assert.deepEqual(
-      [7, 10, 93, 91].map((i) => e.channels[1].cc[i]),
+      [7, 10, 93, 91].map((i) => e.ports.channels[1].cc[i]),
       [66, 108, 43, 48],
     );
     assert.equal(e.voices[0].targetPitchCents, -200);
@@ -493,8 +493,8 @@ describe("SMF playback system messages", () => {
     e.play();
     render(e, 1200);
     const part = () => e.voices.filter((v) => v.channel === 1 && !v.released);
-    assert.equal(e.channels[0].mono, false);
-    assert.equal(e.channels[1].mono, true);
+    assert.equal(e.ports.channels[0].mono, false);
+    assert.equal(e.ports.channels[1].mono, true);
     const position = part()[0].targetPan;
     render(e, 1000);
     assert.equal(part().length, 1);

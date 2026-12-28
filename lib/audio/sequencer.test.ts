@@ -67,7 +67,7 @@ describe("MIDI sequencer clock", () => {
           engine.render(left.subarray(pos, next), right.subarray(pos, next));
           pos = next;
         }
-        if (end === 127) assert.equal(engine.channels[0].cc[10], 64);
+        if (end === 127) assert.equal(engine.ports.channels[0].cc[10], 64);
       }
       return { left, right, time: engine.currentTime };
     }
@@ -123,7 +123,7 @@ describe("pause and resume", () => {
         engine.noteOff(0, 72);
         render(engine, rate);
         assert.equal(engine.currentTime, 4501 / rate);
-        assert.equal(engine.channels[0].portamentoFromKey, 55);
+        assert.equal(engine.ports.channels[0].portamentoFromKey, 55);
         engine.play();
       }
       assert.equal(engine.voices.length, 2);
@@ -230,7 +230,7 @@ describe("indexed MIDI history", () => {
     indexed.loadTimeline(events, 26);
     const states = (engine: SynthEngine) =>
       [0, 17, 32, 49].map((ch) => ({
-        ...engine.channels[ch],
+        ...engine.ports.channels[ch],
         revision: 0,
       }));
     let cursor = 0;
@@ -502,7 +502,7 @@ describe("voices affected by earlier MIDI events", () => {
     render(engine, rate);
     assert.ok(engine.voices[0].sustained);
     engine.seek(1);
-    assert.ok(engine.channels[17].sustain);
+    assert.ok(engine.ports.channels[17].sustain);
     assert.equal(engine.voices.length, 1);
     assert.ok(engine.voices[0].sustained);
     render(engine, rate / 4);
