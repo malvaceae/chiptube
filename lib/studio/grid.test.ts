@@ -1,0 +1,56 @@
+import assert from "node:assert/strict";
+import { it } from "node:test";
+import { createMidiSong, timeSignatureEvent, tempoEvent } from "@/lib/midi";
+import {
+  midiSongToStudioProject,
+  nextStudioChannel,
+  quantizeTick,
+  studioTempoMap,
+} from "./project";
+import { gridWindow } from "./grid";
+
+it("keeps the grid on the original ticks with a fractional step and a meter change", () => {
+  const song = createMidiSong({
+    format: 0,
+    division: 97,
+    tracks: [
+      {
+        events: [
+          timeSignatureEvent(0, 3, 4),
+          tempoEvent(97, 1000000),
+          timeSignatureEvent(291, 6, 8),
+        ],
+        endTick: 582,
+      },
+    ],
+  });
+  const project = midiSongToStudioProject(song);
+  project.gridDivision = 16;
+  const window = gridWindow(project, 0, 0, 1200);
+  assert.deepEqual(
+    window.cells.filter((c) => c.barBoundary).map((c) => c.tick),
+    [0, 291],
+  );
+  assert.deepEqual(
+    window.cells.map((c) => quantizeTick(c.tick, window.step)),
+    window.cells.map((c) => c.tick),
+  );
+  assert.equal(studioTempoMap(project).secondsToTick(1.5), 194);
+  project.bpm = 60;
+  assert.equal(studioTempoMap(project).secondsToTick(2), 194);
+});
+
+it("bounds grid allocation even near the end of a long silent track and reserves control-only channels", () => {
+  const endTick = 0xfffffff;
+  const song = createMidiSong({
+    format: 0,
+    division: 1,
+    tracks: [{ events: [{ type: "cc", channel: 1, tick: 0, controller: 11, value: 60 }], endTick }],
+  });
+  const project = midiSongToStudioProject(song);
+  assert.deepEqual(nextStudioChannel(project), { port: 0, channel: 2 });
+  const page = gridWindow(project, Number.MAX_SAFE_INTEGER, Number.MAX_SAFE_INTEGER, 1200);
+  assert.equal(page.cells.at(-1)?.tick, endTick - 1);
+  assert.ok(page.cells.length < 100);
+  assert.ok(page.labels.length <= page.cells.length);
+});

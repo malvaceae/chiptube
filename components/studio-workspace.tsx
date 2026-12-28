@@ -22,11 +22,10 @@ import { formatSeconds, getTrackColor } from "@/lib/format";
 import { t } from "@/lib/i18n";
 import { midiChannelIndex, encodeSmf, getGmInstrumentName, parseSmfBlob } from "@/lib/midi";
 import {
-  MAX_STUDIO_BARS,
-  MIN_STUDIO_BARS,
+  nextStudioChannel,
+  studioTempoMap,
   STUDIO_PRESET_OPTIONS,
   audibleStudioTracks,
-  availableMelodicChannel,
   channelForInstrument,
   createDefaultStudioProject,
   createStudioId,
@@ -48,12 +47,7 @@ import {
   type TuneStatus,
 } from "@/lib/validation/schemas";
 
-const NOTE_LENGTH_STEPS = [
-  { label: "1/16", ticks: 120 },
-  { label: "1/8", ticks: 240 },
-  { label: "1/4", ticks: 480 },
-  { label: "1/2", ticks: 960 },
-] as const;
+const NOTE_LENGTHS = [16, 8, 4, 2] as const;
 
 const MAX_HISTORY = 40;
 
@@ -118,7 +112,9 @@ function StudioEditor({
   const saving = canSave && edited && saved === null;
   const [activeTrackId, setActiveTrackId] = useState(project.tracks[0].id);
   const [selectedNoteId, setSelectedNoteId] = useState<string | null>(null);
-  const [noteDurationTicks, setNoteDurationTicks] = useState<number>(240);
+  const [noteDivision, setNoteDivision] = useState(8);
+  const noteDurationTicks = Math.max(1, Math.round((project.ppq * 4) / noteDivision));
+  const lengthStep = Math.max(1, Math.round(project.ppq / 4));
   const [noteVelocity, setNoteVelocity] = useState<number>(105);
   const [octaveOffset, setOctaveOffset] = useState<number>(0);
   const [showGhostNotes, setShowGhostNotes] = useState<boolean>(true);
@@ -138,7 +134,9 @@ function StudioEditor({
     [activeTrackId, project.tracks],
   );
 
-  const compiledSong = useMemo(() => studioProjectToMidiSong(project), [project]);
+  const tempoMap = useMemo(() => studioTempoMap(project), [project]);
+  const durationSeconds = tempoMap.tickToSeconds(getTotalTicks(project));
+  const nextChannel = useMemo(() => nextStudioChannel(project), [project]);
 
   const psgByChannel = useMemo(() => {
     const map = new Map<number, PsgWaveform>();
@@ -301,9 +299,8 @@ function StudioEditor({
     if (recording) {
       const stepTicks = getStepTicks(project.ppq, project.gridDivision);
       const totalTicks = getTotalTicks(project);
-      const ticksPerSecond = (project.bpm / 60) * project.ppq;
-      const currentTick = quantizeTick(status.currentTime * ticksPerSecond, stepTicks);
-      const wrappedTick = currentTick % totalTicks;
+      const currentTick = quantizeTick(tempoMap.secondsToTick(status.currentTime), stepTicks);
+      const wrappedTick = totalTicks ? currentTick % totalTicks : 0;
 
       commitProject((prev) => ({
         ...prev,
@@ -337,9 +334,14 @@ function StudioEditor({
     }
 
     setPreviewError(null);
-    player.setLoop(loop);
-    await player.load(compiledSong, { psgByChannel, autoplay: true });
-  }, [compiledSong, loop, player, psgByChannel]);
+    try {
+      const song = studioProjectToMidiSong(project);
+      player.setLoop(loop);
+      await player.load(song, { psgByChannel, autoplay: true });
+    } catch (error) {
+      setPreviewError(error instanceof Error ? error.message : "Failed to prepare playback.");
+    }
+  }, [project, loop, player, psgByChannel]);
 
   // キーボードショートカット: Space (再生/停止), Ctrl+Z (Undo), Ctrl+Shift+Z / Ctrl+Y (Redo), Del/Backspace (選択ノート削除)
   useEffect(() => {
@@ -445,12 +447,11 @@ function StudioEditor({
   );
 
   const handleAddTrack = () => {
-    if (project.tracks.length >= 8) return;
+    if (!nextChannel) return;
     const newTrack: StudioTrack = {
       id: createStudioId("trk"),
       name: `Track ${project.tracks.length + 1}`,
-      port: 0,
-      channel: availableMelodicChannel(project.tracks),
+      ...nextChannel,
       isDrum: false,
       synthMode: "psg",
       bank: 0,
@@ -535,7 +536,7 @@ function StudioEditor({
   const handleExportSmf = () => {
     let bytes;
     try {
-      bytes = encodeSmf(compiledSong);
+      bytes = encodeSmf(studioProjectToMidiSong(project));
     } catch (err: unknown) {
       window.alert(err instanceof Error ? err.message : "Failed to export MIDI file.");
       return;
@@ -560,7 +561,7 @@ function StudioEditor({
     setPublishError(null);
 
     try {
-      const bytes = encodeSmf(compiledSong);
+      const bytes = encodeSmf(studioProjectToMidiSong(project));
       const file = new File([bytes], `${project.title.trim() || "tune"}.mid`, {
         type: "audio/midi",
       });
@@ -664,20 +665,24 @@ function StudioEditor({
             </button>
 
             <span className="rounded-control border border-border bg-canvas px-2 py-1 font-mono text-[11px] text-text">
-              {formatSeconds(status.currentTime)} / {formatSeconds(compiledSong.durationSeconds)}
+              {formatSeconds(status.currentTime)} / {formatSeconds(durationSeconds)}
             </span>
 
             <label className="flex items-center gap-1 rounded-control border border-border bg-canvas px-1.5 py-0.5 font-mono text-[11px] text-text-muted">
               BPM
               <input
                 type="number"
-                min={40}
-                max={240}
+                min={60000000 / 0xffffff}
+                max={60000000}
+                step="any"
                 value={project.bpm}
                 onChange={(e) =>
                   commitProject((prev) => ({
                     ...prev,
-                    bpm: Math.max(40, Math.min(240, Number(e.target.value) || 120)),
+                    bpm: Math.max(
+                      60000000 / 0xffffff,
+                      Math.min(60000000, Number(e.target.value) || 120),
+                    ),
                   }))
                 }
                 className="w-11 bg-transparent text-right text-text focus:outline-none"
@@ -686,22 +691,22 @@ function StudioEditor({
 
             <label className="flex items-center gap-1 rounded-control border border-border bg-canvas px-1.5 py-0.5 font-mono text-[11px] text-text-muted">
               BARS
-              <select
+              <input
+                type="number"
+                min={1}
+                step={1}
                 value={project.bars}
-                onChange={(e) =>
-                  commitProject((prev) => ({ ...prev, bars: Number(e.target.value) || 4 }))
-                }
-                className="bg-transparent text-text focus:outline-none"
-              >
-                {Array.from(
-                  { length: MAX_STUDIO_BARS - MIN_STUDIO_BARS + 1 },
-                  (_, index) => index + MIN_STUDIO_BARS,
-                ).map((bars) => (
-                  <option key={bars} value={bars} className="bg-surface text-text">
-                    {bars}
-                  </option>
-                ))}
-              </select>
+                onChange={(e) => {
+                  const bars = Math.round(e.target.valueAsNumber);
+                  if (
+                    bars >= 1 &&
+                    Number.isSafeInteger(bars) &&
+                    Number.isSafeInteger(getTotalTicks({ ...project, bars }))
+                  )
+                    commitProject((prev) => ({ ...prev, bars }));
+                }}
+                className="w-16 bg-transparent text-right text-text focus:outline-none"
+              />
             </label>
 
             <label className="flex items-center gap-1 rounded-control border border-border bg-canvas px-1.5 py-0.5 font-mono text-[11px] text-text-muted">
@@ -731,13 +736,13 @@ function StudioEditor({
             <label className="hidden items-center gap-1 rounded-control border border-border bg-canvas px-1.5 py-0.5 font-mono text-[11px] text-text-muted sm:flex">
               LEN
               <select
-                value={noteDurationTicks}
-                onChange={(e) => setNoteDurationTicks(Number(e.target.value))}
+                value={noteDivision}
+                onChange={(e) => setNoteDivision(Number(e.target.value))}
                 className="bg-transparent text-text focus:outline-none"
               >
-                {NOTE_LENGTH_STEPS.map((opt) => (
-                  <option key={opt.label} value={opt.ticks} className="bg-surface text-text">
-                    {opt.label}
+                {NOTE_LENGTHS.map((division) => (
+                  <option key={division} value={division} className="bg-surface text-text">
+                    1/{division}
                   </option>
                 ))}
               </select>
@@ -834,11 +839,11 @@ function StudioEditor({
         <aside className="flex w-full shrink-0 flex-col border-b border-border bg-surface lg:w-72 lg:border-r lg:border-b-0">
           <div className="flex items-center justify-between border-b border-border px-3 py-2">
             <h2 className="font-mono text-[11px] font-semibold text-text-muted">
-              TRACKS ({project.tracks.length}/8)
+              TRACKS ({project.tracks.length})
             </h2>
             <button
               type="button"
-              disabled={project.tracks.length >= 8}
+              disabled={!nextChannel}
               onClick={handleAddTrack}
               className="cursor-pointer rounded-control border border-border bg-elevated px-2 py-0.5 font-mono text-[10px] text-text hover:border-accent/60 disabled:opacity-40"
             >
@@ -933,7 +938,9 @@ function StudioEditor({
                         program: opt.program,
                         psgWaveform: opt.psgWaveform,
                         isDrum: Boolean(opt.isDrum),
-                        channel: channelForInstrument(project.tracks, track, Boolean(opt.isDrum)),
+                        channel: project.source
+                          ? track.channel
+                          : channelForInstrument(project.tracks, track, Boolean(opt.isDrum)),
                       });
                     }}
                     className="w-full rounded-control border border-border bg-canvas px-2 py-1 text-[11px] text-text"
@@ -1048,8 +1055,8 @@ function StudioEditor({
                 <div className="flex items-center gap-1 rounded-control border border-border bg-canvas px-1 py-0.5 font-mono text-[10px]">
                   <button
                     type="button"
-                    disabled={octaveOffset <= -2}
-                    onClick={() => setOctaveOffset((o) => Math.max(-2, o - 1))}
+                    disabled={octaveOffset <= -4}
+                    onClick={() => setOctaveOffset((o) => Math.max(-4, o - 1))}
                     className="cursor-pointer px-1 text-text-muted hover:text-text disabled:opacity-30"
                   >
                     OCT-
@@ -1059,8 +1066,8 @@ function StudioEditor({
                   </span>
                   <button
                     type="button"
-                    disabled={octaveOffset >= 2}
-                    onClick={() => setOctaveOffset((o) => Math.min(2, o + 1))}
+                    disabled={octaveOffset >= 4}
+                    onClick={() => setOctaveOffset((o) => Math.min(4, o + 1))}
                     className="cursor-pointer px-1 text-text-muted hover:text-text disabled:opacity-30"
                   >
                     OCT+
@@ -1090,7 +1097,7 @@ function StudioEditor({
                   disabled={selectedNote.durationTicks <= 1}
                   onClick={() =>
                     handleUpdateSelectedNote({
-                      durationTicks: Math.max(1, selectedNote.durationTicks - 120),
+                      durationTicks: Math.max(1, selectedNote.durationTicks - lengthStep),
                     })
                   }
                   className="cursor-pointer rounded-control border border-border bg-elevated px-1.5 py-0.5 text-text"
@@ -1106,7 +1113,7 @@ function StudioEditor({
                     handleUpdateSelectedNote({
                       durationTicks: Math.min(
                         getTotalTicks(project) - selectedNote.startTick,
-                        selectedNote.durationTicks + 120,
+                        selectedNote.durationTicks + lengthStep,
                       ),
                     })
                   }
@@ -1139,12 +1146,11 @@ function StudioEditor({
           </div>
 
           <StudioPianoRoll
-            key={project.id}
+            key={project.id + ":" + activeTrack.id}
             project={project}
             activeTrack={activeTrack}
             selectedNoteId={selectedNoteId}
-            playheadTimeSeconds={status.currentTime}
-            durationSeconds={compiledSong.durationSeconds}
+            playheadTick={tempoMap.secondsToTick(status.currentTime)}
             octaveOffset={octaveOffset}
             showGhostNotes={showGhostNotes}
             onSelectNote={setSelectedNoteId}

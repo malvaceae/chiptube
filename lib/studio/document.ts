@@ -1,0 +1,329 @@
+import {
+  DEFAULT_SMF_LIMITS,
+  GM_DRUM_CHANNEL,
+  bpmToMicroseconds,
+  createMidiSong,
+  gsPartModeEvent,
+  tempoEvent,
+  timeSignatureEvent,
+  trackNameEvent,
+  type MidiChannelEvent,
+  type MidiDocument,
+  type MidiEvent,
+  type MidiEventTrack,
+  type MidiSong,
+} from "@/lib/midi";
+import type { StudioNote, StudioProject, StudioTrack } from "./project";
+import { sourceNoteId, type SourcePart, type StudioSource } from "./source";
+
+type KeyEvent = Extract<MidiChannelEvent, { type: "noteOn" | "noteOff" }>;
+type NoteIds = Map<MidiChannelEvent, string>;
+
+function midiValue(value: number, minimum = 0) {
+  return Math.max(minimum, Math.min(127, Math.round(value)));
+}
+
+function portEvent(port: number, tick: number): MidiEvent {
+  if (!Number.isInteger(port) || port < 0 || port > 255) throw new RangeError("Invalid MIDI port");
+  return { type: "meta", metaType: 0x21, tick, data: Uint8Array.of(port) };
+}
+
+function setup(track: StudioTrack, tick: number, part?: SourcePart) {
+  const events: MidiEvent[] = [];
+  const { channel, isDrum, program, bank, volume, pan } = track;
+  const mode = part?.mode ?? "gs";
+  const drumChange = isDrum !== (part?.isDrum ?? channel === GM_DRUM_CHANNEL);
+  if (drumChange && mode === "gs") events.push({ ...gsPartModeEvent(channel, isDrum), tick });
+  if (volume !== part?.volume || drumChange)
+    events.push({ type: "cc", tick, channel, controller: 7, value: midiValue(volume) });
+  if (pan !== part?.pan || drumChange)
+    events.push({ type: "cc", tick, channel, controller: 10, value: midiValue(pan) });
+  if (drumChange || program !== part?.program || bank !== part?.bank) {
+    if (mode === "gm2" || mode === "xg") {
+      const msb = mode === "gm2" ? (isDrum ? 120 : 121) : isDrum ? 127 : 0;
+      events.push(
+        { type: "cc", tick, channel, controller: 0, value: msb },
+        { type: "cc", tick, channel, controller: 32, value: midiValue(bank) },
+      );
+    } else if (!isDrum && (part || bank !== 0)) {
+      events.push({ type: "cc", tick, channel, controller: 0, value: midiValue(bank) });
+    }
+    if (part || !isDrum || program !== 0)
+      events.push({ type: "programChange", tick, channel, program: midiValue(program) });
+  }
+  return events;
+}
+
+function noteEvents(note: StudioNote, channel: number, endTick: number, ids: NoteIds) {
+  const tick = Math.round(note.startTick);
+  const pitch = midiValue(note.pitch);
+  const on: KeyEvent = {
+    type: "noteOn",
+    tick,
+    channel,
+    pitch,
+    velocity: midiValue(note.velocity, 1),
+  };
+  const off: KeyEvent = {
+    type: "noteOff",
+    tick: Math.min(endTick, tick + Math.max(1, Math.round(note.durationTicks))),
+    channel,
+    pitch,
+    velocity: 0,
+  };
+  ids.set(on, note.id);
+  ids.set(off, note.id);
+  return [on, off];
+}
+
+function authoredTrack(
+  track: StudioTrack,
+  endTick: number,
+  audible: boolean,
+  ids: NoteIds,
+): MidiEventTrack {
+  const events: MidiEvent[] = [];
+  if (track.name) events.push(trackNameEvent(track.name));
+  if (track.port) events.push(portEvent(track.port, 0));
+  if (audible) {
+    events.push(...setup(track, 0));
+    for (const note of track.notes) {
+      if (note.startTick < 0 || note.startTick >= endTick) continue;
+      events.push(...noteEvents(note, track.channel, endTick, ids));
+    }
+    // 描画したノートには元のイベント順がないため、同tickの再打鍵では先に離鍵する。
+    events.sort(
+      (a, b) => a.tick - b.tick || Number(a.type === "noteOn") - Number(b.type === "noteOn"),
+    );
+  }
+  return { events, endTick };
+}
+
+// 差し替えは元の配列位置で指定し、時刻を動かした場合も他の同tickイベントの順序は変えない。
+class TrackEdit {
+  private changes = new Map<number, MidiEvent | null>();
+  private additions: MidiEvent[] = [];
+  private ports = new Map<MidiEvent, number>();
+  private before = new Map<MidiEvent, MidiEvent[]>();
+
+  constructor(readonly source: MidiEventTrack) {}
+
+  change(index: number, event: MidiEvent | null, port?: number) {
+    this.changes.set(index, event);
+    if (event && port !== undefined && event.tick !== this.source.events[index].tick)
+      this.ports.set(event, port);
+  }
+
+  insert(event: MidiEvent, port?: number) {
+    this.additions.push(event);
+    if (port !== undefined) this.ports.set(event, port);
+  }
+
+  insertBefore(event: MidiEvent, settings: MidiEvent[]) {
+    this.before.set(event, settings);
+  }
+
+  render(endTick: number, extend: boolean): MidiEventTrack {
+    if (
+      !this.changes.size &&
+      !this.additions.length &&
+      !this.before.size &&
+      !extend &&
+      this.source.endTick <= endTick
+    )
+      return this.source;
+    const sorted: MidiEvent[] = [];
+    for (let i = 0; i < this.source.events.length; i++) {
+      const event = this.changes.get(i);
+      if (event !== null) sorted.push(event ?? this.source.events[i]);
+    }
+    this.additions.sort(
+      (a, b) => a.tick - b.tick || Number(a.type === "noteOn") - Number(b.type === "noteOn"),
+    );
+    for (const event of this.additions) sorted.push(event);
+    sorted.sort((a, b) => a.tick - b.tick);
+    const trackEnd = extend
+      ? endTick
+      : Math.min(endTick, Math.max(this.source.endTick, sorted.at(-1)?.tick ?? 0));
+    const events: MidiEvent[] = [];
+    let port = 0;
+    for (const event of sorted) {
+      if (event.tick > endTick) break;
+      if (event.type === "meta" && event.metaType === 0x21) port = event.data[0];
+      // 移動先でポート指定が異なる場合は、このイベントだけに適用して直後に戻す。
+      const target = this.ports.get(event) ?? port;
+      if (target !== port) events.push(portEvent(target, event.tick));
+      const before = this.before.get(event);
+      if (before) events.push(...before);
+      events.push(event);
+      if (target !== port) events.push(portEvent(port, event.tick));
+    }
+    return { events, endTick: trackEnd };
+  }
+}
+
+function editPart(
+  part: SourcePart,
+  track: StudioTrack | undefined,
+  edits: TrackEdit[],
+  endTick: number,
+  ids: NoteIds,
+) {
+  const current = track?.notes ?? [];
+  let offset = 0;
+  let remaining: Map<string, StudioNote> | undefined;
+  let first: { event: MidiEvent; track: number } | undefined;
+  function include(on: MidiEvent, trackIndex: number) {
+    if (
+      !first ||
+      on.tick < first.event.tick ||
+      (on.tick === first.event.tick && trackIndex < first.track)
+    )
+      first = { event: on, track: trackIndex };
+  }
+  for (const original of part.notes) {
+    const { trackIndex, onIndex, offTrackIndex, offIndex, port } = original;
+    const origin = edits[trackIndex];
+    const id = sourceNoteId(original);
+    // 追加だけならノート列を順にたどり、削除や並べ替えで対応がずれた場合だけ索引を作る。
+    let note: StudioNote | undefined;
+    if (!remaining && current[offset]?.id === id) note = current[offset++];
+    else if (offset < current.length || remaining) {
+      if (!remaining) {
+        remaining = new Map();
+        for (; offset < current.length; offset++)
+          remaining.set(current[offset].id, current[offset]);
+      }
+      note = remaining.get(id);
+      remaining.delete(id);
+    }
+    if (!note || note.startTick > endTick) {
+      origin.change(onIndex, null);
+      if (offTrackIndex !== null && offIndex !== null) edits[offTrackIndex].change(offIndex, null);
+      continue;
+    }
+    const sourceOn = origin.source.events[onIndex] as KeyEvent;
+    const pitch = note.pitch;
+    const start = note.startTick;
+    const stop = Math.min(endTick, start + note.durationTicks);
+    const moved = start !== original.startTick || pitch !== original.pitch;
+    const resized = stop !== original.startTick + original.durationTicks;
+    let on = sourceOn;
+    if (moved || note.velocity !== original.velocity) {
+      on = { ...sourceOn, tick: start, pitch, velocity: midiValue(note.velocity, 1) };
+      origin.change(onIndex, on, port);
+    }
+    include(on, trackIndex);
+    if (!moved && !resized) continue;
+    ids.set(on, id);
+    if (offTrackIndex !== null && offIndex !== null) {
+      const dest = edits[offTrackIndex];
+      const sourceOff = dest.source.events[offIndex] as KeyEvent;
+      const off = { ...sourceOff, tick: stop, pitch };
+      dest.change(offIndex, off, port);
+      ids.set(off, id);
+    } else if (resized) {
+      const off: KeyEvent = {
+        type: "noteOff",
+        channel: original.channel,
+        tick: stop,
+        pitch,
+        velocity: 0,
+      };
+      origin.insert(off, port);
+      ids.set(off, id);
+    }
+  }
+  if (!track) return;
+  for (const note of remaining?.values() ?? current.slice(offset)) {
+    if (note.startTick >= endTick) continue;
+    const [on, off] = noteEvents(note, part.channel, endTick, ids);
+    edits[part.trackIndex].insert(on, part.port);
+    edits[part.trackIndex].insert(off, part.port);
+    include(on, part.trackIndex);
+  }
+  if (first) {
+    const settings = setup(track, first.event.tick, part);
+    if (settings.length) edits[first.track].insertBefore(first.event, settings);
+  }
+}
+
+function changeTempo(edits: TrackEdit[], source: StudioSource, bpm: number) {
+  if (bpm === source.tempos[0].bpm) return;
+  const start = source.patternIndex ?? 0;
+  const target =
+    edits
+      .slice(start, source.patternIndex === undefined ? undefined : start + 1)
+      .find((e) => e.source.events.some((v) => v.type === "meta" && v.metaType === 0x51)) ??
+    edits[start];
+  const tempo = tempoEvent(0, bpmToMicroseconds(bpm));
+  // 途中からテンポが指定される曲では、先頭の暗黙の120BPMだけを置き換える。
+  const index = target.source.events.findLastIndex(
+    (e) => e.tick === 0 && e.type === "meta" && e.metaType === 0x51,
+  );
+  const previous = target.source.events[index];
+  if (previous?.type === "meta") {
+    const data = previous.data.slice();
+    data.set(tempo.data);
+    target.change(index, { ...previous, data });
+  } else target.insert(tempo);
+}
+
+function applyEdits(
+  project: StudioProject,
+  source: StudioSource,
+  endTick: number,
+  audible: ReadonlySet<StudioTrack>,
+  ids: NoteIds,
+): MidiDocument {
+  const { document, parts, patternIndex } = source;
+  const edits = document.tracks.map((track) => new TrackEdit(track));
+  const active = new Map(Array.from(audible, (track) => [track.id, track]));
+  for (const [id, part] of parts) editPart(part, active.get(id), edits, endTick, ids);
+  changeTempo(edits, source, project.bpm);
+  const extra: MidiEventTrack[] = [];
+  for (const track of project.tracks) {
+    if (parts.has(track.id)) continue;
+    const created = authoredTrack(track, endTick, audible.has(track), ids);
+    if (document.format === 1 && edits.length + extra.length < DEFAULT_SMF_LIMITS.maxTracks) {
+      extra.push(created);
+    } else {
+      const target = edits[patternIndex ?? edits.length - 1];
+      for (const event of created.events) {
+        if (event.type !== "meta") target.insert(event, track.port);
+      }
+    }
+  }
+  const extended = endTick > source.durationTicks;
+  const tracks = edits.map((edit, i) => {
+    if (patternIndex !== undefined && i !== patternIndex) return edit.source;
+    // 延長は先頭トラックだけで行い、他トラックの終端で補われる離鍵は動かさない。
+    return edit.render(endTick, extended && i === (patternIndex ?? 0));
+  });
+  return { ...document, tracks: tracks.concat(extra) };
+}
+
+export function compileStudioSong(
+  project: StudioProject,
+  endTick: number,
+  audible: ReadonlySet<StudioTrack>,
+): MidiSong {
+  const sourceNoteIds: NoteIds = new Map();
+  const source = project.source;
+  if (source) {
+    const document = applyEdits(project, source, endTick, audible, sourceNoteIds);
+    return createMidiSong(document, { patternIndex: source.patternIndex, sourceNoteIds });
+  }
+  const tracks: MidiEventTrack[] = [
+    {
+      events: [
+        tempoEvent(0, bpmToMicroseconds(project.bpm)),
+        timeSignatureEvent(0, project.beatsPerBar, project.beatUnit),
+      ],
+      endTick,
+    },
+  ];
+  for (const track of project.tracks)
+    tracks.push(authoredTrack(track, endTick, audible.has(track), sourceNoteIds));
+  return createMidiSong({ format: 1, division: project.ppq, tracks }, { sourceNoteIds });
+}

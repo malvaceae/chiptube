@@ -177,11 +177,17 @@ describe("StudioProject conversion & quantization", () => {
         },
       ],
     });
-    const [track] = midiSongToStudioProject(song).tracks;
+    const project = midiSongToStudioProject(song);
+    const [track] = project.tracks;
     assert.equal(track.program, 10);
     assert.equal(track.volume, 45);
     assert.equal(track.pan, 64);
-    assert.equal(track.notes[0].durationTicks, 1);
+    assert.equal(project.ppq, 960);
+    assert.equal(track.notes[0].durationTicks, 2);
+    assert.equal(
+      studioProjectToMidiSong(project).tracks[1].notes[0].duration,
+      song.tracks[1].notes[0].duration,
+    );
   });
 
   it("leaves fixed-rate SMPTE playable but fails explicitly for the PPQ editor", () => {

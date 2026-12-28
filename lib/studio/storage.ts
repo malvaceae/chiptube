@@ -39,6 +39,7 @@ export async function loadStudioProjectFromDb(): Promise<StudioProject | null> {
     if (project) {
       if (!Array.isArray(project.tracks) || !project.tracks.length)
         throw new Error("Invalid Studio draft.");
+      project.beatUnit ??= 4;
       // ポートやバンクを保存していない下書きでは、10チャンネルだけがドラムだった。
       for (const track of project.tracks) {
         track.port ??= 0;
