@@ -52,7 +52,7 @@ export class Voice {
   hasLooped = false;
   phase = 0;
   step = 0;
-  lfsr = 0x7fff;
+  noiseIndex = 0;
 
   volume = new Envelope("volume");
   modulation = new Envelope("modulation");

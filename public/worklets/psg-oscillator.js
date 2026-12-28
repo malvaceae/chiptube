@@ -1,6 +1,6 @@
 // @ts-check
 
-/** @typedef {{phase:number, step:number, lfsr:number, waveform:import("../../lib/audio/protocol").PsgWaveform}} Oscillator */
+/** @typedef {{phase:number, step:number, noiseIndex:number, waveform:import("../../lib/audio/protocol").PsgWaveform}} Oscillator */
 
 /** @param {number} t @param {number} dt */
 function polyBlep(t, dt) {
@@ -16,10 +16,12 @@ function polyBlep(t, dt) {
   return 0;
 }
 
-/** @param {Oscillator} voice */
-function advanceNoise(voice) {
-  const bit = (voice.lfsr ^ (voice.lfsr >>> 1)) & 1;
-  voice.lfsr = (voice.lfsr >>> 1) | (bit << 14);
+// 15bitノイズの1周期を共有し、シーク時に経過した周期を1回ずつ進めずに済むようにする。
+const NOISE = new Int8Array(32767);
+for (let i = 0, value = 0x7fff; i < NOISE.length; i++) {
+  NOISE[i] = value & 1 ? 1 : -1;
+  const bit = (value ^ (value >>> 1)) & 1;
+  value = (value >>> 1) | (bit << 14);
 }
 
 /** @param {number} centsFromA4 @param {number} sampleRate */
@@ -33,10 +35,10 @@ export function renderPsg(v) {
   v.phase += dt;
   if (v.phase >= 1) {
     v.phase -= Math.floor(v.phase);
-    if (v.waveform === "noise") advanceNoise(v);
+    if (v.waveform === "noise") v.noiseIndex = (v.noiseIndex + 1) % NOISE.length;
   }
   if (v.waveform === "triangle") return (v.phase < 0.5 ? v.phase * 4 - 1 : 3 - v.phase * 4) * 0.6;
-  if (v.waveform === "noise") return v.lfsr & 1 ? 0.45 : -0.45;
+  if (v.waveform === "noise") return NOISE[v.noiseIndex] * 0.45;
 
   // 矩形波の両方のエッジをPolyBLEPで補正して折り返しノイズを抑える。
   const duty = v.waveform === "pulse25" ? 0.25 : v.waveform === "pulse125" ? 0.125 : 0.5;
@@ -52,8 +54,5 @@ export function skipPsg(v, count) {
   const phase = v.phase + v.step * count;
   const cycles = Math.floor(phase);
   v.phase = phase - cycles;
-  if (v.waveform === "noise") {
-    // 15bitのノイズ系列は32767回で同じ状態に戻る。
-    for (let k = cycles % 32767; k > 0; k--) advanceNoise(v);
-  }
+  if (v.waveform === "noise") v.noiseIndex = (v.noiseIndex + cycles) % NOISE.length;
 }
