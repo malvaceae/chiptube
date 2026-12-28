@@ -63,6 +63,8 @@ export interface DatabaseTables {
   };
 }
 
+export type AppDatabase = Kysely<DatabaseTables>;
+
 export function createKysely(db: Database): Kysely<DatabaseTables> {
   return new Kysely<DatabaseTables>({
     dialect: new DatabaseDialect(db),

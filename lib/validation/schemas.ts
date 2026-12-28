@@ -29,6 +29,29 @@ export const MAX_DISPLAY_NAME_LENGTH = 60;
 export const MAX_BIO_LENGTH = 400;
 export const MAX_PAGE_LIMIT = 50;
 
+export const MAX_QUERY_LENGTH = 100;
+export const idSchema = z
+  .string()
+  .trim()
+  .min(1)
+  .max(64)
+  .regex(/^[a-zA-Z0-9_-]+$/);
+export const profileLookupSchema = z
+  .string()
+  .trim()
+  .toLowerCase()
+  .min(3)
+  .max(MAX_USERNAME_LENGTH)
+  .regex(/^[a-z0-9_-]+$/);
+export const relatedLimitSchema = z.number().int().min(1).max(20);
+export const popularLimitSchema = z.number().int().min(1).max(24);
+export const commentLimitSchema = z.number().int().min(1).max(100);
+
+const textField = z
+  .string()
+  .trim()
+  .refine((value) => !value.includes("\0") && value.isWellFormed(), "Invalid text");
+
 export function summarizeMidiUpload(song: MidiSong): MidiSongSummary {
   const summary = summarizeSong(song);
   // tunes.duration_msはPostgreSQLの符号付き32ビット整数。
@@ -65,9 +88,7 @@ export function sanitizeUsername(raw: string): string {
   return base.length >= 3 ? base : "composer";
 }
 
-export const tagInputSchema = z
-  .string()
-  .trim()
+export const tagInputSchema = textField
   .min(1)
   .max(MAX_TAG_LENGTH)
   .refine((value) => normalizeTagSlug(value).length > 0, "Invalid tag");
@@ -82,31 +103,31 @@ export const createTuneInputSchema = z.object({
     .string()
     .trim()
     .regex(/^[a-zA-Z0-9_-]{8,64}$/),
-  title: z.string().trim().min(1).max(MAX_TITLE_LENGTH),
-  description: z.string().trim().max(MAX_DESCRIPTION_LENGTH).default(""),
+  title: textField.min(1).max(MAX_TITLE_LENGTH),
+  description: textField.max(MAX_DESCRIPTION_LENGTH).default(""),
   tags: z.array(tagInputSchema).max(MAX_TAGS_PER_TUNE).default([]),
   status: z.enum(TUNE_STATUS_VALUES).default("published"),
 });
 
 export const updateTuneInputSchema = z.object({
-  id: z.string().trim().min(1).max(64),
-  title: z.string().trim().min(1).max(MAX_TITLE_LENGTH),
-  description: z.string().trim().max(MAX_DESCRIPTION_LENGTH),
+  id: idSchema,
+  title: textField.min(1).max(MAX_TITLE_LENGTH),
+  description: textField.max(MAX_DESCRIPTION_LENGTH),
   tags: z.array(tagInputSchema).max(MAX_TAGS_PER_TUNE),
   status: z.enum(TUNE_STATUS_VALUES),
 });
 
 export const listTunesInputSchema = z.object({
   sort: z.enum(TUNE_SORT_VALUES).default("latest"),
-  query: z.string().trim().max(100).optional(),
-  tag: z.string().trim().max(MAX_TAG_LENGTH).optional(),
+  query: textField.max(MAX_QUERY_LENGTH).optional(),
+  tag: textField.max(MAX_TAG_LENGTH).optional(),
   limit: z.number().int().min(1).max(MAX_PAGE_LIMIT).default(24),
   offset: z.number().int().min(0).max(10_000).default(0),
 });
 
 export const addCommentInputSchema = z.object({
-  tuneId: z.string().trim().min(1).max(64),
-  body: z.string().trim().min(1).max(MAX_COMMENT_LENGTH),
+  tuneId: idSchema,
+  body: textField.min(1).max(MAX_COMMENT_LENGTH),
 });
 
 export const updateProfileInputSchema = z.object({
@@ -117,6 +138,6 @@ export const updateProfileInputSchema = z.object({
     .min(3)
     .max(MAX_USERNAME_LENGTH)
     .regex(/^[a-z0-9](?:[a-z0-9_-]*[a-z0-9])?$/, "Use lowercase letters, numbers, _ or -"),
-  displayName: z.string().trim().min(1).max(MAX_DISPLAY_NAME_LENGTH),
-  bio: z.string().trim().max(MAX_BIO_LENGTH),
+  displayName: textField.min(1).max(MAX_DISPLAY_NAME_LENGTH),
+  bio: textField.max(MAX_BIO_LENGTH),
 });

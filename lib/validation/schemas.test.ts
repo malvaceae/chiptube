@@ -10,6 +10,12 @@ import {
 } from "@/lib/midi";
 import {
   createTuneInputSchema,
+  idSchema,
+  profileLookupSchema,
+  relatedLimitSchema,
+  popularLimitSchema,
+  commentLimitSchema,
+  addCommentInputSchema,
   listTunesInputSchema,
   normalizeTagSlug,
   requestUploadInputSchema,
@@ -19,6 +25,23 @@ import {
 } from "./schemas";
 
 describe("validation schemas and thumbnail extraction", () => {
+  it("rejects malformed scalar RPC arguments and text that cannot be stored", () => {
+    for (const value of [null, undefined, {}, 0, [], " ", "aa/b", "a".repeat(65)]) {
+      assert.equal(idSchema.safeParse(value).success, false);
+      assert.equal(profileLookupSchema.safeParse(value).success, false);
+    }
+    for (const schema of [relatedLimitSchema, popularLimitSchema, commentLimitSchema]) {
+      for (const value of [null, "2", -1, 0, 1.5, 101, Infinity, NaN]) {
+        assert.equal(schema.safeParse(value).success, false);
+      }
+      assert.equal(schema.parse(1), 1);
+    }
+    for (const body of ["a\0b", "\ud800"]) {
+      assert.equal(addCommentInputSchema.safeParse({ tuneId: "synthetic_1", body }).success, false);
+    }
+    assert.equal(idSchema.parse(" _abc-9 "), "_abc-9");
+  });
+
   it("rounds exact half milliseconds once for PPQ and SMPTE songs", () => {
     for (const [division, endTick, ms] of [
       [1000, 1001, 501],

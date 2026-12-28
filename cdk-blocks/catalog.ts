@@ -1,0 +1,93 @@
+import type { InferResult } from "kysely";
+import type { PianoRollNotePreview } from "../lib/midi";
+import { toIsoString, type TuneListItem, type TuneTagItem } from "./api";
+import type { AppDatabase } from "./db";
+
+export function tuneQuery(db: AppDatabase) {
+  return db
+    .selectFrom("tunes")
+    .innerJoin("users", "users.id", "tunes.user_id")
+    .select([
+      "tunes.id",
+      "tunes.title",
+      "tunes.description",
+      "tunes.status",
+      "tunes.duration_ms",
+      "tunes.bpm",
+      "tunes.track_count",
+      "tunes.note_count",
+      "tunes.play_count",
+      "tunes.like_count",
+      "tunes.comment_count",
+      "tunes.thumbnail_json",
+      "tunes.published_at",
+      "tunes.created_at",
+      "users.id as author_id",
+      "users.username as author_username",
+      "users.display_name as author_display_name",
+    ]);
+}
+
+function safeParseThumbnail(raw: string): PianoRollNotePreview[] {
+  try {
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? (parsed as PianoRollNotePreview[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+export async function loadTagsByTuneIds(
+  kysely: AppDatabase,
+  tuneIds: string[],
+): Promise<Map<string, TuneTagItem[]>> {
+  const map = new Map<string, TuneTagItem[]>();
+  if (tuneIds.length === 0) return map;
+
+  const rows = await kysely
+    .selectFrom("tune_tags")
+    .innerJoin("tags", "tags.id", "tune_tags.tag_id")
+    .select(["tune_tags.tune_id", "tags.slug", "tags.name"])
+    .where("tune_tags.tune_id", "in", tuneIds)
+    .execute();
+
+  for (const row of rows) {
+    const list = map.get(row.tune_id) ?? [];
+    list.push({ slug: row.slug, name: row.name });
+    map.set(row.tune_id, list);
+  }
+  return map;
+}
+
+export async function hydrateTunes(
+  db: AppDatabase,
+  rows: InferResult<ReturnType<typeof tuneQuery>>,
+): Promise<TuneListItem[]> {
+  const tagMap = await loadTagsByTuneIds(
+    db,
+    rows.map((r) => r.id),
+  );
+
+  return rows.map((row) => ({
+    id: row.id,
+    title: row.title,
+    description: row.description,
+    status: row.status === "published" ? "published" : "draft",
+    durationMs: Number(row.duration_ms),
+    bpm: Number(row.bpm),
+    trackCount: Number(row.track_count),
+    noteCount: Number(row.note_count),
+    playCount: Number(row.play_count),
+    likeCount: Number(row.like_count),
+    commentCount: Number(row.comment_count),
+    thumbnail: safeParseThumbnail(row.thumbnail_json),
+    tags: tagMap.get(row.id) ?? [],
+    author: {
+      id: row.author_id,
+      username: row.author_username,
+      displayName: row.author_display_name,
+    },
+    publishedAt: toIsoString(row.published_at),
+    createdAt: toIsoString(row.created_at) ?? new Date().toISOString(),
+  }));
+}

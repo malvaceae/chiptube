@@ -11,5 +11,8 @@
       "import": "./client.js",
       "default": "./index.ts"
     }
+  },
+  "dependencies": {
+    "@aws-cdk-blocks/bb-database": "^1.0.0"
   }
 }

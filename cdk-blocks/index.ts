@@ -1,4 +1,3 @@
-import { randomBytes } from "node:crypto";
 import {
   ApiError,
   ApiNamespace,
@@ -25,6 +24,11 @@ import {
 import {
   ALLOWED_MIDI_CONTENT_TYPES,
   MAX_PAGE_LIMIT,
+  idSchema,
+  profileLookupSchema,
+  relatedLimitSchema,
+  commentLimitSchema,
+  popularLimitSchema,
   addCommentInputSchema,
   createTuneInputSchema,
   listTunesInputSchema,
@@ -36,6 +40,24 @@ import {
   updateTuneInputSchema,
   type TuneStatus,
 } from "../lib/validation/schemas";
+import {
+  generateId,
+  parseOrThrow,
+  toIsoString,
+  type UserProfile,
+  type TuneListItem,
+  type TuneCommentItem,
+  type PopularTagItem,
+} from "./api";
+import { hydrateTunes, loadTagsByTuneIds, tuneQuery } from "./catalog";
+export type {
+  UserProfile,
+  TuneAuthor,
+  TuneTagItem,
+  PopularTagItem,
+  TuneListItem,
+  TuneCommentItem,
+} from "./api";
 import { createKysely } from "./db";
 
 const scope = new Scope("chiptube");
@@ -103,89 +125,6 @@ const midiFiles = new FileBucket(scope, "midi-files", {
     },
   ],
 });
-
-function generateId(byteLength = 9): string {
-  return randomBytes(byteLength).toString("base64url");
-}
-
-function parseOrThrow<T>(
-  schema: {
-    safeParse(
-      input: unknown,
-    ): { success: true; data: T } | { success: false; error: { issues: { message: string }[] } };
-  },
-  input: unknown,
-): T {
-  const result = schema.safeParse(input);
-  if (!result.success) {
-    throw new ApiError(result.error.issues[0]?.message ?? "Invalid input", 400);
-  }
-  return result.data;
-}
-
-function safeParseThumbnail(raw: string): PianoRollNotePreview[] {
-  try {
-    const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? (parsed as PianoRollNotePreview[]) : [];
-  } catch {
-    return [];
-  }
-}
-
-function toIsoString(value: Date | string | null): string | null {
-  if (!value) return null;
-  return value instanceof Date ? value.toISOString() : new Date(value).toISOString();
-}
-
-export interface UserProfile {
-  id: string;
-  username: string;
-  displayName: string;
-  bio: string;
-  createdAt: string;
-}
-
-export interface TuneAuthor {
-  id: string;
-  username: string;
-  displayName: string;
-}
-
-export interface TuneTagItem {
-  slug: string;
-  name: string;
-}
-
-export interface PopularTagItem extends TuneTagItem {
-  count: number;
-}
-
-export interface TuneListItem {
-  id: string;
-  title: string;
-  description: string;
-  status: TuneStatus;
-  durationMs: number;
-  bpm: number;
-  trackCount: number;
-  noteCount: number;
-  playCount: number;
-  likeCount: number;
-  commentCount: number;
-  thumbnail: PianoRollNotePreview[];
-  tags: TuneTagItem[];
-  author: TuneAuthor;
-  publishedAt: string | null;
-  createdAt: string;
-}
-
-export interface TuneCommentItem {
-  id: string;
-  tuneId: string;
-  body: string;
-  author: TuneAuthor;
-  createdAt: string;
-}
 
 function extractVerifiedEmail(authUser: AuthenticatedUser): {
   email: string | null;
@@ -318,25 +257,6 @@ async function requireAppUser(context: BlocksContext): Promise<UserProfile> {
   return syncUserRecord(authUser);
 }
 
-async function loadTagsByTuneIds(tuneIds: string[]): Promise<Map<string, TuneTagItem[]>> {
-  const map = new Map<string, TuneTagItem[]>();
-  if (tuneIds.length === 0) return map;
-
-  const rows = await kysely
-    .selectFrom("tune_tags")
-    .innerJoin("tags", "tags.id", "tune_tags.tag_id")
-    .select(["tune_tags.tune_id", "tags.slug", "tags.name"])
-    .where("tune_tags.tune_id", "in", tuneIds)
-    .execute();
-
-  for (const row of rows) {
-    const list = map.get(row.tune_id) ?? [];
-    list.push({ slug: row.slug, name: row.name });
-    map.set(row.tune_id, list);
-  }
-  return map;
-}
-
 async function syncTuneTags(tuneId: string, rawTags: string[]): Promise<void> {
   await kysely.deleteFrom("tune_tags").where("tune_id", "=", tuneId).execute();
 
@@ -376,53 +296,6 @@ async function syncTuneTags(tuneId: string, rawTags: string[]): Promise<void> {
   }
 }
 
-async function hydrateTunes(
-  rows: Array<{
-    id: string;
-    title: string;
-    description: string;
-    status: string;
-    duration_ms: number;
-    bpm: number;
-    track_count: number;
-    note_count: number;
-    play_count: number;
-    like_count: number;
-    comment_count: number;
-    thumbnail_json: string;
-    published_at: Date | string | null;
-    created_at: Date | string;
-    author_id: string;
-    author_username: string;
-    author_display_name: string;
-  }>,
-): Promise<TuneListItem[]> {
-  const tagMap = await loadTagsByTuneIds(rows.map((r) => r.id));
-
-  return rows.map((row) => ({
-    id: row.id,
-    title: row.title,
-    description: row.description,
-    status: (row.status === "draft" ? "draft" : "published") as TuneStatus,
-    durationMs: Number(row.duration_ms),
-    bpm: Number(row.bpm),
-    trackCount: Number(row.track_count),
-    noteCount: Number(row.note_count),
-    playCount: Number(row.play_count),
-    likeCount: Number(row.like_count),
-    commentCount: Number(row.comment_count),
-    thumbnail: safeParseThumbnail(row.thumbnail_json),
-    tags: tagMap.get(row.id) ?? [],
-    author: {
-      id: row.author_id,
-      username: row.author_username,
-      displayName: row.author_display_name,
-    },
-    publishedAt: toIsoString(row.published_at),
-    createdAt: toIsoString(row.created_at) ?? new Date().toISOString(),
-  }));
-}
-
 export const users = new ApiNamespace(scope, "users", (context) => ({
   async me(): Promise<UserProfile | null> {
     return getOptionalUser(context);
@@ -432,8 +305,7 @@ export const users = new ApiNamespace(scope, "users", (context) => ({
     profile: UserProfile;
     tunes: TuneListItem[];
   } | null> {
-    const clean = username.trim().toLowerCase();
-    if (!clean) return null;
+    const clean = parseOrThrow(profileLookupSchema, username);
 
     const user = await kysely
       .selectFrom("users")
@@ -443,28 +315,7 @@ export const users = new ApiNamespace(scope, "users", (context) => ({
 
     if (!user) return null;
 
-    const rows = await kysely
-      .selectFrom("tunes")
-      .innerJoin("users", "users.id", "tunes.user_id")
-      .select([
-        "tunes.id",
-        "tunes.title",
-        "tunes.description",
-        "tunes.status",
-        "tunes.duration_ms",
-        "tunes.bpm",
-        "tunes.track_count",
-        "tunes.note_count",
-        "tunes.play_count",
-        "tunes.like_count",
-        "tunes.comment_count",
-        "tunes.thumbnail_json",
-        "tunes.published_at",
-        "tunes.created_at",
-        "users.id as author_id",
-        "users.username as author_username",
-        "users.display_name as author_display_name",
-      ])
+    const rows = await tuneQuery(kysely)
       .where("tunes.user_id", "=", user.id)
       .where("tunes.status", "=", "published")
       .orderBy("tunes.published_at", "desc")
@@ -479,7 +330,7 @@ export const users = new ApiNamespace(scope, "users", (context) => ({
         bio: user.bio,
         createdAt: toIsoString(user.created_at) ?? new Date().toISOString(),
       },
-      tunes: await hydrateTunes(rows),
+      tunes: await hydrateTunes(kysely, rows),
     };
   },
 
@@ -519,68 +370,26 @@ export const users = new ApiNamespace(scope, "users", (context) => ({
 
   async listMyTunes(): Promise<TuneListItem[]> {
     const me = await requireAppUser(context);
-    const rows = await kysely
-      .selectFrom("tunes")
-      .innerJoin("users", "users.id", "tunes.user_id")
-      .select([
-        "tunes.id",
-        "tunes.title",
-        "tunes.description",
-        "tunes.status",
-        "tunes.duration_ms",
-        "tunes.bpm",
-        "tunes.track_count",
-        "tunes.note_count",
-        "tunes.play_count",
-        "tunes.like_count",
-        "tunes.comment_count",
-        "tunes.thumbnail_json",
-        "tunes.published_at",
-        "tunes.created_at",
-        "users.id as author_id",
-        "users.username as author_username",
-        "users.display_name as author_display_name",
-      ])
+    const rows = await tuneQuery(kysely)
       .where("tunes.user_id", "=", me.id)
       .orderBy("tunes.created_at", "desc")
       .limit(100)
       .execute();
 
-    return hydrateTunes(rows);
+    return hydrateTunes(kysely, rows);
   },
 
   async listMyLikes(): Promise<TuneListItem[]> {
     const me = await requireAppUser(context);
-    const rows = await kysely
-      .selectFrom("tune_likes")
-      .innerJoin("tunes", "tunes.id", "tune_likes.tune_id")
-      .innerJoin("users", "users.id", "tunes.user_id")
-      .select([
-        "tunes.id",
-        "tunes.title",
-        "tunes.description",
-        "tunes.status",
-        "tunes.duration_ms",
-        "tunes.bpm",
-        "tunes.track_count",
-        "tunes.note_count",
-        "tunes.play_count",
-        "tunes.like_count",
-        "tunes.comment_count",
-        "tunes.thumbnail_json",
-        "tunes.published_at",
-        "tunes.created_at",
-        "users.id as author_id",
-        "users.username as author_username",
-        "users.display_name as author_display_name",
-      ])
+    const rows = await tuneQuery(kysely)
+      .innerJoin("tune_likes", "tunes.id", "tune_likes.tune_id")
       .where("tune_likes.user_id", "=", me.id)
       .where("tunes.status", "=", "published")
       .orderBy("tune_likes.created_at", "desc")
       .limit(MAX_PAGE_LIMIT)
       .execute();
 
-    return hydrateTunes(rows);
+    return hydrateTunes(kysely, rows);
   },
 
   async deleteAccount(): Promise<{ deletedTunes: number }> {
@@ -622,7 +431,7 @@ export const tunes = new ApiNamespace(scope, "tunes", (context) => ({
     limit?: number;
     offset?: number;
   }): Promise<{ items: TuneListItem[]; hasMore: boolean }> {
-    const parsed = parseOrThrow(listTunesInputSchema, input ?? {});
+    const parsed = parseOrThrow(listTunesInputSchema, input === undefined ? {} : input);
 
     let tagTuneIds: string[] | null = null;
     if (parsed.tag) {
@@ -644,29 +453,7 @@ export const tunes = new ApiNamespace(scope, "tunes", (context) => ({
       if (tagTuneIds.length === 0) return { items: [], hasMore: false };
     }
 
-    let query = kysely
-      .selectFrom("tunes")
-      .innerJoin("users", "users.id", "tunes.user_id")
-      .select([
-        "tunes.id",
-        "tunes.title",
-        "tunes.description",
-        "tunes.status",
-        "tunes.duration_ms",
-        "tunes.bpm",
-        "tunes.track_count",
-        "tunes.note_count",
-        "tunes.play_count",
-        "tunes.like_count",
-        "tunes.comment_count",
-        "tunes.thumbnail_json",
-        "tunes.published_at",
-        "tunes.created_at",
-        "users.id as author_id",
-        "users.username as author_username",
-        "users.display_name as author_display_name",
-      ])
-      .where("tunes.status", "=", "published");
+    let query = tuneQuery(kysely).where("tunes.status", "=", "published");
 
     if (tagTuneIds) {
       query = query.where("tunes.id", "in", tagTuneIds);
@@ -692,39 +479,16 @@ export const tunes = new ApiNamespace(scope, "tunes", (context) => ({
     const sliced = hasMore ? rows.slice(0, parsed.limit) : rows;
 
     return {
-      items: await hydrateTunes(sliced),
+      items: await hydrateTunes(kysely, sliced),
       hasMore,
     };
   },
 
   async get(id: string) {
-    const cleanId = id.trim();
-    if (!cleanId) return null;
+    const cleanId = parseOrThrow(idSchema, id);
 
-    const row = await kysely
-      .selectFrom("tunes")
-      .innerJoin("users", "users.id", "tunes.user_id")
-      .select([
-        "tunes.id",
-        "tunes.user_id",
-        "tunes.title",
-        "tunes.description",
-        "tunes.midi_file_key",
-        "tunes.status",
-        "tunes.duration_ms",
-        "tunes.bpm",
-        "tunes.track_count",
-        "tunes.note_count",
-        "tunes.play_count",
-        "tunes.like_count",
-        "tunes.comment_count",
-        "tunes.thumbnail_json",
-        "tunes.published_at",
-        "tunes.created_at",
-        "users.id as author_id",
-        "users.username as author_username",
-        "users.display_name as author_display_name",
-      ])
+    const row = await tuneQuery(kysely)
+      .select(["tunes.user_id", "tunes.midi_file_key"])
       .where("tunes.id", "=", cleanId)
       .executeTakeFirst();
 
@@ -735,7 +499,7 @@ export const tunes = new ApiNamespace(scope, "tunes", (context) => ({
       return null;
     }
 
-    const [hydrated] = await hydrateTunes([row]);
+    const [hydrated] = await hydrateTunes(kysely, [row]);
     const likedRow = viewer
       ? await kysely
           .selectFrom("tune_likes")
@@ -758,8 +522,8 @@ export const tunes = new ApiNamespace(scope, "tunes", (context) => ({
   },
 
   async listRelated(id: string, limit = 6): Promise<TuneListItem[]> {
-    const cleanId = id.trim();
-    const cappedLimit = Math.max(1, Math.min(20, Math.floor(limit)));
+    const cleanId = parseOrThrow(idSchema, id);
+    const cappedLimit = parseOrThrow(relatedLimitSchema, limit);
 
     const current = await kysely
       .selectFrom("tunes")
@@ -793,28 +557,7 @@ export const tunes = new ApiNamespace(scope, "tunes", (context) => ({
 
     let rows =
       candidateIds.length > 0
-        ? await kysely
-            .selectFrom("tunes")
-            .innerJoin("users", "users.id", "tunes.user_id")
-            .select([
-              "tunes.id",
-              "tunes.title",
-              "tunes.description",
-              "tunes.status",
-              "tunes.duration_ms",
-              "tunes.bpm",
-              "tunes.track_count",
-              "tunes.note_count",
-              "tunes.play_count",
-              "tunes.like_count",
-              "tunes.comment_count",
-              "tunes.thumbnail_json",
-              "tunes.published_at",
-              "tunes.created_at",
-              "users.id as author_id",
-              "users.username as author_username",
-              "users.display_name as author_display_name",
-            ])
+        ? await tuneQuery(kysely)
             .where("tunes.id", "in", candidateIds)
             .where("tunes.status", "=", "published")
             .orderBy("tunes.like_count", "desc")
@@ -824,28 +567,7 @@ export const tunes = new ApiNamespace(scope, "tunes", (context) => ({
 
     if (rows.length < cappedLimit) {
       const excludeIds = [cleanId, ...rows.map((r) => r.id)];
-      const fallback = await kysely
-        .selectFrom("tunes")
-        .innerJoin("users", "users.id", "tunes.user_id")
-        .select([
-          "tunes.id",
-          "tunes.title",
-          "tunes.description",
-          "tunes.status",
-          "tunes.duration_ms",
-          "tunes.bpm",
-          "tunes.track_count",
-          "tunes.note_count",
-          "tunes.play_count",
-          "tunes.like_count",
-          "tunes.comment_count",
-          "tunes.thumbnail_json",
-          "tunes.published_at",
-          "tunes.created_at",
-          "users.id as author_id",
-          "users.username as author_username",
-          "users.display_name as author_display_name",
-        ])
+      const fallback = await tuneQuery(kysely)
         .where("tunes.status", "=", "published")
         .where("tunes.id", "not in", excludeIds)
         .orderBy("tunes.published_at", "desc")
@@ -854,12 +576,11 @@ export const tunes = new ApiNamespace(scope, "tunes", (context) => ({
       rows = [...rows, ...fallback];
     }
 
-    return hydrateTunes(rows);
+    return hydrateTunes(kysely, rows);
   },
 
   async recordPlay(id: string): Promise<void> {
-    const cleanId = id.trim();
-    if (!cleanId) return;
+    const cleanId = parseOrThrow(idSchema, id);
     await db.execute(
       sql`UPDATE tunes SET play_count = play_count + 1 WHERE id = ${cleanId} AND status = 'published'`,
     );
@@ -955,7 +676,7 @@ export const tunes = new ApiNamespace(scope, "tunes", (context) => ({
 
     await midiFiles.delete(tempKey);
 
-    const tagMap = await loadTagsByTuneIds([tuneId]);
+    const tagMap = await loadTagsByTuneIds(kysely, [tuneId]);
     return {
       id: tuneId,
       title: parsed.title,
@@ -1021,7 +742,7 @@ export const tunes = new ApiNamespace(scope, "tunes", (context) => ({
 
   async remove(id: string): Promise<{ ok: true }> {
     const me = await requireAppUser(context);
-    const cleanId = id.trim();
+    const cleanId = parseOrThrow(idSchema, id);
 
     const existing = await kysely
       .selectFrom("tunes")
@@ -1043,7 +764,7 @@ export const tunes = new ApiNamespace(scope, "tunes", (context) => ({
 
   async toggleLike(id: string): Promise<{ liked: boolean; likeCount: number }> {
     const me = await requireAppUser(context);
-    const cleanId = id.trim();
+    const cleanId = parseOrThrow(idSchema, id);
 
     return db.transaction(
       async (tx) => {
@@ -1079,8 +800,8 @@ export const tunes = new ApiNamespace(scope, "tunes", (context) => ({
   },
 
   async listComments(tuneId: string, limit = 50): Promise<TuneCommentItem[]> {
-    const cleanId = tuneId.trim();
-    const capped = Math.max(1, Math.min(100, Math.floor(limit)));
+    const cleanId = parseOrThrow(idSchema, tuneId);
+    const capped = parseOrThrow(commentLimitSchema, limit);
 
     const tune = await kysely
       .selectFrom("tunes")
@@ -1165,7 +886,7 @@ export const tunes = new ApiNamespace(scope, "tunes", (context) => ({
 
   async deleteComment(commentId: string): Promise<{ ok: true }> {
     const me = await requireAppUser(context);
-    const cleanId = commentId.trim();
+    const cleanId = parseOrThrow(idSchema, commentId);
 
     await db.transaction(
       async (tx) => {
@@ -1195,7 +916,7 @@ export const tunes = new ApiNamespace(scope, "tunes", (context) => ({
   },
 
   async listPopularTags(limit = 12): Promise<PopularTagItem[]> {
-    const safeLimit = Math.min(Math.max(1, Math.floor(limit)), 24);
+    const safeLimit = parseOrThrow(popularLimitSchema, limit);
     const rows = await db.query<{ slug: string; name: string; tune_count: number | string }>(
       sql`SELECT tags.slug, tags.name, COUNT(tune_tags.tune_id) AS tune_count
           FROM tune_tags
