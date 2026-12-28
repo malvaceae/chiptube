@@ -6,6 +6,7 @@ import {
   type MidiSong,
 } from "@/lib/midi";
 import { META_MIN_LENGTH } from "@/lib/midi/smf-format";
+import { summarizeMidiUpload } from "@/lib/validation/schemas";
 import {
   audibleStudioTracks,
   getTotalTicks,
@@ -79,6 +80,7 @@ export function exportStudioMidi(project: StudioProject, target: StudioMidiTarge
   const audible = audibleStudioTracks(tracks);
   const included = target === "all" ? tracks : audible;
   const song = studioProjectToMidiSong(project, target === "all" ? "all" : "mix");
+  if (target === "publish") summarizeMidiUpload(song);
   const end = getTotalTicks(project);
   const notices: Notice[] = [];
   if (audible.length !== tracks.length)

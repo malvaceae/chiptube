@@ -53,13 +53,14 @@ import { editorReducer, openProject, type StudioEdit, type TrackFields } from "@
 import type { StudioRecorder } from "@/lib/studio/recorder";
 import { useWebMidi } from "@/lib/studio/use-web-midi";
 import {
+  createTuneInputSchema,
   MAX_DESCRIPTION_LENGTH,
-  MAX_TAGS_PER_TUNE,
   MAX_TITLE_LENGTH,
   type TuneStatus,
 } from "@/lib/validation/schemas";
 
 const NOTE_LENGTHS = [16, 8, 4, 2] as const;
+const publishFields = createTuneInputSchema.omit({ uploadId: true });
 
 interface StudioWorkspaceProps {
   initialTuneId?: string | null;
@@ -580,10 +581,24 @@ function StudioEditor({
     e.preventDefault();
     setPublishError(null);
     try {
+      const fields = publishFields.safeParse({
+        title: project.title,
+        description: publishDescription,
+        tags: publishTags
+          .split(",")
+          .map((item) => item.trim())
+          .filter(Boolean),
+        status: publishStatus,
+      });
+      if (!fields.success) {
+        const field = fields.error.issues[0].path[0];
+        setPublishError(t(locale, field === "tags" ? "studioCheckTags" : "studioCheckTitle"));
+        return;
+      }
       const bytes = prepareMidi("publish");
       if (!bytes) return;
       setPublishing(true);
-      const file = new File([bytes], `${project.title.trim() || "tune"}.mid`, {
+      const file = new File([bytes], `${fields.data.title}.mid`, {
         type: "audio/midi",
       });
 
@@ -594,19 +609,7 @@ function StudioEditor({
 
       await uploadHandle.upload(file);
 
-      const tags = publishTags
-        .split(",")
-        .map((item) => item.trim())
-        .filter(Boolean)
-        .slice(0, MAX_TAGS_PER_TUNE);
-
-      const created = await tunes.create({
-        uploadId,
-        title: project.title.trim() || "Untitled Studio Tune",
-        description: publishDescription.trim(),
-        tags,
-        status: publishStatus,
-      });
+      const created = await tunes.create({ uploadId, ...fields.data });
 
       router.push(`/tunes/${created.id}`);
     } catch (err: unknown) {

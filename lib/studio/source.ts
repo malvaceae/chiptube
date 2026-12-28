@@ -7,6 +7,7 @@ import {
   type MidiSong,
   type MidiTempoEvent,
 } from "@/lib/midi";
+import { MAX_TITLE_LENGTH } from "@/lib/validation/schemas";
 import { barCount, meterSections, type MeterSection } from "./meter";
 import type { StudioProject, StudioTrack } from "./project";
 
@@ -136,7 +137,7 @@ export function importSong(song: MidiSong, id: string, title: string): StudioPro
   }
   return {
     id,
-    title: title.slice(0, 100),
+    title: title.slice(0, MAX_TITLE_LENGTH),
     bpm: song.tempos[0].bpm,
     beatsPerBar: song.timeSignatures[0].numerator,
     beatUnit: song.timeSignatures[0].denominator,

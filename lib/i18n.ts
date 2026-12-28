@@ -130,6 +130,8 @@ export const MESSAGES = {
     noMidiDevice: "No MIDI device detected",
     webMidiUnsupported:
       "Web MIDI API is not supported in this browser — piano roll editing and playback remain fully available.",
+    studioCheckTitle: "Check the title and description. A non-empty title is required.",
+    studioCheckTags: "Check each tag and the number of tags before uploading.",
     studioRecord: "Record MIDI during playback",
     studioStopRecording: "Finish recording",
     studioQuantize: "Snap starts to grid",
@@ -313,6 +315,8 @@ export const MESSAGES = {
     noMidiDevice: "MIDIデバイス未検出",
     webMidiUnsupported:
       "このブラウザはWeb MIDI API非対応です — ピアノロール編集と音源再生はそのまま利用できます。",
+    studioCheckTitle: "曲名は必須です。曲名と説明の文字数を確認してください。",
+    studioCheckTags: "タグの数、文字数と使用できる文字を確認してください。",
     studioRecord: "再生しながらMIDIを録音",
     studioStopRecording: "録音を終了",
     studioQuantize: "押鍵をグリッドに合わせる",

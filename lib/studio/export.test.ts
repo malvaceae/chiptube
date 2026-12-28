@@ -272,3 +272,20 @@ it("removes even ignored key events of excluded parts while preserving other por
     assert.deepEqual(parseSmfDocument(exportStudioMidi(project, "all").bytes), input);
   }
 });
+
+it("checks the exact database duration only for the pattern being published", () => {
+  function longPattern(last: number): MidiEventTrack {
+    return { endTick: 21474837, events: [tempoEvent(0, 100000), tempoEvent(21474836, last)] };
+  }
+  const doc: MidiDocument = {
+    format: 2,
+    division: 1,
+    tracks: [longPattern(47000), longPattern(48000)],
+  };
+  const project = (patternIndex: number) =>
+    midiSongToStudioProject(createMidiSong(doc, { patternIndex }));
+  assert.equal(parseSmf(exportStudioMidi(project(0), "publish").bytes).durationTicks, 21474837);
+  const long = project(1);
+  assert.deepEqual(parseSmfDocument(exportStudioMidi(long, "all").bytes), doc);
+  assert.throws(() => exportStudioMidi(long, "publish"), { code: "DURATION_TOO_LONG" });
+});
