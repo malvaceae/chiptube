@@ -43,6 +43,33 @@ const psg = { autoplay: true, psgByChannel: new Map([[0, "triangle" as const]]) 
 const turn = () => new Promise<void>((resolve) => setImmediate(resolve));
 
 describe("shared playback", { timeout: 5000 }, () => {
+  it("checks access on cached playback and cannot start after cancellation or denial", async (t) => {
+    const { mini, messages, data, contexts } = setup(t);
+    data.resolve();
+    await mini.load(oneNote(1920));
+    const access = Promise.withResolvers<boolean>();
+    const first = mini.play(() => access.promise);
+    assert.equal(mini.getSnapshot().starting, true);
+    assert.equal(contexts.length, 1);
+    mini.pause();
+    assert.equal(await first, false);
+    access.resolve(true);
+    await turn();
+    assert.ok(!messages.some((m) => m.type === "play"));
+    assert.equal(
+      await mini.play(async () => {
+        throw new Error("offline");
+      }),
+      false,
+    );
+    assert.equal(mini.getSnapshot().ready, true);
+    assert.equal(await mini.play(async () => true), true);
+    mini.pause();
+    assert.equal(await mini.play(async () => false), false);
+    assert.equal(mini.getSnapshot().ready, false);
+    assert.equal(messages.filter((m) => m.type === "play").length, 1);
+  });
+
   it("prepares without opening a context and switches owners without replacing the output or PCM", async (t) => {
     const { mini, preview, messages, counts, data, report } = setup(t);
     data.resolve();

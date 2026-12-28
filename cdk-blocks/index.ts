@@ -41,7 +41,7 @@ import {
 } from "./api";
 import { listTunes, relatedTunes, listComments } from "./lists";
 export type { Page } from "./lists";
-import { describeTune, openTune, downloadTune } from "./catalog";
+import { describeTune, openTune, downloadTune, readableTune } from "./catalog";
 export type {
   UserProfile,
   TuneAuthor,
@@ -240,6 +240,15 @@ export const tunes = new ApiNamespace(scope, "tunes", (context) => ({
   async open(id: string, accountId: string | null) {
     const viewer = accountId === null ? null : await requireAccount(context, accountId);
     return openTune(kysely, midiFiles, parseOrThrow(idSchema, id), viewer?.id);
+  },
+
+  async canPlay(id: string, accountId: string | null) {
+    const viewer = accountId === null ? null : await requireAccount(context, accountId);
+    const row = await readableTune(kysely, parseOrThrow(idSchema, id), viewer?.id)
+      .clearSelect()
+      .select("tunes.id")
+      .executeTakeFirst();
+    return Boolean(row);
   },
 
   async download(id: string, accountId: string | null) {

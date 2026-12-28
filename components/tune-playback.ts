@@ -20,6 +20,15 @@ export async function loadTuneSong(
   return { song, detail };
 }
 
+export function checkPlayback(id: string, accountId: string | null, onUnavailable: () => void) {
+  return async (signal: AbortSignal) => {
+    const allowed = await tunes.canPlay(id, accountId);
+    signal.throwIfAborted();
+    if (!allowed) onUnavailable();
+    return allowed;
+  };
+}
+
 export function useRecordPlay() {
   const recorded = useRef<Set<string> | null>(null);
   return useCallback(async (tune: TuneListItem) => {

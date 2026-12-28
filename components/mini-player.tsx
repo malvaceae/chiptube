@@ -14,7 +14,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import type { TuneListItem } from "cdk-blocks";
 import { usePlaybackSession, usePlaybackStatus } from "@/components/playback-provider";
-import { loadTuneSong, useRecordPlay } from "@/components/tune-playback";
+import { loadTuneSong, useRecordPlay, checkPlayback } from "@/components/tune-playback";
 import { useLocale } from "@/components/use-preferences";
 import type { PlaybackSession } from "@/lib/audio";
 import { formatSeconds } from "@/lib/format";
@@ -61,7 +61,12 @@ export function MiniPlayerProvider({ children }: { children: ReactNode }) {
       setCurrentTune(tune);
       const started =
         same && ready
-          ? await player.play()
+          ? await player.play(
+              checkPlayback(tune.id, null, () => {
+                selected.current = null;
+                setCurrentTune(null);
+              }),
+            )
           : await player.load(async (signal) => (await loadTuneSong(tune.id, signal, null)).song, {
               autoplay: true,
             });

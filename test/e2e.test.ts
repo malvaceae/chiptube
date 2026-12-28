@@ -128,6 +128,7 @@ test("anonymous detail pages consistently reject missing and invalid ids without
   const tunes = ApiNamespaceClient<typeof tunesType>("tunes", { url: await getApiUrl() });
   assert.equal(await tunes.get(id), null);
   assert.equal(await tunes.open(id, null), null);
+  assert.equal(await tunes.canPlay(id, null), false);
   assert.equal(await tunes.download(id, null), null);
   for (const path of ["/tunes/" + id, "/tunes/%3Cbad%3E", "/users/%3Cbad%3E"]) {
     const response = await fetch(new URL(path, baseUrl));
@@ -147,6 +148,7 @@ test("a supplied account id never replaces authentication", async () => {
     () => users.listMyTunes("test"),
     () => users.listMyLikes("test"),
     () => tunes.open("test", "test"),
+    () => tunes.canPlay("test", "test"),
     () => tunes.download("test", "test"),
     () => tunes.listComments("test", "test"),
   ])

@@ -4,6 +4,7 @@ import { STOPPED, type MidiPlayer } from "./midi-player";
 import type { PlaybackManager } from "./playback-manager";
 import type { PlaybackStatus, PsgWaveform } from "./protocol";
 
+type StartCheck = (signal: AbortSignal) => Promise<boolean>;
 type SongSource = MidiSong | ((signal: AbortSignal) => Promise<MidiSong>);
 
 interface PlaybackSnapshot extends PlaybackStatus {
@@ -99,10 +100,10 @@ export class PlaybackSession {
     return this.run(source, autoplay);
   }
 
-  play(): Promise<boolean> {
+  play(check?: StartCheck): Promise<boolean> {
     if (!this.song || this.snapshot.playing || this.snapshot.starting)
       return Promise.resolve(false);
-    return this.run(null, true);
+    return this.run(null, true, check);
   }
 
   private prepare(song: MidiSong) {
@@ -110,13 +111,26 @@ export class PlaybackSession {
     this.update({ ready: true, loading: false, durationSeconds: song.durationSeconds });
   }
 
-  private async run(source: SongSource | null, autoplay: boolean): Promise<boolean> {
+  private async run(
+    source: SongSource | null,
+    autoplay: boolean,
+    check?: StartCheck,
+  ): Promise<boolean> {
     const request = new AbortController();
     this.request = request;
     const { signal } = request;
     this.update({ starting: autoplay, loading: typeof source === "function", error: null });
     try {
       const player = autoplay ? this.acquire() : null;
+      if (check) {
+        // 利用者の操作中に音声を有効化する。確認中の一時停止や選曲で再生開始を取り消せるようにする。
+        const [allowed] = await waitFor(Promise.all([check(signal), player?.resume()]), signal);
+        signal.throwIfAborted();
+        if (!allowed) {
+          this.stop();
+          return false;
+        }
+      }
       if (typeof source === "function") {
         // 同じ操作で音声を有効化し、再開に失敗しても先に解析できた曲は次の操作に残す。
         const loading = source(signal).then((song) => {

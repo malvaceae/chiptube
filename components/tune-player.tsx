@@ -15,7 +15,7 @@ import { TuneComments } from "@/components/tune-comments";
 import { tunes, type TuneListItem, type Page, type TuneCommentItem } from "cdk-blocks";
 import { PianoRollCanvas } from "@/components/piano-roll-canvas";
 import { usePlaybackSession, usePlaybackStatus } from "@/components/playback-provider";
-import { loadTuneSong, useRecordPlay } from "@/components/tune-playback";
+import { loadTuneSong, useRecordPlay, checkPlayback } from "@/components/tune-playback";
 import { useCurrentUser } from "@/components/use-auth";
 import { useLocale } from "@/components/use-preferences";
 import { formatRelativeDate, formatSeconds, getTrackColor } from "@/lib/format";
@@ -167,12 +167,13 @@ function TunePlayback({ tuneId, initialTune, initialComments }: TunePlayerProps)
       player.pause();
       return;
     }
-    if (!(await player.play())) return;
+    if (!(await player.play(checkPlayback(tuneId, accountId, () => setNotFoundState(true)))))
+      return;
     setHasStarted(true);
     if (tune && (await recordPlay(tune))) {
       setTune((prev) => (prev ? { ...prev, playCount: prev.playCount + 1 } : prev));
     }
-  }, [player, recordPlay, tune]);
+  }, [player, recordPlay, tune, tuneId, accountId]);
 
   const handleToggleMasterMute = useCallback(() => {
     const next = !masterMuted;
