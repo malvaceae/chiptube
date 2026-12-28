@@ -84,7 +84,6 @@ it("rejects corrupt metrical data, duplicate ids and references outside the orig
     { bpm: NaN },
     { ppq: 480 },
     { bars: Number.MAX_SAFE_INTEGER },
-    { tracks: [track, track] },
     { tracks: [{ ...track, notes: [{ from: 0, count: 11 }] }] },
     {
       tracks: [
@@ -119,11 +118,20 @@ it("rebuilds imported source indices from a version 1 document without losing su
   assert.throws(() => migrateLegacyProject({ ...old, source: { document: { tracks: [] } } }));
 });
 
-it("rejects repeated parts before expanding any note ranges", () => {
+it("rejects duplicate track ids and outputs before expanding note ranges", () => {
   const snapshot = snapshotProject(imported());
-  const track = { ...snapshot.tracks[0], notes: [{ from: 0, count: Number.MAX_SAFE_INTEGER }] };
-  assert.throws(
-    () => restoreProject({ ...snapshot, tracks: [track, track] }),
-    /Duplicate Studio track/,
-  );
+  const [track] = snapshot.tracks;
+  const other = { ...track, id: "extra", notes: [] };
+  const repeated = { ...track, notes: [{ from: 0, count: Number.MAX_SAFE_INTEGER }] };
+  for (const second of [{ ...track, channel: track.channel + 1, notes: [] }, other]) {
+    assert.throws(
+      () => restoreProject({ ...snapshot, tracks: [repeated, second] }),
+      /Duplicate Studio track/,
+    );
+  }
+  const restored = restoreProject({
+    ...snapshot,
+    tracks: [track, { ...other, port: track.port + 1 }],
+  });
+  assert.equal(restored.tracks.length, 2);
 });

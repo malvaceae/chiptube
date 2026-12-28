@@ -65,6 +65,8 @@ it("bounds history per project and discards stale edits after opening another", 
       edit: { type: "project", patch: { title: String(i) } },
     });
   assert.equal(state.past.length, 40);
+  state = editorReducer(state, { type: "undo" });
+  assert.equal(state.future.length, 1);
   const next = editorReducer(state, { type: "open", project: { ...initial.project, id: "other" } });
   assert.equal(next.past.length, 0);
   assert.equal(next.future.length, 0);

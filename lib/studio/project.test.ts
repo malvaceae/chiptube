@@ -200,7 +200,7 @@ describe("StudioProject conversion & quantization", () => {
     assert.throws(() => midiSongToStudioProject(song), { code: "UNSUPPORTED_TIME_DIVISION" });
   });
 
-  it("converts a default StudioProject into a valid MidiSong that round-trips through SMF", () => {
+  it("exports the default Studio project to SMF and imports it for editing", () => {
     const project = createDefaultStudioProject();
     const song = studioProjectToMidiSong(project);
 
@@ -211,15 +211,19 @@ describe("StudioProject conversion & quantization", () => {
     assert.equal(song.tracks[1].notes.length, 6);
     assert.equal(song.tracks[3].notes[0].channel, 9);
 
-    const smfBytes = encodeSmf(song);
-    const reparsed = parseSmf(smfBytes);
+    const reparsed = parseSmf(encodeSmf(song));
     assert.equal(reparsed.ppq, 480);
     assert.equal(reparsed.durationTicks, song.durationTicks);
     assert.equal(reparsed.durationSeconds, 7.5);
-    // Conductor track + 3 instrument tracks
     assert.equal(reparsed.tracks.length, 4);
     assert.equal(reparsed.tracks[1].notes.length, 6);
     assert.equal(reparsed.tracks[3].notes.length, 8);
+
+    const imported = midiSongToStudioProject(reparsed, "Imported Sketch");
+    assert.equal(imported.title, "Imported Sketch");
+    assert.equal(imported.bpm, 128);
+    assert.equal(imported.tracks.length, 3);
+    assert.equal(imported.tracks[0].notes.length, 6);
   });
 
   it("preserves the selected bar count and end tick through a silent export", () => {
@@ -249,16 +253,5 @@ describe("StudioProject conversion & quantization", () => {
     assert.equal(sixteenth, 120);
     assert.equal(quantizeTick(175, sixteenth), 120);
     assert.equal(quantizeTick(185, sixteenth), 240);
-  });
-
-  it("imports a parsed MidiSong back into an editable StudioProject", () => {
-    const original = createDefaultStudioProject();
-    const smf = encodeSmf(studioProjectToMidiSong(original));
-    const imported = midiSongToStudioProject(parseSmf(smf), "Imported Sketch");
-
-    assert.equal(imported.title, "Imported Sketch");
-    assert.equal(imported.bpm, 128);
-    assert.equal(imported.tracks.length, 3);
-    assert.equal(imported.tracks[0].notes.length, 6);
   });
 });

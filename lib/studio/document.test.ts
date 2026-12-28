@@ -90,7 +90,7 @@ describe("Studio source document", () => {
       song.tracks.flatMap((t) => t.notes.map((n) => n.durationTicks)),
       [600, 60],
     );
-    assert.deepEqual(projectFrom().tracks[0].notes[0].pitch, 60);
+    assert.deepEqual(project.source?.document, doc);
   });
   it("deletes only the original pair while keeping unmatched, implicit and zero-length events intact", () => {
     const events: MidiChannelEvent[] = [
