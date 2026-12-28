@@ -139,7 +139,8 @@ export class MidiPlayer {
     this.emitStatus({ ...STOPPED, durationSeconds });
   }
 
-  unload(): void {
+  unload(handoff = false): void {
+    if (handoff) this.loader.retainForHandoff();
     this.loading?.controller.abort();
     this.clearTimeline(0);
     this.auditions?.abort();
@@ -160,7 +161,10 @@ export class MidiPlayer {
     },
   ): Promise<boolean> {
     if (this.disposed) return false;
-    this.loading?.controller.abort();
+    if (this.loading) {
+      this.loader.retainForHandoff();
+      this.loading.controller.abort();
+    }
     const playbackId = ++this.nextPlaybackId;
     const controller = new AbortController();
     const autoplay = options?.autoplay ?? false;
@@ -176,7 +180,7 @@ export class MidiPlayer {
         )
       : null;
     try {
-      await waitFor(this.ensureInitialized(), signal);
+      if (!this.output.connected) await waitFor(this.ensureInitialized(), signal);
       signal.throwIfAborted();
       const files = requiredPresets(song, options?.psgByChannel).map((p) => p.soundFontFile);
       const banks = await this.loader.loadMany(files, signal);
@@ -327,9 +331,9 @@ export class MidiPlayer {
       this.auditions ??= new AbortController();
       const { signal } = this.auditions;
       try {
-        await waitFor(this.resume(), signal);
-        if (this.liveNotes.get(key) !== held) return;
         if (psgWaveform) {
+          await waitFor(this.resume(), signal);
+          if (this.liveNotes.get(key) !== held) return;
           this.post({
             type: "noteOn",
             isDrum,
@@ -347,7 +351,15 @@ export class MidiPlayer {
           bank: bankNumber,
           program,
         } = soundFontPreset(isDrum, programNumber ?? 0);
-        const bank = await this.loader.load(bankKey, signal);
+        const active = waitFor(this.resume(), signal);
+        let bank: Sf2Bank;
+        if (this.output.connected) {
+          [, bank] = await Promise.all([active, this.loader.load(bankKey, signal)]);
+        } else {
+          await active;
+          if (this.liveNotes.get(key) !== held) return;
+          bank = await this.loader.load(bankKey, signal);
+        }
         if (this.liveNotes.get(key) !== held) return;
         const preset = findPreset(bank, bankNumber, program);
         const voices = preset

@@ -208,6 +208,28 @@ describe("shared playback", { timeout: 5000 }, () => {
     );
   });
 
+  for (const target of ["song", "live"] as const) {
+    it(`hands off an in-flight SoundFont once when a new ${target} request needs it`, async (t) => {
+      const { mini, preview, messages, data, requests, fetching, counts } = setup(t);
+      await preview.load(oneNote(960));
+      const old = mini.load(oneNote(480), autoplay);
+      await fetching.promise;
+      const next = target === "song" ? preview.play() : preview.pressNote(key).ready;
+      assert.equal(await old, false);
+      await turn();
+      assert.equal(counts.requests, 1);
+      assert.equal(requests[0].aborted, false);
+      data.resolve();
+      await next;
+      assert.equal(messages.filter((m) => m.type === "loadSampleBank").length, 1);
+      assert.deepEqual(
+        messages.filter((m) => m.type === "play" || m.type === "noteOn").map((m) => m.type),
+        [target === "song" ? "play" : "noteOn"],
+      );
+      assert.equal(mini.getSnapshot().playing, false);
+    });
+  }
+
   it("stops waiting for a live key on handoff and cancels its unshared SoundFont", async (t) => {
     const { mini, preview, messages, requests, fetching, data } = setup(t);
     const keyPress = preview.pressNote(key);

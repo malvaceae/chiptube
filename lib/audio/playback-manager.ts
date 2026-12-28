@@ -16,25 +16,25 @@ export class PlaybackManager {
         onFailure: (error) => {
           if (this.player !== player) return;
           this.player = null;
-          this.detach(error);
+          this.detach({ error });
         },
       });
       player.subscribe((status) => this.owner?.receive(status));
       this.player = player;
     }
     if (this.owner !== owner) {
-      this.detach();
+      this.detach({ handoff: true });
       this.owner = owner;
     }
     return this.player;
   }
 
-  private detach(error?: Error) {
+  private detach(options?: { handoff?: boolean; error?: Error }) {
     const owner = this.owner;
     if (!owner) return;
     this.owner = null;
-    this.player?.unload();
-    owner.deactivate(error);
+    this.player?.unload(options?.handoff);
+    owner.deactivate(options?.error);
   }
 
   release(owner: Owner) {
