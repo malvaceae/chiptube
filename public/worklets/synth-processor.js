@@ -19,7 +19,7 @@ class ChipTubeSynthProcessor extends scope.AudioWorkletProcessor {
     super();
     const { sampleRate } = scope;
     this.engine = new SynthEngine(sampleRate, options?.processorOptions ?? {});
-    this.timelineId = 0;
+    this.playbackId = 0;
     this.samplesSinceReport = 0;
     this.reportIntervalSamples = Math.max(128, Math.floor(sampleRate / 30));
 
@@ -43,6 +43,7 @@ class ChipTubeSynthProcessor extends scope.AudioWorkletProcessor {
       this.finishSeek(true);
     }
     if (msg.type === "seek") {
+      this.playbackId = msg.playbackId;
       this.seekJob = this.engine.beginSeek(msg.time, 2048) ?? null;
       return;
     }
@@ -69,12 +70,12 @@ class ChipTubeSynthProcessor extends scope.AudioWorkletProcessor {
 
   /** @param {Command} msg */
   dispatch(msg) {
+    if ("playbackId" in msg) this.playbackId = msg.playbackId;
     switch (msg.type) {
       case "loadSampleBank":
         this.engine.registerSampleBank(msg.bankKey, msg.sampleData);
         break;
       case "loadTimeline":
-        this.timelineId = msg.timelineId;
         this.engine.loadTimeline(msg.events, msg.durationSeconds, msg.seekIndex);
         this.postStatus();
         break;
@@ -131,7 +132,7 @@ class ChipTubeSynthProcessor extends scope.AudioWorkletProcessor {
     /** @type {import("../../lib/audio/protocol").WorkletOutboundMessage} */
     const status = {
       type: "status",
-      timelineId: this.timelineId,
+      playbackId: this.playbackId,
       currentTime: this.engine.currentTime,
       durationSeconds: this.engine.durationSeconds,
       playing: this.engine.playing,

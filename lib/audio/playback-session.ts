@@ -54,9 +54,7 @@ export class PlaybackSession {
 
   private readonly owner = {
     receive: (status: PlaybackStatus) => {
-      // 読み込み直後の位置0や、一時停止より先に送られた再生中の通知を採用しない。
-      if (this.snapshot.starting || (!this.snapshot.playing && status.playing)) return;
-      if (this.snapshot.playing && !status.playing && !status.ended) return;
+      if (this.snapshot.starting) return;
       if (!this.installed) this.update({ activeVoices: status.activeVoices });
       else this.update(status);
     },

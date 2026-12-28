@@ -47,7 +47,7 @@ function setup() {
   ];
   for (let i = 1; i < 5000; i++)
     events.push({ type: "cc", controller: 64, value: i % 128, time: i / 10000, channel: 0 });
-  send({ type: "loadTimeline", timelineId: 1, events, durationSeconds: 4 });
+  send({ type: "loadTimeline", playbackId: 1, events, durationSeconds: 4 });
   worklet.reports.length = 0;
   function finish() {
     for (let i = 0; i < 100; i++) {
@@ -63,14 +63,14 @@ function setup() {
 describe("AudioWorklet seek messages", () => {
   it("spreads a dense seek across render calls without playing or reporting a partial history", () => {
     const { send, process, finish, reports } = setup();
-    send({ type: "seek", time: 1 });
-    send({ type: "play" });
+    send({ type: "seek", playbackId: 2, time: 1 });
+    send({ type: "play", playbackId: 3 });
     assert.ok(process().every((v) => v === 0));
     assert.equal(reports.length, 0);
     assert.ok(finish().some((v) => v !== 0));
     assert.deepEqual(reports[0], {
       type: "status",
-      timelineId: 1,
+      playbackId: 3,
       currentTime: 1,
       durationSeconds: 4,
       playing: true,
@@ -81,19 +81,20 @@ describe("AudioWorklet seek messages", () => {
 
   it("cancels superseded seeks and keeps the play, pause and mute commands in order", () => {
     const { send, process, finish, reports } = setup();
-    send({ type: "seek", time: 1 });
+    send({ type: "seek", playbackId: 2, time: 1 });
     process();
-    send({ type: "play" });
+    send({ type: "play", playbackId: 3 });
     send({ type: "setChannelMuted", channel: 0, muted: true });
-    send({ type: "seek", time: 2 });
+    send({ type: "seek", playbackId: 4, time: 2 });
     process();
-    send({ type: "pause" });
-    send({ type: "seek", time: 3 });
+    send({ type: "pause", playbackId: 5 });
+    send({ type: "seek", playbackId: 6, time: 3 });
     assert.ok(finish().every((v) => v === 0));
     assert.equal(reports.length, 1);
+    assert.equal(reports[0].playbackId, 6);
     assert.equal(reports[0].currentTime, 3);
     assert.equal(reports[0].playing, false);
-    send({ type: "play" });
+    send({ type: "play", playbackId: 7 });
     assert.ok(process().every((v) => v === 0));
     assert.equal(reports.at(-1)?.activeVoices, 0);
   });
@@ -101,9 +102,9 @@ describe("AudioWorklet seek messages", () => {
   it("abandons in-flight playback and pending live notes on song replacement or panic", () => {
     for (const replace of [true, false]) {
       const { send, process, reports } = setup();
-      send({ type: "play" });
+      send({ type: "play", playbackId: 2 });
       reports.length = 0;
-      send({ type: "seek", time: 1 });
+      send({ type: "seek", playbackId: 3, time: 1 });
       process();
       send({
         type: "noteOn",
@@ -113,11 +114,11 @@ describe("AudioWorklet seek messages", () => {
         isDrum: false,
         voices: [createPsgVoiceSpec({ waveform: "triangle", pitch: 62, velocity: 99 })],
       });
-      if (replace) send({ type: "loadTimeline", timelineId: 2, events: [], durationSeconds: 4 });
+      if (replace) send({ type: "loadTimeline", playbackId: 4, events: [], durationSeconds: 4 });
       else send({ type: "panic" });
       for (let i = 0; i < 24; i++) assert.ok(process().every((v) => v === 0));
       assert.ok(reports.length > 0);
-      assert.ok(reports.every((m) => m.timelineId === (replace ? 2 : 1) && m.activeVoices === 0));
+      assert.ok(reports.every((m) => m.playbackId === (replace ? 4 : 3) && m.activeVoices === 0));
       assert.equal(reports[0].currentTime, replace ? 0 : 1);
     }
   });

@@ -13,12 +13,12 @@ function setup(t: TestContext, options?: Parameters<typeof mockAudio>[1]) {
   const mini = new PlaybackSession(manager, 0.75);
   const preview = new PlaybackSession(manager);
   t.after(() => manager.dispose());
-  function report(timelineId: number, time: number, playing = true) {
+  function report(playbackId: number, time: number, playing = true) {
     audio.port.onmessage?.(
       new MessageEvent("message", {
         data: {
           type: "status",
-          timelineId,
+          playbackId,
           currentTime: time,
           durationSeconds: 2,
           playing,
@@ -29,6 +29,13 @@ function setup(t: TestContext, options?: Parameters<typeof mockAudio>[1]) {
     );
   }
   return { ...audio, manager, mini, preview, report };
+}
+
+function assertSeekAndPlay(messages: ReturnType<typeof mockAudio>["messages"], time: number) {
+  const seek = messages.at(-2);
+  assert.ok(seek?.type === "seek" && seek.playbackId > 0);
+  assert.equal(seek.time, time);
+  assert.deepEqual(messages.at(-1), { type: "play", playbackId: seek.playbackId + 1 });
 }
 
 const autoplay = { autoplay: true };
@@ -43,7 +50,7 @@ describe("shared playback", { timeout: 5000 }, () => {
     assert.equal(counts.contexts, 0);
     assert.equal(mini.getSnapshot().ready, true);
     assert.ok(await mini.play());
-    const id = messages.find((m) => m.type === "loadTimeline")!.timelineId;
+    const id = messages.find((m) => m.type === "play")!.playbackId;
     report(id, 0.36);
     await preview.load(async () => oneNote(960));
     assert.equal(mini.getSnapshot().playing, true);
@@ -55,7 +62,7 @@ describe("shared playback", { timeout: 5000 }, () => {
     assert.equal(preview.getSnapshot().currentTime, 0);
     assert.equal(preview.getSnapshot().durationSeconds, 1);
     assert.ok(await mini.play());
-    assert.deepEqual(messages.slice(-2), [{ type: "seek", time: 0.36 }, { type: "play" }]);
+    assertSeekAndPlay(messages, 0.36);
     preview.stop();
     assert.equal(messages.at(-1)?.type, "play");
     assert.deepEqual(counts, { contexts: 1, nodes: 1, closed: 0, requests: 1 });
@@ -97,7 +104,7 @@ describe("shared playback", { timeout: 5000 }, () => {
       messages.findLast((m) => m.type === "setChannelMuted"),
       { type: "setChannelMuted", channel: 32, muted: false },
     );
-    assert.deepEqual(messages.slice(-2), [{ type: "seek", time: 1.5 }, { type: "play" }]);
+    assertSeekAndPlay(messages, 1.5);
     await mini.play();
     assert.deepEqual(
       messages.findLast((m) => m.type === "setMasterGain"),
@@ -107,7 +114,7 @@ describe("shared playback", { timeout: 5000 }, () => {
       messages.findLast((m) => m.type === "setChannelMuted"),
       { type: "setChannelMuted", channel: 32, muted: true },
     );
-    assert.deepEqual(messages.slice(-2), [{ type: "seek", time: 0.4 }, { type: "play" }]);
+    assertSeekAndPlay(messages, 0.4);
   });
 
   it("discards metadata that arrives after another selection, a pause, or an unmount", async (t) => {
@@ -208,6 +215,28 @@ describe("shared playback", { timeout: 5000 }, () => {
     );
   });
 
+  it("rejects a status still in transit when the position changes within the same song", async (t) => {
+    const { mini, messages, report } = setup(t);
+    await mini.load(oneNote(1920), psg);
+    const id = messages.find((m) => m.type === "play")!.playbackId;
+    report(id, 0.5);
+    mini.seek(1.4);
+    report(id, 0.6);
+    assert.equal(mini.getSnapshot().currentTime, 1.4);
+    const seek = messages.findLast((m) => m.type === "seek")!;
+    report(seek.playbackId, 1.41);
+    assert.equal(mini.getSnapshot().currentTime, 1.41);
+    mini.pause();
+    const pause = messages.findLast((m) => m.type === "pause")!;
+    mini.seek(0.2);
+    report(pause.playbackId, 1.45, false);
+    assert.equal(mini.getSnapshot().currentTime, 0.2);
+    await mini.play();
+    report(pause.playbackId, 1.46, false);
+    assert.ok(mini.getSnapshot().playing);
+    assert.equal(mini.getSnapshot().currentTime, 0.2);
+  });
+
   it("keeps the prepared song after a rejected activation and retries on the next gesture", async (t) => {
     let attempts = 0;
     const { mini, messages, counts } = setup(t, {
@@ -234,7 +263,7 @@ describe("shared playback", { timeout: 5000 }, () => {
     const { mini, manager, counts, contexts, nodes, messages, data, report } = setup(t);
     data.resolve();
     await mini.load(oneNote(1920), autoplay);
-    const id = messages.find((m) => m.type === "loadTimeline")!.timelineId;
+    const id = messages.find((m) => m.type === "play")!.playbackId;
     report(id, 0.75);
     mini.pause();
     await turn();
@@ -250,7 +279,7 @@ describe("shared playback", { timeout: 5000 }, () => {
     assert.equal(counts.closed, 1);
     assert.ok(await mini.play());
     assert.equal(mini.getSnapshot().error, null);
-    assert.deepEqual(messages.slice(-2), [{ type: "seek", time: 0.75 }, { type: "play" }]);
+    assertSeekAndPlay(messages, 0.75);
     assert.equal(counts.contexts, 2);
     assert.equal(counts.requests, 2);
     await manager.dispose();

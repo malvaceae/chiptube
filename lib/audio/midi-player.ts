@@ -37,10 +37,10 @@ export class MidiPlayer {
   private readonly initialControls = new Map<string, WorkletInboundMessage>();
   private readonly channelMutes = new Map<number, boolean>();
   private disposed = false;
-  private nextTimelineId = 0;
+  private nextPlaybackId = 0;
   private loading: { controller: AbortController; autoplay: boolean; startTime: number } | null =
     null;
-  private timelineId = 0;
+  private playbackId = 0;
   private starting: AbortController | null = null;
   private readonly listeners = new Set<StatusListener>();
   private status = STOPPED;
@@ -63,9 +63,9 @@ export class MidiPlayer {
   }
 
   private receive(message: WorkletOutboundMessage) {
-    if (this.disposed || message.timelineId !== this.timelineId) return;
+    if (this.disposed || message.playbackId !== this.playbackId) return;
     const { currentTime, durationSeconds, playing, ended, activeVoices } = message;
-    if (!this.timelineId) {
+    if (!this.playbackId) {
       if (activeVoices !== this.status.activeVoices)
         this.emitStatus({ ...this.status, activeVoices });
       return;
@@ -122,13 +122,18 @@ export class MidiPlayer {
     this.sentBankKeys.add(bankKey);
   }
 
+  private advancePlaybackId() {
+    if (this.playbackId) this.playbackId = ++this.nextPlaybackId;
+    return this.playbackId;
+  }
+
   private clearTimeline(durationSeconds: number) {
     this.starting?.abort();
     this.liveNotes.clear();
-    if (this.timelineId || this.liveSinceLoad) {
+    if (this.playbackId || this.liveSinceLoad) {
       // 初回読み込み前の試奏も含め、曲を取得している間に前の発音や残響を残さない。
-      this.timelineId = 0;
-      this.post({ type: "loadTimeline", timelineId: 0, events: [], durationSeconds: 0 });
+      this.playbackId = 0;
+      this.post({ type: "loadTimeline", playbackId: 0, events: [], durationSeconds: 0 });
     }
     this.emitStatus({ ...STOPPED, durationSeconds });
   }
@@ -153,7 +158,7 @@ export class MidiPlayer {
   ): Promise<boolean> {
     if (this.disposed) return false;
     this.loading?.controller.abort();
-    const timelineId = ++this.nextTimelineId;
+    const playbackId = ++this.nextPlaybackId;
     const controller = new AbortController();
     const autoplay = options?.autoplay ?? false;
     this.loading = { controller, autoplay, startTime: options?.startTime ?? 0 };
@@ -178,18 +183,18 @@ export class MidiPlayer {
       for (const [key, bank] of banks) this.sendBank(key, bank);
       this.post({
         type: "loadTimeline",
-        timelineId,
+        playbackId,
         events,
         seekIndex: createSeekIndex(events, this.output.sampleRate),
         durationSeconds: song.durationSeconds,
       });
-      this.timelineId = timelineId;
+      this.playbackId = playbackId;
       if (this.loading.startTime > 0) this.seek(this.loading.startTime);
       if (activation) {
         const failed = await waitFor(activation, signal);
         signal.throwIfAborted();
         if (failed) throw failed.error;
-        this.post({ type: "play" });
+        this.post({ type: "play", playbackId: this.advancePlaybackId() });
       }
       return true;
     } catch (error) {
@@ -201,7 +206,7 @@ export class MidiPlayer {
   }
 
   async play(): Promise<boolean> {
-    if (this.disposed || !this.timelineId) return false;
+    if (this.disposed || !this.playbackId) return false;
     if (this.loading?.autoplay) this.loading.controller.abort();
     this.starting?.abort();
     const controller = new AbortController();
@@ -209,7 +214,7 @@ export class MidiPlayer {
     try {
       await waitFor(this.resume(), controller.signal);
       if (controller.signal.aborted) return false;
-      this.post({ type: "play" });
+      this.post({ type: "play", playbackId: this.advancePlaybackId() });
       return true;
     } catch (error) {
       if (!controller.signal.aborted) throw error;
@@ -223,14 +228,14 @@ export class MidiPlayer {
     if (this.loading?.autoplay) this.loading.controller.abort();
     this.starting?.abort();
     this.liveNotes.clear();
-    this.post({ type: "pause" });
+    this.post({ type: "pause", playbackId: this.advancePlaybackId() });
   }
 
   seek(timeSeconds: number): void {
     if (!Number.isFinite(timeSeconds)) return;
     this.liveNotes.clear();
-    if (this.loading && !this.timelineId) this.loading.startTime = timeSeconds;
-    else this.post({ type: "seek", time: timeSeconds });
+    if (this.loading && !this.playbackId) this.loading.startTime = timeSeconds;
+    else this.post({ type: "seek", playbackId: this.advancePlaybackId(), time: timeSeconds });
   }
 
   setLoop(loop: boolean): void {

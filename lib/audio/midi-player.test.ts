@@ -306,7 +306,7 @@ describe("MidiPlayer while a SoundFont or worklet is loading", () => {
     await assert.rejects(song, /fixture fetch failure/);
     assert.deepEqual(reset, {
       type: "loadTimeline",
-      timelineId: 0,
+      playbackId: 0,
       events: [],
       durationSeconds: 0,
     });
@@ -462,7 +462,7 @@ describe("MidiPlayer while a SoundFont or worklet is loading", () => {
     await player.loadSong(oneNote(480), { autoplay: true });
     player.unload();
     assert.equal(await player.play(), false);
-    assert.equal(messages.findLast((m) => m.type === "loadTimeline")?.timelineId, 0);
+    assert.equal(messages.findLast((m) => m.type === "loadTimeline")?.playbackId, 0);
     assert.equal(messages.findLast((m) => m.type === "setChannelMuted")?.muted, false);
     await player.pressNote({ ...key, channel: 8 }).ready;
     assert.equal(messages.at(-1)?.type, "noteOn");
@@ -631,13 +631,13 @@ describe("MidiPlayer while a SoundFont or worklet is loading", () => {
     const psg = { psgByChannel: new Map([[0, "triangle" as const]]) };
     await player.loadSong(oneNote(480), psg);
     await player.play();
-    const first = messages.find((m) => m.type === "loadTimeline")!;
-    const report = (timelineId: number, time: number) => {
+    const first = messages.find((m) => m.type === "play")!;
+    const report = (playbackId: number, time: number) => {
       port.onmessage?.(
         new MessageEvent("message", {
           data: {
             type: "status",
-            timelineId,
+            playbackId,
             currentTime: time,
             durationSeconds: 0.5,
             playing: true,
@@ -647,24 +647,24 @@ describe("MidiPlayer while a SoundFont or worklet is loading", () => {
         }),
       );
     };
-    report(first.timelineId, 0.2);
+    report(first.playbackId, 0.2);
     assert.equal(reports.at(-1)?.currentTime, 0.2);
     const pending = player.loadSong(oneNote(960));
     await fetching.promise;
     const beforeStale = reports.length;
-    report(first.timelineId, 0.4);
+    report(first.playbackId, 0.4);
     assert.equal(reports.length, beforeStale);
     assert.equal(reports.at(-1)?.currentTime, 0);
     assert.equal(reports.at(-1)?.durationSeconds, 1);
     data.reject(new Error("fixture fetch failure"));
     await assert.rejects(pending, /fixture fetch failure/);
     await player.play();
-    report(first.timelineId, 0.5);
+    report(first.playbackId, 0.5);
     assert.equal(reports.length, beforeStale);
     assert.equal(reports.at(-1)?.playing, false);
     assert.deepEqual(messages.at(-1), {
       type: "loadTimeline",
-      timelineId: 0,
+      playbackId: 0,
       events: [],
       durationSeconds: 0,
     });
@@ -675,9 +675,9 @@ describe("MidiPlayer while a SoundFont or worklet is loading", () => {
     data.promise = Promise.resolve();
     await player.loadSong(oneNote(480));
     const second = messages.findLast((m) => m.type === "loadTimeline")!;
-    assert.notEqual(second.timelineId, first.timelineId);
-    report(second.timelineId, 0.1);
-    report(first.timelineId, 0.4);
+    assert.notEqual(second.playbackId, first.playbackId);
+    report(second.playbackId, 0.1);
+    report(first.playbackId, 0.4);
     assert.equal(reports.at(-1)?.currentTime, 0.1);
   });
 

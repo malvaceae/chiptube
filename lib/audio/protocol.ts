@@ -75,14 +75,14 @@ export type WorkletInboundMessage =
   | { type: "loadSampleBank"; bankKey: string; sampleData: Float32Array }
   | {
       type: "loadTimeline";
-      timelineId: number;
+      playbackId: number;
       events: TimelineEvent[];
       seekIndex?: ReturnType<typeof createSeekIndex>;
       durationSeconds: number;
     }
-  | { type: "play" }
-  | { type: "pause" }
-  | { type: "seek"; time: number }
+  | { type: "play"; playbackId: number }
+  | { type: "pause"; playbackId: number }
+  | { type: "seek"; playbackId: number; time: number }
   | { type: "setLoop"; loop: boolean }
   | { type: "setTempoScale"; tempoScale: number }
   | { type: "setMasterGain"; gain: number }
@@ -110,4 +110,4 @@ export interface PlaybackStatus {
   activeVoices: number;
 }
 
-export type WorkletOutboundMessage = { type: "status"; timelineId: number } & PlaybackStatus;
+export type WorkletOutboundMessage = { type: "status"; playbackId: number } & PlaybackStatus;
