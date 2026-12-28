@@ -4,7 +4,6 @@ import { CurrentUserProvider } from "@/components/shell/current-user";
 import { AppShell } from "@/components/shell/app-shell";
 import { MiniPlayerProvider } from "@/components/playback/mini-player";
 import { PlaybackProvider } from "@/components/playback/provider";
-import { SiteHeader } from "@/components/shell/header";
 import "./globals.css";
 
 const inter = Inter({
@@ -52,7 +51,6 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         <CurrentUserProvider>
           <PlaybackProvider>
             <MiniPlayerProvider>
-              <SiteHeader />
               <AppShell>{children}</AppShell>
             </MiniPlayerProvider>
           </PlaybackProvider>

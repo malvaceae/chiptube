@@ -8,7 +8,8 @@ import { usePages } from "@/components/tunes/use-pages";
 import { TuneCard } from "@/components/tunes/tune-card";
 import { useCurrentUser } from "@/components/shell/current-user";
 import { useLocale } from "@/components/shell/preferences";
-import { formatDurationMs, formatRelativeDate } from "@/lib/format";
+import { DeleteButton } from "@/components/ui/delete-button";
+import { formatDurationMs, formatDate, formatCount } from "@/lib/format";
 import { finishRemoval } from "@/lib/removal";
 import { t } from "@/lib/i18n";
 import {
@@ -139,8 +140,7 @@ function AccountSettings({
     }
   };
 
-  const handleDeleteTune = async (tuneId: string, resume = false) => {
-    if (!resume && !window.confirm(t(locale, "confirmDeleteTune"))) return;
+  const handleDeleteTune = async (tuneId: string) => {
     setTuneFeedback(null);
     try {
       const done = await finishRemoval(() => tunes.remove(tuneId));
@@ -175,7 +175,7 @@ function AccountSettings({
   };
 
   const handleDeleteAccount = async () => {
-    if (!user || (!user.deleting && !window.confirm(t(locale, "confirmDeleteAccount")))) {
+    if (!user) {
       return;
     }
     setDeletingAccount(true);
@@ -256,7 +256,7 @@ function AccountSettings({
       {headerBlock}
 
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-1 rounded-control border border-border bg-surface p-1">
+        <div className="flex flex-wrap items-center gap-1 rounded-control border border-border bg-surface p-1">
           {(
             [
               { id: "tunes", label: `${t(locale, "tabMyTunes")} (${owned.total ?? "…"})` },
@@ -268,13 +268,12 @@ function AccountSettings({
               key={item.id}
               type="button"
               onClick={() =>
-                router.replace(item.id === "tunes" ? "/settings" : "/settings?tab=" + item.id, {
+                router.replace("/settings?tab=" + item.id, {
                   scroll: false,
                 })
               }
-              className={`cursor-pointer rounded-control px-3 py-1.5 text-xs font-medium transition-colors ${
-                tab === item.id ? "bg-elevated text-accent" : "text-text-muted hover:text-text"
-              }`}
+              className="button button-compact button-quiet"
+              aria-pressed={tab === item.id}
             >
               {item.label}
             </button>
@@ -305,7 +304,7 @@ function AccountSettings({
               <output>{t(locale, "removalPending")}</output>
               <button
                 type="button"
-                onClick={() => void handleDeleteTune(pendingRemoval[0], true)}
+                onClick={() => void handleDeleteTune(pendingRemoval[0])}
                 className="text-danger"
               >
                 {t(locale, "resumeRemoval")}
@@ -452,9 +451,10 @@ function AccountSettings({
                       </span>
                     </div>
                     <p className="font-mono text-xs text-text-muted">
-                      {formatDurationMs(tune.durationMs)} · {tune.bpm} BPM · {tune.playCount}{" "}
-                      {t(locale, "playsUnit")} · {tune.likeCount} {t(locale, "likesUnit")} ·{" "}
-                      {formatRelativeDate(tune.createdAt)}
+                      {formatDurationMs(tune.durationMs)} · {tune.bpm} BPM ·{" "}
+                      {formatCount(tune.playCount, locale, "play")} ·{" "}
+                      {formatCount(tune.likeCount, locale, "like")} ·{" "}
+                      {formatDate(tune.createdAt, locale)}
                     </p>
                   </div>
 
@@ -474,13 +474,12 @@ function AccountSettings({
                     >
                       {t(locale, "edit")}
                     </button>
-                    <button
-                      type="button"
-                      onClick={() => void handleDeleteTune(tune.id)}
-                      className="cursor-pointer rounded-control border border-danger/40 bg-elevated px-3 py-1 text-xs font-medium text-danger hover:bg-danger hover:text-on-color"
-                    >
-                      {t(locale, "delete")}
-                    </button>
+                    <DeleteButton
+                      locale={locale}
+                      subject={tune.title}
+                      prompt={t(locale, "confirmDeleteTune")}
+                      onDelete={() => handleDeleteTune(tune.id)}
+                    />
                   </div>
                 </div>
               ))}
@@ -590,14 +589,15 @@ function AccountSettings({
           <section className="rounded-panel border border-danger/40 bg-surface p-5">
             <h2 className="text-sm font-semibold text-danger">{t(locale, "dangerZoneHeading")}</h2>
             <p className="mt-1 text-xs text-text-muted">{t(locale, "dangerZoneDesc")}</p>
-            <button
-              type="button"
-              disabled={deletingAccount}
-              onClick={() => void handleDeleteAccount()}
-              className="mt-4 cursor-pointer rounded-control border border-danger bg-elevated px-4 py-2 text-xs font-semibold text-danger transition-colors hover:bg-danger hover:text-on-color disabled:opacity-40"
-            >
-              {deletingAccount ? t(locale, "deletingAccount") : t(locale, "deleteAccount")}
-            </button>
+            <div className="mt-4">
+              <DeleteButton
+                locale={locale}
+                label={t(locale, "deleteAccount")}
+                subject={`@${user.username}`}
+                prompt={t(locale, "confirmDeleteAccount")}
+                onDelete={handleDeleteAccount}
+              />
+            </div>
           </section>
         </div>
       )}

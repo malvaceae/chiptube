@@ -1,6 +1,8 @@
-import { useEffect, useRef, useState, type KeyboardEvent } from "react";
-import { PlayButton, SeekBar, VolumeSlider } from "@/components/playback/controls";
+import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
+import { PlayButton, VolumeControl, useVolume } from "@/components/playback/controls";
 import { Icon } from "@/components/ui/icon";
+import { Slider } from "@/components/ui/slider";
+import { formatSeconds } from "@/lib/format";
 import type { EMPTY_PLAYBACK, PlaybackSession } from "@/lib/audio";
 import { t, type Locale } from "@/lib/i18n";
 import type { MidiSong } from "@/lib/midi";
@@ -15,7 +17,6 @@ interface PlayerStageProps {
   duration: number;
   song: MidiSong | null;
   mutedChannels: ReadonlySet<number>;
-  hasStarted: boolean;
   onToggle: () => void;
 }
 
@@ -26,7 +27,6 @@ export function PlayerStage({
   duration,
   song,
   mutedChannels,
-  hasStarted,
   onToggle,
 }: PlayerStageProps) {
   const stage = useRef<HTMLDivElement>(null);
@@ -34,8 +34,9 @@ export function PlayerStage({
   const [fullscreenError, setFullscreenError] = useState(false);
   const [loop, setLoop] = useState(false);
   const [tempo, setTempo] = useState(1);
-  const [volume, setVolume] = useState(0.75);
-  const [muted, setMuted] = useState(false);
+  const volume = useVolume(player);
+  const [frameRate, setFrameRate] = useState(30);
+  const options = useId();
   const fullscreenLabel = t(locale, fullscreen ? "exitFullscreen" : "fullscreen");
   const action = t(locale, status.starting ? "cancelStart" : status.playing ? "pause" : "play");
 
@@ -59,14 +60,6 @@ export function PlayerStage({
     }
   };
 
-  const changeVolume = (value: number) => {
-    if (value > 0) setVolume(value);
-    setMuted(value === 0);
-    player.setMasterGain(value);
-  };
-
-  const toggleMute = () => changeVolume(muted ? volume : 0);
-
   const handleKey = (event: KeyboardEvent<HTMLButtonElement>) => {
     if (
       event.nativeEvent.isComposing ||
@@ -83,125 +76,142 @@ export function PlayerStage({
       player.seek(player.getSnapshot().currentTime + (key === "arrowleft" ? -5 : 5));
     } else if (!event.repeat && (key === "m" || key === "f")) {
       event.preventDefault();
-      if (key === "m") toggleMute();
+      if (key === "m") volume.toggle();
       else void toggleFullscreen();
     }
   };
 
   return (
-    <div
-      ref={stage}
-      className={`flex w-full flex-col overflow-hidden border border-border bg-surface ${fullscreen ? "h-full border-0" : "rounded-panel"}`}
-    >
-      <div className={`relative ${fullscreen ? "min-h-0 flex-1" : "aspect-video"}`}>
+    <div ref={stage} className="viewer">
+      <div className="stage">
         <PianoRollCanvas
           song={song}
+          player={player}
+          frameRate={frameRate}
+          loop={loop}
+          playing={status.playing}
           currentTime={status.currentTime}
           mutedChannels={mutedChannels}
         />
         <button
           type="button"
+          className="center-play"
           disabled={!status.ready && !status.starting}
           aria-label={`${t(locale, "visualizer")} · ${action}`}
           aria-keyshortcuts="Space ArrowLeft ArrowRight M F"
           onClick={onToggle}
           onKeyDown={handleKey}
-          className="absolute inset-0 flex cursor-pointer items-center justify-center focus-visible:-outline-offset-4 disabled:cursor-default"
         >
-          {status.ready && !hasStarted && !status.playing && (
-            <span className="flex h-12 w-16 items-center justify-center rounded-panel border border-outline bg-surface text-accent">
+          {status.ready && !status.playing && (
+            <span>
               {status.starting ? (
                 <span className="waiting">
                   <Icon name="close" />
                 </span>
               ) : (
-                <Icon name="play" />
+                <Icon name="play" size={32} />
               )}
             </span>
           )}
         </button>
       </div>
-      <div className="max-h-[60dvh] overflow-y-auto border-t border-border px-2 pt-1 pb-2 sm:px-3">
-        <SeekBar
-          locale={locale}
-          current={status.currentTime}
-          duration={duration}
+      <div className="player-deck">
+        <Slider
+          className="stage-seek"
+          label={t(locale, "seek")}
+          max={duration}
+          step={0.05}
           disabled={!status.ready}
-          onSeek={(seconds) => player.seek(seconds)}
+          value={status.currentTime}
+          valueText={`${formatSeconds(status.currentTime)} / ${formatSeconds(duration)}`}
+          onChange={(value) => player.seek(value)}
         />
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex min-w-0 flex-[1_1_9rem] items-center gap-1">
-            <PlayButton
-              locale={locale}
-              status={status}
-              disabled={!status.ready}
-              onClick={onToggle}
-            />
-            <button
-              type="button"
-              className="button button-icon button-quiet button-mute"
-              aria-label={t(locale, "muteOutput")}
-              title={t(locale, "muteOutput")}
-              aria-pressed={muted}
-              onClick={toggleMute}
-            >
-              <Icon name={muted ? "silent" : "volume"} />
-            </button>
-            <div className="min-w-12 flex-1 sm:max-w-32">
-              <VolumeSlider
-                locale={locale}
-                value={muted ? 0 : volume}
-                max={1.2}
-                onChange={changeVolume}
-              />
-            </div>
-          </div>
-          <span className="hidden font-mono text-xs text-text-muted lg:block">
-            {t(locale, "voices")} {status.activeVoices}
+        <div className="deck-row">
+          <PlayButton
+            locale={locale}
+            status={status}
+            className="button-quiet text-accent"
+            disabled={!status.ready}
+            onClick={onToggle}
+          />
+          <span className="deck-clock">
+            {formatSeconds(status.currentTime)}
+            <span> / {formatSeconds(duration)}</span>
           </span>
-          <div className="ml-auto flex flex-wrap items-center gap-1">
-            <button
-              type="button"
-              className="button button-icon button-quiet"
-              aria-pressed={loop}
-              aria-label={t(locale, "loop")}
-              title={t(locale, "loop")}
-              onClick={() => {
-                player.setLoop(!loop);
-                setLoop(!loop);
-              }}
-            >
-              <Icon name="loop" />
-            </button>
-            <button
-              type="button"
-              className="button min-w-[6ch] px-1 font-mono"
-              aria-label={`${t(locale, "speed")} ${tempo}×`}
-              title={t(locale, "speed")}
-              onClick={() => {
-                const next = TEMPO_SCALES[(TEMPO_SCALES.indexOf(tempo) + 1) % TEMPO_SCALES.length];
-                player.setTempoScale(next);
-                setTempo(next);
-              }}
-            >
-              {tempo}×
-            </button>
-            <button
-              type="button"
-              className="button button-icon button-quiet"
-              aria-label={fullscreenLabel}
-              title={fullscreenLabel}
-              onClick={() => void toggleFullscreen()}
-            >
-              <Icon name={fullscreen ? "collapse" : "expand"} />
-            </button>
-          </div>
+          <div className="grow" />
+          <VolumeControl locale={locale} max={1.2} control={volume} />
+          <button
+            type="button"
+            className="button button-icon button-quiet"
+            aria-pressed={loop}
+            aria-label={t(locale, "loop")}
+            title={t(locale, "loop")}
+            onClick={() => {
+              player.setLoop(!loop);
+              setLoop(!loop);
+            }}
+          >
+            <Icon name="loop" />
+          </button>
+          <button
+            type="button"
+            className="button button-quiet speed"
+            aria-label={`${t(locale, "speed")} ${tempo}×`}
+            title={t(locale, "speed")}
+            onClick={() => {
+              const next = TEMPO_SCALES[(TEMPO_SCALES.indexOf(tempo) + 1) % TEMPO_SCALES.length];
+              player.setTempoScale(next);
+              setTempo(next);
+            }}
+          >
+            {tempo}×
+          </button>
+          <button
+            type="button"
+            className="button button-icon button-quiet"
+            popoverTarget={options}
+            aria-label={t(locale, "frameOptions")}
+            title={t(locale, "frameOptions")}
+          >
+            <Icon name="gear" size={19} />
+          </button>
+          <button
+            type="button"
+            className="button button-icon button-quiet"
+            aria-label={fullscreenLabel}
+            title={fullscreenLabel}
+            onClick={() => void toggleFullscreen()}
+          >
+            <Icon name={fullscreen ? "collapse" : "expand"} />
+          </button>
         </div>
         {fullscreenError && (
-          <p role="alert" className="mt-2 text-danger">
+          <p role="alert" className="text-danger">
             {t(locale, "fullscreenFailed")}
           </p>
         )}
+      </div>
+      <div popover="auto" id={options} className="display-options">
+        <fieldset>
+          <legend className="font-bold">{t(locale, "frameLimit")}</legend>
+          <div className="my-2 flex gap-1">
+            {[24, 30, 60].map((rate) => (
+              <button
+                type="button"
+                key={rate}
+                className="button"
+                aria-pressed={frameRate === rate}
+                onClick={() => setFrameRate(rate)}
+              >
+                {rate}fps
+              </button>
+            ))}
+          </div>
+        </fieldset>
+        <div className="flex items-center justify-between text-xs text-text-muted">
+          <span>{t(locale, "voices")}</span>
+          <span className="font-mono">{status.activeVoices}</span>
+        </div>
       </div>
     </div>
   );

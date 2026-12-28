@@ -1,6 +1,8 @@
 @import "tailwindcss";
 @import "../components/ui/controls.css";
 @import "../components/shell/header.css";
+@import "../components/tunes/catalog.css";
+@import "./tunes/[id]/player.css";
 
 :root {
   color-scheme: dark;
@@ -15,7 +17,11 @@
   --danger: #ff7187;
   --success: #5fdfaf;
   --warning: #f9b75c;
-  --on-color: #0b0d12;
+  --on-color: #071821;
+  --line: #32394b;
+  --page-width: 1560px;
+  --page-inset: clamp(18px, 4vw, 72px);
+  --soft: color-mix(in srgb, var(--accent) 12%, var(--surface));
 
   --white-key: #f1f5f9;
   --black-key: #0b0d12;
@@ -43,6 +49,7 @@
   --success: #06704c;
   --warning: #854c05;
   --on-color: #ffffff;
+  --line: #bbbdb9;
 
   --white-key: #ffffff;
   --black-key: #27272a;
@@ -88,7 +95,7 @@
   body {
     font-family: var(--font-sans);
     font-size: 0.875rem;
-    line-height: 1.5;
+    line-height: 1.55;
     overflow-wrap: anywhere;
     -webkit-font-smoothing: antialiased;
   }
@@ -112,9 +119,45 @@
 }
 
 @layer components {
+  .skip-content {
+    position: fixed;
+    top: 5px;
+    left: 6px;
+    z-index: 80;
+    padding: 8px;
+    background: var(--surface);
+    color: var(--accent);
+  }
+  .skip-content:not(:focus) {
+    clip-path: inset(50%);
+    overflow: hidden;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+  }
+
+  .page-frame {
+    margin-inline: auto;
+    max-inline-size: var(--page-width);
+    inline-size: 100%;
+    padding-inline: var(--page-inset);
+  }
+
+  @media (width < 760px) {
+    :root {
+      --page-inset: 16px;
+    }
+  }
+
+  @media (width < 370px) {
+    :root {
+      --page-inset: 10px;
+    }
+  }
+
   .wordmark {
     font-family: var(--font-mono);
-    font-size: 1.25rem;
+    font-size: 1.3125rem;
     font-weight: 800;
     letter-spacing: -0.055em;
     line-height: 1;

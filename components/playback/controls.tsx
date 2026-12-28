@@ -1,3 +1,5 @@
+import { useState } from "react";
+import type { PlaybackSession } from "@/lib/audio";
 import { Icon } from "@/components/ui/icon";
 import { Slider } from "@/components/ui/slider";
 import { formatSeconds } from "@/lib/format";
@@ -84,27 +86,48 @@ export function SeekBar({
   );
 }
 
-export function VolumeSlider({
+export function useVolume(player: PlaybackSession) {
+  const [volume, setVolume] = useState(0.75);
+  const [muted, setMuted] = useState(false);
+  const change = (next: number) => {
+    if (next > 0) setVolume(next);
+    setMuted(next === 0);
+    player.setMasterGain(next);
+  };
+  return { value: muted ? 0 : volume, change, toggle: () => change(muted ? volume : 0) };
+}
+
+export function VolumeControl({
   locale,
-  value,
   max,
-  onChange,
+  control,
 }: {
   locale: Locale;
-  value: number;
   max: number;
-  onChange: (value: number) => void;
+  control: ReturnType<typeof useVolume>;
 }) {
+  const { value, change, toggle } = control;
   return (
-    <Slider
-      label={t(locale, "volume")}
-      className="w-full"
-      max={max}
-      step={0.05}
-      value={value}
-      valueText={`${Math.round(value * 100)}%`}
-      onChange={onChange}
-    />
+    <div className="volume-control">
+      <button
+        type="button"
+        className="button button-icon button-quiet"
+        aria-label={t(locale, "muteOutput")}
+        aria-pressed={value === 0}
+        title={t(locale, "muteOutput")}
+        onClick={toggle}
+      >
+        <Icon name={value === 0 ? "silent" : "volume"} />
+      </button>
+      <Slider
+        label={t(locale, "volume")}
+        max={max}
+        step={0.05}
+        value={value}
+        valueText={`${Math.round(value * 100)}%`}
+        onChange={change}
+      />
+    </div>
   );
 }
 

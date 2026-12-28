@@ -93,12 +93,7 @@ export function usePages<T extends { id: string }>(
   const controls = (failed || page?.next) && (
     <div className="flex justify-center gap-2 pt-1">
       {failed && <output>{t(locale, "errorHeading")}</output>}
-      <button
-        type="button"
-        disabled={loading}
-        onClick={() => void more()}
-        className="cursor-pointer rounded-control border border-border bg-surface px-5 py-2 text-xs font-medium text-text transition-colors hover:border-accent/60 disabled:opacity-50"
-      >
+      <button type="button" disabled={loading} onClick={() => void more()} className="button">
         {loading ? t(locale, "loading") : failed ? t(locale, "tryAgain") : t(locale, "loadMore")}
       </button>
     </div>

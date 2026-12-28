@@ -4,6 +4,25 @@ export type ResolvedTheme = "dark" | "light";
 
 export const MESSAGES = {
   en: {
+    frameOptions: "Display settings",
+    frameLimit: "Frame rate limit",
+    mixer: "Mixer",
+    like: "Like",
+    downloadMidi: "Save MIDI",
+    linkLabel: "Link to tune",
+    updateFailed: "Could not save the changes.",
+    likeFailed: "Could not update your like.",
+    commentFailed: "Could not post your comment.",
+    downloadFailed: "Could not save the MIDI file.",
+    skipContent: "Skip to content",
+    guest: "Signed out",
+    guestStudio: "You can edit as a guest",
+    postingAs: "Posting as this user",
+    prevTags: "Show previous tags",
+    nextTags: "Show next tags",
+    popularTags: "Popular tags",
+    tuneActions: "Tune actions",
+    openTune: "Open tune",
     accountMenu: "Account and preferences",
     back: "Back",
     clearSearch: "Clear search",
@@ -80,8 +99,6 @@ export const MESSAGES = {
     close: "Close",
     edit: "Edit",
     delete: "Delete",
-    playsUnit: "plays",
-    likesUnit: "likes",
 
     // Upload
     uploadHeading: "Upload a MIDI Tune",
@@ -127,7 +144,7 @@ export const MESSAGES = {
     exitFullscreen: "Exit fullscreen",
     openPlayer: "Open Player",
     closePlayer: "Close player",
-    clearSolo: "CLEAR SOLO",
+    clearSolo: "Clear solo",
     editTuneHeading: "Edit Tune",
     tuneNotFound: "Tune not found or private.",
     backToHome: "Back to Home",
@@ -137,7 +154,7 @@ export const MESSAGES = {
     postComment: "Post Comment",
     signInToComment: "Sign in to leave a comment.",
     noComments: "No comments yet.",
-    relatedTunes: "Up Next",
+    relatedTunes: "Related tunes",
     noRelated: "No related tunes yet.",
 
     // Studio
@@ -236,7 +253,6 @@ export const MESSAGES = {
 
     // User profile
     joinedLabel: "JOINED",
-    tunesCountUnit: "TUNES",
     publishedTunesHeading: "Published Tunes",
     exploreChipTube: "Explore ChipTube",
 
@@ -245,6 +261,25 @@ export const MESSAGES = {
     tryAgain: "Try again",
   },
   ja: {
+    frameOptions: "描画設定",
+    frameLimit: "描画の上限",
+    mixer: "ミキサー",
+    like: "いいね",
+    downloadMidi: "MIDIを保存",
+    linkLabel: "作品のリンク",
+    updateFailed: "変更を保存できませんでした。",
+    likeFailed: "いいねを変更できませんでした。",
+    commentFailed: "コメントを投稿できませんでした。",
+    downloadFailed: "MIDIを保存できませんでした。",
+    skipContent: "本文へ移動",
+    guest: "ログインしていません",
+    guestStudio: "ログインせずに制作できます",
+    postingAs: "投稿先のアカウント",
+    prevTags: "前のタグを表示",
+    nextTags: "次のタグを表示",
+    popularTags: "人気タグ",
+    tuneActions: "作品の操作",
+    openTune: "作品を開く",
     accountMenu: "アカウントと表示設定",
     back: "戻る",
     clearSearch: "検索欄をクリア",
@@ -320,8 +355,6 @@ export const MESSAGES = {
     close: "閉じる",
     edit: "編集",
     delete: "削除",
-    playsUnit: "回再生",
-    likesUnit: "いいね",
 
     // Upload
     uploadHeading: "MIDIチューンを投稿",
@@ -377,7 +410,7 @@ export const MESSAGES = {
     postComment: "コメント投稿",
     signInToComment: "コメントを投稿するにはログインしてください。",
     noComments: "コメントはまだありません。",
-    relatedTunes: "次の曲・関連チューン",
+    relatedTunes: "関連作品",
     noRelated: "関連チューンはまだありません。",
 
     // Studio
@@ -471,7 +504,6 @@ export const MESSAGES = {
 
     // User profile
     joinedLabel: "登録",
-    tunesCountUnit: "曲",
     publishedTunesHeading: "公開チューン",
     exploreChipTube: "ホームで曲を探す",
 

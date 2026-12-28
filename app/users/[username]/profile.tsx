@@ -5,7 +5,7 @@ import { usePages } from "@/components/tunes/use-pages";
 import { users, type Page, type TuneListItem, type UserProfile } from "cdk-blocks";
 import { TuneCard } from "@/components/tunes/tune-card";
 import { useLocale } from "@/components/shell/preferences";
-import { formatRelativeDate } from "@/lib/format";
+import { formatCount, formatDate } from "@/lib/format";
 import { t } from "@/lib/i18n";
 
 export function UserProfileView({
@@ -41,8 +41,8 @@ export function UserProfileView({
                   </span>
                 </div>
                 <p className="mt-0.5 font-mono text-xs text-text-muted">
-                  {t(locale, "joinedLabel")} {formatRelativeDate(profile.createdAt)} · {total}{" "}
-                  {t(locale, "tunesCountUnit")}
+                  {t(locale, "joinedLabel")} {formatDate(profile.createdAt, locale)}
+                  {total != null && ` · ${formatCount(total, locale, "tune")}`}
                 </p>
               </div>
             </div>

@@ -55,14 +55,9 @@ export default async function TuneDetailPage({ params }: { params: Promise<{ id:
     : [null, []];
 
   return (
-    <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
-      <div className="space-y-6 lg:col-span-2">
-        <TunePlayer tuneId={id} initialTune={detail.tune} initialComments={comments} />
-      </div>
-
-      <div className="lg:col-span-1">
-        <RelatedTuneList items={related} />
-      </div>
+    <div className="tune-view">
+      <TunePlayer tuneId={id} initialTune={detail.tune} initialComments={comments} />
+      <RelatedTuneList items={related} />
     </div>
   );
 }

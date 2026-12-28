@@ -104,7 +104,7 @@ export function HeaderSearch() {
       <button
         ref={trigger}
         type="button"
-        className="button button-icon button-quiet ml-auto md:hidden"
+        className="button button-quiet button-icon search-trigger"
         aria-label={t(locale, "searchButton")}
         onClick={(event) => show(event.currentTarget)}
       >
@@ -113,51 +113,53 @@ export function HeaderSearch() {
       <form noValidate onSubmit={submit}>
         <button
           type="button"
-          className="button button-icon button-quiet md:hidden"
+          className="search-back"
           aria-label={t(locale, "back")}
           onClick={close}
         >
-          <Icon name="back" />
+          <Icon name="back" size={21} />
         </button>
-        <div className="relative flex min-w-0 flex-1 items-center">
-          <input
-            type="search"
-            ref={input}
-            className="field w-full pr-(--control-height)"
-            value={draft ?? query}
-            onChange={(event) => {
-              event.currentTarget.setCustomValidity("");
-              setDraft(event.currentTarget.value);
-            }}
-            onCompositionStart={() => {
-              composing.current = true;
-            }}
-            onCompositionEnd={() => {
-              composing.current = false;
-            }}
-            onFocus={() => setExpanded(true)}
-            placeholder={t(locale, "searchPlaceholder")}
-            aria-label={t(locale, "searchButton")}
-            aria-keyshortcuts="/"
-          />
-          {(draft ?? query) && (
-            <button
-              type="button"
-              className="button button-quiet button-icon absolute right-0 focus-visible:-outline-offset-4"
-              aria-label={t(locale, "clearSearch")}
-              onClick={() => {
-                setDraft("");
-                input.current?.setCustomValidity("");
-                input.current?.focus();
-              }}
-            >
-              <Icon name="close" />
-            </button>
-          )}
-        </div>
-        <button type="submit" aria-label={t(locale, "searchButton")} className="button button-icon">
+        <button type="submit" className="search-submit" aria-label={t(locale, "searchButton")}>
           <Icon name="search" />
         </button>
+        <input
+          type="search"
+          name="q"
+          ref={input}
+          enterKeyHint="search"
+          autoComplete="off"
+          value={draft ?? query}
+          onChange={(event) => {
+            event.currentTarget.setCustomValidity("");
+            setDraft(event.currentTarget.value);
+          }}
+          onCompositionStart={() => {
+            composing.current = true;
+          }}
+          onCompositionEnd={() => {
+            composing.current = false;
+          }}
+          onFocus={() => setExpanded(true)}
+          placeholder={t(locale, "searchPlaceholder")}
+          aria-label={t(locale, "searchButton")}
+          aria-keyshortcuts="/"
+        />
+        {(draft ?? query) ? (
+          <button
+            type="button"
+            className="search-clear"
+            aria-label={t(locale, "clearSearch")}
+            onClick={() => {
+              setDraft("");
+              input.current?.setCustomValidity("");
+              input.current?.focus();
+            }}
+          >
+            <Icon name="close" size={16} />
+          </button>
+        ) : (
+          <kbd aria-hidden="true">/</kbd>
+        )}
       </form>
     </search>
   );

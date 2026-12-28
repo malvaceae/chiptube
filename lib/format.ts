@@ -1,20 +1,33 @@
+import type { Locale } from "./i18n";
+
 export function formatDurationMs(durationMs: number): string {
-  const totalSeconds = Math.max(0, Math.floor(durationMs / 1000));
-  const minutes = Math.floor(totalSeconds / 60);
-  const seconds = totalSeconds % 60;
-  return `${String(minutes).padStart(2, "0")}:${String(seconds).padStart(2, "0")}`;
+  return formatSeconds(durationMs / 1000);
 }
 
 export function formatSeconds(seconds: number): string {
-  const clamped = Math.max(0, Math.floor(seconds));
-  const minutes = Math.floor(clamped / 60);
-  const rem = clamped % 60;
-  return `${String(minutes).padStart(2, "0")}:${String(rem).padStart(2, "0")}`;
+  const time = Math.max(0, Math.floor(seconds));
+  return `${String(Math.floor(time / 60)).padStart(2, "0")}:${String(time % 60).padStart(2, "0")}`;
 }
 
-export function formatRelativeDate(iso: string | null): string {
+export function formatPosition(seconds: number): string {
+  const ms = Math.max(0, Math.round(seconds * 1000));
+  return `${formatDurationMs(ms)}.${String(ms % 1000).padStart(3, "0")}`;
+}
+
+const dates = {
+  en: new Intl.DateTimeFormat("en-US", { dateStyle: "medium", timeZone: "UTC" }),
+  ja: new Intl.DateTimeFormat("ja-JP", { dateStyle: "long", timeZone: "UTC" }),
+};
+
+export function formatDate(iso: string | null, locale: Locale): string {
   if (!iso) return "";
   const date = new Date(iso);
-  if (Number.isNaN(date.getTime())) return "";
-  return date.toISOString().slice(0, 10);
+  return Number.isNaN(date.getTime()) ? "" : dates[locale].format(date);
+}
+
+export function formatCount(value: number, locale: Locale, type: "play" | "like" | "tune"): string {
+  const count = value.toLocaleString(locale);
+  if (locale === "en") return `${count} ${type}${value === 1 ? "" : "s"}`;
+  const unit = { play: "回再生", like: "いいね", tune: "作品" };
+  return count + unit[type];
 }

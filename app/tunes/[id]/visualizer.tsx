@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useLocale, useResolvedTheme } from "@/components/shell/preferences";
 import { readPianoColors } from "@/components/ui/track-color";
+import type { PlaybackSession } from "@/lib/audio";
 import { t } from "@/lib/i18n";
 import { midiChannelIndex, type MidiNote, type MidiSong } from "@/lib/midi";
 
@@ -10,7 +11,10 @@ interface PianoRollCanvasProps {
   song: MidiSong | null;
   currentTime: number;
   mutedChannels: ReadonlySet<number>;
-  className?: string;
+  player: PlaybackSession;
+  playing: boolean;
+  loop: boolean;
+  frameRate: number;
 }
 
 const LOOKAHEAD_SECONDS = 3.2;
@@ -51,10 +55,33 @@ const OCTAVE_GUIDE_POSITIONS = WHITE_KEYS.filter(
 
 export function PianoRollCanvas({
   song,
-  currentTime,
+  currentTime: position,
   mutedChannels,
-  className = "h-full w-full",
+  player,
+  playing,
+  frameRate,
+  loop,
 }: PianoRollCanvasProps) {
+  const [frameTime, setFrameTime] = useState(0);
+  useEffect(() => {
+    if (!playing) return;
+    let frame: number;
+    let next = 0;
+    const interval = 1000 / frameRate;
+    const paint = (time: number) => {
+      if (time >= next) {
+        const status = player.getSnapshot();
+        const seconds = player.positionAt(time) ?? status.currentTime;
+        const duration = status.durationSeconds;
+        setFrameTime(loop && duration > 0 ? seconds % duration : Math.min(seconds, duration));
+        next = time - next > interval ? time + interval : next + interval;
+      }
+      frame = requestAnimationFrame(paint);
+    };
+    frame = requestAnimationFrame(paint);
+    return () => cancelAnimationFrame(frame);
+  }, [player, playing, frameRate, loop]);
+  const currentTime = playing ? frameTime : position;
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const locale = useLocale();
   const resolvedTheme = useResolvedTheme();
@@ -128,10 +155,10 @@ export function PianoRollCanvas({
     if (!colors) return;
 
     const whiteKeyW = width / WHITE_KEY_COUNT;
-    const keyboardH = Math.max(38, Math.min(height * 0.24, whiteKeyW * 5.6));
+    const keyboardH = height * 0.157;
     const blackKeyW = whiteKeyW * 0.64;
     const blackKeyH = keyboardH * 0.63;
-    const rollH = Math.max(80, height - keyboardH);
+    const rollH = height - keyboardH;
     const pxPerSec = rollH / LOOKAHEAD_SECONDS;
 
     // 1. 背景
@@ -234,16 +261,16 @@ export function PianoRollCanvas({
   }, [allNotes, currentTime, hudInfo, mutedChannels, resolvedTheme, sizeTick]);
 
   return (
-    <div className={`relative overflow-hidden bg-canvas ${className}`}>
+    <div className="absolute inset-0 overflow-hidden bg-canvas">
       <canvas
         ref={canvasRef}
         aria-label={t(locale, "visualizer")}
         className="block h-full w-full"
       />
       {hudInfo && (
-        <div className="pointer-events-none absolute top-2 left-2 flex items-baseline gap-3 rounded-control bg-surface px-2 py-1 font-mono text-xs font-semibold">
-          <span>{hudInfo.bpm} BPM</span>
-          <span>{hudInfo.beat}</span>
+        <div className="stage-hud">
+          <b>{hudInfo.bpm}</b> BPM <i aria-hidden="true" />
+          {hudInfo.beat}
         </div>
       )}
       {!song && (

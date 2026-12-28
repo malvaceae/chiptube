@@ -1,5 +1,6 @@
 import { useId, useRef } from "react";
 import Link from "next/link";
+import { Avatar } from "@/components/ui/avatar";
 import { Icon } from "@/components/ui/icon";
 import { t } from "@/lib/i18n";
 import { useCurrentUser } from "./current-user";
@@ -25,7 +26,6 @@ export function AccountMenu() {
   const label = t(locale, "accountMenu");
   const close = () => menu.current?.hidePopover();
   const needsSignOut = problem === "sessionExpired" || problem === "signOutFailed";
-  const initial = user && Array.from(user.displayName.trim())[0];
 
   return (
     <>
@@ -35,19 +35,14 @@ export function AccountMenu() {
         popoverTarget={menuId}
         aria-label={problem ? `${label} · ${t(locale, problem)}` : label}
         title={label}
-        className={`button button-icon shrink-0 ${problem ? "button-danger" : "button-quiet"}`}
+        className="account-trigger"
       >
         {problem ? (
           <Icon name="alert" />
-        ) : initial ? (
-          <span
-            aria-hidden="true"
-            className="grid size-7 place-items-center rounded-control bg-elevated text-accent"
-          >
-            {initial}
-          </span>
+        ) : user ? (
+          <Avatar username={user.username} />
         ) : (
-          <Icon name="user" />
+          <Icon name="user" size={20} />
         )}
       </button>
       <div
@@ -60,6 +55,29 @@ export function AccountMenu() {
           if (next && !event.currentTarget.contains(next) && next !== trigger.current) close();
         }}
       >
+        <div className="mb-2 flex items-center gap-3 border-b border-border pb-3">
+          {user ? <Avatar username={user.username} /> : <Icon name="user" size={22} />}
+          <div className="min-w-0 flex-1">
+            <strong>{user?.displayName ?? t(locale, loading ? "loading" : "guest")}</strong>
+            {!loading && (
+              <p className="text-xs text-text-muted">
+                {t(locale, user ? "postingAs" : "guestStudio")}
+                {user && ` @${user.username}`}
+              </p>
+            )}
+          </div>
+          <button
+            type="button"
+            className="button button-quiet button-icon"
+            aria-label={t(locale, "close")}
+            onClick={() => {
+              close();
+              trigger.current?.focus();
+            }}
+          >
+            <Icon name="close" />
+          </button>
+        </div>
         <div className="mb-3 border-b border-border pb-3">
           {loading ? (
             <output>{t(locale, "loading")}</output>
@@ -78,8 +96,6 @@ export function AccountMenu() {
             </div>
           ) : user ? (
             <>
-              <p className="font-semibold">{user.displayName}</p>
-              {user.username && <p className="mb-2 text-xs text-text-muted">@{user.username}</p>}
               <div className="grid">
                 {user.username && (
                   <Link
@@ -107,7 +123,11 @@ export function AccountMenu() {
               </div>
             </>
           ) : (
-            <button type="button" onClick={signIn} className="button button-primary w-full">
+            <button
+              type="button"
+              onClick={signIn}
+              className="button button-quiet w-full justify-start"
+            >
               {t(locale, "signIn")}
             </button>
           )}

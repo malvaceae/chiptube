@@ -1,5 +1,6 @@
 "use client";
 
+import { PopularTags } from "./popular-tags";
 import { Icon } from "@/components/ui/icon";
 import { usePages } from "@/components/tunes/use-pages";
 import Link from "next/link";
@@ -30,62 +31,33 @@ export function HomeFeed({ initialPage, invalidSearch, popularTags, filters }: H
   const selectTag = (slug: string) => navigateWith({ tags: toggleTag(tags, slug) });
 
   return (
-    <div className="space-y-5">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex min-w-0 flex-1 items-center gap-1.5 overflow-x-auto p-1">
-          <button
-            type="button"
-            aria-pressed={tags.length === 0}
-            onClick={() => navigateWith({ tags: [] })}
-            className="button button-compact shrink-0"
-          >
-            {t(locale, "allTags")}
-          </button>
-
-          {popularTags.map((tag) => {
-            const active = tags.includes(tag.slug);
-            return (
-              <button
-                key={tag.slug}
-                type="button"
-                aria-pressed={active}
-                onClick={() => selectTag(tag.slug)}
-                className="button button-compact shrink-0"
-              >
-                #{tag.name}
-              </button>
-            );
-          })}
-        </div>
-
-        <fieldset
-          aria-label={t(locale, "sortOrder")}
-          className="flex shrink-0 items-center rounded-control border border-border bg-surface p-0.5"
-        >
-          {(["latest", "popular"] as const).map((mode) => {
-            const active = sort === mode;
-            return (
-              <button
-                key={mode}
-                type="button"
-                aria-pressed={active}
-                onClick={() => navigateWith({ sort: mode })}
-                className="button button-compact button-quiet"
-              >
-                {mode === "latest" ? t(locale, "sortLatest") : t(locale, "sortPopular")}
-              </button>
-            );
-          })}
+    <div className="feed">
+      <div className="feed-toolbar">
+        <PopularTags
+          items={popularTags}
+          selected={tags}
+          onSelect={(tags) => navigateWith({ tags })}
+        />
+        <fieldset aria-label={t(locale, "sortOrder")} className="feed-sort">
+          {(["latest", "popular"] as const).map((mode) => (
+            <button
+              type="button"
+              key={mode}
+              aria-pressed={sort === mode}
+              onClick={() => navigateWith({ sort: mode })}
+            >
+              {t(locale, mode === "latest" ? "sortLatest" : "sortPopular")}
+            </button>
+          ))}
         </fieldset>
       </div>
-
       {filtered && (
-        <div className="flex flex-wrap items-center gap-2 text-xs">
+        <div className="mb-5 flex flex-wrap items-center gap-2 text-sm">
           {query && (
             <button
               type="button"
               onClick={() => navigateWith({ query: "" })}
-              className="button button-compact"
+              className="button button-compact filter-chip"
               aria-label={`${t(locale, "removeFilter")} ${query}`}
             >
               <span>{query}</span>
@@ -97,7 +69,7 @@ export function HomeFeed({ initialPage, invalidSearch, popularTags, filters }: H
               key={tag}
               type="button"
               onClick={() => selectTag(tag)}
-              className="button button-compact"
+              className="button button-compact filter-chip"
               aria-label={`${t(locale, "removeFilter")} #${tag}`}
             >
               <span>#{tag}</span>
@@ -146,7 +118,7 @@ export function HomeFeed({ initialPage, invalidSearch, popularTags, filters }: H
           </div>
         ) : (
           <div className="space-y-6">
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+            <div className="tune-grid">
               {items.map((tune) => (
                 <TuneCard key={tune.id} tune={tune} filters={filters} />
               ))}

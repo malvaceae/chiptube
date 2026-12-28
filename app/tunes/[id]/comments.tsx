@@ -6,7 +6,7 @@ import { usePages } from "@/components/tunes/use-pages";
 import { tunes, type Page, type TuneCommentItem } from "cdk-blocks";
 import { useCurrentUser } from "@/components/shell/current-user";
 import { useLocale } from "@/components/shell/preferences";
-import { formatRelativeDate } from "@/lib/format";
+import { PublishedDate } from "@/components/tunes/published-date";
 import { t } from "@/lib/i18n";
 import { MAX_COMMENT_LENGTH } from "@/lib/validation/schemas";
 
@@ -60,8 +60,8 @@ export function TuneComments({
       pending.current = null;
       append(created);
       setBody((current) => (current.trim() === trimmed ? "" : current));
-    } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : "Failed to post comment.");
+    } catch {
+      setError(t(locale, "commentFailed"));
     } finally {
       setSubmitting(false);
     }
@@ -72,15 +72,15 @@ export function TuneComments({
       if (!user) return;
       await tunes.deleteComment(user.id, commentId);
       update((prev) => prev.filter((c) => c.id !== commentId));
-    } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : "Failed to delete comment.");
+    } catch {
+      setError(t(locale, "removalFailure"));
     }
   };
 
   return (
-    <section aria-labelledby="comments-heading" className="space-y-4 border-t border-border pt-5">
+    <section aria-labelledby="comments-heading" className="space-y-3">
       <div className="flex items-center gap-2">
-        <h2 id="comments-heading" className="text-sm font-semibold text-text">
+        <h2 id="comments-heading" className="text-[1.0625rem] font-bold">
           {t(locale, "comments")}
         </h2>
         <span className="font-mono text-xs text-text-muted">{total}</span>
@@ -100,7 +100,7 @@ export function TuneComments({
             onChange={(e) => setBody(e.target.value)}
             placeholder={t(locale, "writeComment")}
             aria-label={t(locale, "writeComment")}
-            className="w-full rounded-control border border-border bg-elevated px-3 py-2 text-sm text-text placeholder:text-text-muted"
+            className="field w-full"
           />
           {error && (
             <p role="alert" className="text-xs text-danger">
@@ -111,20 +111,16 @@ export function TuneComments({
             <button
               type="submit"
               disabled={!body.trim() || submitting}
-              className="cursor-pointer rounded-control bg-accent px-3.5 py-1.5 text-xs font-semibold text-on-color transition-opacity hover:opacity-90 disabled:opacity-40"
+              className="button button-primary"
             >
               {submitting ? t(locale, "loading") : t(locale, "postComment")}
             </button>
           </div>
         </form>
       ) : (
-        <div className="flex items-center justify-between rounded-control border border-border bg-canvas px-3 py-2.5 text-xs text-text-muted">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border py-2 text-sm text-text-muted">
           <span>{t(locale, "signInToComment")}</span>
-          <button
-            type="button"
-            onClick={signIn}
-            className="cursor-pointer rounded-control border border-border bg-elevated px-3 py-1 text-xs font-medium text-text hover:border-accent/60"
-          >
+          <button type="button" onClick={signIn} className="button">
             {t(locale, "signIn")}
           </button>
         </div>
@@ -149,7 +145,7 @@ export function TuneComments({
                       {comment.author.displayName}
                     </Link>
                     <span className="font-mono text-xs text-text-muted">
-                      {formatRelativeDate(comment.createdAt)}
+                      <PublishedDate date={comment.createdAt} locale={locale} />
                     </span>
                   </div>
                   {canDelete && (

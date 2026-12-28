@@ -18,7 +18,7 @@ import { loadTuneSong, useRecordPlay, checkPlayback } from "./tune-session";
 import { useLocale } from "@/components/shell/preferences";
 import type { PlaybackSession } from "@/lib/audio";
 import { Icon } from "@/components/ui/icon";
-import { PlayButton, SeekBar, VolumeSlider } from "./controls";
+import { PlayButton, SeekBar, VolumeControl, useVolume } from "./controls";
 import { t } from "@/lib/i18n";
 
 interface MiniPlayerContextValue {
@@ -43,7 +43,7 @@ export function MiniPlayerProvider({ children }: { children: ReactNode }) {
   const recordPlay = useRecordPlay();
   const selected = useRef<string | null>(null);
   const [currentTune, setCurrentTune] = useState<TuneListItem | null>(null);
-  const [volume, setVolume] = useState(0.75);
+  const volume = useVolume(player);
 
   const isDedicatedAudioRoute = pathname.startsWith("/tunes/") || pathname === "/studio";
   useLayoutEffect(() => {
@@ -91,15 +91,7 @@ export function MiniPlayerProvider({ children }: { children: ReactNode }) {
     <MiniPlayerContext.Provider value={value}>
       {children}
       {!isDedicatedAudioRoute && currentTune && (
-        <MiniPlayerDock
-          tune={currentTune}
-          volume={volume}
-          onVolumeChange={(next) => {
-            setVolume(next);
-            player.setMasterGain(next);
-          }}
-          onClose={stop}
-        />
+        <MiniPlayerDock tune={currentTune} volume={volume} onClose={stop} />
       )}
     </MiniPlayerContext.Provider>
   );
@@ -107,12 +99,11 @@ export function MiniPlayerProvider({ children }: { children: ReactNode }) {
 
 interface MiniPlayerDockProps {
   tune: TuneListItem;
-  volume: number;
-  onVolumeChange: (volume: number) => void;
+  volume: ReturnType<typeof useVolume>;
   onClose: () => void;
 }
 
-function MiniPlayerDock({ tune, volume, onVolumeChange, onClose }: MiniPlayerDockProps) {
+function MiniPlayerDock({ tune, volume, onClose }: MiniPlayerDockProps) {
   const { player, playTune } = useMiniPlayer();
   const status = usePlaybackStatus(player);
   const locale = useLocale();
@@ -134,32 +125,25 @@ function MiniPlayerDock({ tune, volume, onVolumeChange, onClose }: MiniPlayerDoc
   }, []);
 
   return (
-    <section
-      ref={dock}
-      aria-label={t(locale, "miniPlayer")}
-      className="sticky bottom-0 z-30 max-h-[60dvh] overflow-y-auto border-t border-accent bg-surface pb-[env(safe-area-inset-bottom)]"
-    >
-      <div className="mx-auto grid max-w-6xl grid-cols-[auto_minmax(0,1fr)_auto_auto] items-center gap-x-2 px-3 py-2 sm:gap-x-4 sm:px-6 md:grid-cols-[auto_minmax(0,1fr)_minmax(0,2fr)_8rem_auto]">
+    <section ref={dock} aria-label={t(locale, "miniPlayer")} className="player-dock">
+      <div className="page-frame dock-row">
         <PlayButton locale={locale} status={status} onClick={() => void playTune(tune)} />
-        <div className="min-w-0">
+        <div className="dock-title">
           <Link
             href={`/tunes/${tune.id}`}
-            className="block truncate font-semibold hover:text-accent"
+            className="block truncate font-bold hover:text-accent"
             title={tune.title}
           >
             {tune.title}
           </Link>
-          <div className="flex items-center gap-2 text-xs text-text-muted">
-            <Link
-              href={`/users/${encodeURIComponent(tune.author.username)}`}
-              className="truncate hover:underline"
-            >
-              {tune.author.displayName}
-            </Link>
-            <span className="hidden shrink-0 font-mono lg:inline">{tune.bpm} BPM</span>
-          </div>
+          <Link
+            href={`/users/${encodeURIComponent(tune.author.username)}`}
+            className="block truncate text-xs text-text-muted hover:underline"
+          >
+            {tune.author.displayName}
+          </Link>
         </div>
-        <div className="col-span-full row-start-2 md:col-span-1 md:row-auto">
+        <div className="dock-seek">
           <SeekBar
             locale={locale}
             current={status.currentTime}
@@ -168,30 +152,30 @@ function MiniPlayerDock({ tune, volume, onVolumeChange, onClose }: MiniPlayerDoc
             onSeek={(seconds) => player.seek(seconds)}
           />
         </div>
-        <div className="flex w-20 items-center gap-1 text-text-muted sm:w-32">
-          <Icon name={volume === 0 ? "silent" : "volume"} />
-          <VolumeSlider locale={locale} value={volume} max={1} onChange={onVolumeChange} />
-        </div>
-        <div className="flex items-center gap-2">
-          <Link href={`/tunes/${tune.id}`} className="button hidden lg:inline-flex">
-            {t(locale, "openPlayer")}
-          </Link>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label={t(locale, "closePlayer")}
-            className="button button-icon button-quiet"
-            title={t(locale, "closePlayer")}
-          >
-            <Icon name="close" />
-          </button>
-        </div>
-        {status.error && (
-          <p role="alert" className="col-span-full text-sm text-danger">
-            {t(locale, status.ready ? "playbackFailed" : "playbackLoadingFailed")}
-          </p>
-        )}
+        <VolumeControl locale={locale} control={volume} max={1} />
+        <Link
+          href={`/tunes/${tune.id}`}
+          className="button button-icon button-quiet dock-detail"
+          aria-label={t(locale, "openPlayer")}
+          title={t(locale, "openPlayer")}
+        >
+          <Icon name="expand" />
+        </Link>
+        <button
+          type="button"
+          onClick={onClose}
+          aria-label={t(locale, "closePlayer")}
+          title={t(locale, "closePlayer")}
+          className="button button-quiet button-icon"
+        >
+          <Icon name="close" />
+        </button>
       </div>
+      {status.error && (
+        <p role="alert" className="page-frame pb-2 text-danger">
+          {t(locale, status.ready ? "playbackFailed" : "playbackLoadingFailed")}
+        </p>
+      )}
     </section>
   );
 }

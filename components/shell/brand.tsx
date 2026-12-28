@@ -1,26 +1,22 @@
-export function BrandIcon({ className = "size-7" }: { className?: string }) {
+import Link from "next/link";
+
+export function Brand({ current = false }: { current?: boolean }) {
   return (
-    <svg
-      xmlns="http://www.w3.org/2000/svg"
-      viewBox="0 0 64 64"
-      fill="none"
-      aria-hidden="true"
-      className={className}
+    <Link
+      href="/"
+      aria-label="ChipTube"
+      aria-current={current ? "page" : undefined}
+      className="brand"
     >
-      <rect
-        x="2"
-        y="2"
-        width="60"
-        height="60"
-        rx="10"
-        fill="#131620"
-        stroke="#262C3D"
-        strokeWidth="2"
-      />
-      <rect x="14" y="26" width="9" height="22" rx="2.5" fill="#22D3EE" />
-      <rect x="27.5" y="14" width="9" height="24" rx="2.5" fill="#F59E0B" />
-      <rect x="27.5" y="42" width="9" height="8" rx="2.5" fill="#22D3EE" />
-      <rect x="41" y="20" width="9" height="28" rx="2.5" fill="#FB7185" />
-    </svg>
+      <svg viewBox="0 0 32 32" aria-hidden="true" width="31" height="31">
+        <rect x="1" y="1" width="30" height="30" fill="#131620" rx="5" stroke="#303749" />
+        <path fill="#22D3EE" d="M6 13h5v11H6zM14 21h4v4h-4z" />
+        <path fill="#F59E0B" d="M14 7h4v12h-4z" />
+        <path fill="#FB7185" d="M21 10h5v14h-5z" />
+      </svg>
+      <span className="brand-label">
+        <span className="wordmark">ChipTube</span>
+      </span>
+    </Link>
   );
 }

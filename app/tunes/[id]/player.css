@@ -1,0 +1,314 @@
+@layer components {
+  .tune-view {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(310px, 28%);
+    gap: clamp(20px, 2.6vw, 42px);
+    padding-block: 26px 64px;
+  }
+  .viewer {
+    container-type: inline-size;
+    border-radius: var(--radius-panel);
+    background: var(--surface);
+    border: 1px solid var(--border);
+  }
+  .stage {
+    aspect-ratio: 16/9;
+    position: relative;
+    overflow: hidden;
+    border-radius: 5px 5px 0 0;
+  }
+  .center-play {
+    position: absolute;
+    inset: 0;
+    display: grid;
+    place-items: center;
+    cursor: pointer;
+    background: #0609161c;
+    color: var(--accent);
+  }
+  .center-play:disabled {
+    cursor: default;
+  }
+  .center-play:focus-visible {
+    outline-offset: -4px;
+  }
+  .center-play > span {
+    display: grid;
+    place-items: center;
+    width: 70px;
+    height: 52px;
+    border: 1px solid #ffffff50;
+    border-radius: var(--radius-panel);
+    color: var(--accent);
+    background: var(--surface);
+  }
+  .stage-hud {
+    position: absolute;
+    top: 14px;
+    left: 18px;
+    display: flex;
+    align-items: baseline;
+    gap: 7px;
+    pointer-events: none;
+    font: 500 0.75rem var(--font-mono);
+    background: var(--canvas);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-control);
+    padding: 6px 10px;
+  }
+  .stage-hud i {
+    height: 10px;
+    border-left: 1px solid var(--outline);
+  }
+  .player-deck {
+    position: relative;
+    padding: 7px 14px 5px;
+  }
+  .player-deck .stage-seek {
+    position: absolute;
+    width: calc(100% - 28px);
+    left: 14px;
+    top: 0;
+    translate: 0 -50%;
+    height: 28px;
+    --thumb: 12px;
+  }
+  .deck-row,
+  .detail-actions,
+  .tune-actions,
+  .byline,
+  .channel,
+  .mixbar,
+  .channel-list,
+  .mixer-trigger {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    min-width: 0;
+  }
+  .deck-row {
+    min-height: 44px;
+  }
+  .deck-row .button-quiet:not([aria-pressed="true"]) {
+    color: var(--text);
+  }
+  .deck-row .button-quiet:first-child:not([aria-pressed]) {
+    color: var(--accent);
+  }
+  .deck-row .speed {
+    min-width: 46px;
+    font-family: var(--font-mono);
+    padding-inline: 0;
+  }
+  .deck-row .volume-control {
+    padding-right: 10px;
+  }
+  .deck-clock {
+    font: 600 0.8125rem var(--font-mono);
+  }
+  .deck-clock span {
+    color: var(--text-muted);
+  }
+  .display-options {
+    position: fixed;
+    margin: auto;
+    max-width: calc(100vw - 16px);
+    padding: 12px 14px;
+    max-height: calc(100dvh - 16px);
+    overflow: auto;
+    border-radius: var(--radius-panel);
+    background: var(--surface);
+    color: var(--text);
+    border: 1px solid var(--line);
+    box-shadow: 0 10px 35px #0004;
+  }
+  @supports (position-area: top) {
+    .display-options {
+      inset: auto;
+      margin: 6px 0;
+      position-area: top span-left;
+      justify-self: end;
+      position-try-fallbacks: flip-block;
+    }
+  }
+  .viewer:fullscreen {
+    display: flex;
+    flex-direction: column;
+    border: none;
+    border-radius: 0;
+  }
+  .viewer:fullscreen .stage {
+    min-height: 0;
+    flex: 1;
+    width: 100%;
+    border-radius: 0;
+  }
+  .viewer:fullscreen .player-deck {
+    padding-bottom: max(5px, env(safe-area-inset-bottom));
+  }
+  .mixbar {
+    border-bottom: 1px solid var(--border);
+    padding-block: 12px;
+  }
+  .mixer-trigger {
+    gap: 7px;
+    cursor: pointer;
+    font-weight: 600;
+    font-size: 0.8125rem;
+    min-height: var(--control-height);
+    flex: none;
+  }
+  .mixer-trigger:hover,
+  .byline:hover {
+    color: var(--accent);
+  }
+  .channel-list {
+    flex: 1;
+    overflow: auto;
+    gap: 7px;
+    scrollbar-width: thin;
+  }
+  .channel {
+    flex: none;
+    gap: 5px;
+    min-height: 36px;
+    border-radius: var(--radius-control);
+    border: 1px solid var(--border);
+    padding: 3px 5px 3px 9px;
+    font-size: 0.75rem;
+  }
+  .channel span:last-of-type {
+    margin-right: 4px;
+    flex: 1;
+  }
+  .channel-list .channel {
+    white-space: nowrap;
+  }
+  .tune-information h1 {
+    font-size: clamp(1.25rem, 2vw, 1.6875rem);
+    line-height: 1.35;
+    letter-spacing: -0.02em;
+    font-weight: 700;
+    margin: 19px 0 10px;
+  }
+  .detail-actions {
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 14px;
+  }
+  .byline {
+    font-size: 0.9375rem;
+    gap: 10px;
+    font-weight: 600;
+  }
+  .tune-actions {
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  .tune-actions .like[aria-pressed="true"] {
+    color: var(--danger);
+  }
+  .tune-description {
+    margin: 18px 0 24px;
+    border-block: 1px solid var(--border);
+    padding: 12px 0 17px;
+  }
+  @container (width < 625px) {
+    .deck-row .volume-control .slider {
+      display: none;
+    }
+    .deck-row .volume-control {
+      padding: 0;
+    }
+    .deck-row {
+      gap: 3px;
+    }
+    .player-deck {
+      padding-inline: 6px;
+    }
+    .deck-clock {
+      font-size: 0.75rem;
+    }
+    .stage-hud {
+      top: 7px;
+      left: 8px;
+      padding: 3px 7px;
+    }
+  }
+  @container (width < 400px) {
+    .deck-row {
+      gap: 1px;
+    }
+    .player-deck {
+      padding-inline: 4px;
+    }
+  }
+  @container (width < 368px) {
+    .deck-clock span {
+      display: none;
+    }
+    .deck-row {
+      gap: 0;
+    }
+    .player-deck {
+      padding-inline: 2px;
+    }
+  }
+  @media (width < 1100px) {
+    .tune-view {
+      grid-template-columns: minmax(0, 1fr);
+      max-width: 1000px;
+      margin-inline: auto;
+    }
+  }
+  @media (width < 760px) {
+    .tune-view {
+      padding-top: 14px;
+      gap: 24px;
+    }
+    .tune-information h1 {
+      font-size: 1.3125rem;
+      margin-top: 13px;
+    }
+    .tune-actions {
+      gap: 7px;
+    }
+    .tune-actions .button {
+      padding-inline: 10px;
+    }
+    .tune-actions .button span {
+      display: none;
+    }
+    .mixbar {
+      gap: 8px;
+      padding-block: 6px;
+    }
+    .channel-list {
+      padding-block: 3px;
+    }
+    .mixer-trigger {
+      gap: 4px;
+    }
+  }
+  @media (width <= 640px) {
+    .tune-view {
+      padding-top: 0;
+    }
+    .viewer:not(:fullscreen) {
+      margin-inline: calc(-1 * var(--page-inset));
+      border-radius: 0;
+      border-inline: 0;
+    }
+    .stage {
+      border-radius: 0;
+    }
+  }
+  @media (width < 370px) {
+    .tune-actions {
+      gap: 4px;
+    }
+    .tune-actions .button {
+      padding-inline: 6px;
+    }
+  }
+}

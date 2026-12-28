@@ -14,13 +14,16 @@ import { useRouter } from "next/navigation";
 import { TuneComments } from "./comments";
 import { tunes, type TuneListItem, type Page, type TuneCommentItem } from "cdk-blocks";
 import { PlayerStage } from "./player-stage";
-import { ChannelButtons } from "@/components/playback/controls";
+import { ChannelMixer, type ChannelMeta } from "./channel-mixer";
+import { PublishedDate } from "@/components/tunes/published-date";
+import { Avatar } from "@/components/ui/avatar";
+import { Icon } from "@/components/ui/icon";
+import { DeleteButton } from "@/components/ui/delete-button";
 import { usePlaybackSession, usePlaybackStatus } from "@/components/playback/provider";
 import { loadTuneSong, useRecordPlay, checkPlayback } from "@/components/playback/tune-session";
 import { useCurrentUser } from "@/components/shell/current-user";
 import { useLocale } from "@/components/shell/preferences";
-import { getTrackColor } from "@/components/ui/track-color";
-import { formatRelativeDate } from "@/lib/format";
+import { formatCount } from "@/lib/format";
 import { handleTuneAccessError } from "@/lib/tune-access";
 import { finishRemoval } from "@/lib/removal";
 import { t } from "@/lib/i18n";
@@ -38,13 +41,6 @@ interface TunePlayerProps {
   tuneId: string;
   initialTune: TuneListItem | null;
   initialComments: Page<TuneCommentItem> | null;
-}
-
-interface ChannelMeta {
-  channel: number;
-  label: string;
-  isDrum: boolean;
-  instrumentName: string;
 }
 
 export function TunePlayer(props: TunePlayerProps) {
@@ -106,11 +102,9 @@ function TunePlayback({
   );
   const [likedByMe, setLikedByMe] = useState(false);
   const [isOwner, setIsOwner] = useState(false);
-  const [hasStarted, setHasStarted] = useState(false);
   const [mutedChannels, setMutedChannels] = useState<Set<number>>(() => new Set());
   const [soloChannel, setSoloChannel] = useState<number | null>(null);
   const [copied, setCopied] = useState(false);
-  const [deleting, setDeleting] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
   const [likePending, setLikePending] = useState(false);
 
@@ -179,7 +173,6 @@ function TunePlayback({
       return;
     }
     if (!(await player.play(checkPlayback(tuneId, accountId, onUnavailable)))) return;
-    setHasStarted(true);
     if (tune && (await recordPlay(tune))) {
       setTune((prev) => (prev ? { ...prev, playCount: prev.playCount + 1 } : prev));
     }
@@ -212,8 +205,8 @@ function TunePlayback({
       const result = await tunes.setLike(user.id, { tuneId: tune.id, liked: !likedByMe });
       setLikedByMe(result.liked);
       setTune((prev) => (prev ? { ...prev, likeCount: result.likeCount } : prev));
-    } catch (error) {
-      setActionError(error instanceof Error ? error.message : t(locale, "errorHeading"));
+    } catch {
+      setActionError(t(locale, "likeFailed"));
     } finally {
       setLikePending(false);
     }
@@ -256,7 +249,7 @@ function TunePlayback({
       anchor.click();
       setTimeout(() => URL.revokeObjectURL(anchor.href), 1000);
     } catch {
-      if (!signal.aborted) setActionError(t(locale, "errorHeading"));
+      if (!signal.aborted) setActionError(t(locale, "downloadFailed"));
     } finally {
       downloading.current = null;
     }
@@ -297,8 +290,8 @@ function TunePlayback({
       setTune(await tunes.update(input.data));
       setEditing(false);
       router.refresh();
-    } catch (err: unknown) {
-      setEditError(err instanceof Error ? err.message : "Failed to update tune.");
+    } catch {
+      setEditError(t(locale, "updateFailed"));
     } finally {
       setSavingEdit(false);
     }
@@ -306,15 +299,11 @@ function TunePlayback({
 
   const handleDelete = async () => {
     if (!tune) return;
-    if (!window.confirm(t(locale, "confirmDeleteTune"))) return;
-    setDeleting(true);
     try {
       const done = await finishRemoval(() => tunes.remove(tune.id));
       router.replace(done ? "/" : "/settings?tab=tunes");
-    } catch (error) {
-      setActionError(error instanceof Error ? error.message : t(locale, "removalFailure"));
-    } finally {
-      setDeleting(false);
+    } catch {
+      setActionError(t(locale, "removalFailure"));
     }
   };
 
@@ -322,11 +311,7 @@ function TunePlayback({
     <p role="alert" className="flex items-center gap-2 text-xs text-danger">
       {t(locale, ready ? "playbackFailed" : "playbackLoadingFailed")}
       {!ready && (
-        <button
-          type="button"
-          onClick={load}
-          className="rounded-control border border-border bg-elevated px-3 py-1.5 font-medium text-text hover:border-accent/60"
-        >
+        <button type="button" onClick={load} className="button">
           {t(locale, "tryAgain")}
         </button>
       )}
@@ -344,7 +329,7 @@ function TunePlayback({
   const duration = Math.max(0.01, status.durationSeconds || tune.durationMs / 1000);
 
   return (
-    <div className="space-y-4">
+    <div className="min-w-0">
       <PlayerStage
         locale={locale}
         player={player}
@@ -352,176 +337,98 @@ function TunePlayback({
         duration={duration}
         song={song}
         mutedChannels={effectiveMutedChannels}
-        hasStarted={hasStarted}
         onToggle={() => void handleTogglePlay()}
       />
-
       {errorNotice}
+      <ChannelMixer
+        channels={channelMetas}
+        muted={mutedChannels}
+        solo={soloChannel}
+        onMute={handleToggleMute}
+        onSolo={handleToggleSolo}
+        clearSolo={() => setSoloChannel(null)}
+      />
 
-      {/* 2. チャンネルミキサー (細い1行ストリップ) */}
-      {channelMetas.length > 0 && (
-        <div className="flex flex-wrap items-center gap-1.5 border-b border-border pb-3">
-          {channelMetas.map((meta) => {
-            const color = getTrackColor(meta.isDrum ? 2 : meta.channel);
-            const isMuted = effectiveMutedChannels.has(meta.channel);
-            const isSolo = soloChannel === meta.channel;
-
-            return (
-              <div
-                key={meta.channel}
-                className="flex max-w-full min-w-0 items-center gap-1.5 rounded-control border border-border bg-surface px-2 py-1"
-              >
-                <span
-                  className="size-2 shrink-0 rounded-full"
-                  style={{ backgroundColor: color, opacity: isMuted ? 0.25 : 1 }}
-                  aria-hidden="true"
-                />
-                <span className="font-mono text-xs text-text-muted">{meta.label}</span>
-                <span
-                  className={`max-w-32 truncate text-xs ${
-                    isMuted ? "text-text-muted line-through" : "text-text"
-                  }`}
-                >
-                  {meta.instrumentName}
-                </span>
-                <ChannelButtons
-                  locale={locale}
-                  name={meta.label}
-                  muted={mutedChannels.has(meta.channel)}
-                  solo={isSolo}
-                  onMute={() => handleToggleMute(meta.channel)}
-                  onSolo={() => handleToggleSolo(meta.channel)}
-                />
-              </div>
-            );
-          })}
-
-          {soloChannel !== null && (
-            <button
-              type="button"
-              onClick={() => setSoloChannel(null)}
-              className="button button-compact ml-auto"
-            >
-              {t(locale, "clearSolo")}
-            </button>
-          )}
-        </div>
-      )}
-
-      {/* 3. YouTube風フラットなタイトル・メタ・アクション行 */}
-      <section className="space-y-3">
-        <div className="flex flex-wrap items-center gap-2">
-          <h1 className="text-xl font-semibold tracking-tight text-text">{tune.title}</h1>
-          {tune.status === "draft" && (
-            <span className="rounded-control border border-warning/50 bg-elevated px-2 py-0.5 text-xs font-semibold tracking-wider text-warning">
-              DRAFT
-            </span>
-          )}
-        </div>
-
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border pb-3">
-          <div className="flex flex-wrap items-center gap-2.5 text-xs text-text-muted">
-            <Link
-              href={`/users/${encodeURIComponent(tune.author.username)}`}
-              className="inline-flex items-center gap-2 font-semibold text-text hover:text-accent"
-            >
-              <span className="inline-flex size-7 items-center justify-center rounded-control border border-border bg-surface font-mono text-xs text-accent">
-                {tune.author.displayName.trim().charAt(0).toUpperCase() || "C"}
-              </span>
-              {tune.author.displayName}
-            </Link>
-            <span>·</span>
-            <span className="font-mono">
-              {tune.playCount} {t(locale, "playsUnit")}
-            </span>
-            <span>·</span>
-            <span className="font-mono">{tune.bpm} BPM</span>
-            <span>·</span>
-            <span className="font-mono">
-              {formatRelativeDate(tune.publishedAt ?? tune.createdAt)}
-            </span>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              disabled={likePending || !!problem || user?.deleting || tune.status !== "published"}
-              onClick={() => void handleToggleLike()}
-              className={`inline-flex cursor-pointer items-center gap-1.5 rounded-control border px-3 py-1.5 font-mono text-xs transition-colors disabled:opacity-40 ${
-                likedByMe
-                  ? "border-danger bg-surface text-danger"
-                  : "border-border bg-surface text-text-muted hover:text-text"
-              }`}
-            >
-              <span
-                className={`size-1.5 rounded-full ${likedByMe ? "bg-danger" : "bg-border"}`}
-                aria-hidden="true"
-              />
-              LIKE {tune.likeCount}
-            </button>
-            {actionError && (
-              <p role="alert" className="text-xs text-danger">
-                {actionError}
-              </p>
-            )}
-
+      <section className="tune-information">
+        <h1>{tune.title}</h1>
+        {tune.status === "draft" && (
+          <span className="text-sm text-warning">{t(locale, "visibilityDraft")}</span>
+        )}
+        <div className="detail-actions">
+          <Link href={`/users/${encodeURIComponent(tune.author.username)}`} className="byline">
+            <Avatar username={tune.author.username} />
+            <span>{tune.author.displayName}</span>
+          </Link>
+          <div className="tune-actions">
             <Link
               href={`/studio?tune=${encodeURIComponent(tune.id)}`}
-              className="rounded-control border border-accent/60 bg-surface px-3 py-1.5 text-xs font-medium text-accent transition-colors hover:border-accent"
+              className="button button-primary"
             >
+              <Icon name="studio" />
               {t(locale, "openInStudio")}
             </Link>
-
             {tune.status === "published" && (
               <>
                 <button
                   type="button"
-                  onClick={() => void handleShare()}
-                  className="cursor-pointer rounded-control border border-border bg-surface px-3 py-1.5 text-xs font-medium text-text-muted transition-colors hover:text-text"
+                  className="button like"
+                  disabled={likePending || !!problem || user?.deleting}
+                  aria-label={`${t(locale, "like")} ${tune.likeCount.toLocaleString(locale)}`}
+                  aria-pressed={likedByMe}
+                  onClick={() => void handleToggleLike()}
                 >
-                  {copied ? t(locale, "copiedUrl") : t(locale, "share")}
+                  <Icon name="heart" filled={likedByMe} />
+                  {tune.likeCount.toLocaleString(locale)}
                 </button>
-                {manualShare && (
-                  <input
-                    readOnly
-                    aria-label={t(locale, "share")}
-                    value={manualShare}
-                    onFocus={(event) => event.currentTarget.select()}
-                  />
-                )}
+                <button
+                  type="button"
+                  className="button"
+                  onClick={() => void handleShare()}
+                  aria-label={t(locale, copied ? "copiedUrl" : "share")}
+                >
+                  <Icon name={copied ? "check" : "share"} />
+                  <span>{t(locale, copied ? "copiedUrl" : "share")}</span>
+                </button>
               </>
             )}
             <button
               type="button"
+              className="button"
+              aria-label={t(locale, "downloadMidi")}
               onClick={() => void handleDownload()}
-              className="cursor-pointer rounded-control border border-border bg-surface px-3 py-1.5 font-mono text-xs text-text-muted transition-colors hover:text-text"
             >
-              .MID
+              <Icon name="download" />
+              <span>MIDI</span>
             </button>
-
-            {isOwner && (
-              <>
-                <button
-                  type="button"
-                  onClick={openEditForm}
-                  className="cursor-pointer rounded-control border border-border bg-surface px-3 py-1.5 text-xs font-medium text-text transition-colors hover:border-accent/60"
-                >
-                  {t(locale, "edit")}
-                </button>
-                <button
-                  type="button"
-                  disabled={deleting}
-                  onClick={() => void handleDelete()}
-                  className="cursor-pointer rounded-control border border-danger/50 bg-surface px-3 py-1.5 text-xs font-medium text-danger transition-colors hover:bg-danger hover:text-on-color disabled:opacity-40"
-                >
-                  {deleting ? "..." : t(locale, "delete")}
-                </button>
-              </>
-            )}
           </div>
         </div>
-
-        {/* 本人向けその場編集フォーム */}
+        {manualShare && (
+          <input
+            className="field mt-2 w-full"
+            readOnly
+            aria-label={t(locale, "linkLabel")}
+            value={manualShare}
+            onFocus={(event) => event.currentTarget.select()}
+          />
+        )}
+        {actionError && (
+          <p role="alert" className="mt-2 text-danger">
+            {actionError}
+          </p>
+        )}
+        {isOwner && (
+          <div className="mt-3 flex flex-wrap justify-end gap-2">
+            <button type="button" className="button" onClick={openEditForm}>
+              {t(locale, "edit")}
+            </button>
+            <DeleteButton
+              locale={locale}
+              subject={tune.title}
+              prompt={t(locale, "confirmDeleteTune")}
+              onDelete={handleDelete}
+            />
+          </div>
+        )}
         {editing && (
           <form
             onSubmit={(e) => void handleSaveEdit(e)}
@@ -532,7 +439,7 @@ function TunePlayback({
               <button
                 type="button"
                 onClick={() => setEditing(false)}
-                className="cursor-pointer text-xs text-text-muted hover:text-text"
+                className="button button-quiet"
               >
                 {t(locale, "cancel")}
               </button>
@@ -548,7 +455,7 @@ function TunePlayback({
                 maxLength={MAX_TITLE_LENGTH}
                 value={editTitle}
                 onChange={(e) => setEditTitle(e.target.value)}
-                className="mt-1 w-full rounded-control border border-border bg-elevated px-3 py-1.5 text-sm text-text"
+                className="field mt-1 w-full"
               />
             </div>
             <div>
@@ -561,7 +468,7 @@ function TunePlayback({
                 maxLength={MAX_DESCRIPTION_LENGTH}
                 value={editDescription}
                 onChange={(e) => setEditDescription(e.target.value)}
-                className="mt-1 w-full rounded-control border border-border bg-elevated px-3 py-1.5 text-sm text-text"
+                className="field mt-1 w-full"
               />
             </div>
             <div>
@@ -573,7 +480,7 @@ function TunePlayback({
                 type="text"
                 value={editTags}
                 onChange={(e) => setEditTags(e.target.value)}
-                className="mt-1 w-full rounded-control border border-border bg-elevated px-3 py-1.5 text-sm text-text"
+                className="field mt-1 w-full"
               />
             </div>
             <div className="flex flex-wrap items-center justify-between gap-2">
@@ -583,11 +490,8 @@ function TunePlayback({
                     key={st}
                     type="button"
                     onClick={() => setEditStatus(st)}
-                    className={`cursor-pointer rounded-control border px-3 py-1 text-xs ${
-                      editStatus === st
-                        ? "border-accent bg-elevated text-accent"
-                        : "border-border bg-canvas text-text-muted"
-                    }`}
+                    className="button"
+                    aria-pressed={editStatus === st}
                   >
                     {st === "published"
                       ? t(locale, "visibilityPublic")
@@ -598,7 +502,7 @@ function TunePlayback({
               <button
                 type="submit"
                 disabled={savingEdit || !editTitle.trim()}
-                className="cursor-pointer rounded-control bg-accent px-4 py-1.5 text-xs font-semibold text-on-color disabled:opacity-40"
+                className="button button-primary"
               >
                 {savingEdit ? t(locale, "saving") : t(locale, "save")}
               </button>
@@ -611,29 +515,25 @@ function TunePlayback({
           </form>
         )}
 
-        {/* 説明文・タグ */}
-        {(tune.description || tune.tags.length > 0) && (
-          <div className="space-y-2.5 rounded-panel bg-surface/70 px-4 py-3">
-            {tune.description && (
-              <p className="text-sm leading-relaxed whitespace-pre-wrap text-text-muted">
-                {tune.description}
-              </p>
-            )}
-            {tune.tags.length > 0 && (
-              <div className="flex flex-wrap gap-1.5">
-                {tune.tags.map((tag) => (
-                  <Link
-                    key={tag.slug}
-                    href={`/?tag=${encodeURIComponent(tag.slug)}`}
-                    className="rounded-control bg-elevated px-2 py-0.5 text-xs text-text-muted transition-colors hover:text-accent"
-                  >
-                    #{tag.name}
-                  </Link>
-                ))}
-              </div>
-            )}
+        <div className="tune-description">
+          <div className="tune-facts">
+            {formatCount(tune.playCount, locale, "play")}
+            <span aria-hidden="true">·</span>
+            <PublishedDate date={tune.publishedAt ?? tune.createdAt} locale={locale} />
+            <span aria-hidden="true">·</span>
+            <span>{tune.bpm} BPM</span>
+            {tune.tags.map((tag) => (
+              <Link
+                key={tag.slug}
+                className="ml-1 inline-flex min-h-6 items-center text-accent hover:underline"
+                href={`/?tag=${encodeURIComponent(tag.slug)}`}
+              >
+                #{tag.name}
+              </Link>
+            ))}
           </div>
-        )}
+          {tune.description && <p className="mt-1.5 whitespace-pre-wrap">{tune.description}</p>}
+        </div>
       </section>
       <TuneComments
         tuneId={tune.id}

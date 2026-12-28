@@ -1,104 +1,290 @@
 @layer components {
   :root {
-    --header-height: max(3.5rem, calc(var(--control-height) + 0.75rem));
-    --header-inset: 0.625rem;
+    --header-height: 63px;
   }
-
-  .header-row {
+  .site-header {
+    position: sticky;
+    top: 0;
+    z-index: 30;
+    background: var(--canvas);
+    border-bottom: 1px solid var(--border);
+  }
+  .header-row,
+  .brand,
+  .brand-label,
+  .studio-link,
+  .header-actions,
+  .account-trigger,
+  .header-search form,
+  .header-search form button {
     display: flex;
     align-items: center;
-    gap: 0.25rem;
-    min-block-size: calc(var(--header-height) - 1px);
-    max-inline-size: 72rem;
-    margin-inline: auto;
-    padding-inline: var(--header-inset);
   }
-
-  .header-studio {
-    max-inline-size: none;
+  .header-row {
+    min-height: calc(var(--header-height) - 1px);
+    gap: 30px;
   }
-
-  .header-brand {
-    display: flex;
+  .brand {
     flex-wrap: wrap;
     align-content: start;
-    column-gap: 0.375rem;
-    min-inline-size: min(44px, var(--control-height));
-    block-size: var(--control-height);
+    gap: 8px;
+    min-width: 44px;
+    height: 44px;
+    border-radius: var(--radius-control);
     overflow: clip;
+  }
+  .brand svg {
+    flex: none;
+  }
+  .brand-label {
+    height: 100%;
+    flex: none;
+  }
+  .brand .wordmark {
+    line-height: 1.3;
+    letter-spacing: -0.052em;
+  }
+  .studio-link {
+    font-weight: 600;
+    gap: 6px;
+    line-height: 1;
+    min-height: var(--control-height);
+  }
+  .brand:hover,
+  .studio-link:hover,
+  .account-trigger:hover {
+    color: var(--accent);
+  }
+  .header-actions {
+    margin-inline-start: auto;
+    gap: 20px;
+    flex: none;
+  }
+  .upload-link {
+    min-height: 34px;
+    padding-inline: 15px;
+    font-size: 0.8125rem;
+  }
+  .account-trigger {
+    min-width: min(44px, var(--control-height));
+    min-height: var(--control-height);
+    justify-content: center;
+    border-radius: 50%;
+    flex: none;
+    cursor: pointer;
+  }
+  .account-trigger:has(+ :popover-open) {
+    outline: 2px solid var(--accent);
+    outline-offset: 1px;
+  }
+  .account-menu {
+    position: fixed;
+    inset: calc(var(--header-height) + 5px)
+      max(var(--page-inset), calc((100vw - var(--page-width)) / 2 + var(--page-inset))) auto auto;
+    margin: 0;
+    padding: 12px;
+    inline-size: min(318px, calc(100vw - 20px));
+    max-block-size: calc(100dvh - var(--header-height) - 18px);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    border: 1px solid var(--line);
+    border-radius: var(--radius-panel);
+    background: var(--surface);
+    color: var(--text);
+    box-shadow: 0 12px 50px rgb(0 0 0 / 32%);
+  }
+  .header-search {
+    display: contents;
+  }
+  .header-search form {
+    position: relative;
+    gap: 6px;
+    margin-inline: auto;
+    max-width: 460px;
+    min-width: 0;
+    width: 39%;
+    min-height: var(--control-height);
+    padding: 0 10px 0 5px;
+    border-radius: 5px;
+    background: var(--surface);
+    border: 1px solid var(--outline);
+    color: var(--text-muted);
+  }
+  .header-search form:focus-within {
+    border-color: var(--accent);
+    outline: 1px solid var(--accent);
+  }
+  .header-search form button {
+    min-width: 28px;
+    min-height: 28px;
+    justify-content: center;
+    cursor: pointer;
     border-radius: var(--radius-control);
   }
-
-  .header-search {
-    display: flex;
-    justify-content: end;
-    flex: 1 0 min(44px, var(--control-height));
+  .header-search form button:hover {
+    color: var(--accent);
   }
-
-  .header-search form {
-    display: flex;
-    min-inline-size: 0;
+  .header-search input {
     flex: 1;
-    align-items: center;
-    gap: 0.375rem;
-    max-inline-size: 28rem;
-    margin-inline: auto;
+    min-width: 0;
+    font-size: 0.8125rem;
+    border: 0;
+    outline: none;
+    background: none;
+    padding: 0;
+    color: var(--text);
   }
-
   .header-search input::-webkit-search-cancel-button {
     appearance: none;
   }
-
-  .account-menu {
-    inset: calc(var(--header-height) + 0.25rem) var(--header-inset) auto auto;
-    margin: 0;
-    padding: 1rem;
-    inline-size: min(18rem, 100% - 2 * var(--header-inset));
-    max-block-size: calc(100dvh - var(--header-height) - 1rem);
-    overflow-y: auto;
-    overscroll-behavior: contain;
-    border: 1px solid var(--border);
-    border-radius: var(--radius-panel);
-    background-color: var(--surface);
-    color: var(--text);
-    box-shadow: 0 8px 28px rgb(0 0 0 / 20%);
+  .header-search input::placeholder {
+    color: var(--text-muted);
   }
-
-  @media (width < 22rem) {
-    :root {
-      --header-inset: 8px;
-    }
+  .header-search kbd {
+    background: var(--elevated);
+    font-size: 0.75rem;
+    min-width: 20px;
+    text-align: center;
+    border: 1px solid var(--line);
+    border-radius: var(--radius-control);
+  }
+  .header-search .search-trigger,
+  .header-search form .search-back {
+    display: none;
+  }
+  @media (width < 1100px) {
     .header-row {
-      gap: 2px;
+      gap: 22px;
     }
-    .header-brand {
-      column-gap: 4px;
+  }
+  @media (width < 960px) {
+    .header-row {
+      gap: 16px;
     }
-    .header-brand .wordmark {
+    .header-actions {
+      gap: 12px;
+    }
+  }
+  @media (any-pointer: coarse), (width < 960px) {
+    .upload-link,
+    .account-trigger,
+    .studio-link,
+    .header-search form button {
+      min-width: 44px;
+      min-height: 44px;
+    }
+    .header-search input {
       font-size: 1rem;
     }
   }
-
-  @media (width < 48rem) {
-    .header-search[data-expanded="false"] form,
-    .header-search[data-expanded="true"] > button,
-    .header-row:has(.header-search[data-expanded="true"]) > :not(.header-search) {
-      display: none;
-    }
-  }
-
-  @media (width >= 48rem) {
+  @media (width < 760px) {
     :root {
-      --header-inset: 1.5rem;
+      --header-height: 56px;
     }
     .header-row {
-      gap: 0.75rem;
+      gap: clamp(6px, 10vw - 26px, 16px);
+      padding-inline: clamp(8px, 16vw - 43px, 16px);
     }
-    .header-search {
-      min-inline-size: 0;
+    .brand {
+      gap: 5px;
     }
-    .header-row:not(.header-studio) .account-menu {
-      inset-inline-end: max(var(--header-inset), (100vw - 72rem) / 2 + var(--header-inset));
+    .brand .wordmark {
+      font-size: 1.125rem;
+      letter-spacing: -0.055em;
+    }
+    .brand svg {
+      width: 28px;
+      height: 28px;
+    }
+    .header-actions {
+      gap: 2px;
+      margin-inline-start: 0;
+    }
+    .upload-link {
+      border: none;
+      background: transparent;
+      padding: 0;
+    }
+    .upload-link span,
+    .header-search kbd,
+    .header-search[data-expanded="false"] form {
+      display: none;
+    }
+    .header-search .search-trigger {
+      display: inline-flex;
+      margin-inline-start: auto;
+      color: var(--text);
+    }
+    .header-row:has(.header-search[data-expanded="true"]) {
+      padding-inline: 6px;
+      gap: 0;
+    }
+    .header-row:has(.header-search[data-expanded="true"]) > :not(.header-search),
+    .header-search[data-expanded="true"] .search-trigger {
+      display: none;
+    }
+    .header-search form {
+      max-width: none;
+      width: 100%;
+      margin: 0;
+      padding: 0 1px;
+      gap: 0;
+      border: 0;
+      isolation: isolate;
+      background: none;
+      color: var(--text);
+    }
+    .header-search form:focus-within {
+      outline: none;
+    }
+    .header-search form::before {
+      content: "";
+      position: absolute;
+      inset: 1px 0 1px 48px;
+      background: var(--surface);
+      border: 1px solid var(--outline);
+      border-radius: var(--radius-control);
+      z-index: -1;
+    }
+    .header-search form:focus-within::before {
+      border-color: var(--accent);
+      outline: 1px solid var(--accent);
+    }
+    .header-search form .search-back {
+      display: flex;
+    }
+    .header-search input {
+      padding-inline-start: 15px;
+      min-height: 44px;
+    }
+    .header-search .search-submit {
+      order: 3;
+      color: var(--accent);
+    }
+    .header-search .search-clear {
+      order: 2;
+      color: var(--text-muted);
+    }
+    .header-search form button {
+      outline-offset: -4px;
+    }
+  }
+  @media (width < 360px) {
+    .brand {
+      gap: 4px;
+    }
+    .brand .wordmark {
+      font-size: 1rem;
+    }
+    .brand svg {
+      width: 24px;
+      height: 24px;
+    }
+    .header-actions {
+      gap: 0;
+    }
+    .studio-link {
+      gap: 4px;
     }
   }
 }
