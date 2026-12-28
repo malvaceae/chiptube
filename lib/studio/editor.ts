@@ -1,0 +1,195 @@
+import {
+  channelForInstrument,
+  nextStudioChannel,
+  type StudioNote,
+  type StudioPresetOption,
+  type StudioProject,
+  type StudioTrack,
+} from "./project";
+
+const MAX_HISTORY = 40;
+
+interface Frame {
+  project: StudioProject;
+  activeTrackId: string;
+  selectedNoteId: string | null;
+}
+
+export interface EditorState extends Frame {
+  past: Frame[];
+  future: Frame[];
+  group?: string;
+}
+
+type ProjectFields = Pick<StudioProject, "title" | "bpm" | "bars" | "gridDivision">;
+export type TrackFields = Pick<StudioTrack, "muted" | "solo" | "volume" | "pan">;
+type NoteFields = Omit<StudioNote, "id">;
+
+export type StudioEdit =
+  | { type: "project"; patch: Partial<ProjectFields> }
+  | { type: "addTrack"; id: string }
+  | { type: "deleteTrack"; trackId: string }
+  | { type: "track"; trackId: string; patch: Partial<TrackFields> }
+  | { type: "instrument"; trackId: string; preset: StudioPresetOption }
+  | { type: "insert"; trackId: string; notes: StudioNote[]; select?: boolean }
+  | { type: "note"; trackId: string; id: string; patch: Partial<NoteFields> }
+  | { type: "deleteNote"; trackId: string; id: string };
+
+type Action =
+  | { type: "open"; project: StudioProject }
+  | { type: "selectTrack"; id: string }
+  | { type: "selectNote"; id: string | null }
+  | { type: "undo" | "redo" | "endGroup" }
+  | { type: "edit"; edit: StudioEdit; group?: string };
+
+export function openProject(project: StudioProject): EditorState {
+  return {
+    project,
+    activeTrackId: project.tracks[0].id,
+    selectedNoteId: null,
+    past: [],
+    future: [],
+  };
+}
+
+function frame({ project, activeTrackId, selectedNoteId }: Frame): Frame {
+  return { project, activeTrackId, selectedNoteId };
+}
+
+function patch<T extends object>(value: T, change: Partial<NoInfer<T>>): T {
+  for (const key of Object.keys(change) as (keyof T)[])
+    if (change[key] !== value[key]) return { ...value, ...change };
+  return value;
+}
+
+function updateTrack(
+  project: StudioProject,
+  track: StudioTrack,
+  action: Extract<StudioEdit, { trackId: string }>,
+) {
+  switch (action.type) {
+    case "track":
+      return patch(track, action.patch);
+    case "instrument": {
+      const { synthMode, program, psgWaveform, isDrum = false } = action.preset;
+      const channel = project.source
+        ? track.channel
+        : channelForInstrument(project.tracks, track, isDrum);
+      return patch(track, { synthMode, program, psgWaveform, isDrum, channel, bank: 0 });
+    }
+    case "insert": {
+      if (!action.notes.length) return track;
+      return { ...track, notes: track.notes.concat(action.notes) };
+    }
+    case "note":
+    case "deleteNote": {
+      const index = track.notes.findIndex((n) => n.id === action.id);
+      if (index < 0) return track;
+      if (action.type === "deleteNote") return { ...track, notes: track.notes.toSpliced(index, 1) };
+      const note = patch(track.notes[index], action.patch);
+      if (note === track.notes[index]) return track;
+      return { ...track, notes: track.notes.with(index, note) };
+    }
+    case "deleteTrack":
+      return null;
+  }
+}
+
+function editFrame(current: Frame, action: StudioEdit): Frame {
+  const { project } = current;
+  let { activeTrackId, selectedNoteId } = current;
+  const { tracks } = project;
+  if (action.type === "project") return { ...current, project: patch(project, action.patch) };
+  if (action.type === "addTrack") {
+    const channel = nextStudioChannel(project);
+    if (!channel || tracks.some((t) => t.id === action.id)) return current;
+    const added: StudioTrack = {
+      ...channel,
+      id: action.id,
+      name: `Track ${tracks.length + 1}`,
+      isDrum: false,
+      synthMode: "psg",
+      bank: 0,
+      program: 80,
+      psgWaveform: "pulse25",
+      volume: 100,
+      pan: 64,
+      muted: false,
+      solo: false,
+      colorIndex: tracks.length % 8,
+      notes: [],
+    };
+    return {
+      project: { ...project, tracks: tracks.concat(added) },
+      activeTrackId: added.id,
+      selectedNoteId: null,
+    };
+  }
+  const index = tracks.findIndex((t) => t.id === action.trackId);
+  if (index < 0) return current;
+  const next = updateTrack(project, tracks[index], action);
+  if (next === tracks[index] || (!next && tracks.length === 1)) return current;
+  const updated = next ? tracks.with(index, next) : tracks.toSpliced(index, 1);
+  if (!next && activeTrackId === action.trackId) {
+    activeTrackId = updated[0].id;
+    selectedNoteId = null;
+  }
+  if (
+    action.type === "deleteNote" &&
+    action.id === selectedNoteId &&
+    action.trackId === activeTrackId
+  )
+    selectedNoteId = null;
+  if (action.type === "insert" && action.select) {
+    activeTrackId = action.trackId;
+    selectedNoteId = action.notes.at(-1)!.id;
+  }
+  return { project: { ...project, tracks: updated }, activeTrackId, selectedNoteId };
+}
+
+export function editorReducer(state: EditorState, action: Action): EditorState {
+  switch (action.type) {
+    case "open":
+      return openProject(action.project);
+    case "selectTrack":
+      if (!state.project.tracks.some((t) => t.id === action.id)) return state;
+      return { ...state, activeTrackId: action.id, selectedNoteId: null, group: undefined };
+    case "selectNote":
+      if (
+        action.id !== null &&
+        !state.project.tracks
+          .find((t) => t.id === state.activeTrackId)
+          ?.notes.some((n) => n.id === action.id)
+      )
+        return state;
+      return { ...state, selectedNoteId: action.id, group: undefined };
+    case "endGroup":
+      return state.group === undefined ? state : { ...state, group: undefined };
+    case "undo": {
+      const previous = state.past.at(-1);
+      if (!previous) return state;
+      return {
+        ...previous,
+        past: state.past.slice(0, -1),
+        future: [...state.future, frame(state)],
+      };
+    }
+    case "redo": {
+      const next = state.future.at(-1);
+      if (!next) return state;
+      return { ...next, past: [...state.past, frame(state)], future: state.future.slice(0, -1) };
+    }
+    case "edit": {
+      const prev = frame(state);
+      const next = editFrame(prev, action.edit);
+      if (next.project === prev.project) return state;
+      const merge = action.group !== undefined && action.group === state.group;
+      return {
+        ...next,
+        past: merge ? state.past : [...state.past.slice(1 - MAX_HISTORY), prev],
+        future: [],
+        group: action.group,
+      };
+    }
+  }
+}

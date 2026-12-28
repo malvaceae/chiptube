@@ -1,0 +1,75 @@
+import assert from "node:assert/strict";
+import { it } from "node:test";
+import { createDefaultStudioProject } from "./project";
+import { editorReducer, openProject, type StudioEdit } from "./editor";
+
+it("keeps selection and immutable project data when undoing track and note operations", () => {
+  const project = createDefaultStudioProject();
+  const [track] = project.tracks;
+  const id = track.notes[0].id;
+  const selected = editorReducer(openProject(project), { type: "selectNote", id });
+  const removed = editorReducer(selected, {
+    type: "edit",
+    edit: { type: "deleteNote", trackId: track.id, id },
+  });
+  assert.equal(removed.selectedNoteId, null);
+  assert.equal(removed.project.tracks[0].notes.length, track.notes.length - 1);
+  assert.equal(removed.project.tracks[1], project.tracks[1]);
+  const undo = editorReducer(removed, { type: "undo" });
+  assert.equal(undo.selectedNoteId, id);
+  assert.equal(undo.project, project);
+  const deleted = editorReducer(undo, {
+    type: "edit",
+    edit: { type: "deleteTrack", trackId: track.id },
+  });
+  assert.equal(deleted.selectedNoteId, null);
+  assert.equal(deleted.activeTrackId, project.tracks[1].id);
+  assert.equal(editorReducer(deleted, { type: "redo" }), deleted);
+  const back = editorReducer(deleted, { type: "undo" });
+  assert.equal(back.activeTrackId, track.id);
+  assert.equal(back.selectedNoteId, id);
+  assert.equal(editorReducer(back, { type: "redo" }).project, deleted.project);
+});
+
+it("groups one slider gesture and one rename without losing redo on a no-op", () => {
+  const project = createDefaultStudioProject();
+  let state = openProject(project);
+  function edit(action: StudioEdit, group: string) {
+    state = editorReducer(state, { type: "edit", edit: action, group });
+  }
+  edit({ type: "project", patch: { title: "A" } }, "title");
+  edit({ type: "project", patch: { title: "AB" } }, "title");
+  const trackId = project.tracks[0].id;
+  for (let volume = 0; volume <= 75; volume++)
+    edit({ type: "track", trackId, patch: { volume } }, "vol");
+  state = editorReducer(state, { type: "endGroup" });
+  edit({ type: "track", trackId, patch: { volume: 85 } }, "vol");
+  assert.equal(state.past.length, 3);
+  state = editorReducer(state, { type: "undo" });
+  edit({ type: "track", trackId, patch: { volume: 75 } }, "vol");
+  assert.equal(state.future.length, 1);
+  assert.equal(state.project.tracks[0].volume, 75);
+  assert.equal(state.project.title, "AB");
+  assert.equal(
+    editorReducer(editorReducer(state, { type: "undo" }), { type: "undo" }).project,
+    project,
+  );
+});
+
+it("bounds history per project and discards stale edits after opening another", () => {
+  const initial = openProject(createDefaultStudioProject());
+  let state = initial;
+  for (let i = 0; i < 50; i++)
+    state = editorReducer(state, {
+      type: "edit",
+      edit: { type: "project", patch: { title: String(i) } },
+    });
+  assert.equal(state.past.length, 40);
+  const next = editorReducer(state, { type: "open", project: { ...initial.project, id: "other" } });
+  assert.equal(next.past.length, 0);
+  assert.equal(next.future.length, 0);
+  assert.equal(
+    editorReducer(next, { type: "edit", edit: { type: "deleteTrack", trackId: "missing" } }),
+    next,
+  );
+});

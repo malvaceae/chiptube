@@ -5,6 +5,7 @@ import {
   useEffect,
   useLayoutEffect,
   useMemo,
+  useReducer,
   useRef,
   useState,
   type ChangeEvent,
@@ -26,7 +27,6 @@ import {
   studioTempoMap,
   STUDIO_PRESET_OPTIONS,
   audibleStudioTracks,
-  channelForInstrument,
   createDefaultStudioProject,
   createStudioId,
   getStepTicks,
@@ -39,6 +39,7 @@ import {
   type StudioTrack,
 } from "@/lib/studio/project";
 import { loadStudioProjectFromDb, saveStudioProjectToDb } from "@/lib/studio/storage";
+import { editorReducer, openProject, type StudioEdit, type TrackFields } from "@/lib/studio/editor";
 import { useWebMidi } from "@/lib/studio/use-web-midi";
 import {
   MAX_DESCRIPTION_LENGTH,
@@ -48,8 +49,6 @@ import {
 } from "@/lib/validation/schemas";
 
 const NOTE_LENGTHS = [16, 8, 4, 2] as const;
-
-const MAX_HISTORY = 40;
 
 interface StudioWorkspaceProps {
   initialTuneId?: string | null;
@@ -93,11 +92,10 @@ function StudioEditor({
   const playing = status.playing || status.starting;
 
   const canSave = draft !== "unavailable";
-  const [project, setProject] = useState<StudioProject>(() =>
-    draft && draft !== "unavailable" ? draft : createDefaultStudioProject(),
+  const [editor, dispatch] = useReducer(editorReducer, draft, (initial) =>
+    openProject(initial && initial !== "unavailable" ? initial : createDefaultStudioProject()),
   );
-  const [past, setPast] = useState<StudioProject[]>([]);
-  const [future, setFuture] = useState<StudioProject[]>([]);
+  const { project, past, future, activeTrackId, selectedNoteId } = editor;
   const [edited, setEdited] = useState(false);
   const pendingSave = useRef<StudioProject | null>(null);
   const [loadingTune, setLoadingTune] = useState(Boolean(initialTuneId));
@@ -110,8 +108,6 @@ function StudioEditor({
   );
   const saved = lastSave?.project === project ? lastSave.saved : null;
   const saving = canSave && edited && saved === null;
-  const [activeTrackId, setActiveTrackId] = useState(project.tracks[0].id);
-  const [selectedNoteId, setSelectedNoteId] = useState<string | null>(null);
   const [noteDivision, setNoteDivision] = useState(8);
   const noteDurationTicks = Math.max(1, Math.round((project.ppq * 4) / noteDivision));
   const lengthStep = Math.max(1, Math.round(project.ppq / 4));
@@ -155,53 +151,24 @@ function StudioEditor({
     setEdited(true);
   }, []);
 
-  const updateTitle = (title: string) => {
-    beginEdit();
-    setProject((prev) => ({ ...prev, title }));
-  };
-
-  const commitProject = useCallback(
-    (updater: (prev: StudioProject) => StudioProject) => {
+  const commitEdit = useCallback(
+    (edit: StudioEdit, group?: string) => {
       beginEdit();
-      setProject((prev) => {
-        const next = updater(prev);
-        if (next === prev) return prev;
-        setPast((history) => [...history.slice(-(MAX_HISTORY - 1)), prev]);
-        setFuture([]);
-        return next;
-      });
+      dispatch({ type: "edit", edit, group });
     },
     [beginEdit],
   );
-
+  const endGroup = () => dispatch({ type: "endGroup" });
+  const updateTitle = (title: string) => commitEdit({ type: "project", patch: { title } }, "title");
   const handleUndo = useCallback(() => {
     if (!past.length) return;
     beginEdit();
-    setPast((prevPast) => {
-      if (prevPast.length === 0) return prevPast;
-      const previous = prevPast[prevPast.length - 1];
-      setProject((current) => {
-        setFuture((prevFuture) => [current, ...prevFuture.slice(0, MAX_HISTORY - 1)]);
-        return previous;
-      });
-      setSelectedNoteId(null);
-      return prevPast.slice(0, -1);
-    });
+    dispatch({ type: "undo" });
   }, [beginEdit, past.length]);
-
   const handleRedo = useCallback(() => {
     if (!future.length) return;
     beginEdit();
-    setFuture((prevFuture) => {
-      if (prevFuture.length === 0) return prevFuture;
-      const next = prevFuture[0];
-      setProject((current) => {
-        setPast((prevPast) => [...prevPast.slice(-(MAX_HISTORY - 1)), current]);
-        return next;
-      });
-      setSelectedNoteId(null);
-      return prevFuture.slice(1);
-    });
+    dispatch({ type: "redo" });
   }, [beginEdit, future.length]);
 
   useLayoutEffect(() => {
@@ -215,9 +182,8 @@ function StudioEditor({
           if (signal.aborted) return;
           const imported = midiSongToStudioProject(song, `${detail.tune.title} (Remix)`);
           player.stop();
-          setProject(imported);
-          setActiveTrackId(imported.tracks[0].id);
-          setSelectedNoteId(null);
+          dispatch({ type: "open", project: imported });
+          setEdited(false);
           setLoadedFromTitle(detail.tune.title);
         } catch (err: unknown) {
           if (!signal.aborted)
@@ -302,26 +268,19 @@ function StudioEditor({
       const currentTick = quantizeTick(tempoMap.secondsToTick(status.currentTime), stepTicks);
       const wrappedTick = totalTicks ? currentTick % totalTicks : 0;
 
-      commitProject((prev) => ({
-        ...prev,
-        tracks: prev.tracks.map((tr) =>
-          tr.id === activeTrack.id
-            ? {
-                ...tr,
-                notes: [
-                  ...tr.notes,
-                  {
-                    id: createStudioId("n"),
-                    pitch,
-                    startTick: wrappedTick,
-                    durationTicks: noteDurationTicks,
-                    velocity,
-                  },
-                ],
-              }
-            : tr,
-        ),
-      }));
+      commitEdit({
+        type: "insert",
+        trackId: activeTrack.id,
+        notes: [
+          {
+            id: createStudioId("n"),
+            pitch,
+            startTick: wrappedTick,
+            durationTicks: noteDurationTicks,
+            velocity,
+          },
+        ],
+      });
     }
     return release;
   });
@@ -379,120 +338,45 @@ function StudioEditor({
       if (e.key !== "Delete" && e.key !== "Backspace") return;
 
       e.preventDefault();
-      commitProject((prev) => ({
-        ...prev,
-        tracks: prev.tracks.map((tr) =>
-          tr.id === activeTrack.id
-            ? { ...tr, notes: tr.notes.filter((n) => n.id !== selectedNoteId) }
-            : tr,
-        ),
-      }));
-      setSelectedNoteId(null);
+      commitEdit({ type: "deleteNote", trackId: activeTrack.id, id: selectedNoteId });
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [activeTrack.id, commitProject, handleRedo, handleTogglePlay, handleUndo, selectedNoteId]);
+  }, [activeTrack.id, commitEdit, handleRedo, handleTogglePlay, handleUndo, selectedNoteId]);
 
   const handleAddNote = (pitch: number, startTick: number) => {
-    const newId = createStudioId("n");
-    commitProject((prev) => ({
-      ...prev,
-      tracks: prev.tracks.map((tr) =>
-        tr.id === activeTrack.id
-          ? {
-              ...tr,
-              notes: [
-                ...tr.notes,
-                {
-                  id: newId,
-                  pitch,
-                  startTick,
-                  durationTicks: noteDurationTicks,
-                  velocity: noteVelocity,
-                },
-              ],
-            }
-          : tr,
-      ),
-    }));
-    setSelectedNoteId(newId);
-    void auditionNote(activeTrack, pitch, noteVelocity);
-  };
-
-  const handleRemoveNote = (noteId: string) => {
-    commitProject((prev) => ({
-      ...prev,
-      tracks: prev.tracks.map((tr) =>
-        tr.id === activeTrack.id ? { ...tr, notes: tr.notes.filter((n) => n.id !== noteId) } : tr,
-      ),
-    }));
-    if (selectedNoteId === noteId) setSelectedNoteId(null);
-  };
-
-  const handleMoveOrResizeNote = useCallback(
-    (noteId: string, patch: { pitch: number; startTick: number; durationTicks: number }) => {
-      commitProject((prev) => ({
-        ...prev,
-        tracks: prev.tracks.map((tr) =>
-          tr.id === activeTrack.id
-            ? {
-                ...tr,
-                notes: tr.notes.map((n) => (n.id === noteId ? { ...n, ...patch } : n)),
-              }
-            : tr,
-        ),
-      }));
-    },
-    [activeTrack.id, commitProject],
-  );
-
-  const handleAddTrack = () => {
-    if (!nextChannel) return;
-    const newTrack: StudioTrack = {
-      id: createStudioId("trk"),
-      name: `Track ${project.tracks.length + 1}`,
-      ...nextChannel,
-      isDrum: false,
-      synthMode: "psg",
-      bank: 0,
-      program: 80,
-      psgWaveform: "pulse25",
-      volume: 100,
-      pan: 64,
-      muted: false,
-      solo: false,
-      colorIndex: project.tracks.length % 8,
-      notes: [],
-    };
-    commitProject((prev) => ({ ...prev, tracks: [...prev.tracks, newTrack] }));
-    setActiveTrackId(newTrack.id);
-    setSelectedNoteId(null);
-  };
-
-  const handleUpdateTrack = (trackId: string, patch: Partial<StudioTrack>) => {
-    commitProject((prev) => ({
-      ...prev,
-      tracks: prev.tracks.map((tr) => (tr.id === trackId ? { ...tr, ...patch } : tr)),
-    }));
-  };
-
-  const handleDeleteTrack = (trackId: string) => {
-    if (project.tracks.length <= 1) return;
-    commitProject((prev) => {
-      const remaining = prev.tracks.filter((tr) => tr.id !== trackId);
-      if (activeTrackId === trackId && remaining[0]) {
-        setActiveTrackId(remaining[0].id);
-      }
-      return { ...prev, tracks: remaining };
+    commitEdit({
+      type: "insert",
+      trackId: activeTrack.id,
+      select: true,
+      notes: [
+        {
+          id: createStudioId("n"),
+          pitch,
+          startTick,
+          durationTicks: noteDurationTicks,
+          velocity: noteVelocity,
+        },
+      ],
     });
-    setSelectedNoteId(null);
+    auditionNote(activeTrack, pitch, noteVelocity);
   };
-
+  const handleRemoveNote = (id: string) =>
+    commitEdit({ type: "deleteNote", trackId: activeTrack.id, id });
+  const handleMoveOrResizeNote = useCallback(
+    (id: string, patch: { pitch: number; startTick: number; durationTicks: number }) => {
+      commitEdit({ type: "note", trackId: activeTrack.id, id, patch });
+    },
+    [activeTrack.id, commitEdit],
+  );
+  const handleAddTrack = () => commitEdit({ type: "addTrack", id: createStudioId("trk") });
+  const handleUpdateTrack = (trackId: string, patch: Partial<TrackFields>, group?: string) =>
+    commitEdit({ type: "track", trackId, patch }, group);
+  const handleDeleteTrack = (trackId: string) => commitEdit({ type: "deleteTrack", trackId });
   const replaceProject = (next: StudioProject) => {
     player.stop();
-    commitProject(() => next);
-    setActiveTrackId(next.tracks[0].id);
-    setSelectedNoteId(null);
+    beginEdit();
+    dispatch({ type: "open", project: next });
     setLoadedFromTitle(null);
     setTuneLoadError(null);
     setPreviewError(null);
@@ -518,19 +402,12 @@ function StudioEditor({
     }
   };
 
-  const handleUpdateSelectedNote = (patch: { durationTicks?: number; velocity?: number }) => {
-    if (!selectedNoteId) return;
-    commitProject((prev) => ({
-      ...prev,
-      tracks: prev.tracks.map((tr) =>
-        tr.id === activeTrack.id
-          ? {
-              ...tr,
-              notes: tr.notes.map((n) => (n.id === selectedNoteId ? { ...n, ...patch } : n)),
-            }
-          : tr,
-      ),
-    }));
+  const handleUpdateSelectedNote = (
+    patch: { durationTicks?: number; velocity?: number },
+    group?: string,
+  ) => {
+    if (selectedNoteId)
+      commitEdit({ type: "note", trackId: activeTrack.id, id: selectedNoteId, patch }, group);
   };
 
   const handleExportSmf = () => {
@@ -612,6 +489,7 @@ function StudioEditor({
               maxLength={MAX_TITLE_LENGTH}
               aria-label="Project title"
               onChange={(e) => updateTitle(e.target.value)}
+              onBlur={endGroup}
               className="w-44 rounded-control border border-border bg-canvas px-2.5 py-1 text-xs font-medium text-text sm:w-56"
             />
             {(saved || saving) && (
@@ -676,14 +554,20 @@ function StudioEditor({
                 max={60000000}
                 step="any"
                 value={project.bpm}
+                onBlur={endGroup}
                 onChange={(e) =>
-                  commitProject((prev) => ({
-                    ...prev,
-                    bpm: Math.max(
-                      60000000 / 0xffffff,
-                      Math.min(60000000, Number(e.target.value) || 120),
-                    ),
-                  }))
+                  commitEdit(
+                    {
+                      type: "project",
+                      patch: {
+                        bpm: Math.max(
+                          60000000 / 0xffffff,
+                          Math.min(60000000, Number(e.target.value) || 120),
+                        ),
+                      },
+                    },
+                    "bpm",
+                  )
                 }
                 className="w-11 bg-transparent text-right text-text focus:outline-none"
               />
@@ -696,6 +580,7 @@ function StudioEditor({
                 min={1}
                 step={1}
                 value={project.bars}
+                onBlur={endGroup}
                 onChange={(e) => {
                   const bars = Math.round(e.target.valueAsNumber);
                   if (
@@ -703,7 +588,7 @@ function StudioEditor({
                     Number.isSafeInteger(bars) &&
                     Number.isSafeInteger(getTotalTicks({ ...project, bars }))
                   )
-                    commitProject((prev) => ({ ...prev, bars }));
+                    commitEdit({ type: "project", patch: { bars } }, "bars");
                 }}
                 className="w-16 bg-transparent text-right text-text focus:outline-none"
               />
@@ -714,10 +599,10 @@ function StudioEditor({
               <select
                 value={project.gridDivision}
                 onChange={(e) =>
-                  commitProject((prev) => ({
-                    ...prev,
-                    gridDivision: Number(e.target.value) as StudioGridDivision,
-                  }))
+                  commitEdit({
+                    type: "project",
+                    patch: { gridDivision: Number(e.target.value) as StudioGridDivision },
+                  })
                 }
                 className="bg-transparent text-text focus:outline-none"
               >
@@ -877,8 +762,7 @@ function StudioEditor({
                     <button
                       type="button"
                       onClick={() => {
-                        setActiveTrackId(track.id);
-                        setSelectedNoteId(null);
+                        dispatch({ type: "selectTrack", id: track.id });
                       }}
                       className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 text-left"
                     >
@@ -932,16 +816,7 @@ function StudioEditor({
                     onChange={(e) => {
                       const opt = STUDIO_PRESET_OPTIONS[Number(e.target.value)];
                       if (!opt) return;
-                      handleUpdateTrack(track.id, {
-                        synthMode: opt.synthMode,
-                        bank: 0,
-                        program: opt.program,
-                        psgWaveform: opt.psgWaveform,
-                        isDrum: Boolean(opt.isDrum),
-                        channel: project.source
-                          ? track.channel
-                          : channelForInstrument(project.tracks, track, Boolean(opt.isDrum)),
-                      });
+                      commitEdit({ type: "instrument", trackId: track.id, preset: opt });
                     }}
                     className="w-full rounded-control border border-border bg-canvas px-2 py-1 text-[11px] text-text"
                   >
@@ -972,8 +847,14 @@ function StudioEditor({
                           min={0}
                           max={127}
                           value={track.volume}
+                          onPointerUp={endGroup}
+                          onBlur={endGroup}
                           onChange={(e) =>
-                            handleUpdateTrack(track.id, { volume: Number(e.target.value) })
+                            handleUpdateTrack(
+                              track.id,
+                              { volume: Number(e.target.value) },
+                              "volume-" + track.id,
+                            )
                           }
                           className="h-1 w-14 cursor-pointer accent-accent"
                         />
@@ -986,8 +867,14 @@ function StudioEditor({
                           min={0}
                           max={127}
                           value={track.pan}
+                          onPointerUp={endGroup}
+                          onBlur={endGroup}
                           onChange={(e) =>
-                            handleUpdateTrack(track.id, { pan: Number(e.target.value) })
+                            handleUpdateTrack(
+                              track.id,
+                              { pan: Number(e.target.value) },
+                              "pan-" + track.id,
+                            )
                           }
                           className="h-1 w-10 cursor-pointer accent-accent"
                         />
@@ -1129,7 +1016,11 @@ function StudioEditor({
                     min={1}
                     max={127}
                     value={selectedNote.velocity}
-                    onChange={(e) => handleUpdateSelectedNote({ velocity: Number(e.target.value) })}
+                    onPointerUp={endGroup}
+                    onBlur={endGroup}
+                    onChange={(e) =>
+                      handleUpdateSelectedNote({ velocity: Number(e.target.value) }, "velocity")
+                    }
                     className="h-1 w-16 cursor-pointer accent-accent"
                   />
                   <span>{selectedNote.velocity}</span>
@@ -1153,7 +1044,7 @@ function StudioEditor({
             playheadTick={tempoMap.secondsToTick(status.currentTime)}
             octaveOffset={octaveOffset}
             showGhostNotes={showGhostNotes}
-            onSelectNote={setSelectedNoteId}
+            onSelectNote={(id) => dispatch({ type: "selectNote", id })}
             onAddNote={handleAddNote}
             onRemoveNote={handleRemoveNote}
             onMoveOrResizeNote={handleMoveOrResizeNote}
@@ -1222,6 +1113,7 @@ function StudioEditor({
                     maxLength={MAX_TITLE_LENGTH}
                     value={project.title}
                     onChange={(e) => updateTitle(e.target.value)}
+                    onBlur={endGroup}
                     className="mt-1 w-full rounded-control border border-border bg-elevated px-3 py-2 text-sm text-text"
                   />
                 </div>
