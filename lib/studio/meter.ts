@@ -6,6 +6,8 @@ export interface MeterSection {
   barTicks: number;
   barDivisor: number;
   ticksPerBeat: number;
+  numerator: number;
+  denominator: number;
 }
 
 // 途中で拍子が変わった場合は、そのtickで小節を区切る。小節ごとの配列は作らない。
@@ -25,6 +27,8 @@ export function meterSections(
     sections.push({
       tick,
       bar,
+      numerator,
+      denominator,
       ticksPerBeat: Math.max(1, ticksPerBeat),
       barTicks: Math.max(units, ppq * 32 * numerator),
       barDivisor: units,

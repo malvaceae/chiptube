@@ -8,7 +8,7 @@ import {
   quantizeTick,
   studioTempoMap,
 } from "./project";
-import { gridWindow } from "./grid";
+import { gridWindow, measureAt } from "./grid";
 
 it("keeps the grid on the original ticks with a fractional step and a meter change", () => {
   const song = createMidiSong({
@@ -36,6 +36,13 @@ it("keeps the grid on the original ticks with a fractional step and a meter chan
     window.cells.map((c) => quantizeTick(c.tick, window.step)),
     window.cells.map((c) => c.tick),
   );
+  const position = measureAt(project, 340);
+  assert.equal(position.meter, "6/8");
+  assert.equal(position.bar, 1);
+  assert.equal(position.beat, 1);
+  assert.equal(position.tickAtBeat(1), 340);
+  assert.equal(position.tickAtBar(1), 291);
+  assert.equal(measureAt(project, 582).beat, 5);
   assert.equal(studioTempoMap(project).secondsToTick(1.5), 194);
   project.bpm = 60;
   assert.equal(studioTempoMap(project).secondsToTick(2), 194);
@@ -54,6 +61,13 @@ it("bounds grid allocation even near the end of a long silent track and reserves
   assert.equal(page.cells.at(-1)?.tick, endTick - 1);
   assert.ok(page.cells.length < 100);
   assert.ok(page.labels.length <= page.cells.length);
+  const jump = gridWindow(project, { tick: endTick - 1 }, 0, 320);
+  assert.equal(jump.pageIndex, page.pageIndex);
+  assert.ok(jump.startTick <= endTick - 1);
+  assert.equal(
+    gridWindow(project, { tick: jump.startTick - 1 }, 0, 320).pageIndex,
+    page.pageIndex - 1,
+  );
 });
 
 it("rounds the same fractional bar boundary on input, output and a meter change", () => {

@@ -2,36 +2,76 @@ import type { StudioProject } from "./project";
 import { getStepTicks, getTotalTicks } from "./project";
 import { intervalCount, barAt, sectionAt, tickAtBar } from "./meter";
 
+function projectMeters(project: StudioProject) {
+  return (
+    project.source?.meters ?? [
+      {
+        bar: 0,
+        tick: 0,
+        numerator: project.beatsPerBar,
+        denominator: project.beatUnit,
+        ticksPerBeat: (project.ppq * 4) / project.beatUnit,
+        barTicks: project.ppq * 4 * project.beatsPerBar,
+        barDivisor: project.beatUnit,
+      },
+    ]
+  );
+}
+
+export function measureAt(project: StudioProject, tick: number) {
+  const meters = projectMeters(project);
+  const end = getTotalTicks(project);
+  const at = Math.max(0, Math.min(end - 1, Math.round(tick)));
+  const section = sectionAt(meters, at, "tick");
+  const bar = barAt(section, at);
+  const limit = Math.min(tickAtBar(meters, bar + 1), end);
+  const { numerator, denominator, ticksPerBeat } = section;
+  const beatTick = (index: number) =>
+    section.tick +
+    Math.round(
+      ((bar - section.bar) * section.barTicks) / section.barDivisor + index * ticksPerBeat,
+    );
+  // 最後の小節と拍子変更直前の小節は途中で終わることがある。
+  let beats = 1;
+  let current = 0;
+  while (beats < numerator && beatTick(beats) < limit) {
+    if (beatTick(beats) <= at) current = beats;
+    beats++;
+  }
+  return {
+    bar,
+    beat: current,
+    beats,
+    meter: `${numerator}/${denominator}`,
+    tickAtBeat: beatTick,
+    tickAtBar: (index: number) => tickAtBar(meters, index),
+  };
+}
+
 // 極端に長い曲でもブラウザのスクロール可能な幅を超えないよう、長さを分割する。
 const PAGE_STEPS = 8192;
 export function gridWindow(
   project: StudioProject,
-  page: number,
+  page: number | { tick: number },
   scrollLeft: number,
   width: number,
+  unit = 12,
 ) {
   const step = getStepTicks(project.ppq, project.gridDivision);
-  const pixels = project.gridDivision === 16 ? 26 : project.gridDivision === 8 ? 36 : 52;
   const total = Math.max(1, intervalCount(getTotalTicks(project), step));
   const pages = Math.ceil(total / PAGE_STEPS);
-  const pageIndex = Math.max(0, Math.min(pages - 1, page));
+  const requested = typeof page === "number" ? page : Math.floor(page.tick / (PAGE_STEPS * step));
+  const pageIndex = Math.max(0, Math.min(pages - 1, requested));
   const first = pageIndex * PAGE_STEPS;
   const count = Math.min(PAGE_STEPS, total - first);
+  const pixels = Math.max((unit * 16) / project.gridDivision, width / count);
   const offset = Math.min(
     Math.max(0, count - Math.ceil(width / pixels)),
     Math.floor(scrollLeft / pixels),
   );
   const from = first + Math.max(0, offset - 3);
   const to = first + Math.min(count, offset + Math.ceil(width / pixels) + 4);
-  const sections = project.source?.meters ?? [
-    {
-      tick: 0,
-      bar: 0,
-      ticksPerBeat: (project.ppq * 4) / project.beatUnit,
-      barTicks: project.ppq * 4 * project.beatsPerBar,
-      barDivisor: project.beatUnit,
-    },
-  ];
+  const sections = projectMeters(project);
   const cells = Array.from({ length: to - from }, (_, index) => {
     const column = index + from;
     const tick = Math.round(column * step);

@@ -14,6 +14,17 @@ export function formatPosition(seconds: number): string {
   return `${formatDurationMs(ms)}.${String(ms % 1000).padStart(3, "0")}`;
 }
 
+export function parsePosition(input: string): number | null {
+  const text = input.trim().replace(",", ".");
+  const parts = /^(\d+):([0-5]?\d(?:\.\d+)?)$/.exec(text);
+  const value = parts
+    ? Number(parts[1]) * 60 + Number(parts[2])
+    : /^(?:\d+\.?\d*|\.\d+)$/.test(text)
+      ? Number(text)
+      : NaN;
+  return Number.isFinite(value) ? value : null;
+}
+
 const dates = {
   en: new Intl.DateTimeFormat("en-US", { dateStyle: "medium", timeZone: "UTC" }),
   ja: new Intl.DateTimeFormat("ja-JP", { dateStyle: "long", timeZone: "UTC" }),
