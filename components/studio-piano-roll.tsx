@@ -350,7 +350,7 @@ export function StudioPianoRoll({
                 <div
                   key={bar}
                   style={{ left }}
-                  className="absolute whitespace-nowrap border-l border-border px-1.5 font-mono text-[10px] leading-6 text-text-muted"
+                  className="absolute border-l border-border px-1.5 font-mono text-[10px] leading-6 whitespace-nowrap text-text-muted"
                 >
                   BAR {bar + 1}
                 </div>
