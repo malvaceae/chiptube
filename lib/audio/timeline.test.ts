@@ -114,6 +114,84 @@ describe("compileSongTimeline", () => {
     assert.equal(noteOns[1].voices[0].bankKey, "8000.sf2");
   });
 
+  it("shares definitions across ports by the actual preset, pitch and velocity, without sharing performance state", () => {
+    const tracks = [0, 1].map((port) => {
+      const events: MidiEvent[] = [
+        { tick: 0, type: "meta", metaType: 0x21, data: Uint8Array.of(port) },
+      ];
+      for (const channel of [0, 1, 2, 3, 4, 5, 9]) {
+        if (channel === 1 || channel === 2) {
+          events.push({ tick: 0, type: "cc", controller: 0, value: channel, channel });
+        }
+        events.push(
+          { tick: 0, type: "programChange", channel, program: channel === 9 ? port : 0 },
+          {
+            tick: 0,
+            type: "noteOn",
+            channel,
+            pitch: channel === 4 && port === 0 ? 61 : 60,
+            velocity: channel === 3 ? 97 : 96,
+          },
+        );
+      }
+      return { events, endTick: 960 };
+    });
+    const song = createMidiSong({ format: 1, division: 480, tracks });
+    const piano = parseSf2(readFileSync("public/soundfonts/0000.sf2"));
+    const drums = parseSf2(readFileSync("public/soundfonts/8000.sf2"));
+    const banks = new Map([
+      ["0000.sf2", piano],
+      ["0100.sf2", piano],
+      ["8000.sf2", drums],
+    ]);
+    const events = structuredClone(
+      compileSongTimeline(song, banks, {
+        psgByChannel: new Map([
+          [5, "triangle"],
+          [21, "triangle"],
+          [20, "pulse25"],
+          [19, "triangle"],
+        ]),
+      }),
+    );
+    const notes = events.filter((e) => e.type === "noteOn");
+    const voices = (channel: number) => notes.find((e) => e.channel === channel)!.voices;
+    assert.equal(notes.length, 14);
+    assert.ok(voices(0).length && voices(9).length);
+    assert.equal(voices(0), voices(16));
+    assert.equal(voices(0), voices(2));
+    assert.notEqual(voices(0), voices(1));
+    assert.equal(voices(1)[0].bankKey, "0100.sf2");
+    assert.notEqual(voices(0), voices(3));
+    assert.notEqual(voices(0), voices(4));
+    assert.notEqual(voices(0), voices(9));
+    assert.equal(voices(9), voices(25));
+    assert.equal(voices(5), voices(21));
+    assert.notEqual(voices(5), voices(19));
+    assert.notEqual(voices(5), voices(20));
+
+    const engine = new SynthEngine(48000);
+    engine.registerSampleBank("0000.sf2", piano.sampleData);
+    engine.loadTimeline(
+      notes.filter((e) => e.channel === 0 || e.channel === 16),
+      1,
+    );
+    engine.play();
+    engine.render(new Float32Array(128), new Float32Array(128));
+    const before = engine.voices.find((v) => v.channel === 16)!;
+    const step = before.step;
+    engine.pitchBend(0, 4096);
+    engine.render(new Float32Array(128), new Float32Array(128));
+    assert.equal(before.step, step);
+    assert.notEqual(engine.voices.find((v) => v.channel === 0)?.step, step);
+    engine.setChannelMuted(0, true);
+    assert.ok(engine.voices.some((v) => v.channel === 0 && v.released));
+    assert.equal(before.released, false);
+    engine.render(new Float32Array(240), new Float32Array(240));
+    assert.ok(engine.voices.includes(before));
+    assert.ok(engine.voices.every((v) => v.channel === 16));
+  });
+
   it("resolves Bank Select (CC0) when bank SF2 is loaded and falls back to Bank 0 otherwise", () => {
     const pianoBytes = readFileSync(resolve(process.cwd(), "public/soundfonts", "0000.sf2"));
     const pianoBank = parseSf2(pianoBytes);

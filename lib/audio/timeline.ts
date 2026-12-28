@@ -38,19 +38,10 @@ export function compileSongTimeline(
   banks: ReadonlyMap<string, Sf2Bank>,
   options?: { psgByChannel?: ReadonlyMap<number, PsgWaveform> },
 ): TimelineEvent[] {
-  // 同じ発音条件の定義を共有し、Workletへの構造化複製でも重複させない。発音中の状態はボイスごとに持つ。
-  const specs = new Map<number, WorkletVoiceSpec[]>();
+  const instruments = new Map<number, ReturnType<typeof resolveInstrument>>();
+  const specs = new Map<string, Map<number, WorkletVoiceSpec[]>>();
 
-  function resolveVoices(
-    channel: number,
-    program: number,
-    variation: number,
-    isDrum: boolean,
-    pitch: number,
-    velocity: number,
-  ) {
-    const override = options?.psgByChannel?.get(channel);
-    if (override) return [createPsgVoiceSpec({ waveform: override, pitch, velocity })];
+  function resolveInstrument(program: number, variation: number, isDrum: boolean) {
     const requested = soundFontPreset(isDrum, program, variation);
     const {
       bank: bankNum,
@@ -67,10 +58,17 @@ export function compileSongTimeline(
       (bankNum > 0 && bankNum < 128 && bank.presets.length === 1
         ? findPreset(bank, 0, requestedProgram)
         : null);
-    if (!preset) return [];
-    return resolveVoiceParams(bank, preset, pitch, velocity).map((params) =>
-      toWorkletVoiceSpec(bankKey, params),
-    );
+    return { bankKey, bank, preset };
+  }
+
+  function instrument(program: number, variation: number, isDrum: boolean) {
+    const key = isDrum ? -1 : variation * 128 + program;
+    let value = instruments.get(key);
+    if (!value) {
+      value = resolveInstrument(program, variation, isDrum);
+      instruments.set(key, value);
+    }
+    return value;
   }
 
   return song.sequence.map((event): TimelineEvent => {
@@ -94,13 +92,27 @@ export function compileSongTimeline(
       case "noteOn": {
         const { note, program, bank } = event;
         const { pitch, velocity, id, isDrum } = note;
-        const key =
-          (((channel * 129 + (isDrum ? 128 : bank)) * 128 + program) * 128 + pitch) * 128 +
-          velocity;
-        let voices = specs.get(key);
+        // 同じ分割音源またはPSG波形ならポートをまたいで共有できる。演奏中の制御値はボイス側で適用する。
+        const source = options?.psgByChannel?.get(channel) ?? instrument(program, bank, isDrum);
+        const name = typeof source === "string" ? source : source.bankKey;
+        let byNote = specs.get(name);
+        if (!byNote) {
+          byNote = new Map();
+          specs.set(name, byNote);
+        }
+        const key = pitch * 128 + velocity;
+        let voices = byNote.get(key);
         if (!voices) {
-          voices = resolveVoices(channel, program, bank, isDrum, pitch, velocity);
-          specs.set(key, voices);
+          if (typeof source === "string") {
+            voices = [createPsgVoiceSpec({ waveform: source, pitch, velocity })];
+          } else {
+            voices = source.preset
+              ? resolveVoiceParams(source.bank, source.preset, pitch, velocity).map((params) =>
+                  toWorkletVoiceSpec(source.bankKey, params),
+                )
+              : [];
+          }
+          byNote.set(key, voices);
         }
         return { type: "noteOn", time, channel, pitch, velocity, noteId: id, isDrum, voices };
       }
