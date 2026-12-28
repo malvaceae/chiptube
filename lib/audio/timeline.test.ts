@@ -18,6 +18,7 @@ import type { TimelineEvent } from "./protocol";
 import { requiredPresets, resolveSoundFontFile } from "./presets";
 import { compileSongTimeline, createPsgVoiceSpec } from "./timeline";
 import { sample, rms } from "./sample-fixture";
+import { loadTimeline } from "./timeline-fixture";
 
 describe("compileSongTimeline", () => {
   it("maps GM melodic and drum presets to public/soundfonts filenames", () => {
@@ -172,7 +173,8 @@ describe("compileSongTimeline", () => {
 
     const engine = new SynthEngine(48000);
     engine.registerSampleBank("0000.sf2", piano.sampleData);
-    engine.loadTimeline(
+    loadTimeline(
+      engine,
       notes.filter((e) => e.channel === 0 || e.channel === 16),
       1,
     );
@@ -305,7 +307,7 @@ describe("MIDI event order through the worklet", () => {
         hold ? ["noteOn", "cc", "noteOff"] : ["noteOn", "noteOff", "cc"],
       );
       const engine = new SynthEngine(48000);
-      engine.loadTimeline(timeline, song.durationSeconds);
+      loadTimeline(engine, timeline, song.durationSeconds);
       engine.play();
       engine.render(new Float32Array(23040), new Float32Array(23040));
       assert.equal(engine.voices.length, hold ? 1 : 0);
@@ -331,7 +333,7 @@ describe("MIDI event order through the worklet", () => {
     );
     for (const rate of [44100, 48000]) {
       const engine = new SynthEngine(rate);
-      engine.loadTimeline(timeline, song.durationSeconds);
+      loadTimeline(engine, timeline, song.durationSeconds);
       engine.play();
       const left = new Float32Array(rate * 0.75);
       engine.render(left, new Float32Array(left.length));
@@ -349,7 +351,7 @@ describe("MIDI event order through the worklet", () => {
       [1, 2, 1, 2],
     );
     const engine = new SynthEngine(48000);
-    engine.loadTimeline(timeline, song.durationSeconds);
+    loadTimeline(engine, timeline, song.durationSeconds);
     engine.play();
     engine.render(new Float32Array(24000), new Float32Array(24000));
     assert.equal(engine.voices.length, 1);
@@ -387,7 +389,7 @@ describe("MIDI event order through the worklet", () => {
         const timeline = compileSongTimeline(song, new Map(), { psgByChannel });
         for (const seek of [false, true]) {
           const engine = new SynthEngine(48000);
-          engine.loadTimeline(timeline, song.durationSeconds);
+          loadTimeline(engine, timeline, song.durationSeconds);
           if (seek) engine.seek(0.2);
           engine.play();
           const out = new Float32Array(seek ? 1 : 9601);
@@ -402,7 +404,7 @@ describe("MIDI event order through the worklet", () => {
   it("never applies an unmatched timeline note-off to a live key", () => {
     const song = sequence([off]);
     const engine = new SynthEngine(48000);
-    engine.loadTimeline(compileSongTimeline(song, new Map()), song.durationSeconds);
+    loadTimeline(engine, compileSongTimeline(song, new Map()), song.durationSeconds);
     engine.play();
     engine.noteOn(0, 60, 100, [
       createPsgVoiceSpec({ pitch: 60, velocity: 100, waveform: "pulse50" }),
@@ -430,7 +432,8 @@ describe("MIDI event order through the worklet", () => {
       );
       assert.equal(song.diagnostics.unclosedNotes, 0);
       const engine = new SynthEngine(48000);
-      engine.loadTimeline(
+      loadTimeline(
+        engine,
         compileSongTimeline(song, new Map(), {
           psgByChannel: new Map([...psgByChannel, [1, "pulse50"]]),
         }),
@@ -454,7 +457,8 @@ describe("MIDI event order through the worklet", () => {
         { tick: 720, type: "cc", channel: 0, controller: 64, value: 0 },
       ]);
       const engine = new SynthEngine(48000);
-      engine.loadTimeline(
+      loadTimeline(
+        engine,
         compileSongTimeline(song, new Map(), { psgByChannel }),
         song.durationSeconds,
       );
@@ -541,7 +545,7 @@ describe("MIDI event order through the worklet", () => {
           assert.equal(events[1].time, 1 / 1920);
           const engine = new SynthEngine(rate);
           engine.registerSampleBank(bankKey, bank.sampleData);
-          engine.loadTimeline(events, song.durationSeconds);
+          loadTimeline(engine, events, song.durationSeconds);
           engine.play();
           const left = new Float32Array(Math.floor(rate * 0.02));
           engine.render(left, new Float32Array(left.length));
@@ -562,7 +566,7 @@ describe("MIDI event order through the worklet", () => {
     ]);
     for (const rate of [44100, 48000]) {
       const engine = new SynthEngine(rate);
-      engine.loadTimeline(compileSongTimeline(song, new Map()), song.durationSeconds);
+      loadTimeline(engine, compileSongTimeline(song, new Map()), song.durationSeconds);
       engine.play();
       const n = rate * 0.3;
       engine.render(new Float32Array(n), new Float32Array(n));
@@ -578,7 +582,7 @@ describe("MIDI event order through the worklet", () => {
     for (const rate of [44100, 48000]) {
       const engine = new SynthEngine(rate);
       const render = (n: number) => engine.render(new Float32Array(n), new Float32Array(n));
-      engine.loadTimeline(timeline, song.durationSeconds);
+      loadTimeline(engine, timeline, song.durationSeconds);
       engine.play();
       render(rate / 10 - 1);
       assert.equal(engine.ended, false);
@@ -592,7 +596,7 @@ describe("MIDI event order through the worklet", () => {
       assert.equal(engine.ended, true);
       engine.setTempoScale(1);
       engine.setLoop(true);
-      engine.loadTimeline([], 100.5 / rate);
+      loadTimeline(engine, [], 100.5 / rate);
       engine.play();
       render(2010);
       assert.ok(Math.abs(engine.currentTime * rate) < 1e-7);
@@ -604,7 +608,8 @@ describe("MIDI event order through the worklet", () => {
     for (const frames of [0.75, 25, 100.5, 320]) {
       const { engine, specs, on, render } = sample([], [], 48000);
       const end = frames / 48000;
-      engine.loadTimeline(
+      loadTimeline(
+        engine,
         [
           {
             time: 0,
@@ -654,7 +659,8 @@ describe("MIDI event order through the worklet", () => {
     for (const tempo of [0, 1, 2]) {
       for (const duration of [25 / 48000, (7 * 200000) / (1200 * 1000000)]) {
         const { engine, specs, render } = sample([], [], 48000);
-        engine.loadTimeline(
+        loadTimeline(
+          engine,
           [
             {
               time: 0,
@@ -698,7 +704,8 @@ describe("MIDI event order through the worklet", () => {
       }),
     );
     const { engine, render } = sample([], [], 48000);
-    engine.loadTimeline(
+    loadTimeline(
+      engine,
       compileSongTimeline(song, new Map(), { psgByChannel }),
       song.durationSeconds,
     );
@@ -725,7 +732,7 @@ describe("MIDI event order through the worklet", () => {
         voices: specs(),
       },
     ];
-    engine.loadTimeline(events, 25 / 48000);
+    loadTimeline(engine, events, 25 / 48000);
     engine.setLoop(true);
     engine.play();
     engine.setLoop(false);
@@ -753,7 +760,8 @@ describe("MIDI event order through the worklet", () => {
   it("retains the final pedal-held live note's pan and tuning when the next cycle begins", () => {
     function play(loop: boolean) {
       const { engine, on, render } = sample([], [], 48000);
-      engine.loadTimeline(
+      loadTimeline(
+        engine,
         [
           [64, 127],
           [10, 0],
@@ -785,7 +793,8 @@ describe("MIDI event order through the worklet", () => {
 
   it("does not delay a regular loop when seeking near the end", () => {
     const { engine, specs, render } = sample([], [], 48000);
-    engine.loadTimeline(
+    loadTimeline(
+      engine,
       [
         {
           time: 0,
@@ -813,7 +822,8 @@ describe("MIDI event order through the worklet", () => {
   it("preserves the last frame's gain, pan and tuning for a previous loop's release", () => {
     function play(loop: boolean) {
       const { engine, specs, render } = sample([], [], 48000);
-      engine.loadTimeline(
+      loadTimeline(
+        engine,
         [
           ...[
             [7, 0],
@@ -858,7 +868,8 @@ describe("MIDI event order through the worklet", () => {
 
   it("honors the minimum release time at tick zero even with no duration", () => {
     const { engine, specs, render } = sample([], [], 48000);
-    engine.loadTimeline(
+    loadTimeline(
+      engine,
       [
         {
           time: 0,
@@ -885,7 +896,7 @@ describe("MIDI event order through the worklet", () => {
   it("leaves a held live key down at end and releases live notes after a timeline pedal stops", () => {
     for (const action of ["end", "pause", "seek"]) {
       const { engine, on, render } = sample([], [], 48000);
-      engine.loadTimeline([{ time: 0, type: "cc", channel: 0, controller: 64, value: 127 }], 0.1);
+      loadTimeline(engine, [{ time: 0, type: "cc", channel: 0, controller: 64, value: 127 }], 0.1);
       engine.play();
       render(1024);
       const held = on(63);
@@ -941,7 +952,7 @@ describe("MIDI event order through the worklet", () => {
             },
           ],
         });
-        engine.loadTimeline(compileSongTimeline(song, new Map()), song.durationSeconds);
+        loadTimeline(engine, compileSongTimeline(song, new Map()), song.durationSeconds);
         engine.play();
         if (mode === "seek") {
           engine.seek(0.1);
@@ -967,13 +978,13 @@ describe("MIDI event order through the worklet", () => {
       480,
     );
     const events = compileSongTimeline(song, new Map(), { psgByChannel });
-    engine.loadTimeline(events, song.durationSeconds);
+    loadTimeline(engine, events, song.durationSeconds);
     engine.play();
     engine.render(new Float32Array(24000), new Float32Array(24000));
     assert.equal(engine.ports.channels[0].cc[7], 21);
     assert.equal(engine.sequencer.cursor, events.length);
     assert.equal(engine.ended, true);
-    engine.loadTimeline([{ time: 0, type: "cc", channel: 0, controller: 7, value: 12 }], 0);
+    loadTimeline(engine, [{ time: 0, type: "cc", channel: 0, controller: 7, value: 12 }], 0);
     engine.setLoop(true);
     engine.play();
     engine.render(new Float32Array(256), new Float32Array(256));

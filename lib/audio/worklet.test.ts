@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { after, before, describe, it } from "node:test";
 import type { TimelineEvent, WorkletInboundMessage, WorkletOutboundMessage } from "./protocol";
+import { prepareTimeline } from "../../public/worklets/midi-timeline.js";
 import { createPsgVoiceSpec } from "./timeline";
 
 class Worklet {
@@ -47,7 +48,7 @@ function setup() {
   ];
   for (let i = 1; i < 5000; i++)
     events.push({ type: "cc", controller: 64, value: i % 128, time: i / 10000, channel: 0 });
-  send({ type: "loadTimeline", playbackId: 1, events, durationSeconds: 4 });
+  send({ type: "loadTimeline", playbackId: 1, timeline: prepareTimeline(events, 4, 48000) });
   worklet.reports.length = 0;
   function finish() {
     for (let i = 0; i < 100; i++) {
@@ -98,7 +99,11 @@ describe("AudioWorklet status and silence", () => {
   it("reports the end when looping is disabled while paused at the cycle boundary", () => {
     const { send, process, reports } = setup();
     const durationSeconds = 128 / 48000;
-    send({ type: "loadTimeline", playbackId: 2, events: [], durationSeconds });
+    send({
+      type: "loadTimeline",
+      playbackId: 2,
+      timeline: prepareTimeline([], durationSeconds, 48000),
+    });
     send({ type: "setLoop", loop: true });
     send({ type: "play", playbackId: 3 });
     process();
@@ -152,19 +157,22 @@ describe("AudioWorklet status and silence", () => {
     send({
       type: "loadTimeline",
       playbackId: 2,
-      durationSeconds: 0.1,
-      events: [
-        {
-          type: "noteOn",
-          time: 0,
-          pitch: 60,
-          velocity: 110,
-          noteId: 1,
-          isDrum: false,
-          channel: 0,
-          voices: [voice],
-        },
-      ],
+      timeline: prepareTimeline(
+        [
+          {
+            type: "noteOn",
+            time: 0,
+            pitch: 60,
+            velocity: 110,
+            noteId: 1,
+            isDrum: false,
+            channel: 0,
+            voices: [voice],
+          },
+        ],
+        0.1,
+        48000,
+      ),
     });
     send({ type: "play", playbackId: 3 });
     for (let i = 0; i < 200; i++) process();
@@ -238,7 +246,8 @@ describe("AudioWorklet seek messages", () => {
         isDrum: false,
         voices: [createPsgVoiceSpec({ waveform: "triangle", pitch: 62, velocity: 99 })],
       });
-      if (replace) send({ type: "loadTimeline", playbackId: 4, events: [], durationSeconds: 4 });
+      if (replace)
+        send({ type: "loadTimeline", playbackId: 4, timeline: prepareTimeline([], 4, 48000) });
       else send({ type: "panic" });
       for (let i = 0; i < 24; i++) assert.ok(process().every((v) => v === 0));
       assert.ok(reports.length > 0);

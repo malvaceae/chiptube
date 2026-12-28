@@ -3,6 +3,7 @@ import { describe, it } from "node:test";
 import { createMidiSong, type MidiEvent } from "@/lib/midi";
 import { SynthEngine } from "../../public/worklets/synth-engine.js";
 import { compileSongTimeline, createPsgVoiceSpec } from "./timeline";
+import { loadTimeline } from "./timeline-fixture";
 
 const cc = (tick: number, controller: number, value = 0, channel = 0): MidiEvent => ({
   tick,
@@ -63,7 +64,7 @@ describe("MIDI channel modes", () => {
       "pause while held",
     ]) {
       const { e, render } = setup();
-      e.loadTimeline(events, 1);
+      loadTimeline(e, events, 1);
       e.play();
       if (mode === "seek") e.seek(0.7);
       else if (mode === "seek while held") {
@@ -173,7 +174,7 @@ describe("MIDI channel modes", () => {
         [15, "triangle"],
       ]),
     });
-    e.loadTimeline(timeline, 1);
+    loadTimeline(e, timeline, 1);
     e.seek(0.005);
     const test = (channel: number) =>
       e.noteOn(channel, 60, 127, [

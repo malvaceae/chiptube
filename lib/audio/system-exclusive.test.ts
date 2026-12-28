@@ -6,6 +6,7 @@ import { parseSf2 } from "@/lib/sf2";
 import { SynthEngine } from "../../public/worklets/synth-engine.js";
 import { requiredPresets } from "./presets";
 import { compileSongTimeline } from "./timeline";
+import { loadTimeline } from "./timeline-fixture";
 
 const sx = (tick: number, ...data: number[]): MidiEvent => ({
   tick,
@@ -190,7 +191,8 @@ describe("SMF playback system messages", () => {
     );
     const e = new SynthEngine(48000);
     e.setChannelMuted(33, true);
-    e.loadTimeline(
+    loadTimeline(
+      e,
       compileSongTimeline(input, new Map(), {
         psgByChannel: new Map([
           [0, "triangle"],
@@ -242,7 +244,8 @@ describe("SMF playback system messages", () => {
     for (const sample of [true, false]) {
       const e = new SynthEngine(48000);
       for (const [key, bank] of banks) e.registerSampleBank(key, bank.sampleData);
-      e.loadTimeline(
+      loadTimeline(
+        e,
         compileSongTimeline(
           input,
           banks,
@@ -281,7 +284,7 @@ describe("SMF playback system messages", () => {
       note(13),
     ]);
     const engine = new SynthEngine(48000);
-    engine.loadTimeline(compileSongTimeline(input, banks), 1);
+    loadTimeline(engine, compileSongTimeline(input, banks), 1);
     engine.seek(0.006);
     assert.equal(engine.ports.channels[0].modulationDepthCents, 50);
     assert.deepEqual(
@@ -298,7 +301,7 @@ describe("SMF playback system messages", () => {
     const events = compileSongTimeline(read([note(0), gm(240)]), new Map(), {
       psgByChannel: new Map([[0, "triangle"]]),
     });
-    engine.loadTimeline(events, 1);
+    loadTimeline(engine, events, 1);
     engine.play();
     render(engine, 12000);
     const out = new Float32Array(8192);
@@ -324,7 +327,8 @@ describe("SMF playback system messages", () => {
       master(300, 1, 127, 127),
     ]);
     const engine = new SynthEngine(48000, { masterGain: 0.45 });
-    engine.loadTimeline(
+    loadTimeline(
+      engine,
       compileSongTimeline(input, new Map(), { psgByChannel: new Map([[0, "triangle"]]) }),
       1,
     );
@@ -379,7 +383,7 @@ describe("SMF playback system messages", () => {
       ],
     );
     const engine = new SynthEngine(48000);
-    engine.loadTimeline(compileSongTimeline(input, banks), 1);
+    loadTimeline(engine, compileSongTimeline(input, banks), 1);
     engine.registerSampleBank("0000.sf2", piano.sampleData);
     engine.registerSampleBank("8000.sf2", kit.sampleData);
     engine.play();
@@ -450,7 +454,7 @@ describe("SMF playback system messages", () => {
     );
     const e = new SynthEngine(48000);
     for (const [key, bank] of banks) e.registerSampleBank(key, bank.sampleData);
-    e.loadTimeline(events, 1);
+    loadTimeline(e, events, 1);
     e.play();
     render(e, 512);
     assert.deepEqual(
@@ -481,7 +485,8 @@ describe("SMF playback system messages", () => {
       [960, 12],
     );
     const e = new SynthEngine(48000);
-    e.loadTimeline(
+    loadTimeline(
+      e,
       compileSongTimeline(input, new Map(), {
         psgByChannel: new Map([
           [0, "triangle"],

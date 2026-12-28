@@ -4,6 +4,7 @@ import { createMidiSong, encodeSmf, parseSmf, type MidiEvent } from "@/lib/midi"
 import { MidiPorts } from "../../public/worklets/midi-ports.js";
 import { SynthEngine } from "../../public/worklets/synth-engine.js";
 import { compileSongTimeline } from "./timeline";
+import { loadTimeline } from "./timeline-fixture";
 
 const port = (tick: number, id: number): MidiEvent => ({
   type: "meta",
@@ -100,7 +101,7 @@ describe("SMF MIDI ports", () => {
       ]),
     });
     const e = new SynthEngine(48000);
-    e.loadTimeline(events, 1);
+    loadTimeline(e, events, 1);
     e.play();
     const render = (count: number) => e.render(new Float32Array(count), new Float32Array(count));
     render(1024);

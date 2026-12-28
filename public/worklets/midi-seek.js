@@ -375,11 +375,11 @@ function* earliest(index, time, cursor, speed, margin, budget) {
 }
 
 /**
- * @param {SeekIndex} index @param {TimelineEvent[]} events @param {number} cursor
+ * @param {SeekIndex} index @param {Float64Array} times @param {number} cursor
  * @param {number} time @param {number} speed @param {number} margin
  * @param {number} maxVoices @param {Budget} budget
  */
-export function* seekStart(index, events, cursor, time, speed, margin, maxVoices, budget) {
+export function* seekStart(index, times, cursor, time, speed, margin, maxVoices, budget) {
   const { attacks, ends, tails, weights } = index;
   let first = yield* earliest(index, time, cursor, speed, margin, budget);
   if (first < 0) return cursor;
@@ -389,13 +389,13 @@ export function* seekStart(index, events, cursor, time, speed, margin, maxVoices
   /** @type {number[]} */
   const active = [];
   while (first > 0) {
-    const at = events[attacks[first]].time;
+    const at = times[attacks[first]];
     const earlier = yield* earliest(index, at, attacks[first], speed, margin, budget);
     if (earlier < 0) break;
     active.length = 0;
     let previousEnd = at;
     for (let i = earlier; i < attacks.length && attacks[i] < limit; i++) {
-      const onset = Math.max(at, events[attacks[i]].time);
+      const onset = Math.max(at, times[attacks[i]]);
       if (onset > previousEnd) break;
       const end = ends[i] + tails[i] * speed + margin;
       if (spent(budget, 4)) yield;

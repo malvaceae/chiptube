@@ -5,6 +5,7 @@ import { SynthEngine } from "../../public/worklets/synth-engine.js";
 import type { TimelineEvent } from "./protocol";
 import { rms, sample } from "./sample-fixture";
 import { createPsgVoiceSpec } from "./timeline";
+import { loadTimeline } from "./timeline-fixture";
 
 const rate = 48000;
 
@@ -38,7 +39,8 @@ describe("MIDI sequencer clock", () => {
   it("keeps event order, tempo changes and loop boundaries independent of render buffer size", () => {
     function play(size: number) {
       const engine = new SynthEngine(rate);
-      engine.loadTimeline(
+      loadTimeline(
+        engine,
         [
           on(),
           cc(126.25 / rate, 10, 0),
@@ -78,7 +80,7 @@ describe("MIDI sequencer clock", () => {
 
   it("ignores a non-finite seek without stopping the song or losing its clock", () => {
     const engine = new SynthEngine(rate);
-    engine.loadTimeline([on(), off(1)], 2);
+    loadTimeline(engine, [on(), off(1)], 2);
     engine.play();
     render(engine, 12000);
     for (const t of [NaN, Infinity, -Infinity]) {
@@ -95,7 +97,8 @@ describe("pause and resume", () => {
   it("freezes the envelopes, phase, pedals and effect tails across live input", () => {
     function play(pause: boolean) {
       const { engine, specs, on: live } = sample([], [], rate);
-      engine.loadTimeline(
+      loadTimeline(
+        engine,
         [
           cc(0, 91, 100),
           cc(0, 93, 100),
@@ -139,7 +142,7 @@ describe("pause and resume", () => {
 
   it("keeps a pending minimum-length release on the song clock", () => {
     const engine = new SynthEngine(rate);
-    engine.loadTimeline([on(), off(1 / rate)], 1);
+    loadTimeline(engine, [on(), off(1 / rate)], 1);
     engine.play();
     render(engine, 67);
     engine.pause();
@@ -153,7 +156,8 @@ describe("pause and resume", () => {
 
   it("accepts live keys held across resume within the voice limit", () => {
     const engine = new SynthEngine(rate, { maxVoices: 8 });
-    engine.loadTimeline(
+    loadTimeline(
+      engine,
       Array.from({ length: 8 }, (_, i) => on(0, 60 + i, i + 1)),
       1,
     );
@@ -174,7 +178,7 @@ describe("pause and resume", () => {
   it("keeps muted keys, old live notes and discarded songs silent on resume", () => {
     for (const action of ["mute", "panic", "replace"]) {
       const { engine, on: live } = sample([], [], rate);
-      engine.loadTimeline([on(), on(0, 67, 2, 17)], 1);
+      loadTimeline(engine, [on(), on(0, 67, 2, 17)], 1);
       engine.play();
       live(70);
       render(engine, 768);
@@ -185,7 +189,7 @@ describe("pause and resume", () => {
       } else if (action === "panic") {
         engine.stopAllImmediate();
         engine.resetControllers();
-      } else engine.loadTimeline([], 1);
+      } else loadTimeline(engine, [], 1);
       engine.play();
       render(engine, 1024);
       assert.deepEqual(
@@ -227,7 +231,7 @@ describe("indexed MIDI history", () => {
     }
     const reference = new SynthEngine(rate);
     const indexed = new SynthEngine(rate);
-    indexed.loadTimeline(events, 26);
+    loadTimeline(indexed, events, 26);
     const states = (engine: SynthEngine) =>
       [0, 17, 32, 49].map((ch) => ({
         ...engine.ports.channels[ch],
@@ -243,7 +247,7 @@ describe("indexed MIDI history", () => {
       assert.deepEqual(states(indexed), states(reference));
     }
     indexed.seek(6.25);
-    assert.equal(indexed.sequencer.events[indexed.sequencer.cursor].time, 6.25);
+    assert.equal(indexed.sequencer.reader.times[indexed.sequencer.cursor], 6.25);
     const empty = new SynthEngine(rate);
     empty.seek(1);
     assert.equal(empty.currentTime, 0);
@@ -259,7 +263,8 @@ describe("notes at the seek position", () => {
         note.voices[0].reverbSend = 0;
         return note;
       };
-      engine.loadTimeline(
+      loadTimeline(
+        engine,
         [
           dry(0.032, 60, 1),
           cc(0.05, 66, 127),
@@ -308,7 +313,8 @@ describe("notes at the seek position", () => {
   it("does not replay a sample that already ended or process a boundary note twice", () => {
     const { engine, specs } = sample([], [], rate);
     const short = specs().map((v) => ({ ...v, sampleMode: "no-loop" as const }));
-    engine.loadTimeline(
+    loadTimeline(
+      engine,
       [{ ...on(), voices: short }, on(0.125, 65, 2), on(0.4, 67, 3), off(0.45, 65, 2)],
       1,
     );
@@ -338,7 +344,7 @@ describe("notes at the seek position", () => {
       rate,
     );
     const voices = specs().map((v) => ({ ...v, reverbSend: 0, chorusSend: 0 }));
-    engine.loadTimeline([{ ...on(), voices }, cc(0.1, 1, 84), off(0.25)], 2);
+    loadTimeline(engine, [{ ...on(), voices }, cc(0.1, 1, 84), off(0.25)], 2);
     engine.play();
     render(engine, 18000);
     const expected = engine.voices[0];
@@ -376,7 +382,8 @@ describe("notes at the seek position", () => {
     );
     const voices = specs().map((v) => ({ ...v, reverbSend: 0, chorusSend: 0 }));
     const frames = 81619;
-    engine.loadTimeline(
+    loadTimeline(
+      engine,
       [
         { ...on(), voices },
         off(0.02),
@@ -417,7 +424,7 @@ describe("notes at the seek position", () => {
     const { engine, specs } = sample([], [], rate);
     const first = { ...on(), voices: specs() };
     const second = { ...on(0.05, 64, 2), voices: specs(64) };
-    engine.loadTimeline([cc(0, 68, 127), first, second, off(0.1, 64, 2), off(1.2)], 2);
+    loadTimeline(engine, [cc(0, 68, 127), first, second, off(0.1, 64, 2), off(1.2)], 2);
     engine.play();
     render(engine, rate);
     const { pos, phase } = engine.voices[0];
@@ -439,7 +446,7 @@ describe("notes at the seek position", () => {
       { ...createPsgVoiceSpec({ waveform: "noise", pitch: 60, velocity: 100 }), reverbSend: 0 },
     ];
     const engine = new SynthEngine(rate);
-    engine.loadTimeline([cc(0, 1, 104), note], 600);
+    loadTimeline(engine, [cc(0, 1, 104), note], 600);
     engine.play();
     render(engine, rate * 3);
     const expected = render(engine, 1024).left;
@@ -455,7 +462,7 @@ describe("notes at the seek position", () => {
 describe("transport boundaries", () => {
   it("plays the first tick again after a zero-duration song ends or is sought", () => {
     const engine = new SynthEngine(rate);
-    engine.loadTimeline([on(), off(0)], 0);
+    loadTimeline(engine, [on(), off(0)], 0);
     engine.setLoop(true);
     for (const action of ["initial", "replay", "seek"]) {
       if (action === "seek") engine.seek(0);
@@ -469,7 +476,7 @@ describe("transport boundaries", () => {
 
   it("begins the next loop on the first sample when seeking exactly to the end", () => {
     const engine = new SynthEngine(rate);
-    engine.loadTimeline([on(), off(1)], 1);
+    loadTimeline(engine, [on(), off(1)], 1);
     engine.setLoop(true);
     engine.play();
     engine.seek(1);
@@ -489,7 +496,7 @@ describe("transport boundaries", () => {
     ]) {
       const engine = new SynthEngine(rate);
       const duration = (length * speed) / rate;
-      engine.loadTimeline([on(), off(duration)], duration);
+      loadTimeline(engine, [on(), off(duration)], duration);
       engine.setTempoScale(speed);
       engine.setLoop(true);
       engine.seek((offset * speed) / rate);
@@ -516,7 +523,7 @@ describe("transport boundaries", () => {
       [64, 126],
     ]) {
       const engine = new SynthEngine(rate);
-      engine.loadTimeline([on(), cc(1 / rate, pedal, 127), off(2 / rate)], 1);
+      loadTimeline(engine, [on(), cc(1 / rate, pedal, 127), off(2 / rate)], 1);
       engine.play();
       render(engine, 100);
       assert.ok(engine.voices[0].sustained);
@@ -539,7 +546,8 @@ describe("transport boundaries", () => {
 describe("voices affected by earlier MIDI events", () => {
   it("ignores pedal changes received while the channel is disabled during a seek", () => {
     const engine = new SynthEngine(rate);
-    engine.loadTimeline(
+    loadTimeline(
+      engine,
       [
         cc(0, 64, 127, 17),
         cc(0.1, 124, 0, 16),
@@ -569,7 +577,8 @@ describe("voices affected by earlier MIDI events", () => {
         ...on(0, 30 + i, i + 1, 9),
         isDrum: true,
       }));
-      engine.loadTimeline(
+      loadTimeline(
+        engine,
         [
           ...drums,
           on(0.1, 60, limit),
@@ -600,7 +609,7 @@ describe("voices affected by earlier MIDI events", () => {
       events.push({ ...on(i / 10, 60, i, 9), voices }, off(i / 10 + 0.05, 60, i, 9));
     }
     events.push(on(25.6, 64, 257));
-    engine.loadTimeline(events, 30);
+    loadTimeline(engine, events, 30);
     engine.play();
     const job = engine.beginSeek(25.65, 2048);
     assert.ok(job?.next().done);
@@ -609,7 +618,8 @@ describe("voices affected by earlier MIDI events", () => {
       [257],
     );
 
-    engine.loadTimeline(
+    loadTimeline(
+      engine,
       [
         cc(0, 101, 0),
         cc(0, 100, 0),

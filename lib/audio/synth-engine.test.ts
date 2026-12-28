@@ -5,6 +5,7 @@ import { makeSf2, mod } from "@/lib/sf2/fixture";
 import { SynthEngine } from "../../public/worklets/synth-engine.js";
 import { createPsgVoiceSpec, toWorkletVoiceSpec } from "./timeline";
 import { assertSampleVoice, sample } from "./sample-fixture";
+import { loadTimeline } from "./timeline-fixture";
 
 const timecents = (sec: number) => Math.round(1200 * Math.log2(sec));
 
@@ -189,7 +190,8 @@ describe("SynthEngine (AudioWorklet DSP core)", () => {
     const engine = new SynthEngine(44100);
     const noteSpec = [createPsgVoiceSpec({ waveform: "pulse50", pitch: 60, velocity: 100 })];
 
-    engine.loadTimeline(
+    loadTimeline(
+      engine,
       [
         {
           time: 0.0,

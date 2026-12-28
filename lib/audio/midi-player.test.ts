@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it, type TestContext } from "node:test";
 import { createMidiSong } from "@/lib/midi";
+import { TimelineReader, timelineBuffers } from "../../public/worklets/midi-timeline.js";
 import { MidiPlayer } from "./midi-player";
 import { key, mockAudio, oneNote } from "./player-fixture";
 import type { PlaybackStatus, WorkletInboundMessage, WorkletOutboundMessage } from "./protocol";
@@ -307,8 +308,7 @@ describe("MidiPlayer while a SoundFont or worklet is loading", () => {
     assert.deepEqual(reset, {
       type: "loadTimeline",
       playbackId: 0,
-      events: [],
-      durationSeconds: 0,
+      timeline: null,
     });
     assert.equal(messages.length, 2);
   });
@@ -547,11 +547,14 @@ describe("MidiPlayer while a SoundFont or worklet is loading", () => {
     const { player, port, workletReady, data, counts } = playback(t);
     const received: WorkletInboundMessage[] = [];
     const sent: Float32Array[] = [];
+    const transferred: ArrayBuffer[] = [];
     t.mock.method(
       port,
       "postMessage",
       (m: WorkletInboundMessage, transfer: Transferable[] = []) => {
         if (m.type === "loadSampleBank") sent.push(m.sampleData);
+        if (m.type === "loadTimeline" && m.timeline)
+          transferred.push(...timelineBuffers(m.timeline).filter((buffer) => buffer.byteLength));
         received.push(structuredClone(m, { transfer }));
       },
     );
@@ -567,9 +570,14 @@ describe("MidiPlayer while a SoundFont or worklet is loading", () => {
     const bank = received.find((m) => m.type === "loadSampleBank");
     assert.ok(bank);
     assert.ok(bank.sampleData.some((x) => x !== 0));
-    const notes = received.flatMap((m) =>
-      m.type === "loadTimeline" ? m.events.filter((e) => e.type === "noteOn") : [],
-    );
+    assert.ok(transferred.length > 0 && transferred.every((buffer) => buffer.byteLength === 0));
+    const notes = received.flatMap((m) => {
+      if (m.type !== "loadTimeline" || !m.timeline) return [];
+      const reader = new TimelineReader(m.timeline);
+      return Array.from(reader.times, (_, i) => ({ ...reader.read(i) })).filter(
+        (event) => event.type === "noteOn",
+      );
+    });
     assert.equal(notes.length, 2);
     assert.deepEqual(notes[1].voices, notes[0].voices);
     const live = received.find((m) => m.type === "noteOn");
@@ -617,9 +625,9 @@ describe("MidiPlayer while a SoundFont or worklet is loading", () => {
       ["loadTimeline", "play", "loadSampleBank", "noteOn"],
     );
     const song = messages.find((m) => m.type === "loadTimeline");
-    assert.equal(song?.durationSeconds, 1);
-    assert.ok(song?.seekIndex);
-    assert.equal(song.seekIndex.overwritten.length, song.events.length);
+    assert.ok(song?.timeline);
+    assert.equal(song.timeline.durationSeconds, 1);
+    assert.equal(song.timeline.index.overwritten.length, song.timeline.arrays.times.length);
   });
 
   it("ignores old position reports and blocks replay of the previous sound after a failed load", async (t) => {
@@ -665,8 +673,7 @@ describe("MidiPlayer while a SoundFont or worklet is loading", () => {
     assert.deepEqual(messages.at(-1), {
       type: "loadTimeline",
       playbackId: 0,
-      events: [],
-      durationSeconds: 0,
+      timeline: null,
     });
     report(0, 0);
     assert.equal(reports.at(-1)?.activeVoices, 1);

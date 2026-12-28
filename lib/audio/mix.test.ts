@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { Sf2Generator as G } from "@/lib/sf2";
 import { rms, sample } from "./sample-fixture";
+import { loadTimeline } from "./timeline-fixture";
 
 // 片側に直接音を寄せ、反対側でエフェクト単独のインパルス応答を測る。
 function effectResponse(send: number, pan: number) {
@@ -274,7 +275,7 @@ describe("SoundFont mix and effect sends", () => {
     ]);
     on();
     assert.ok(rms(render(256)) > 0);
-    engine.loadTimeline([], 1);
+    loadTimeline(engine, [], 1);
     engine.play();
     const left = new Float32Array(12000);
     const right = new Float32Array(left.length);

@@ -1,8 +1,9 @@
 // @ts-check
-import { createSeekIndex, nextHistoryEvent, seekStart } from "./midi-seek.js";
+import { nextHistoryEvent, seekStart } from "./midi-seek.js";
+import { prepareTimeline, TimelineReader } from "./midi-timeline.js";
 import { BLOCK_SIZE } from "./sf2-parameters.js";
 
-/** @typedef {import("../../lib/audio/protocol").TimelineEvent} TimelineEvent */
+const EMPTY = prepareTimeline([], 0);
 
 // tick換算とシーク・速度変更を経た時計との浮動小数点の差だけを許容する。
 /** @param {number} seconds */
@@ -11,9 +12,7 @@ function clockTolerance(seconds) {
 }
 
 export class MidiSequencer {
-  /** @type {TimelineEvent[]} */
-  events = [];
-  index = createSeekIndex([]);
+  reader = new TimelineReader(EMPTY);
   cursor = 0;
   durationSeconds = 0;
   currentTime = 0;
@@ -32,10 +31,10 @@ export class MidiSequencer {
     this.sampleRate = sampleRate;
   }
 
-  /** @param {TimelineEvent[]} events @param {number} duration @param {ReturnType<typeof createSeekIndex>} [index] */
-  load(events, duration, index) {
-    this.events = events;
-    this.index = index ?? createSeekIndex(events, this.sampleRate);
+  /** @param {import("./midi-timeline.js").PlaybackTimeline | null} timeline */
+  load(timeline) {
+    this.reader = new TimelineReader(timeline ?? EMPTY);
+    const duration = timeline?.durationSeconds ?? 0;
     this.durationSeconds = Number.isFinite(duration) ? Math.max(0, duration) : 0;
     this.playing = false;
     this.seek(0);
@@ -88,21 +87,21 @@ export class MidiSequencer {
 
   /** @param {number} time */
   takeThrough(time) {
-    const event = this.events[this.cursor];
-    if (event && event.time <= time + clockTolerance(time)) {
-      this.cursor++;
-      return event;
-    }
+    if (
+      this.cursor < this.reader.times.length &&
+      this.reader.times[this.cursor] <= time + clockTolerance(time)
+    )
+      return this.reader.read(this.cursor++);
   }
 
   /** @param {number} seconds */
   lowerBound(seconds) {
     const time = seconds - clockTolerance(seconds);
     let lo = 0,
-      hi = this.events.length;
+      hi = this.reader.times.length;
     while (lo < hi) {
       const mid = (lo + hi) >>> 1;
-      if (this.events[mid].time < time) lo = mid + 1;
+      if (this.reader.times[mid] < time) lo = mid + 1;
       else hi = mid;
     }
     return lo;
@@ -116,8 +115,8 @@ export class MidiSequencer {
     // 最短発音に加え、リリースの制御区間の端数と終了時のフェードを含める。
     const margin = (minimumLength + (3 * BLOCK_SIZE) / this.sampleRate) * this.tempoScale;
     return seekStart(
-      this.index,
-      this.events,
+      this.reader.index,
+      this.reader.times,
       this.cursor,
       this.currentTime,
       this.tempoScale,
@@ -140,8 +139,8 @@ export class MidiSequencer {
 
   /** @param {number} end */
   takeHistory(end) {
-    this.cursor = Math.min(end, nextHistoryEvent(this.index, this.cursor, end));
-    if (this.cursor < end) return this.events[this.cursor++];
+    this.cursor = Math.min(end, nextHistoryEvent(this.reader.index, this.cursor, end));
+    if (this.cursor < end) return this.reader.read(this.cursor++);
   }
 
   /** @param {number} frames */
@@ -155,8 +154,8 @@ export class MidiSequencer {
     // 終端ちょうどへのシークでは、前の周に標本を足さず終端の命令だけを処理する。
     if (this.currentTime === this.durationSeconds) return 0;
     if (this.waitFrames > 0) return Math.min(this.waitFrames, available);
-    const event = this.events[this.cursor];
-    const next = event ? Math.min(this.durationSeconds, event.time) : this.durationSeconds;
+    const time = this.reader.times[this.cursor] ?? this.durationSeconds;
+    const next = Math.min(this.durationSeconds, time);
     const boundary = next - clockTolerance(next);
     if (this.timeAfter(available - 1) < boundary) return available;
     // 秒→標本への逆算で整数の境界をわずかに越えた場合は、直前の標本を再判定する。

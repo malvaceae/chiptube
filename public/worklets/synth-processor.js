@@ -77,7 +77,7 @@ class ChipTubeSynthProcessor extends scope.AudioWorkletProcessor {
         this.engine.registerSampleBank(msg.bankKey, msg.sampleData);
         break;
       case "loadTimeline":
-        this.engine.loadTimeline(msg.events, msg.durationSeconds, msg.seekIndex);
+        this.engine.loadTimeline(msg.timeline);
         this.postStatus();
         break;
       case "play":

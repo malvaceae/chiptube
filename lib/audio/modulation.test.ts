@@ -6,6 +6,7 @@ import { SynthEngine } from "../../public/worklets/synth-engine.js";
 import { createMidiSong, encodeSmf, parseSmf } from "@/lib/midi";
 import { compileSongTimeline } from "./timeline";
 import { mod, sample } from "./sample-fixture";
+import { loadTimeline } from "./timeline-fixture";
 
 describe("SoundFont modulation in the worklet", () => {
   it("rounds each pitch modulation product before adding it to the absolute cents", () => {
@@ -107,7 +108,8 @@ describe("SoundFont modulation in the worklet", () => {
     for (const mode of ["silent", "muted", "seek"]) {
       for (const enabled of [false, true]) {
         const { engine, on, specs } = sample();
-        engine.loadTimeline(
+        loadTimeline(
+          engine,
           [
             { type: "cc", channel: 0, time: 0, controller: 5, value: 64 },
             { type: "cc", channel: 0, time: 0, controller: 65, value: enabled ? 127 : 0 },
@@ -414,7 +416,8 @@ describe("SoundFont modulation in the worklet", () => {
     );
     const engine = new SynthEngine(48000);
     engine.registerSampleBank("0000.sf2", b.sampleData);
-    engine.loadTimeline(
+    loadTimeline(
+      engine,
       compileSongTimeline(song, new Map([["0000.sf2", b]])),
       song.durationSeconds,
     );

@@ -51,15 +51,11 @@ export class SynthEngine {
     this.pool.sampleBanks.set(bankKey, sampleData);
   }
 
-  /**
-   * @param {TimelineEvent[]} events
-   * @param {number} durationSeconds
-   * @param {import("./midi-seek.js").SeekIndex} [index]
-   */
-  loadTimeline(events, durationSeconds, index) {
+  /** @param {import("./midi-timeline.js").PlaybackTimeline | null} timeline */
+  loadTimeline(timeline) {
     this.stopAllImmediate();
     this.resetControllers();
-    this.sequencer.load(events, durationSeconds, index);
+    this.sequencer.load(timeline);
   }
 
   play() {

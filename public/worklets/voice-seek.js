@@ -33,10 +33,10 @@ export function* restorePerformance(seq, midi, limit) {
       if (spent(budget, 1)) yield;
     }
     if (start < end) {
-      pool.frame = frame - seq.framesBeforePosition(seq.events[start].time);
+      pool.frame = frame - seq.framesBeforePosition(seq.reader.times[start]);
       pool.nextControlFrame = pool.frame;
       while (seq.cursor < end) {
-        const next = seq.events[seq.cursor++];
+        const next = seq.reader.read(seq.cursor++);
         const at = frame - seq.framesBeforePosition(next.time);
         if (at > pool.frame) yield* skipTo(renderer, at, frame - FILTER_PREROLL, budget);
         midi.dispatch(next);

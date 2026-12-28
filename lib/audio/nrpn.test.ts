@@ -6,6 +6,7 @@ import { makeSf2 } from "@/lib/sf2/fixture";
 import { SynthEngine } from "../../public/worklets/synth-engine.js";
 import { compileSongTimeline, createPsgVoiceSpec } from "./timeline";
 import { assertSampleVoice, mod, rms, sample } from "./sample-fixture";
+import { loadTimeline } from "./timeline-fixture";
 
 function nrpn(engine: SynthEngine, generator: number, value: number, channel = 0) {
   const data = value + 8192;
@@ -94,7 +95,8 @@ describe("SoundFont NRPN", () => {
     );
     const engine = new SynthEngine(48000);
     engine.registerSampleBank("0000.sf2", bank.sampleData);
-    engine.loadTimeline(
+    loadTimeline(
+      engine,
       compileSongTimeline(song, new Map([["0000.sf2", bank]])),
       song.durationSeconds,
     );

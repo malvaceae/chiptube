@@ -1,3 +1,4 @@
+import { timelineBuffers } from "../../public/worklets/midi-timeline.js";
 import type { WorkletInboundMessage, WorkletOutboundMessage } from "./protocol";
 
 const WORKLET_URL = "/worklets/synth-processor.js";
@@ -100,11 +101,8 @@ export class AudioOutput {
     if (message.type === "loadSampleBank") {
       // このWorklet専用のバンク。転送後の音色選択にはPCM以外の定義だけを使う。
       port.postMessage(message, [message.sampleData.buffer]);
-    } else if (message.type === "loadTimeline" && message.seekIndex) {
-      port.postMessage(
-        message,
-        Object.values(message.seekIndex).map((array) => array.buffer),
-      );
+    } else if (message.type === "loadTimeline" && message.timeline) {
+      port.postMessage(message, timelineBuffers(message.timeline));
     } else {
       port.postMessage(message);
     }

@@ -1,6 +1,6 @@
 import { GM_DRUM_CHANNEL, midiChannelIndex, type MidiSong } from "@/lib/midi";
 import { findPreset, resolveVoiceParams, type Sf2Bank } from "@/lib/sf2";
-import { createSeekIndex } from "../../public/worklets/midi-seek.js";
+import { prepareTimeline } from "../../public/worklets/midi-timeline.js";
 import { AudioOutput } from "./audio-output";
 import { waitFor } from "./cancellation";
 import { requiredPresets, soundFontPreset } from "./presets";
@@ -134,7 +134,7 @@ export class MidiPlayer {
     if (this.playbackId || this.liveSinceLoad) {
       // 初回読み込み前の試奏も含め、曲を取得している間に前の発音や残響を残さない。
       this.playbackId = 0;
-      this.post({ type: "loadTimeline", playbackId: 0, events: [], durationSeconds: 0 });
+      this.post({ type: "loadTimeline", playbackId: 0, timeline: null });
     }
     this.emitStatus({ ...STOPPED, durationSeconds });
   }
@@ -191,9 +191,7 @@ export class MidiPlayer {
       this.post({
         type: "loadTimeline",
         playbackId,
-        events,
-        seekIndex: createSeekIndex(events, this.output.sampleRate),
-        durationSeconds: song.durationSeconds,
+        timeline: prepareTimeline(events, song.durationSeconds, this.output.sampleRate),
       });
       this.playbackId = playbackId;
       if (this.loading.startTime > 0) this.seek(this.loading.startTime);

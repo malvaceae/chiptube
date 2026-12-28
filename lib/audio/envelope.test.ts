@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { resolveVoiceTiming, Sf2Generator as G } from "@/lib/sf2";
 import { mod, rms, sample } from "./sample-fixture";
+import { loadTimeline } from "./timeline-fixture";
 
 const cMinusOneHz = Math.fround(440 * 2 ** (-69 / 12));
 
@@ -205,7 +206,8 @@ describe("SoundFont envelopes and oscillators", () => {
           [],
           rate,
         );
-        engine.loadTimeline(
+        loadTimeline(
+          engine,
           [
             {
               time: 0,
@@ -250,7 +252,8 @@ describe("SoundFont envelopes and oscillators", () => {
       const voices = specs();
       if (timeline) {
         const time = offset / 44100;
-        engine.loadTimeline(
+        loadTimeline(
+          engine,
           [
             { type: "pitchBend", time, channel: 0, value: -4096 },
             {

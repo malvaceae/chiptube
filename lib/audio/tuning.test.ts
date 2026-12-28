@@ -4,6 +4,7 @@ import { createMidiSong, encodeSmf, parseSmf, type MidiEvent } from "@/lib/midi"
 import { Sf2Generator as G } from "@/lib/sf2";
 import { sample } from "./sample-fixture";
 import { compileSongTimeline } from "./timeline";
+import { loadTimeline } from "./timeline-fixture";
 
 const packet = (tick: number, data: number[], status: 0xf0 | 0xf7 = 0xf0): MidiEvent => ({
   type: "sysex",
@@ -34,11 +35,11 @@ describe("MIDI tuning changes", () => {
   it("clears a silent channel's tuning selection on reset, seek, load and loop", () => {
     for (const kind of ["system", "seek", "load", "loop"]) {
       const { engine: e, on } = sample();
-      e.loadTimeline([], 1);
+      loadTimeline(e, [], 1);
       e.dispatchTimelineEvent(commands([octave(false, 1, 30)])[0]);
       if (kind === "system") e.dispatchTimelineEvent(commands([sx(126, 127, 9, 1)])[0]);
       if (kind === "seek") e.seek(0);
-      if (kind === "load") e.loadTimeline([], 1);
+      if (kind === "load") loadTimeline(e, [], 1);
       if (kind === "loop") e.restartLoop(0);
       e.dispatchTimelineEvent(commands([octave(true, 2, 45)])[0]);
       assert.equal(on().targetPitchCents, 0, kind);
@@ -137,7 +138,7 @@ describe("MIDI tuning changes", () => {
       packet(101, [67, 16, 76, 8, 0, 76, 84, 247]),
     ]);
     const { engine: e, on } = sample();
-    e.loadTimeline(events, 1);
+    loadTimeline(e, events, 1);
     e.seek(0.04);
     assert.equal(on(60).targetPitchCents, 30);
     assert.equal(on(71).targetPitchCents, -16);
