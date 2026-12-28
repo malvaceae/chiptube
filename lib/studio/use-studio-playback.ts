@@ -1,8 +1,9 @@
 "use client";
 
-import { useCallback, useEffect, useLayoutEffect, useRef } from "react";
+import { useCallback, useLayoutEffect, useRef } from "react";
 import type { PlaybackSession, PsgWaveform } from "@/lib/audio";
 import { midiChannelIndex } from "@/lib/midi";
+import type { EditorState } from "./editor";
 import { audibleStudioTracks, studioProjectToMidiSong, type StudioProject } from "./project";
 
 function waveforms(project: StudioProject) {
@@ -14,44 +15,15 @@ function waveforms(project: StudioProject) {
   return result;
 }
 
-function samePerformance(a: StudioProject, b: StudioProject) {
-  return (
-    a === b ||
-    (a.id === b.id &&
-      a.bpm === b.bpm &&
-      a.bars === b.bars &&
-      a.tracks.length === b.tracks.length &&
-      a.tracks.every((track, i) => {
-        const other = b.tracks[i];
-        return (
-          track === other ||
-          (track.id === other.id &&
-            track.notes === other.notes &&
-            track.channel === other.channel &&
-            track.port === other.port &&
-            track.program === other.program &&
-            track.isDrum === other.isDrum &&
-            track.bank === other.bank &&
-            track.synthMode === other.synthMode &&
-            track.psgWaveform === other.psgWaveform &&
-            track.volume === other.volume &&
-            track.pan === other.pan)
-        );
-      }))
-  );
-}
-
 export function useStudioPlayback(
   player: PlaybackSession,
-  project: StudioProject,
-  playing: boolean,
-  recording: boolean,
+  { project, performance: version }: EditorState,
+  active: boolean,
   loop: boolean,
   setError: (message: string | null) => void,
 ) {
   const muted = useRef(new Set<number>());
-  const sent = useRef<StudioProject | null>(null);
-  const taking = useRef(false);
+  const sent = useRef<EditorState["performance"] | null>(null);
   const lastUpdate = useRef(0);
   useLayoutEffect(() => {
     const audible = new Set(audibleStudioTracks(project.tracks));
@@ -65,48 +37,62 @@ export function useStudioPlayback(
     muted.current = next;
   }, [player, project.tracks]);
 
-  const play = useCallback(async () => {
+  const play = useCallback(() => {
     setError(null);
     try {
       // 全パートを用意しておき、ミュートやソロの切り替えでは再生を中断しない。
-      const song = studioProjectToMidiSong(project, "all");
-      sent.current = project;
+      const song = studioProjectToMidiSong(version.project, "all");
+      sent.current = version;
       player.setLoop(loop);
-      return await player.load(song, { psgByChannel: waveforms(project), autoplay: true });
+      void player.load(song, { psgByChannel: waveforms(version.project), autoplay: true });
     } catch (error) {
+      player.stop();
       setError(error instanceof Error ? error.message : "Failed to prepare playback.");
-      return false;
     }
-  }, [loop, player, project, setError]);
+  }, [loop, player, version, setError]);
 
-  useEffect(() => {
-    const nextLoop = recording || taking.current;
-    taking.current = recording;
-    if (!playing) {
-      if (!player.getSnapshot().starting) sent.current = null;
+  useLayoutEffect(() => {
+    if (!active) {
+      sent.current = null;
       return;
     }
-    if (!sent.current || samePerformance(sent.current, project)) return;
-    // 連続操作をまとめる。演奏入力が続いても更新自体は先送りし続けない。
+    const previous = sent.current;
+    if (!previous || previous === version) return;
+    if (player.getSnapshot().starting) {
+      play();
+      return;
+    }
+    const nextLoop = version.manualRevision === previous.manualRevision;
+    const request = new AbortController();
+    const { signal } = request;
+    // 連続操作をまとめる。次の処理を待っている間も、古い音源の準備は直ちに取り消す。
     const delay = Math.min(
       nextLoop ? 16 : 80,
       Math.max(0, lastUpdate.current + 150 - performance.now()),
     );
-    const timer = setTimeout(() => {
+    const update = async () => {
       lastUpdate.current = performance.now();
-      sent.current = project;
-      void (async () => {
-        try {
-          const song = studioProjectToMidiSong(project, "all");
-          await player.updateSong(song, { psgByChannel: waveforms(project), nextLoop });
-        } catch (error) {
-          if (sent.current !== project) return;
-          player.stop();
-          setError(error instanceof Error ? error.message : "Failed to update playback.");
-        }
-      })();
-    }, delay);
-    return () => clearTimeout(timer);
-  }, [player, playing, project, recording, setError]);
+      try {
+        const song = studioProjectToMidiSong(version.project, "all");
+        if (
+          await player.updateSong(song, {
+            signal,
+            psgByChannel: waveforms(version.project),
+            nextLoop,
+          })
+        )
+          sent.current = version;
+      } catch (error) {
+        if (signal.aborted) return;
+        player.stop();
+        setError(error instanceof Error ? error.message : "Failed to update playback.");
+      }
+    };
+    const timer = setTimeout(() => void update(), delay);
+    return () => {
+      clearTimeout(timer);
+      request.abort();
+    };
+  }, [player, play, active, version, setError]);
   return play;
 }

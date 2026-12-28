@@ -73,3 +73,34 @@ it("bounds history per project and discards stale edits after opening another", 
     next,
   );
 });
+
+it("keeps manual changes immediate when multiple edits reach playback together", () => {
+  const project = createDefaultStudioProject();
+  const [track] = project.tracks;
+  const trackId = track.id;
+  let state = openProject(project);
+  const before = state.performance;
+  function edit(edit: StudioEdit, group?: symbol) {
+    state = editorReducer(state, { type: "edit", edit, group });
+  }
+  edit({ type: "project", patch: { title: "New title" } });
+  edit({ type: "track", trackId, patch: { muted: true } });
+  assert.equal(state.performance, before);
+  const group = Symbol("take");
+  const record = (id: string) =>
+    edit({ type: "insert", trackId, notes: [{ ...track.notes[0], id }] }, group);
+  record("first");
+  assert.notEqual(state.performance, before);
+  assert.equal(state.performance.manualRevision, before.manualRevision);
+  edit({ type: "track", trackId, patch: { volume: 0 } });
+  record("second");
+  assert.equal(state.performance.project.tracks[0].volume, 0);
+  assert.notEqual(state.performance.manualRevision, before.manualRevision);
+  const after = state.performance;
+  const undo = editorReducer(state, { type: "undo" });
+  assert.notEqual(undo.performance.manualRevision, after.manualRevision);
+  assert.notEqual(
+    editorReducer(undo, { type: "redo" }).performance.manualRevision,
+    undo.performance.manualRevision,
+  );
+});

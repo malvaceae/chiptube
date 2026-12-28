@@ -16,6 +16,7 @@ interface Frame {
 }
 
 export interface EditorState extends Frame {
+  performance: { project: StudioProject; manualRevision: number };
   past: Frame[];
   future: Frame[];
   group?: string | symbol;
@@ -47,6 +48,7 @@ export function openProject(project: StudioProject): EditorState {
     project,
     activeTrackId: project.tracks[0].id,
     selectedNoteId: null,
+    performance: { project, manualRevision: 0 },
     past: [],
     future: [],
   };
@@ -146,6 +148,39 @@ function editFrame(current: Frame, action: StudioEdit): Frame {
   return { project: { ...project, tracks: updated }, activeTrackId, selectedNoteId };
 }
 
+function samePerformance(a: StudioProject, b: StudioProject) {
+  return (
+    a === b ||
+    (a.id === b.id &&
+      a.bpm === b.bpm &&
+      a.bars === b.bars &&
+      a.tracks.length === b.tracks.length &&
+      a.tracks.every((track, i) => {
+        const other = b.tracks[i];
+        return (
+          track === other ||
+          (track.id === other.id &&
+            track.notes === other.notes &&
+            track.channel === other.channel &&
+            track.port === other.port &&
+            track.program === other.program &&
+            track.isDrum === other.isDrum &&
+            track.bank === other.bank &&
+            track.synthMode === other.synthMode &&
+            track.psgWaveform === other.psgWaveform &&
+            track.volume === other.volume &&
+            track.pan === other.pan)
+        );
+      }))
+  );
+}
+
+function performanceAfter(state: EditorState, project: StudioProject, recorded = false) {
+  if (samePerformance(state.project, project)) return state.performance;
+  // 複数の編集をまとめて再生側に渡す場合も、手で変更した分は次周まで保留しない。
+  return { project, manualRevision: state.performance.manualRevision + (recorded ? 0 : 1) };
+}
+
 export function editorReducer(state: EditorState, action: Action): EditorState {
   // 録音はテイクごとに一意なので、選択や入力欄のフォーカス移動で区切らない。
   const take = typeof state.group === "symbol" ? state.group : undefined;
@@ -171,6 +206,7 @@ export function editorReducer(state: EditorState, action: Action): EditorState {
       if (!previous) return state;
       return {
         ...previous,
+        performance: performanceAfter(state, previous.project),
         past: state.past.slice(0, -1),
         future: [...state.future, frame(state)],
       };
@@ -178,7 +214,12 @@ export function editorReducer(state: EditorState, action: Action): EditorState {
     case "redo": {
       const next = state.future.at(-1);
       if (!next) return state;
-      return { ...next, past: [...state.past, frame(state)], future: state.future.slice(0, -1) };
+      return {
+        ...next,
+        performance: performanceAfter(state, next.project),
+        past: [...state.past, frame(state)],
+        future: state.future.slice(0, -1),
+      };
     }
     case "edit": {
       const prev = frame(state);
@@ -187,6 +228,7 @@ export function editorReducer(state: EditorState, action: Action): EditorState {
       const merge = action.group !== undefined && action.group === state.group;
       return {
         ...next,
+        performance: performanceAfter(state, next.project, typeof action.group === "symbol"),
         past: merge ? state.past : [...state.past.slice(1 - MAX_HISTORY), prev],
         future: [],
         group: action.group,

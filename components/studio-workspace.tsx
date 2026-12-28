@@ -159,14 +159,7 @@ function StudioEditor({
   const durationSeconds = tempoMap.tickToSeconds(getTotalTicks(project));
   const nextChannel = useMemo(() => nextStudioChannel(project), [project]);
 
-  const playProject = useStudioPlayback(
-    player,
-    project,
-    status.playing,
-    recording,
-    loop,
-    setPreviewError,
-  );
+  const playProject = useStudioPlayback(player, editor, playing, loop, setPreviewError);
 
   const beginEdit = useCallback(() => {
     initialLoad.current?.abort();
@@ -321,17 +314,21 @@ function StudioEditor({
     };
   });
 
-  const handleTogglePlay = useCallback(async () => {
+  useLayoutEffect(() => {
+    if (recording && !playing) stopRecording();
+  }, [playing, recording, stopRecording]);
+
+  const handleTogglePlay = useCallback(() => {
     const { playing, starting } = player.getSnapshot();
     if (playing || starting) {
       stopRecording();
       player.stop();
       return;
     }
-    await playProject();
+    playProject();
   }, [player, playProject, stopRecording]);
 
-  const toggleRecord = async () => {
+  const toggleRecord = () => {
     if (recorder.current) {
       stopRecording();
       if (player.getSnapshot().starting) player.stop();
@@ -340,12 +337,10 @@ function StudioEditor({
     initialLoad.current?.abort();
     fileLoad.current?.abort();
     setLoadingTune(false);
-    const take = new StudioRecorder(project, loop, quantize);
-    const current = player.getSnapshot();
-    const start = current.playing || current.starting ? null : playProject();
-    recorder.current = take;
+    recorder.current = new StudioRecorder(project, loop, quantize);
     setRecording(true);
-    if (start && !(await start) && recorder.current === take) stopRecording();
+    const current = player.getSnapshot();
+    if (!current.playing && !current.starting) playProject();
   };
 
   // キーボードショートカット: Space (再生/停止), Ctrl+Z (Undo), Ctrl+Shift+Z / Ctrl+Y (Redo), Del/Backspace (選択ノート削除)

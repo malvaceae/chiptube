@@ -465,3 +465,18 @@ it("rebuilds immediately instead of queuing a loop when the duration changes", a
   assert.equal(update.nextLoop, false);
   assert.equal(update.timeline.durationSeconds, 1);
 });
+
+it("cancels preparation while the next edit is still waiting to be compiled", async (t) => {
+  const { preview, messages, fetching, requests } = setup(t);
+  await preview.load(oneNote(1920), psg);
+  const edit = new AbortController();
+  const stale = preview.updateSong(oneNote(1920), { nextLoop: false, signal: edit.signal });
+  await fetching.promise;
+  edit.abort();
+  assert.equal(await stale, false);
+  await turn();
+  assert.equal(requests[0].aborted, true);
+  assert.ok(preview.getSnapshot().playing);
+  assert.equal(messages.filter((m) => m.type === "updateTimeline").length, 0);
+  assert.ok(await preview.updateSong(oneNote(1920), { ...psg, nextLoop: false }));
+});

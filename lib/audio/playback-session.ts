@@ -165,10 +165,15 @@ export class PlaybackSession {
 
   async updateSong(
     song: MidiSong,
-    options: { psgByChannel?: ReadonlyMap<number, PsgWaveform>; nextLoop: boolean },
+    options: {
+      psgByChannel?: ReadonlyMap<number, PsgWaveform>;
+      nextLoop: boolean;
+      signal?: AbortSignal;
+    },
   ) {
     if (
       !this.player ||
+      options.signal?.aborted ||
       !this.installed ||
       !this.snapshot.playing ||
       this.snapshot.starting ||
@@ -178,7 +183,9 @@ export class PlaybackSession {
     this.cancel();
     const request = new AbortController();
     this.request = request;
-    const { signal } = request;
+    const signal = options.signal
+      ? AbortSignal.any([request.signal, options.signal])
+      : request.signal;
     const previous = this.song;
     const ratio = song.tempos[0].microsecondsPerQuarter / previous.tempos[0].microsecondsPerQuarter;
     const until = previous.tempos[1]?.time ?? previous.durationSeconds;
