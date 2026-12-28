@@ -95,6 +95,30 @@ export const MESSAGES = {
     // Studio
     exportMid: "Export .MID",
     importMid: "Import .MID",
+    midiScope: "MIDI export tracks",
+    midiMix: "Use mute and solo",
+    midiAll: "All tracks",
+    midiStudioInfo:
+      "MIDI files do not store the Studio grid, mute and solo settings or edit history.",
+    midiIncludeMuted: "All tracks will be included, even those you cannot hear in the current mix.",
+    midiOmitMuted:
+      "Notes excluded by mute or solo will be left out. Other events, including text and controls, may remain.",
+    midiPsg:
+      "PSG waveforms will be replaced by MIDI program numbers. The instruments may sound different.",
+    midiCut:
+      "The MIDI file will end at the current song length. Later events and incomplete SysEx messages will be left out.",
+    midiPairing:
+      "Overlapping notes on the same key will be paired with different releases when the file is reopened.",
+    midiSplitTrack:
+      "Events moved into a split SysEx message need a separate track. The file will use Format 1.",
+    midiAllPatterns:
+      "All Format 2 patterns will be included. Edits and mix settings affect only the selected pattern.",
+    midiOnePattern:
+      "Only the selected pattern will be uploaded as Format 0, without other patterns or file-level data.",
+    midiEmbeddedData:
+      "The upload includes extra MIDI data such as text, device messages or file-level data. Check for private information.",
+    midiProceed: "Export the MIDI file?",
+    midiSend: "Upload this MIDI file to ChipTube?",
     publishToChipTube: "Publish to ChipTube",
     studioHint:
       "Click to add · Drag to move/resize · Double-click/right-click to remove · Space to Play",
@@ -256,6 +280,27 @@ export const MESSAGES = {
     // Studio
     exportMid: ".MID書き出し",
     importMid: ".MID読込",
+    midiScope: "MIDI書き出しの対象",
+    midiMix: "ミュート・ソロを反映",
+    midiAll: "全パート",
+    midiStudioInfo:
+      "MIDIファイルにはStudioのグリッド、ミュート、ソロの設定や編集履歴は保存されません。",
+    midiIncludeMuted: "現在のミックスで聴こえないパートも含めて書き出します。",
+    midiOmitMuted:
+      "ミュート・ソロで対象外になったパートのノートを省きます。テキストや制御などのイベントは残る場合があります。",
+    midiPsg: "PSGの波形は保存できません。MIDIのプログラム番号で書き出すため、音色が変わります。",
+    midiCut: "現在の曲末で切り詰め、以降のイベントと途中で切れるSysExを省きます。",
+    midiPairing: "同じ鍵の音が重なっているため、再読込時に押鍵と離鍵の組み合わせが変わります。",
+    midiSplitTrack:
+      "分割SysExの途中に移動したイベントを別トラックに置くため、Format 1に変換します。",
+    midiAllPatterns:
+      "Format 2の全パターンを書き出します。編集とミックス設定は選んだパターンだけに反映します。",
+    midiOnePattern:
+      "選択中のパターンだけをFormat 0に変換して投稿します。ほかのパターンとファイル全体の拡張データは送りません。",
+    midiEmbeddedData:
+      "テキスト、機器用のメッセージ、拡張データなどの付加情報も送信します。個人情報が含まれていないか確認してください。",
+    midiProceed: "MIDIファイルを書き出しますか？",
+    midiSend: "このMIDIファイルをChipTubeに送信しますか？",
     publishToChipTube: "ChipTubeへ投稿",
     studioHint: "クリックで追加 · ドラッグで移動/伸縮 · ダブル/右クリックで削除 · Spaceで再生",
     connectWebMidi: "Web MIDI接続",

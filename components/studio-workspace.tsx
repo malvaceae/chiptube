@@ -22,8 +22,10 @@ import { useLocale } from "@/components/use-preferences";
 import { useStudioPlayback } from "@/lib/studio/use-studio-playback";
 import { formatSeconds, getTrackColor } from "@/lib/format";
 import { t } from "@/lib/i18n";
-import { encodeSmf, getGmInstrumentName, parseSmfBlob } from "@/lib/midi";
+import { getGmInstrumentName, parseSmfBlob } from "@/lib/midi";
+import { exportStudioMidi, type StudioMidiTarget } from "@/lib/studio/export";
 import {
+  audibleStudioTracks,
   nextStudioChannel,
   studioTempoMap,
   STUDIO_PRESET_OPTIONS,
@@ -32,7 +34,6 @@ import {
   createStudioId,
   getTotalTicks,
   midiSongToStudioProject,
-  studioProjectToMidiSong,
   type StudioGridDivision,
   type StudioProject,
   type StudioTrack,
@@ -141,6 +142,11 @@ function StudioEditor({
   const [octaveOffset, setOctaveOffset] = useState<number>(0);
   const [showGhostNotes, setShowGhostNotes] = useState<boolean>(true);
   const [loop, setLoop] = useState(true);
+  const [exportAll, setExportAll] = useState(false);
+  const hasExcludedTracks = useMemo(
+    () => audibleStudioTracks(project.tracks).length < project.tracks.length,
+    [project.tracks],
+  );
 
   // Publish モーダル状態
   const [publishOpen, setPublishOpen] = useState(false);
@@ -434,6 +440,7 @@ function StudioEditor({
     setTuneLoadError(null);
     setPreviewError(null);
     setPublishOpen(false);
+    setExportAll(false);
     setPublishDescription("");
     setPublishTags("chiptune, studio");
     setPublishStatus("published");
@@ -502,11 +509,27 @@ function StudioEditor({
       commitEdit({ type: "note", trackId: activeTrack.id, id: selectedNoteId, patch }, group);
   };
 
+  const prepareMidi = (target: StudioMidiTarget) => {
+    const { bytes, notices } = exportStudioMidi(finishForOutput(), target);
+    if (
+      notices.length &&
+      !window.confirm(
+        [
+          t(locale, "midiStudioInfo"),
+          ...notices.map((key) => t(locale, key)),
+          t(locale, target === "publish" ? "midiSend" : "midiProceed"),
+        ].join("\n\n"),
+      )
+    )
+      return null;
+    return bytes;
+  };
+
   const handleExportSmf = () => {
     let bytes;
     try {
-      const current = finishForOutput();
-      bytes = encodeSmf(studioProjectToMidiSong(current));
+      bytes = prepareMidi(exportAll ? "all" : "mix");
+      if (!bytes) return;
     } catch (err: unknown) {
       window.alert(err instanceof Error ? err.message : "Failed to export MIDI file.");
       return;
@@ -522,11 +545,11 @@ function StudioEditor({
 
   const handlePublish = async (e: FormEvent) => {
     e.preventDefault();
-    setPublishing(true);
     setPublishError(null);
-
     try {
-      const bytes = encodeSmf(studioProjectToMidiSong(project));
+      const bytes = prepareMidi("publish");
+      if (!bytes) return;
+      setPublishing(true);
       const file = new File([bytes], `${project.title.trim() || "tune"}.mid`, {
         type: "audio/midi",
       });
@@ -858,8 +881,20 @@ function StudioEditor({
             >
               {t(locale, "importMid")}
             </button>
+            {hasExcludedTracks && (
+              <select
+                aria-label={t(locale, "midiScope")}
+                value={exportAll ? "all" : "mix"}
+                onChange={(e) => setExportAll(e.target.value === "all")}
+                className="rounded-control border border-border bg-canvas px-2 py-1 text-[11px] text-text"
+              >
+                <option value="mix">{t(locale, "midiMix")}</option>
+                <option value="all">{t(locale, "midiAll")}</option>
+              </select>
+            )}
             <button
               type="button"
+              title={t(locale, "midiStudioInfo")}
               onClick={handleExportSmf}
               className="cursor-pointer rounded-control border border-border bg-elevated px-2.5 py-1 font-mono text-[11px] text-text transition-colors hover:border-accent/60"
             >
