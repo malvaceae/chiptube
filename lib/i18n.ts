@@ -106,8 +106,10 @@ export const MESSAGES = {
       "Web MIDI API is not supported in this browser — piano roll editing and playback remain fully available.",
     resetSketch: "Reset Sketch",
     confirmResetStudio: "Reset Studio project to the default starter template?",
-    studioSignInToPublish:
-      "Your Studio project is saved locally in this browser. Sign in to publish it to ChipTube.",
+    studioStorageUnavailable:
+      "Could not read the local draft. Autosave is off. Export your work as a MIDI file before leaving.",
+    studioSaveFailed: "Autosave failed. Export your work as a MIDI file before leaving.",
+    studioSignInToPublish: "Sign in to publish your Studio project to ChipTube.",
     studioDescPlaceholder: "Created in ChipTube Studio...",
     addTrack: "+ Track",
 
@@ -249,8 +251,10 @@ export const MESSAGES = {
       "このブラウザはWeb MIDI API非対応です — ピアノロール編集と音源再生はそのまま利用できます。",
     resetSketch: "初期状態に戻す",
     confirmResetStudio: "Studioのプロジェクトを初期テンプレートに戻しますか？",
-    studioSignInToPublish:
-      "Studioのプロジェクトはこのブラウザに自動保存されています。ChipTubeへ公開するにはログインしてください。",
+    studioStorageUnavailable:
+      "下書きを読み込めないため、自動保存を停止しています。画面を離れる前にMIDIファイルに書き出してください。",
+    studioSaveFailed: "自動保存に失敗しました。画面を離れる前にMIDIファイルに書き出してください。",
+    studioSignInToPublish: "StudioのプロジェクトをChipTubeへ公開するにはログインしてください。",
     studioDescPlaceholder: "ChipTube Studioで制作...",
     addTrack: "+ トラック",
 

@@ -61,7 +61,33 @@ interface StudioWorkspaceProps {
   initialTuneId?: string | null;
 }
 
-export function StudioWorkspace({ initialTuneId = null }: StudioWorkspaceProps) {
+export function StudioWorkspace(props: StudioWorkspaceProps) {
+  const locale = useLocale();
+  const [draft, setDraft] = useState<StudioProject | null | "unavailable">();
+  useEffect(() => {
+    let active = true;
+    void loadStudioProjectFromDb().then(
+      (saved) => {
+        if (active) setDraft(saved);
+      },
+      () => {
+        if (active) setDraft("unavailable");
+      },
+    );
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  if (draft === undefined)
+    return <output className="p-4 text-sm text-text-muted">{t(locale, "loading")}</output>;
+  return <StudioEditor {...props} draft={draft} />;
+}
+
+function StudioEditor({
+  initialTuneId,
+  draft,
+}: StudioWorkspaceProps & { draft: StudioProject | null | "unavailable" }) {
   const router = useRouter();
   const { authState, signIn } = useCurrentUser();
   const locale = useLocale();
@@ -72,16 +98,24 @@ export function StudioWorkspace({ initialTuneId = null }: StudioWorkspaceProps) 
   const status = usePlaybackStatus(player);
   const playing = status.playing || status.starting;
 
-  const [project, setProject] = useState<StudioProject>(() => createDefaultStudioProject());
+  const canSave = draft !== "unavailable";
+  const [project, setProject] = useState<StudioProject>(() =>
+    draft && draft !== "unavailable" ? draft : createDefaultStudioProject(),
+  );
   const [past, setPast] = useState<StudioProject[]>([]);
   const [future, setFuture] = useState<StudioProject[]>([]);
-  const [hydrated, setHydrated] = useState(false);
+  const [edited, setEdited] = useState(false);
+  const [loadingTune, setLoadingTune] = useState(Boolean(initialTuneId));
   const [loadedFromTitle, setLoadedFromTitle] = useState<string | null>(null);
   const [tuneLoadError, setTuneLoadError] = useState<string | null>(null);
   const [previewError, setPreviewError] = useState<string | null>(null);
   const loadNoticeError = tuneLoadError ?? previewError ?? status.error?.message;
-  const [saveState, setSaveState] = useState<"saved" | "saving">("saved");
-  const [activeTrackId, setActiveTrackId] = useState<string>("trk_lead");
+  const [lastSave, setLastSave] = useState<{ project: StudioProject; saved: boolean } | null>(() =>
+    draft === project ? { project, saved: true } : null,
+  );
+  const saved = lastSave?.project === project ? lastSave.saved : null;
+  const saving = canSave && edited && saved === null;
+  const [activeTrackId, setActiveTrackId] = useState(project.tracks[0].id);
   const [selectedNoteId, setSelectedNoteId] = useState<string | null>(null);
   const [noteDurationTicks, setNoteDurationTicks] = useState<number>(240);
   const [noteVelocity, setNoteVelocity] = useState<number>(105);
@@ -118,7 +152,8 @@ export function StudioWorkspace({ initialTuneId = null }: StudioWorkspaceProps) 
   const beginEdit = useCallback(() => {
     initialLoad.current?.abort();
     fileLoad.current?.abort();
-    setHydrated(true);
+    setLoadingTune(false);
+    setEdited(true);
   }, []);
 
   const updateTitle = (title: string) => {
@@ -174,9 +209,8 @@ export function StudioWorkspace({ initialTuneId = null }: StudioWorkspaceProps) 
     const controller = new AbortController();
     initialLoad.current = controller;
     const { signal } = controller;
-    player.stop();
-    void (async () => {
-      if (initialTuneId) {
+    if (initialTuneId) {
+      void (async () => {
         try {
           const { detail, song } = await loadTuneSong(initialTuneId, signal);
           if (signal.aborted) return;
@@ -185,42 +219,35 @@ export function StudioWorkspace({ initialTuneId = null }: StudioWorkspaceProps) 
           setProject(imported);
           setActiveTrackId(imported.tracks[0].id);
           setLoadedFromTitle(detail.tune.title);
-          setTuneLoadError(null);
-          setHydrated(true);
-          return;
         } catch (err: unknown) {
-          if (signal.aborted) return;
-          setTuneLoadError(err instanceof Error ? err.message : "Failed to load tune into Studio.");
+          if (!signal.aborted)
+            setTuneLoadError(
+              err instanceof Error ? err.message : "Failed to load tune into Studio.",
+            );
+        } finally {
+          if (!signal.aborted) setLoadingTune(false);
         }
-      }
-      const saved = await loadStudioProjectFromDb();
-      if (signal.aborted) return;
-      if (!initialTuneId) setTuneLoadError(null);
-      setLoadedFromTitle(null);
-      if (saved && saved.tracks.length > 0) {
-        player.stop();
-        setProject(saved);
-        setActiveTrackId(saved.tracks[0].id);
-      }
-      setHydrated(true);
-    })();
+      })();
+    }
     return () => {
       controller.abort();
       fileLoad.current?.abort();
     };
   }, [initialTuneId, player]);
 
-  // IndexedDB への自動保存 (デバウンス 400ms)
   useEffect(() => {
-    if (!hydrated) return;
+    if (!canSave || !edited) return;
+    let active = true;
     const timer = setTimeout(() => {
-      setSaveState("saving");
-      void saveStudioProjectToDb({ ...project, updatedAt: Date.now() }).then(() => {
-        setSaveState("saved");
+      void saveStudioProjectToDb({ ...project, updatedAt: Date.now() }).then((ok) => {
+        if (active) setLastSave({ project, saved: ok });
       });
     }, 400);
-    return () => clearTimeout(timer);
-  }, [hydrated, project]);
+    return () => {
+      active = false;
+      clearTimeout(timer);
+    };
+  }, [canSave, edited, project]);
 
   const pressNote = useCallback(
     (track: StudioTrack, pitch: number, velocity: number, durationMs?: number) => {
@@ -455,6 +482,8 @@ export function StudioWorkspace({ initialTuneId = null }: StudioWorkspaceProps) 
     const file = e.target.files?.[0];
     e.target.value = "";
     if (!file) return;
+    initialLoad.current?.abort();
+    setLoadingTune(false);
     fileLoad.current?.abort();
     const controller = new AbortController();
     fileLoad.current = controller;
@@ -565,9 +594,11 @@ export function StudioWorkspace({ initialTuneId = null }: StudioWorkspaceProps) 
               onChange={(e) => updateTitle(e.target.value)}
               className="w-44 rounded-control border border-border bg-canvas px-2.5 py-1 text-xs font-medium text-text sm:w-56"
             />
-            <span className="hidden font-mono text-[10px] text-track-5 xl:inline">
-              {saveState === "saving" ? "SAVING..." : "● SAVED"}
-            </span>
+            {(saved || saving) && (
+              <span className="hidden font-mono text-[10px] text-track-5 xl:inline">
+                {saving ? "SAVING..." : "● SAVED"}
+              </span>
+            )}
           </div>
 
           {/* 中央トランスポート & タイミング設定 */}
@@ -762,8 +793,14 @@ export function StudioWorkspace({ initialTuneId = null }: StudioWorkspaceProps) 
           </div>
         </div>
 
-        {(loadedFromTitle || loadNoticeError) && (
+        {(!canSave || saved === false) && (
+          <p className="mt-2 text-xs text-danger" role="alert">
+            {t(locale, canSave ? "studioSaveFailed" : "studioStorageUnavailable")}
+          </p>
+        )}
+        {(loadingTune || loadedFromTitle || loadNoticeError) && (
           <div className="mt-2 flex items-center justify-between border-t border-border pt-1.5 text-[11px]">
+            {loadingTune && <output>{t(locale, "loading")}</output>}
             {loadedFromTitle && (
               <span className="font-mono text-track-4">LOADED FROM: {loadedFromTitle}</span>
             )}
