@@ -19,13 +19,13 @@ interface TuneCommentsProps {
 export function TuneComments({ tuneId, tuneOwnerId, initialComments }: TuneCommentsProps) {
   const { authState, user, signIn } = useCurrentUser();
   const locale = useLocale();
-  const { items, update, controls, total } = usePages(initialComments, (cursor) =>
-    tunes.listComments(tuneId, { cursor }),
-  );
-  const [posted, setPosted] = useState<Set<string>>(new Set());
-  const comments = posted.size
-    ? [...items.filter((row) => !posted.has(row.id)), ...items.filter((row) => posted.has(row.id))]
-    : items;
+  const {
+    items: comments,
+    append,
+    update,
+    controls,
+    total,
+  } = usePages(initialComments, (cursor) => tunes.listComments(tuneId, { cursor }));
   const pending = useRef<{ user: string; body: string; requestId: string } | null>(null);
   const [body, setBody] = useState("");
   const [submitting, setSubmitting] = useState(false);
@@ -48,8 +48,7 @@ export function TuneComments({ tuneId, tuneOwnerId, initialComments }: TuneComme
         requestId: pending.current.requestId,
       });
       pending.current = null;
-      setPosted((prev) => new Set(prev).add(created.id));
-      update((prev) => (prev.some((item) => item.id === created.id) ? prev : [...prev, created]));
+      append(created);
       setBody((current) => (current.trim() === trimmed ? "" : current));
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : "Failed to post comment.");

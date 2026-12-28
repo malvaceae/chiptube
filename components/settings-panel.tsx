@@ -53,7 +53,7 @@ function AccountSettings({
   const owned = usePages<TuneListItem>(null, (cursor) => users.listMyTunes({ cursor }), enabled);
   const liked = usePages<TuneListItem>(null, (cursor) => users.listMyLikes({ cursor }), enabled);
   const { items: myTunes, update: setMyTunes } = owned;
-  const { items: myLikes, update: setMyLikes } = liked;
+  const { items: myLikes } = liked;
 
   const [editing, setEditing] = useState<EditingTune | null>(null);
   const [tuneFeedback, setTuneFeedback] = useState<string | null>(null);
@@ -122,11 +122,7 @@ function AccountSettings({
       }
       const updated = await tunes.update(input.data);
       setMyTunes((list) => list.map((item) => (item.id === updated.id ? updated : item)));
-      setMyLikes((list) =>
-        list.flatMap((item) =>
-          item.id === updated.id ? (updated.status === "published" ? [updated] : []) : [item],
-        ),
-      );
+      liked.reload();
       setEditing(null);
       setTuneFeedback(t(locale, "tuneUpdated"));
     } catch (err: unknown) {
@@ -143,7 +139,7 @@ function AccountSettings({
       const done = await finishRemoval(() => tunes.remove(tuneId));
       if (!done) setTuneFeedback(t(locale, "removalPending"));
       setMyTunes((prev) => prev.filter((item) => item.id !== tuneId));
-      setMyLikes((prev) => prev.filter((item) => item.id !== tuneId));
+      liked.reload();
       if (editing?.id === tuneId) setEditing(null);
     } catch (err: unknown) {
       setTuneFeedback(err instanceof Error ? err.message : "Failed to delete tune.");
