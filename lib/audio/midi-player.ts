@@ -65,13 +65,17 @@ export class MidiPlayer {
   private post(message: WorkletInboundMessage): void {
     if (this.disposed) return;
     if (this.node) {
-      const index = message.type === "loadTimeline" && message.seekIndex;
-      if (index)
+      if (message.type === "loadSampleBank") {
+        // このWorklet専用のバンク。転送後の音色選択にはPCM以外の定義だけを使う。
+        this.node.port.postMessage(message, [message.sampleData.buffer]);
+      } else if (message.type === "loadTimeline" && message.seekIndex) {
         this.node.port.postMessage(
           message,
-          Object.values(index).map((array) => array.buffer),
+          Object.values(message.seekIndex).map((array) => array.buffer),
         );
-      else this.node.port.postMessage(message);
+      } else {
+        this.node.port.postMessage(message);
+      }
       if (message.type === "noteOn") this.liveSinceLoad = true;
       else if (message.type === "loadTimeline" || message.type === "panic")
         this.liveSinceLoad = false;

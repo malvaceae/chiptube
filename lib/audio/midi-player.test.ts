@@ -534,6 +534,40 @@ describe("MidiPlayer while a SoundFont or worklet is loading", () => {
     assert.ok(note?.voices.length);
   });
 
+  it("transfers each PCM buffer once and keeps the bank usable for other songs and live keys", async (t) => {
+    const { player, port, workletReady, data, counts } = playback(t);
+    const received: WorkletInboundMessage[] = [];
+    const sent: Float32Array[] = [];
+    t.mock.method(
+      port,
+      "postMessage",
+      (m: WorkletInboundMessage, transfer: Transferable[] = []) => {
+        if (m.type === "loadSampleBank") sent.push(m.sampleData);
+        received.push(structuredClone(m, { transfer }));
+      },
+    );
+    workletReady.resolve();
+    data.resolve();
+    await player.loadSong(oneNote(480));
+    await player.loadSong(oneNote(960));
+    await player.pressNote({ ...key, pitch: 65 }).ready;
+
+    assert.equal(sent.length, 1);
+    assert.equal(sent[0].byteLength, 0);
+    assert.equal(counts.requests, 1);
+    const bank = received.find((m) => m.type === "loadSampleBank");
+    assert.ok(bank);
+    assert.ok(bank.sampleData.some((x) => x !== 0));
+    const notes = received.flatMap((m) =>
+      m.type === "loadTimeline" ? m.events.filter((e) => e.type === "noteOn") : [],
+    );
+    assert.equal(notes.length, 2);
+    assert.deepEqual(notes[1].voices, notes[0].voices);
+    const live = received.find((m) => m.type === "noteOn");
+    assert.ok(live?.voices.length);
+    assert.equal(live.voices[0].bankKey, bank.bankKey);
+  });
+
   it("never sends a stale SoundFont or replaces a newer timeline after a delayed fetch", async (t) => {
     const { player, workletReady, fetching, data, messages } = playback(t);
     workletReady.resolve();
