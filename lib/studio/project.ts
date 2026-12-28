@@ -315,11 +315,14 @@ export function createEmptyStudioProject(title: string): StudioProject {
   return { ...base, title, tracks: [{ ...base.tracks[0], notes: [] }] };
 }
 
-export function studioProjectToMidiSong(project: StudioProject): MidiSong {
+export function studioProjectToMidiSong(
+  project: StudioProject,
+  scope: "all" | "mix" = "mix",
+): MidiSong {
   return compileStudioSong(
     project,
     getTotalTicks(project),
-    new Set(audibleStudioTracks(project.tracks)),
+    new Set(scope === "all" ? project.tracks : audibleStudioTracks(project.tracks)),
   );
 }
 

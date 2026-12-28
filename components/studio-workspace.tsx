@@ -19,15 +19,14 @@ import { StudioPianoRoll } from "@/components/studio-piano-roll";
 import { loadTuneSong } from "@/components/tune-playback";
 import { useCurrentUser } from "@/components/use-auth";
 import { useLocale } from "@/components/use-preferences";
-import type { PsgWaveform } from "@/lib/audio";
+import { useStudioPlayback } from "@/lib/studio/use-studio-playback";
 import { formatSeconds, getTrackColor } from "@/lib/format";
 import { t } from "@/lib/i18n";
-import { midiChannelIndex, encodeSmf, getGmInstrumentName, parseSmfBlob } from "@/lib/midi";
+import { encodeSmf, getGmInstrumentName, parseSmfBlob } from "@/lib/midi";
 import {
   nextStudioChannel,
   studioTempoMap,
   STUDIO_PRESET_OPTIONS,
-  audibleStudioTracks,
   createDefaultStudioProject,
   createEmptyStudioProject,
   createStudioId,
@@ -160,15 +159,14 @@ function StudioEditor({
   const durationSeconds = tempoMap.tickToSeconds(getTotalTicks(project));
   const nextChannel = useMemo(() => nextStudioChannel(project), [project]);
 
-  const psgByChannel = useMemo(() => {
-    const map = new Map<number, PsgWaveform>();
-    for (const track of audibleStudioTracks(project.tracks)) {
-      if (track.synthMode === "psg") {
-        map.set(midiChannelIndex(track.channel, track.port), track.psgWaveform);
-      }
-    }
-    return map;
-  }, [project.tracks]);
+  const playProject = useStudioPlayback(
+    player,
+    project,
+    status.playing,
+    recording,
+    loop,
+    setPreviewError,
+  );
 
   const beginEdit = useCallback(() => {
     initialLoad.current?.abort();
@@ -288,6 +286,8 @@ function StudioEditor({
         pitch,
         velocity,
         program: track.program,
+        volume: track.volume,
+        pan: track.pan,
         psgWaveform: track.synthMode === "psg" ? track.psgWaveform : undefined,
       });
       setPreviewError(null);
@@ -321,18 +321,6 @@ function StudioEditor({
       if (edit) commitEdit(edit, take.group);
     };
   });
-
-  const playProject = useCallback(async () => {
-    setPreviewError(null);
-    try {
-      const song = studioProjectToMidiSong(project);
-      player.setLoop(loop);
-      return await player.load(song, { psgByChannel, autoplay: true });
-    } catch (error) {
-      setPreviewError(error instanceof Error ? error.message : "Failed to prepare playback.");
-      return false;
-    }
-  }, [project, loop, player, psgByChannel]);
 
   const handleTogglePlay = useCallback(async () => {
     const { playing, starting } = player.getSnapshot();

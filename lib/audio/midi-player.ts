@@ -319,6 +319,8 @@ export class MidiPlayer {
     pitch: number;
     velocity: number;
     program?: number;
+    volume?: number;
+    pan?: number;
     psgWaveform?: PsgWaveform;
   }) {
     const {
@@ -341,6 +343,17 @@ export class MidiPlayer {
       if (!held.sounding) return;
       held.sounding = undefined;
       this.post({ type: "noteOff", channel, pitch });
+    };
+    const auditionMix = () => {
+      // 停止中の試奏にトラックの設定を使う。再生中は曲のCCによる音量・パンの変化を維持する。
+      if (this.playbackId && !this.status.ended) return;
+      for (const [controller, value] of [
+        [7, params.volume],
+        [10, params.pan],
+      ] as const) {
+        if (value !== undefined && Number.isInteger(value) && value >= 0 && value <= 127)
+          this.post({ type: "cc", channel, controller, value });
+      }
     };
     const start = async () => {
       if (this.disposed || this.channelMutes.get(channel)) return;
@@ -371,6 +384,7 @@ export class MidiPlayer {
         if (psgWaveform) {
           await waitFor(this.resume(), signal);
           if (this.liveNotes.get(key) !== held) return;
+          auditionMix();
           this.post({
             type: "noteOn",
             isDrum,
@@ -405,6 +419,7 @@ export class MidiPlayer {
             )
           : [];
         if (voices.length) this.sendBank(bankKey, bank);
+        auditionMix();
         this.post({ type: "noteOn", channel, pitch, velocity, voices, isDrum });
         held.sounding = release;
       } catch (error) {

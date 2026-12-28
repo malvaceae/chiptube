@@ -799,3 +799,28 @@ describe("MidiPlayer while a SoundFont or worklet is loading", () => {
     assert.equal(messages.at(-1)?.type, "play");
   });
 });
+
+it("applies the Studio audition mix for PSG and SF2 without replacing automation during playback", async (t) => {
+  const { player, workletReady, data, messages } = playback(t);
+  workletReady.resolve();
+  data.resolve();
+  const params = { ...key, volume: 0, pan: 31, port: 2 };
+  const synth = { ...params, psgWaveform: "triangle" as const };
+  for (const request of [synth, params]) {
+    const live = player.pressNote(request);
+    await live.ready;
+    assert.equal(messages.at(-1)?.type, "noteOn");
+    assert.deepEqual(messages.slice(-3, -1), [
+      { type: "cc", channel: 32, controller: 7, value: 0 },
+      { type: "cc", channel: 32, controller: 10, value: 31 },
+    ]);
+    live.release();
+  }
+  await player.loadSong(oneNote(960), { autoplay: true });
+  const before = messages.length;
+  await player.pressNote({ ...synth, port: 0 }).ready;
+  assert.deepEqual(
+    messages.slice(before).map((m) => m.type),
+    ["noteOn"],
+  );
+});
