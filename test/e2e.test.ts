@@ -92,10 +92,13 @@ async function connectApi() {
   };
 }
 
-test("home page renders the application", async () => {
+test("home page renders the feed sort controls", async () => {
   const res = await fetch(baseUrl);
   assert.equal(res.status, 200);
-  assert.ok(/<main[\s>]/.test(await res.text()), "missing main content");
+  assert.ok(
+    /<fieldset\b[^>]*aria-label="Sort order"/.test(await res.text()),
+    "missing feed sort controls",
+  );
 });
 
 test("tunes.list returns public list and users.me returns null when signed out", async () => {

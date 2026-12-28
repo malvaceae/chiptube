@@ -128,6 +128,7 @@ describe("validation schemas and thumbnail extraction", () => {
       requestUploadInputSchema.safeParse({ fileSize, contentType }).success;
     assert.equal(accepts(13), false);
     assert.equal(accepts(14), true);
+    assert.equal(accepts(1024), true);
     assert.equal(accepts(2 * 1024 * 1024), true);
     assert.equal(accepts(2 * 1024 * 1024 + 1), false);
     assert.equal(accepts(1024, "text/html"), false);
