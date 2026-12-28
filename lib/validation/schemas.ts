@@ -127,7 +127,9 @@ export const listTunesInputSchema = z.object({
   offset: z.number().int().min(0).max(10_000).default(0),
 });
 
+export const likeInputSchema = z.object({ tuneId: idSchema, liked: z.boolean() });
 export const addCommentInputSchema = z.object({
+  requestId: idSchema.min(8),
   tuneId: idSchema,
   body: textField.min(1).max(MAX_COMMENT_LENGTH),
 });

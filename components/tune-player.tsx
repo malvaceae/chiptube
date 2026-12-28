@@ -67,6 +67,7 @@ function TunePlayback({ tuneId, initialTune }: TunePlayerProps) {
   const [soloChannel, setSoloChannel] = useState<number | null>(null);
   const [copied, setCopied] = useState(false);
   const [deleting, setDeleting] = useState(false);
+  const [actionError, setActionError] = useState<string | null>(null);
   const [likePending, setLikePending] = useState(false);
 
   // 本人向けその場編集フォーム状態
@@ -244,11 +245,14 @@ function TunePlayback({ tuneId, initialTune }: TunePlayerProps) {
       signIn();
       return;
     }
+    setActionError(null);
     setLikePending(true);
     try {
-      const result = await tunes.toggleLike(tune.id);
+      const result = await tunes.setLike({ tuneId: tune.id, liked: !likedByMe });
       setLikedByMe(result.liked);
       setTune((prev) => (prev ? { ...prev, likeCount: result.likeCount } : prev));
+    } catch (error) {
+      setActionError(error instanceof Error ? error.message : t(locale, "errorHeading"));
     } finally {
       setLikePending(false);
     }
@@ -613,6 +617,11 @@ function TunePlayback({ tuneId, initialTune }: TunePlayerProps) {
               />
               LIKE {tune.likeCount}
             </button>
+            {actionError && (
+              <p role="alert" className="text-xs text-danger">
+                {actionError}
+              </p>
+            )}
 
             <Link
               href={`/studio?tune=${encodeURIComponent(tune.id)}`}

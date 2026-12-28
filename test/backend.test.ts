@@ -17,6 +17,7 @@ import { createKysely } from "../cdk-blocks/db";
 import { hydrateTunes, tuneQuery } from "../cdk-blocks/catalog";
 import { collectFiles, purgeFile, uploadKey } from "../cdk-blocks/files";
 import { cancelUpload, expireUploads, finishUpload, startUpload } from "../cdk-blocks/uploads";
+import { addComment, deleteComment, setLike, recordPlay } from "../cdk-blocks/social";
 import { updateTune } from "../cdk-blocks/tune-write";
 import { updateProfileInputSchema } from "../lib/validation/schemas";
 import { encodeSmf } from "../lib/midi";
@@ -315,4 +316,33 @@ test("a known legacy Google subject takes precedence over matching email address
   };
   const key = await signInAccount(db, other);
   assert.equal((await lookupAccount(db, other.userSub, key))?.id, "linked");
+});
+
+test("likes express a target state and comment IDs survive lost responses", async () => {
+  const { id } = await finishUpload(db, files, "author", await upload());
+  const input = { tuneId: id, liked: true };
+  for (let i = 0; i < 2; i++)
+    assert.deepEqual(await setLike(db, "listener", input), { liked: true, likeCount: 1 });
+  const me = (await publicProfile(db, "listener"))!;
+  const comment = { tuneId: id, body: "Comment", requestId: "message01" };
+  const first = await addComment(db, me, comment);
+  assert.deepEqual(await addComment(db, me, comment), first);
+  assert.equal(Number((await read(id)).comment_count), 1);
+  await assert.rejects(addComment(db, me, { ...comment, body: "Changed" }), { status: 409 });
+  await seedUser("third");
+  await assert.rejects(deleteComment(db, "third", first.id), { status: 403 });
+  await deleteComment(db, "author", first.id);
+  await deleteComment(db, "author", first.id);
+  assert.equal(Number((await read(id)).comment_count), 0);
+  for (let i = 0; i < 2; i++)
+    assert.deepEqual(await setLike(db, "listener", { ...input, liked: false }), {
+      liked: false,
+      likeCount: 0,
+    });
+  assert.equal(await recordPlay(db, id), true);
+  await updateTune(db, "author", { ...fields, id, status: "draft" });
+  assert.equal(await recordPlay(db, id), false);
+  assert.equal(await recordPlay(db, "absent"), false);
+  await assert.rejects(setLike(db, "listener", input), { status: 404 });
+  await assert.rejects(addComment(db, me, comment), { status: 404 });
 });

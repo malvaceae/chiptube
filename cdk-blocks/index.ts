@@ -21,6 +21,7 @@ import {
   commentLimitSchema,
   popularLimitSchema,
   addCommentInputSchema,
+  likeInputSchema,
   createTuneInputSchema,
   listTunesInputSchema,
   normalizeTagSlug,
@@ -30,7 +31,6 @@ import {
   type TuneStatus,
 } from "../lib/validation/schemas";
 import {
-  generateId,
   parseOrThrow,
   toIsoString,
   type UserProfile,
@@ -58,6 +58,7 @@ import {
   updateProfile,
 } from "./accounts";
 import { createKysely } from "./db";
+import { recordPlay, setLike, addComment, deleteComment } from "./social";
 
 const scope = new Scope("chiptube");
 
@@ -401,11 +402,8 @@ export const tunes = new ApiNamespace(scope, "tunes", (context) => ({
     return hydrateTunes(kysely, rows);
   },
 
-  async recordPlay(id: string): Promise<void> {
-    const cleanId = parseOrThrow(idSchema, id);
-    await db.execute(
-      sql`UPDATE tunes SET play_count = play_count + 1 WHERE id = ${cleanId} AND status = 'published'`,
-    );
+  async recordPlay(id: string) {
+    return recordPlay(kysely, parseOrThrow(idSchema, id));
   },
 
   async requestUpload(input: {
@@ -466,41 +464,9 @@ export const tunes = new ApiNamespace(scope, "tunes", (context) => ({
     return { ok: true };
   },
 
-  async toggleLike(id: string): Promise<{ liked: boolean; likeCount: number }> {
+  async setLike(input: { tuneId: string; liked: boolean }) {
     const me = await requireAppUser(context);
-    const cleanId = parseOrThrow(idSchema, id);
-
-    return db.transaction(
-      async (tx) => {
-        const tune = await tx.queryOne<{ id: string; like_count: number; status: string }>(
-          sql`SELECT id, like_count, status FROM tunes WHERE id = ${cleanId} FOR UPDATE`,
-        );
-        if (!tune || tune.status !== "published") {
-          throw new ApiError("Tune not found", 404);
-        }
-
-        const existing = await tx.queryOne<{ tune_id: string }>(
-          sql`SELECT tune_id FROM tune_likes WHERE tune_id = ${cleanId} AND user_id = ${me.id}`,
-        );
-
-        if (existing) {
-          await tx.execute(
-            sql`DELETE FROM tune_likes WHERE tune_id = ${cleanId} AND user_id = ${me.id}`,
-          );
-          const nextCount = Math.max(0, Number(tune.like_count) - 1);
-          await tx.execute(sql`UPDATE tunes SET like_count = ${nextCount} WHERE id = ${cleanId}`);
-          return { liked: false, likeCount: nextCount };
-        }
-
-        await tx.execute(
-          sql`INSERT INTO tune_likes (tune_id, user_id) VALUES (${cleanId}, ${me.id})`,
-        );
-        const nextCount = Number(tune.like_count) + 1;
-        await tx.execute(sql`UPDATE tunes SET like_count = ${nextCount} WHERE id = ${cleanId}`);
-        return { liked: true, likeCount: nextCount };
-      },
-      { retryOnConflict: true },
-    );
+    return setLike(kysely, me.id, parseOrThrow(likeInputSchema, input));
   },
 
   async listComments(tuneId: string, limit = 50): Promise<TuneCommentItem[]> {
@@ -549,73 +515,18 @@ export const tunes = new ApiNamespace(scope, "tunes", (context) => ({
     }));
   },
 
-  async addComment(input: { tuneId: string; body: string }): Promise<TuneCommentItem> {
+  async addComment(input: {
+    tuneId: string;
+    body: string;
+    requestId: string;
+  }): Promise<TuneCommentItem> {
     const me = await requireAppUser(context);
-    const parsed = parseOrThrow(addCommentInputSchema, input);
-    const commentId = generateId();
-    const now = new Date();
-
-    await db.transaction(
-      async (tx) => {
-        const tune = await tx.queryOne<{ id: string; comment_count: number; status: string }>(
-          sql`SELECT id, comment_count, status FROM tunes WHERE id = ${parsed.tuneId} FOR UPDATE`,
-        );
-        if (!tune || tune.status !== "published") {
-          throw new ApiError("Tune not found", 404);
-        }
-
-        await tx.execute(
-          sql`INSERT INTO tune_comments (id, tune_id, user_id, body, created_at, updated_at) VALUES (${commentId}, ${parsed.tuneId}, ${me.id}, ${parsed.body}, ${now}, ${now})`,
-        );
-        const nextCount = Number(tune.comment_count) + 1;
-        await tx.execute(
-          sql`UPDATE tunes SET comment_count = ${nextCount} WHERE id = ${parsed.tuneId}`,
-        );
-      },
-      { retryOnConflict: true },
-    );
-
-    return {
-      id: commentId,
-      tuneId: parsed.tuneId,
-      body: parsed.body,
-      author: {
-        id: me.id,
-        username: me.username,
-        displayName: me.displayName,
-      },
-      createdAt: now.toISOString(),
-    };
+    return addComment(kysely, me, parseOrThrow(addCommentInputSchema, input));
   },
 
-  async deleteComment(commentId: string): Promise<{ ok: true }> {
+  async deleteComment(commentId: string) {
     const me = await requireAppUser(context);
-    const cleanId = parseOrThrow(idSchema, commentId);
-
-    await db.transaction(
-      async (tx) => {
-        const comment = await tx.queryOne<{ id: string; tune_id: string; user_id: string }>(
-          sql`SELECT id, tune_id, user_id FROM tune_comments WHERE id = ${cleanId}`,
-        );
-        if (!comment) throw new ApiError("Comment not found", 404);
-
-        const tune = await tx.queryOne<{ id: string; user_id: string; comment_count: number }>(
-          sql`SELECT id, user_id, comment_count FROM tunes WHERE id = ${comment.tune_id} FOR UPDATE`,
-        );
-        if (!tune) throw new ApiError("Tune not found", 404);
-        if (comment.user_id !== me.id && tune.user_id !== me.id) {
-          throw new ApiError("Forbidden", 403);
-        }
-
-        await tx.execute(sql`DELETE FROM tune_comments WHERE id = ${cleanId}`);
-        const nextCount = Math.max(0, Number(tune.comment_count) - 1);
-        await tx.execute(
-          sql`UPDATE tunes SET comment_count = ${nextCount} WHERE id = ${comment.tune_id}`,
-        );
-      },
-      { retryOnConflict: true },
-    );
-
+    await deleteComment(kysely, me.id, parseOrThrow(idSchema, commentId));
     return { ok: true };
   },
 

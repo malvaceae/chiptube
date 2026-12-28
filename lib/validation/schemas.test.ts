@@ -37,7 +37,11 @@ describe("validation schemas and thumbnail extraction", () => {
       assert.equal(schema.parse(1), 1);
     }
     for (const body of ["a\0b", "\ud800"]) {
-      assert.equal(addCommentInputSchema.safeParse({ tuneId: "synthetic_1", body }).success, false);
+      assert.equal(
+        addCommentInputSchema.safeParse({ tuneId: "synthetic_1", requestId: "test_12345", body })
+          .success,
+        false,
+      );
     }
     assert.equal(idSchema.parse(" _abc-9 "), "_abc-9");
   });

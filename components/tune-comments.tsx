@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { useRef, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { tunes, type TuneCommentItem } from "cdk-blocks";
 import { useCurrentUser } from "@/components/use-auth";
@@ -19,6 +19,7 @@ export function TuneComments({ tuneId, tuneOwnerId, initialComments }: TuneComme
   const { authState, user, signIn } = useCurrentUser();
   const locale = useLocale();
   const [comments, setComments] = useState<TuneCommentItem[]>(initialComments);
+  const pending = useRef<{ user: string; body: string; requestId: string } | null>(null);
   const [body, setBody] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -26,14 +27,24 @@ export function TuneComments({ tuneId, tuneOwnerId, initialComments }: TuneComme
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
     const trimmed = body.trim();
-    if (!trimmed) return;
+    if (!trimmed || !user || submitting) return;
 
     setSubmitting(true);
     setError(null);
     try {
-      const created = await tunes.addComment({ tuneId, body: trimmed });
-      setComments((prev) => [...prev, created]);
-      setBody("");
+      if (pending.current?.body !== trimmed || pending.current.user !== user.id) {
+        pending.current = { user: user.id, body: trimmed, requestId: crypto.randomUUID() };
+      }
+      const created = await tunes.addComment({
+        tuneId,
+        body: trimmed,
+        requestId: pending.current.requestId,
+      });
+      pending.current = null;
+      setComments((prev) =>
+        prev.some((item) => item.id === created.id) ? prev : [...prev, created],
+      );
+      setBody((current) => (current.trim() === trimmed ? "" : current));
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : "Failed to post comment.");
     } finally {
@@ -59,7 +70,7 @@ export function TuneComments({ tuneId, tuneOwnerId, initialComments }: TuneComme
         <span className="font-mono text-xs text-text-muted">{comments.length}</span>
       </div>
 
-      {authState?.state === "signedIn" ? (
+      {authState?.state === "signedIn" && user ? (
         <form onSubmit={(e) => void handleSubmit(e)} className="space-y-2">
           <textarea
             rows={2}

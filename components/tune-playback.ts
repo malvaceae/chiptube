@@ -27,8 +27,9 @@ export function useRecordPlay() {
     if (recorded.current.has(tune.id)) return false;
     recorded.current.add(tune.id);
     try {
-      await tunes.recordPlay(tune.id);
-      return true;
+      const counted = await tunes.recordPlay(tune.id);
+      if (!counted) recorded.current.delete(tune.id);
+      return counted;
     } catch {
       recorded.current.delete(tune.id);
       console.warn("Failed to record tune playback.");
