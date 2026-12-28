@@ -73,6 +73,7 @@ export function usePages<T extends { id: string }>(
     setPage((prev) => (prev ? appendPost(prev, item) : prev));
   };
   const update = (change: (items: T[]) => T[]) => {
+    if (!page) return reload();
     invalidate();
     setPage((prev) => {
       if (!prev) return prev;
