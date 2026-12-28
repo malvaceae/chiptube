@@ -105,6 +105,11 @@ export class PlaybackSession {
     return this.run(null, true);
   }
 
+  private prepare(song: MidiSong) {
+    this.song = song;
+    this.update({ ready: true, loading: false, durationSeconds: song.durationSeconds });
+  }
+
   private async run(source: SongSource | null, autoplay: boolean): Promise<boolean> {
     const request = new AbortController();
     this.request = request;
@@ -112,21 +117,18 @@ export class PlaybackSession {
     this.update({ starting: autoplay, loading: typeof source === "function", error: null });
     try {
       const player = autoplay ? this.acquire() : null;
-      if (source) {
-        let song: MidiSong;
-        if (typeof source === "function") {
-          // 曲情報の要求と同じ操作で音声を有効化する。準備だけなら出力を奪わない。
-          const [loaded] = await waitFor(Promise.all([source(signal), player?.resume()]), signal);
+      if (typeof source === "function") {
+        // 同じ操作で音声を有効化し、再開に失敗しても先に解析できた曲は次の操作に残す。
+        const loading = source(signal).then((song) => {
           signal.throwIfAborted();
-          song = loaded;
-        } else {
-          song = source;
-        }
-        this.song = song;
-        this.update({ ready: true, loading: false, durationSeconds: song.durationSeconds });
+          this.prepare(song);
+        });
+        await waitFor(Promise.all([loading, player?.resume()]), signal);
+      } else if (source) {
+        this.prepare(source);
       }
-      if (!player) return true;
       signal.throwIfAborted();
+      if (!player) return true;
       if (!this.song) return false;
       const started = this.installed
         ? await player.play()

@@ -326,6 +326,30 @@ describe("shared playback", { timeout: 5000 }, () => {
     assert.equal(mini.getSnapshot().currentTime, 0.2);
   });
 
+  it("keeps a downloaded song when the parallel audio activation fails after parsing", async (t) => {
+    let attempts = 0;
+    const permission = Promise.withResolvers<void>();
+    const { mini, messages } = setup(t, {
+      async resume() {
+        if (++attempts === 1) await permission.promise;
+      },
+    });
+    const source = Promise.withResolvers<MidiSong>();
+    const pending = mini.load(() => source.promise, psg);
+    source.resolve(oneNote(960));
+    await turn();
+    permission.reject(new Error("activation denied"));
+    assert.equal(await pending, false);
+    assert.equal(mini.getSnapshot().error?.message, "activation denied");
+    assert.equal(mini.getSnapshot().ready, true);
+    assert.equal(mini.getSnapshot().starting, false);
+    assert.equal(mini.getSnapshot().loading, false);
+    assert.equal(mini.getSnapshot().durationSeconds, 1);
+    assert.ok(await mini.play());
+    assert.equal(mini.getSnapshot().error, null);
+    assert.equal(messages.filter((m) => m.type === "play").length, 1);
+  });
+
   it("keeps the prepared song after a rejected activation and retries on the next gesture", async (t) => {
     let attempts = 0;
     const { mini, messages, counts } = setup(t, {
