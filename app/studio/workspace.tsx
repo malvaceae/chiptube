@@ -14,6 +14,10 @@ import {
 import { flushSync } from "react-dom";
 import { usePublication } from "@/components/tunes/use-publication";
 import { usePlaybackSession, usePlaybackStatus } from "@/components/playback/provider";
+import { TimingFields } from "./timing-fields";
+import { PlayButton, ChannelButtons } from "@/components/playback/controls";
+import { Slider } from "@/components/ui/slider";
+import { Icon } from "@/components/ui/icon";
 import { StudioPianoRoll } from "./piano-roll";
 import { loadTuneSong } from "@/components/playback/tune-session";
 import { useCurrentUser } from "@/components/shell/current-user";
@@ -39,7 +43,6 @@ import {
   createStudioId,
   getTotalTicks,
   midiSongToStudioProject,
-  type StudioGridDivision,
   type StudioProject,
   type StudioTrack,
 } from "@/lib/studio/project";
@@ -60,8 +63,6 @@ import {
   MAX_TITLE_LENGTH,
   type TuneStatus,
 } from "@/lib/validation/schemas";
-
-const NOTE_LENGTHS = [16, 8, 4, 2] as const;
 
 interface StudioWorkspaceProps {
   initialTuneId?: string | null;
@@ -374,19 +375,18 @@ function StudioEditor({
     setRecording(true);
   };
 
-  // キーボードショートカット: Space (再生/停止), Ctrl+Z (Undo), Ctrl+Shift+Z / Ctrl+Y (Redo), Del/Backspace (選択ノート削除)
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      const target = e.target as HTMLElement | null;
+      const target = e.target;
       if (
-        target &&
-        (target.tagName === "INPUT" ||
-          target.tagName === "TEXTAREA" ||
-          target.tagName === "SELECT" ||
-          target.isContentEditable)
-      ) {
+        e.defaultPrevented ||
+        e.isComposing ||
+        e.altKey ||
+        !(target instanceof HTMLElement) ||
+        target.isContentEditable ||
+        target.closest("dialog, input, textarea, select")
+      )
         return;
-      }
 
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z") {
         e.preventDefault();
@@ -400,7 +400,9 @@ function StudioEditor({
         return;
       }
 
+      if (e.ctrlKey || e.metaKey || e.shiftKey) return;
       if (e.code === "Space") {
+        if (target.closest("button, a") || e.repeat) return;
         e.preventDefault();
         void handleTogglePlay();
         return;
@@ -607,22 +609,22 @@ function StudioEditor({
   const isDrumActive = activeTrack.isDrum;
 
   return (
-    <div className="flex flex-1 flex-col bg-canvas lg:h-[calc(100dvh-3.5rem)] lg:overflow-hidden">
+    <div className="flex flex-1 flex-col bg-canvas lg:h-[calc(100dvh-3.5rem)] lg:overflow-y-auto">
       {/* 上部DAWトランスポートバー */}
       <div className="shrink-0 border-b border-border bg-surface px-3 py-2 sm:px-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex min-w-44 items-center gap-2">
+          <div className="flex min-w-0 flex-wrap items-center gap-2">
             <span className="rounded-control border border-border bg-elevated px-2 py-0.5 text-xs font-semibold tracking-wider text-accent">
-              STUDIO
+              Studio
             </span>
             <input
               type="text"
               value={project.title}
               maxLength={MAX_TITLE_LENGTH}
-              aria-label="Project title"
+              aria-label={t(locale, "projectTitle")}
               onChange={(e) => updateTitle(e.target.value)}
               onBlur={endGroup}
-              className="w-44 rounded-control border border-border bg-canvas px-2.5 py-1 text-xs font-medium text-text sm:w-56"
+              className="field w-44 font-medium sm:w-56"
             />
             {(saved || saving) && (
               <output className="font-mono text-xs text-success">
@@ -635,7 +637,7 @@ function StudioEditor({
             {entries.length > 0 && (
               <select
                 aria-label={t(locale, "studioProjects")}
-                className="max-w-56 rounded-control border border-border bg-canvas px-2 py-1 text-text"
+                className="field w-56"
                 value={entries.some((entry) => entry.id === draft.id) ? draft.id : ""}
                 onChange={(e) => void openLocalProject(e.target.value)}
               >
@@ -652,7 +654,7 @@ function StudioEditor({
             )}
             <button
               type="button"
-              className="cursor-pointer hover:text-text"
+              className="button button-quiet button-compact"
               onClick={() =>
                 void replaceProject(createEmptyStudioProject(t(locale, "studioUntitled")))
               }
@@ -663,7 +665,7 @@ function StudioEditor({
               <>
                 <button
                   type="button"
-                  className="cursor-pointer hover:text-text"
+                  className="button button-quiet button-compact"
                   onClick={() =>
                     void replaceProject({
                       ...finishForOutput(),
@@ -680,7 +682,7 @@ function StudioEditor({
                 {!saved && !saving && (
                   <button
                     type="button"
-                    className="cursor-pointer hover:text-text"
+                    className="button button-quiet button-compact"
                     onClick={() => (saved === false ? void flush() : beginEdit())}
                   >
                     {t(locale, "save")}
@@ -689,7 +691,7 @@ function StudioEditor({
                 {saved && !recording && (
                   <button
                     type="button"
-                    className="cursor-pointer hover:text-danger"
+                    className="button button-danger button-compact"
                     onClick={() => void deleteProject()}
                   >
                     {t(locale, "delete")}
@@ -699,34 +701,19 @@ function StudioEditor({
             )}
           </div>
 
-          {/* 中央トランスポート & タイミング設定 */}
-          <div className="flex flex-wrap items-center gap-1.5">
-            <button
-              type="button"
-              onClick={() => void handleTogglePlay()}
-              className="inline-flex min-w-18 cursor-pointer items-center justify-center gap-1.5 rounded-control bg-accent px-3 py-1 text-xs font-semibold text-on-color transition-opacity hover:opacity-90"
-            >
-              <span aria-hidden="true">{playing ? "■" : "▶"}</span>
-              {playing ? t(locale, "stop") : t(locale, "play")}
-            </button>
-
+          <div className="flex flex-wrap items-center gap-2">
+            <PlayButton locale={locale} status={status} mode="studio" onClick={handleTogglePlay} />
             <button
               type="button"
               aria-pressed={recording}
               disabled={!recording && (!webMidi.devices.length || durationSeconds <= 0)}
+              aria-label={t(locale, recording ? "studioStopRecording" : "studioRecord")}
               title={t(locale, recording ? "studioStopRecording" : "studioRecord")}
-              onClick={() => void toggleRecord()}
-              className={`inline-flex cursor-pointer items-center gap-1 rounded-control border px-2 py-1 font-mono text-xs ${
-                recording
-                  ? "border-danger bg-elevated text-danger"
-                  : "border-border bg-canvas text-text-muted hover:text-text"
-              }`}
+              onClick={toggleRecord}
+              className="button button-record px-2"
             >
-              <span
-                className={`size-1.5 rounded-full ${recording ? "bg-danger" : "bg-border"}`}
-                aria-hidden="true"
-              />
-              REC
+              <Icon name={recording ? "stop" : "record"} />
+              {recording && <span>{t(locale, "recording")}</span>}
             </button>
             {webMidi.devices.length > 0 && (
               <label className="flex items-center gap-1 text-xs text-text-muted">
@@ -750,121 +737,28 @@ function StudioEditor({
                 setLoop(next);
                 player.setLoop(next);
               }}
-              className={`inline-flex cursor-pointer items-center gap-1 rounded-control border px-2 py-1 font-mono text-xs ${
-                loop
-                  ? "border-accent bg-elevated text-accent"
-                  : "border-border bg-canvas text-text-muted hover:text-text"
-              }`}
+              aria-pressed={loop}
+              aria-label={t(locale, "loop")}
+              title={t(locale, "loop")}
+              className="button button-icon"
             >
-              LOOP
+              <Icon name="loop" />
             </button>
 
-            <span className="rounded-control border border-border bg-canvas px-2 py-1 font-mono text-xs text-text">
-              {formatSeconds(status.currentTime)} / {formatSeconds(durationSeconds)}
+            <span className="inline-flex min-h-(--control-height) flex-wrap items-center gap-1 rounded-control border border-border bg-canvas px-2 font-mono text-sm font-semibold text-accent">
+              {formatSeconds(status.currentTime)}{" "}
+              <span className="text-text-muted">/ {formatSeconds(durationSeconds)}</span>
             </span>
-
-            <label className="flex items-center gap-1 rounded-control border border-border bg-canvas px-1.5 py-0.5 font-mono text-xs text-text-muted">
-              BPM
-              <input
-                type="number"
-                min={60000000 / 0xffffff}
-                max={60000000}
-                step="any"
-                value={project.bpm}
-                onBlur={endGroup}
-                onChange={(e) =>
-                  commitEdit(
-                    {
-                      type: "project",
-                      patch: {
-                        bpm: Math.max(
-                          60000000 / 0xffffff,
-                          Math.min(60000000, Number(e.target.value) || 120),
-                        ),
-                      },
-                    },
-                    "bpm",
-                  )
-                }
-                className="w-11 bg-transparent text-right text-text"
-              />
-            </label>
-
-            <label className="flex items-center gap-1 rounded-control border border-border bg-canvas px-1.5 py-0.5 font-mono text-xs text-text-muted">
-              BARS
-              <input
-                type="number"
-                min={1}
-                step={1}
-                value={project.bars}
-                onBlur={endGroup}
-                onChange={(e) => {
-                  const bars = Math.round(e.target.valueAsNumber);
-                  if (
-                    bars >= 1 &&
-                    Number.isSafeInteger(bars) &&
-                    Number.isSafeInteger(getTotalTicks({ ...project, bars }))
-                  )
-                    commitEdit({ type: "project", patch: { bars } }, "bars");
-                }}
-                className="w-16 bg-transparent text-right text-text"
-              />
-            </label>
-
-            <label className="flex items-center gap-1 rounded-control border border-border bg-canvas px-1.5 py-0.5 font-mono text-xs text-text-muted">
-              GRID
-              <select
-                value={project.gridDivision}
-                onChange={(e) =>
-                  commitEdit({
-                    type: "project",
-                    patch: { gridDivision: Number(e.target.value) as StudioGridDivision },
-                  })
-                }
-                className="bg-transparent text-text"
-              >
-                <option value={4} className="bg-surface text-text">
-                  1/4
-                </option>
-                <option value={8} className="bg-surface text-text">
-                  1/8
-                </option>
-                <option value={16} className="bg-surface text-text">
-                  1/16
-                </option>
-              </select>
-            </label>
-
-            <label className="hidden items-center gap-1 rounded-control border border-border bg-canvas px-1.5 py-0.5 font-mono text-xs text-text-muted sm:flex">
-              LEN
-              <select
-                value={noteDivision}
-                onChange={(e) => setNoteDivision(Number(e.target.value))}
-                className="bg-transparent text-text"
-              >
-                {NOTE_LENGTHS.map((division) => (
-                  <option key={division} value={division} className="bg-surface text-text">
-                    1/{division}
-                  </option>
-                ))}
-              </select>
-            </label>
-
-            <label className="hidden items-center gap-1 rounded-control border border-border bg-canvas px-1.5 py-0.5 font-mono text-xs text-text-muted sm:flex">
-              VEL
-              <input
-                type="number"
-                min={1}
-                max={127}
-                value={noteVelocity}
-                onChange={(e) =>
-                  setNoteVelocity(
-                    Math.max(1, Math.min(127, Math.round(Number(e.target.value) || 100))),
-                  )
-                }
-                className="w-10 bg-transparent text-right text-text"
-              />
-            </label>
+            <TimingFields
+              locale={locale}
+              project={project}
+              commitEdit={commitEdit}
+              endGroup={endGroup}
+              noteDivision={noteDivision}
+              setNoteDivision={setNoteDivision}
+              noteVelocity={noteVelocity}
+              setNoteVelocity={setNoteVelocity}
+            />
           </div>
 
           {/* 右側アクション */}
@@ -873,19 +767,21 @@ function StudioEditor({
               type="button"
               disabled={past.length === 0}
               onClick={handleUndo}
-              title="Undo (Ctrl+Z)"
-              className="cursor-pointer rounded-control border border-border bg-canvas px-2 py-1 font-mono text-xs text-text-muted hover:text-text disabled:opacity-35"
+              aria-label={t(locale, "undo")}
+              title={`${t(locale, "undo")} (Ctrl+Z)`}
+              className="button button-icon"
             >
-              ↶
+              <Icon name="undo" />
             </button>
             <button
               type="button"
               disabled={future.length === 0}
               onClick={handleRedo}
-              title="Redo (Ctrl+Shift+Z)"
-              className="cursor-pointer rounded-control border border-border bg-canvas px-2 py-1 font-mono text-xs text-text-muted hover:text-text disabled:opacity-35"
+              aria-label={t(locale, "redo")}
+              title={`${t(locale, "redo")} (Ctrl+Shift+Z)`}
+              className="button button-icon"
             >
-              ↷
+              <Icon name="redo" />
             </button>
 
             <input
@@ -898,7 +794,7 @@ function StudioEditor({
             <button
               type="button"
               onClick={() => importInputRef.current?.click()}
-              className="cursor-pointer rounded-control border border-border bg-elevated px-2.5 py-1 font-mono text-xs text-text transition-colors hover:border-accent/60"
+              className="button"
             >
               {t(locale, "importMid")}
             </button>
@@ -908,7 +804,7 @@ function StudioEditor({
                   aria-label={t(locale, "midiChoosePattern")}
                   value=""
                   onChange={(e) => void openImport(pendingImport, Number(e.target.value))}
-                  className="rounded-control border border-border bg-canvas px-2 py-1 text-xs text-text"
+                  className="field"
                 >
                   <option disabled value="">
                     {t(locale, "midiChoosePattern")}
@@ -919,11 +815,7 @@ function StudioEditor({
                     </option>
                   ))}
                 </select>
-                <button
-                  type="button"
-                  onClick={cancelImport}
-                  className="cursor-pointer text-xs text-text-muted hover:text-text"
-                >
+                <button type="button" onClick={cancelImport} className="button button-quiet">
                   {t(locale, "cancel")}
                 </button>
               </>
@@ -933,7 +825,7 @@ function StudioEditor({
                 aria-label={t(locale, "midiScope")}
                 value={exportAll ? "all" : "mix"}
                 onChange={(e) => setExportAll(e.target.value === "all")}
-                className="rounded-control border border-border bg-canvas px-2 py-1 text-xs text-text"
+                className="field"
               >
                 <option value="mix">{t(locale, "midiMix")}</option>
                 <option value="all">{t(locale, "midiAll")}</option>
@@ -943,7 +835,7 @@ function StudioEditor({
               type="button"
               title={t(locale, "midiStudioInfo")}
               onClick={handleExportSmf}
-              className="cursor-pointer rounded-control border border-border bg-elevated px-2.5 py-1 font-mono text-xs text-text transition-colors hover:border-accent/60"
+              className="button"
             >
               {t(locale, "exportMid")}
             </button>
@@ -953,7 +845,7 @@ function StudioEditor({
                 stopRecording();
                 setPublishOpen(true);
               }}
-              className="cursor-pointer rounded-control bg-accent px-3 py-1 text-xs font-semibold text-on-color transition-opacity hover:opacity-90"
+              className="button button-primary"
             >
               {t(locale, "publishToChipTube")}
             </button>
@@ -977,7 +869,9 @@ function StudioEditor({
           <div className="mt-2 flex items-center justify-between border-t border-border pt-1.5 text-xs">
             {loadingTune && <output>{t(locale, "loading")}</output>}
             {loadedFromTitle && (
-              <span className="font-mono text-accent">LOADED FROM: {loadedFromTitle}</span>
+              <span className="font-mono text-accent">
+                {t(locale, "loadedFrom")} {loadedFromTitle}
+              </span>
             )}
             {loadNoticeError && <span className="text-danger">{loadNoticeError}</span>}
           </div>
@@ -990,13 +884,13 @@ function StudioEditor({
         <aside className="flex w-full shrink-0 flex-col border-b border-border bg-surface lg:w-72 lg:border-r lg:border-b-0">
           <div className="flex items-center justify-between border-b border-border px-3 py-2">
             <h2 className="font-mono text-xs font-semibold text-text-muted">
-              TRACKS ({project.tracks.length})
+              {t(locale, "statTracks")} ({project.tracks.length})
             </h2>
             <button
               type="button"
               disabled={!nextChannel}
               onClick={handleAddTrack}
-              className="cursor-pointer rounded-control border border-border bg-elevated px-2 py-0.5 font-mono text-xs text-text hover:border-accent/60 disabled:opacity-40"
+              className="button button-compact"
             >
               {t(locale, "addTrack")}
             </button>
@@ -1030,7 +924,8 @@ function StudioEditor({
                       onClick={() => {
                         dispatch({ type: "selectTrack", id: track.id });
                       }}
-                      className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 text-left"
+                      aria-pressed={isActive}
+                      className="button button-quiet min-w-0 flex-1 justify-start gap-2 px-1 text-left"
                     >
                       <span
                         className="size-2 shrink-0 rounded-full"
@@ -1041,50 +936,36 @@ function StudioEditor({
                     </button>
 
                     <div className="flex items-center gap-1">
-                      <button
-                        type="button"
-                        onClick={() => handleUpdateTrack(track.id, { muted: !track.muted })}
-                        className={`cursor-pointer rounded-control border px-1.5 py-0.5 font-mono text-xs ${
-                          track.muted
-                            ? "border-danger bg-canvas text-danger"
-                            : "border-border bg-canvas text-text-muted hover:text-text"
-                        }`}
-                      >
-                        M
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => handleUpdateTrack(track.id, { solo: !track.solo })}
-                        className={`cursor-pointer rounded-control border px-1.5 py-0.5 font-mono text-xs ${
-                          track.solo
-                            ? "border-warning bg-canvas text-warning"
-                            : "border-border bg-canvas text-text-muted hover:text-text"
-                        }`}
-                      >
-                        S
-                      </button>
+                      <ChannelButtons
+                        locale={locale}
+                        name={track.name}
+                        muted={track.muted}
+                        solo={track.solo}
+                        onMute={() => handleUpdateTrack(track.id, { muted: !track.muted })}
+                        onSolo={() => handleUpdateTrack(track.id, { solo: !track.solo })}
+                      />
                       {project.tracks.length > 1 && (
                         <button
                           type="button"
-                          aria-label={`Remove ${track.name}`}
+                          aria-label={`${t(locale, "removeTrack")} ${track.name}`}
                           onClick={() => handleDeleteTrack(track.id)}
-                          className="cursor-pointer px-1 font-mono text-xs text-text-muted hover:text-danger"
+                          className="button button-icon button-quiet hover:text-danger"
                         >
-                          ×
+                          <Icon name="close" />
                         </button>
                       )}
                     </div>
                   </div>
 
                   <select
-                    aria-label={`${track.name} instrument`}
+                    aria-label={`${t(locale, "instrument")} ${track.name}`}
                     value={presetIdx}
                     onChange={(e) => {
                       const opt = STUDIO_PRESET_OPTIONS[Number(e.target.value)];
                       if (!opt) return;
                       commitEdit({ type: "instrument", trackId: track.id, preset: opt });
                     }}
-                    className="w-full rounded-control border border-border bg-canvas px-2 py-1 text-xs text-text"
+                    className="field w-full"
                   >
                     {presetIdx < 0 && (
                       <option value={-1} disabled>
@@ -1104,47 +985,22 @@ function StudioEditor({
                       {track.port ? `P${track.port + 1} ` : ""}
                       {`CH${String(track.channel + 1).padStart(2, "0")}`} · {track.notes.length}N
                     </span>
-                    <div className="flex items-center gap-2">
-                      <label className="flex items-center gap-1">
-                        V
-                        <input
-                          type="range"
-                          aria-label={`${track.name} volume`}
-                          min={0}
-                          max={127}
-                          value={track.volume}
-                          onPointerUp={endGroup}
-                          onBlur={endGroup}
-                          onChange={(e) =>
-                            handleUpdateTrack(
-                              track.id,
-                              { volume: Number(e.target.value) },
-                              "volume-" + track.id,
-                            )
-                          }
-                          className="h-1 w-14 cursor-pointer accent-accent"
-                        />
-                      </label>
-                      <label className="flex items-center gap-1">
-                        P
-                        <input
-                          type="range"
-                          aria-label={`${track.name} pan`}
-                          min={0}
-                          max={127}
-                          value={track.pan}
-                          onPointerUp={endGroup}
-                          onBlur={endGroup}
-                          onChange={(e) =>
-                            handleUpdateTrack(
-                              track.id,
-                              { pan: Number(e.target.value) },
-                              "pan-" + track.id,
-                            )
-                          }
-                          className="h-1 w-10 cursor-pointer accent-accent"
-                        />
-                      </label>
+                    <div className="flex flex-1 items-center gap-3">
+                      {(["volume", "pan"] as const).map((key) => (
+                        <label key={key} className="flex min-w-0 flex-1 items-center gap-1">
+                          {key === "volume" ? "V" : "P"}
+                          <Slider
+                            className="w-full"
+                            label={`${t(locale, key)} ${track.name}`}
+                            max={127}
+                            value={track[key]}
+                            onCommit={endGroup}
+                            onChange={(value) =>
+                              handleUpdateTrack(track.id, { [key]: value }, `${key}-${track.id}`)
+                            }
+                          />
+                        </label>
+                      ))}
                     </div>
                   </div>
                 </div>
@@ -1161,7 +1017,7 @@ function StudioEditor({
                 <button
                   type="button"
                   onClick={() => void webMidi.connect()}
-                  className="inline-flex w-full cursor-pointer items-center justify-center gap-1.5 rounded-control border border-border bg-surface px-2.5 py-1 font-mono text-xs text-text transition-colors hover:border-accent/60"
+                  className="button w-full"
                 >
                   <span
                     className={`size-1.5 rounded-full ${
@@ -1210,7 +1066,8 @@ function StudioEditor({
                     type="button"
                     disabled={octaveOffset <= -4}
                     onClick={() => setOctaveOffset((o) => Math.max(-4, o - 1))}
-                    className="cursor-pointer px-1 text-text-muted hover:text-text disabled:opacity-30"
+                    className="button button-compact"
+                    aria-label={t(locale, "octaveDown")}
                   >
                     OCT-
                   </button>
@@ -1221,7 +1078,8 @@ function StudioEditor({
                     type="button"
                     disabled={octaveOffset >= 4}
                     onClick={() => setOctaveOffset((o) => Math.min(4, o + 1))}
-                    className="cursor-pointer px-1 text-text-muted hover:text-text disabled:opacity-30"
+                    className="button button-compact"
+                    aria-label={t(locale, "octaveUp")}
                   >
                     OCT+
                   </button>
@@ -1232,13 +1090,10 @@ function StudioEditor({
                 <button
                   type="button"
                   onClick={() => setShowGhostNotes((v) => !v)}
-                  className={`cursor-pointer rounded-control border px-2 py-0.5 font-mono text-xs ${
-                    showGhostNotes
-                      ? "border-accent/60 bg-elevated text-accent"
-                      : "border-border bg-canvas text-text-muted hover:text-text"
-                  }`}
+                  className="button button-compact"
+                  aria-pressed={showGhostNotes}
                 >
-                  GHOST {showGhostNotes ? "ON" : "OFF"}
+                  {t(locale, "ghost")}
                 </button>
               )}
             </div>
@@ -1253,9 +1108,9 @@ function StudioEditor({
                       durationTicks: Math.max(1, selectedNote.durationTicks - lengthStep),
                     })
                   }
-                  className="cursor-pointer rounded-control border border-border bg-elevated px-1.5 py-0.5 text-text"
+                  className="button button-compact"
                 >
-                  LEN -
+                  {t(locale, "shorten")}
                 </button>
                 <button
                   type="button"
@@ -1270,31 +1125,27 @@ function StudioEditor({
                       ),
                     })
                   }
-                  className="cursor-pointer rounded-control border border-border bg-elevated px-1.5 py-0.5 text-text"
+                  className="button button-compact"
                 >
-                  LEN +
+                  {t(locale, "lengthen")}
                 </button>
                 <label className="flex items-center gap-1 text-text-muted">
-                  VEL
-                  <input
-                    type="range"
-                    aria-label="Selected note velocity"
+                  {t(locale, "velocity")}
+                  <Slider
+                    className="w-20"
+                    label={t(locale, "velocity")}
                     min={1}
                     max={127}
                     value={selectedNote.velocity}
-                    onPointerUp={endGroup}
-                    onBlur={endGroup}
-                    onChange={(e) =>
-                      handleUpdateSelectedNote({ velocity: Number(e.target.value) }, "velocity")
-                    }
-                    className="h-1 w-16 cursor-pointer accent-accent"
+                    onCommit={endGroup}
+                    onChange={(velocity) => handleUpdateSelectedNote({ velocity }, "velocity")}
                   />
                   <span>{selectedNote.velocity}</span>
                 </label>
                 <button
                   type="button"
                   onClick={() => handleRemoveNote(selectedNote.id)}
-                  className="cursor-pointer rounded-control border border-danger/50 bg-elevated px-2 py-0.5 text-danger"
+                  className="button button-compact button-danger"
                 >
                   {t(locale, "delete")}
                 </button>
@@ -1321,11 +1172,13 @@ function StudioEditor({
           <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-t border-border bg-surface px-3 py-1.5 font-mono text-xs text-text-muted">
             <span>{t(locale, "studioHint")}</span>
             <div className="flex items-center gap-3">
-              <span>VOICES {status.activeVoices}</span>
+              <span>
+                {t(locale, "voices")} {status.activeVoices}
+              </span>
               <button
                 type="button"
                 onClick={() => void replaceProject(createDefaultStudioProject())}
-                className="cursor-pointer hover:text-text"
+                className="button button-quiet button-compact"
               >
                 {t(locale, "studioTemplate")}
               </button>
@@ -1353,7 +1206,7 @@ function StudioEditor({
                   if (publication.phase === "unknown" || publication.cancel())
                     setPublishOpen(false);
                 }}
-                className="cursor-pointer text-xs text-text-muted hover:text-text"
+                className="button button-quiet"
               >
                 {t(locale, "close")}
               </button>
@@ -1366,11 +1219,7 @@ function StudioEditor({
             ) : !user ? (
               <div className="mt-4 space-y-4 text-center">
                 <p className="text-sm text-text-muted">{t(locale, "studioSignInToPublish")}</p>
-                <button
-                  type="button"
-                  onClick={signIn}
-                  className="cursor-pointer rounded-control bg-accent px-4 py-2 text-xs font-semibold text-on-color"
-                >
+                <button type="button" onClick={signIn} className="button button-primary">
                   {t(locale, "signIn")}
                 </button>
               </div>
@@ -1454,14 +1303,14 @@ function StudioEditor({
                     onClick={() => {
                       if (publication.cancel()) setPublishOpen(false);
                     }}
-                    className="cursor-pointer rounded-control border border-border bg-elevated px-3.5 py-1.5 text-xs font-medium text-text"
+                    className="button"
                   >
                     {t(locale, "cancel")}
                   </button>
                   <button
                     type="submit"
                     disabled={publication.busy}
-                    className="cursor-pointer rounded-control bg-accent px-4 py-1.5 text-xs font-semibold text-on-color disabled:opacity-40"
+                    className="button button-primary"
                   >
                     {publication.phase === "unknown"
                       ? t(locale, "checkUpload")

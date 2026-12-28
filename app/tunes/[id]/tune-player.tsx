@@ -13,13 +13,14 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { TuneComments } from "./comments";
 import { tunes, type TuneListItem, type Page, type TuneCommentItem } from "cdk-blocks";
-import { PianoRollCanvas } from "./visualizer";
+import { PlayerStage } from "./player-stage";
+import { ChannelButtons } from "@/components/playback/controls";
 import { usePlaybackSession, usePlaybackStatus } from "@/components/playback/provider";
 import { loadTuneSong, useRecordPlay, checkPlayback } from "@/components/playback/tune-session";
 import { useCurrentUser } from "@/components/shell/current-user";
 import { useLocale } from "@/components/shell/preferences";
 import { getTrackColor } from "@/components/ui/track-color";
-import { formatRelativeDate, formatSeconds } from "@/lib/format";
+import { formatRelativeDate } from "@/lib/format";
 import { handleTuneAccessError } from "@/lib/tune-access";
 import { finishRemoval } from "@/lib/removal";
 import { t } from "@/lib/i18n";
@@ -32,8 +33,6 @@ import {
   MAX_TITLE_LENGTH,
   type TuneStatus,
 } from "@/lib/validation/schemas";
-
-const TEMPO_SCALES = [0.5, 0.75, 1, 1.25, 1.5] as const;
 
 interface TunePlayerProps {
   tuneId: string;
@@ -87,11 +86,9 @@ function TunePlayback({
   const { user, problem, signIn } = useCurrentUser();
   const locale = useLocale();
 
-  const stageRef = useRef<HTMLDivElement | null>(null);
   const player = usePlaybackSession(0.75);
   const status = usePlaybackStatus(player);
   const { ready } = status;
-  const playing = status.playing || status.starting;
   const loadError = status.error;
   const recordPlay = useRecordPlay();
 
@@ -110,12 +107,6 @@ function TunePlayback({
   const [likedByMe, setLikedByMe] = useState(false);
   const [isOwner, setIsOwner] = useState(false);
   const [hasStarted, setHasStarted] = useState(false);
-  const [isFullscreen, setIsFullscreen] = useState(false);
-
-  const [loop, setLoop] = useState(false);
-  const [tempoScale, setTempoScale] = useState<number>(1);
-  const [volume, setVolume] = useState(0.75);
-  const [masterMuted, setMasterMuted] = useState(false);
   const [mutedChannels, setMutedChannels] = useState<Set<number>>(() => new Set());
   const [soloChannel, setSoloChannel] = useState<number | null>(null);
   const [copied, setCopied] = useState(false);
@@ -181,14 +172,6 @@ function TunePlayback({
     }
   }, [channelMetas, effectiveMutedChannels, player, ready]);
 
-  useEffect(() => {
-    const onFullscreenChange = () => {
-      setIsFullscreen(document.fullscreenElement === stageRef.current);
-    };
-    document.addEventListener("fullscreenchange", onFullscreenChange);
-    return () => document.removeEventListener("fullscreenchange", onFullscreenChange);
-  }, []);
-
   const handleTogglePlay = useCallback(async () => {
     const { playing, starting } = player.getSnapshot();
     if (playing || starting) {
@@ -201,81 +184,6 @@ function TunePlayback({
       setTune((prev) => (prev ? { ...prev, playCount: prev.playCount + 1 } : prev));
     }
   }, [player, recordPlay, tune, tuneId, accountId, onUnavailable]);
-
-  const handleToggleMasterMute = useCallback(() => {
-    const next = !masterMuted;
-    setMasterMuted(next);
-    player.setMasterGain(next ? 0 : volume);
-  }, [masterMuted, player, volume]);
-
-  const handleToggleFullscreen = useCallback(async () => {
-    const el = stageRef.current;
-    if (!el) return;
-    try {
-      if (document.fullscreenElement === el) {
-        await document.exitFullscreen();
-      } else {
-        await el.requestFullscreen();
-      }
-    } catch {
-      // Fullscreen API unavailable
-    }
-  }, []);
-
-  // YouTube風のキーボードショートカット (Space: 再生/一時停止, ←/→: ±5秒, M: ミュート, F: 全画面)
-  useEffect(() => {
-    if (!ready) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      const target = e.target as HTMLElement | null;
-      if (
-        target &&
-        (target.tagName === "INPUT" ||
-          target.tagName === "TEXTAREA" ||
-          target.tagName === "SELECT" ||
-          target.isContentEditable)
-      ) {
-        return;
-      }
-
-      if (e.code === "Space") {
-        e.preventDefault();
-        void handleTogglePlay();
-      } else if (e.key === "ArrowLeft") {
-        e.preventDefault();
-        player.seek(player.getSnapshot().currentTime - 5);
-      } else if (e.key === "ArrowRight") {
-        e.preventDefault();
-        player.seek(player.getSnapshot().currentTime + 5);
-      } else if (e.key === "m" || e.key === "M") {
-        e.preventDefault();
-        handleToggleMasterMute();
-      } else if (e.key === "f" || e.key === "F") {
-        e.preventDefault();
-        void handleToggleFullscreen();
-      }
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [handleToggleFullscreen, handleToggleMasterMute, handleTogglePlay, player, ready]);
-
-  const handleLoopToggle = () => {
-    const next = !loop;
-    setLoop(next);
-    player.setLoop(next);
-  };
-
-  const handleCycleTempo = () => {
-    const idx = TEMPO_SCALES.indexOf(tempoScale as (typeof TEMPO_SCALES)[number]);
-    const next = TEMPO_SCALES[(idx + 1) % TEMPO_SCALES.length];
-    setTempoScale(next);
-    player.setTempoScale(next);
-  };
-
-  const handleVolumeChange = (nextVolume: number) => {
-    setVolume(nextVolume);
-    setMasterMuted(nextVolume === 0);
-    player.setMasterGain(nextVolume);
-  };
 
   const handleToggleMute = (ch: number) => {
     setSoloChannel(null);
@@ -412,7 +320,7 @@ function TunePlayback({
 
   const errorNotice = loadError && (
     <p role="alert" className="flex items-center gap-2 text-xs text-danger">
-      {loadError.message || t(locale, "errorHeading")}
+      {t(locale, ready ? "playbackFailed" : "playbackLoadingFailed")}
       {!ready && (
         <button
           type="button"
@@ -428,7 +336,7 @@ function TunePlayback({
   if (!tune) {
     return (
       <div className="flex aspect-video w-full items-center justify-center rounded-panel border border-border bg-surface font-mono text-xs text-text-muted">
-        {errorNotice || "LOADING TUNE..."}
+        {errorNotice || t(locale, "loading")}
       </div>
     );
   }
@@ -437,138 +345,16 @@ function TunePlayback({
 
   return (
     <div className="space-y-4">
-      {/* 1. 16:9 縦落ち88鍵プレイヤー ＋ YouTube風オーバーレイ操作バー */}
-      <div
-        ref={stageRef}
-        className={`group/player relative overflow-hidden border border-border bg-canvas ${
-          isFullscreen ? "h-full w-full rounded-none border-0" : "aspect-video w-full rounded-panel"
-        }`}
-      >
-        <PianoRollCanvas
-          song={song}
-          currentTime={status.currentTime}
-          mutedChannels={effectiveMutedChannels}
-          className="h-full w-full"
-        />
-
-        {/* クリックで再生 / 一時停止トグルする全面オーバーレイ */}
-        <button
-          type="button"
-          disabled={!ready}
-          onClick={() => void handleTogglePlay()}
-          aria-label={playing ? t(locale, "pause") : t(locale, "play")}
-          className={`absolute inset-0 z-10 flex cursor-pointer items-center justify-center transition-colors disabled:cursor-wait ${
-            !hasStarted && !playing ? "bg-black/30 hover:bg-black/20" : "bg-transparent"
-          }`}
-        >
-          {!hasStarted && !playing && ready && (
-            <span className="inline-flex h-14 w-20 items-center justify-center rounded-panel border border-white/20 bg-black/70 text-xl text-accent backdrop-blur-xs transition-transform group-hover/player:scale-105">
-              ▶
-            </span>
-          )}
-        </button>
-
-        {/* 再生中・ホバー時・一時停止時の下部オーバーレイ操作バー */}
-        {hasStarted && (
-          <div
-            className={`absolute inset-x-0 bottom-0 z-20 bg-gradient-to-t from-black/85 via-black/55 to-transparent px-3 pt-8 pb-2.5 text-white transition-opacity duration-200 ${
-              playing
-                ? "opacity-0 group-hover/player:opacity-100 focus-within:opacity-100"
-                : "opacity-100"
-            }`}
-          >
-            <input
-              type="range"
-              aria-label="Seek position"
-              min={0}
-              max={duration}
-              step={0.05}
-              value={Math.min(duration, status.currentTime)}
-              disabled={!ready}
-              onChange={(e) => player.seek(Number(e.target.value))}
-              className="mb-2 block h-1 w-full cursor-pointer accent-accent"
-            />
-
-            <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-              <div className="flex items-center gap-2.5">
-                <button
-                  type="button"
-                  disabled={!ready}
-                  onClick={() => void handleTogglePlay()}
-                  aria-label={playing ? t(locale, "pause") : t(locale, "play")}
-                  className="inline-flex size-7 cursor-pointer items-center justify-center rounded-control bg-white/10 text-xs text-white transition-colors hover:bg-white/20"
-                >
-                  {playing ? "❚❚" : "▶"}
-                </button>
-
-                <button
-                  type="button"
-                  onClick={handleToggleMasterMute}
-                  aria-label={masterMuted ? "Unmute" : "Mute"}
-                  className={`cursor-pointer rounded-control px-1.5 py-0.5 font-mono text-xs transition-colors ${
-                    masterMuted ? "bg-danger/80 text-white" : "text-white/85 hover:text-white"
-                  }`}
-                >
-                  {masterMuted ? "MUTE" : "VOL"}
-                </button>
-
-                <input
-                  type="range"
-                  aria-label="Master volume"
-                  min={0}
-                  max={1.2}
-                  step={0.05}
-                  value={masterMuted ? 0 : volume}
-                  onChange={(e) => handleVolumeChange(Number(e.target.value))}
-                  className="hidden h-1 w-16 cursor-pointer accent-accent sm:block"
-                />
-
-                <span className="font-mono text-xs text-white/90">
-                  {formatSeconds(status.currentTime)} / {formatSeconds(duration)}
-                </span>
-              </div>
-
-              <div className="flex items-center gap-2">
-                <span className="hidden font-mono text-xs text-white/70 md:inline">
-                  VOICES {status.activeVoices}
-                </span>
-
-                <button
-                  type="button"
-                  onClick={handleLoopToggle}
-                  className={`cursor-pointer rounded-control border px-2 py-0.5 font-mono text-xs transition-colors ${
-                    loop
-                      ? "border-accent bg-accent/20 text-accent"
-                      : "border-white/20 bg-black/30 text-white/80 hover:text-white"
-                  }`}
-                >
-                  LOOP
-                </button>
-
-                <button
-                  type="button"
-                  onClick={handleCycleTempo}
-                  aria-label="Playback speed"
-                  title="Playback speed"
-                  className="cursor-pointer rounded-control border border-white/20 bg-black/30 px-2 py-0.5 font-mono text-xs text-white/90 transition-colors hover:border-accent/70 hover:text-white"
-                >
-                  {tempoScale}x
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => void handleToggleFullscreen()}
-                  aria-label={isFullscreen ? t(locale, "exitFullscreen") : t(locale, "fullscreen")}
-                  title={isFullscreen ? t(locale, "exitFullscreen") : t(locale, "fullscreen")}
-                  className="cursor-pointer rounded-control border border-white/20 bg-black/30 px-2 py-0.5 font-mono text-xs text-white/90 transition-colors hover:border-accent/70 hover:text-white"
-                >
-                  {isFullscreen ? "⤡" : "⤢"}
-                </button>
-              </div>
-            </div>
-          </div>
-        )}
-      </div>
+      <PlayerStage
+        locale={locale}
+        player={player}
+        status={status}
+        duration={duration}
+        song={song}
+        mutedChannels={effectiveMutedChannels}
+        hasStarted={hasStarted}
+        onToggle={() => void handleTogglePlay()}
+      />
 
       {errorNotice}
 
@@ -583,7 +369,7 @@ function TunePlayback({
             return (
               <div
                 key={meta.channel}
-                className="flex items-center gap-1.5 rounded-control border border-border bg-surface px-2 py-1"
+                className="flex max-w-full min-w-0 items-center gap-1.5 rounded-control border border-border bg-surface px-2 py-1"
               >
                 <span
                   className="size-2 shrink-0 rounded-full"
@@ -598,30 +384,14 @@ function TunePlayback({
                 >
                   {meta.instrumentName}
                 </span>
-                <button
-                  type="button"
-                  onClick={() => handleToggleMute(meta.channel)}
-                  aria-label={`Mute ${meta.label}`}
-                  className={`cursor-pointer rounded-control border px-1.5 py-0.5 font-mono text-xs ${
-                    mutedChannels.has(meta.channel)
-                      ? "border-danger bg-elevated text-danger"
-                      : "border-border bg-canvas text-text-muted hover:text-text"
-                  }`}
-                >
-                  M
-                </button>
-                <button
-                  type="button"
-                  onClick={() => handleToggleSolo(meta.channel)}
-                  aria-label={`Solo ${meta.label}`}
-                  className={`cursor-pointer rounded-control border px-1.5 py-0.5 font-mono text-xs ${
-                    isSolo
-                      ? "border-warning bg-elevated text-warning"
-                      : "border-border bg-canvas text-text-muted hover:text-text"
-                  }`}
-                >
-                  S
-                </button>
+                <ChannelButtons
+                  locale={locale}
+                  name={meta.label}
+                  muted={mutedChannels.has(meta.channel)}
+                  solo={isSolo}
+                  onMute={() => handleToggleMute(meta.channel)}
+                  onSolo={() => handleToggleSolo(meta.channel)}
+                />
               </div>
             );
           })}
@@ -630,7 +400,7 @@ function TunePlayback({
             <button
               type="button"
               onClick={() => setSoloChannel(null)}
-              className="ml-auto cursor-pointer font-mono text-xs text-accent hover:underline"
+              className="button button-compact ml-auto"
             >
               {t(locale, "clearSolo")}
             </button>

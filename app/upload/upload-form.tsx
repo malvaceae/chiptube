@@ -10,11 +10,12 @@ import {
 } from "react";
 import Link from "next/link";
 import { usePublication } from "@/components/tunes/use-publication";
+import { PlayButton, SeekBar } from "@/components/playback/controls";
 import { usePlaybackSession, usePlaybackStatus } from "@/components/playback/provider";
 import { TuneThumbnail } from "@/components/tunes/thumbnail";
 import { useCurrentUser } from "@/components/shell/current-user";
 import { useLocale } from "@/components/shell/preferences";
-import { formatDurationMs, formatSeconds } from "@/lib/format";
+import { formatDurationMs } from "@/lib/format";
 import { t } from "@/lib/i18n";
 import {
   SmfParseError,
@@ -52,7 +53,6 @@ function UploadEditor({ user, loading, signIn, problem }: ReturnType<typeof useC
   const player = usePlaybackSession();
   const previewStatus = usePlaybackStatus(player);
   const previewReady = previewStatus.ready;
-  const playing = previewStatus.playing || previewStatus.starting;
 
   const [preview, setPreview] = useState<ParsedPreview | null>(null);
   const [dragging, setDragging] = useState(false);
@@ -264,34 +264,21 @@ function UploadEditor({ user, loading, signIn, problem }: ReturnType<typeof useC
                 className="h-32 w-full"
               />
 
-              {/* アップロード前の簡易試聴プレイヤー */}
-              <div className="flex items-center gap-3 rounded-control border border-border bg-canvas px-3 py-2">
-                <button
-                  type="button"
+              <div className="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-2">
+                <PlayButton
+                  locale={locale}
+                  mode="preview"
+                  status={previewStatus}
                   disabled={!previewReady}
                   onClick={() => void handleTogglePreviewPlay()}
-                  className="inline-flex min-w-20 shrink-0 cursor-pointer items-center justify-center gap-1.5 rounded-control bg-accent px-3 py-1 text-xs font-semibold text-on-color transition-opacity hover:opacity-90 disabled:opacity-40"
-                >
-                  <span aria-hidden="true">{playing ? "❚❚" : "▶"}</span>
-                  {playing ? t(locale, "pause") : t(locale, "play")}
-                </button>
-                <span className="min-w-[5ch] shrink-0 text-right font-mono text-xs text-text-muted">
-                  {formatSeconds(previewStatus.currentTime)}
-                </span>
-                <input
-                  type="range"
-                  min={0}
-                  max={previewDuration}
-                  step={0.05}
-                  value={Math.min(previewStatus.currentTime, previewDuration)}
-                  disabled={!previewReady}
-                  onChange={(e) => player.seek(Number(e.target.value))}
-                  aria-label="Preview seek"
-                  className="h-1 flex-1 cursor-pointer accent-accent"
                 />
-                <span className="min-w-[5ch] shrink-0 font-mono text-xs text-text-muted">
-                  {formatSeconds(previewDuration)}
-                </span>
+                <SeekBar
+                  locale={locale}
+                  current={previewStatus.currentTime}
+                  duration={previewDuration}
+                  disabled={!previewReady}
+                  onSeek={(seconds) => player.seek(seconds)}
+                />
               </div>
 
               <div className="grid grid-cols-2 gap-2 font-mono text-xs sm:grid-cols-4">

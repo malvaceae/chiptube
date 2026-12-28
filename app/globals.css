@@ -1,4 +1,5 @@
 @import "tailwindcss";
+@import "../components/ui/controls.css";
 
 :root {
   color-scheme: dark;
@@ -77,6 +78,7 @@
 
 @layer base {
   html {
+    scroll-padding-bottom: calc(var(--dock-height, 0px) + 0.5rem);
     background-color: var(--canvas);
     color: var(--text);
   }

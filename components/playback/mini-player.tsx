@@ -17,7 +17,8 @@ import { usePlaybackSession, usePlaybackStatus } from "./provider";
 import { loadTuneSong, useRecordPlay, checkPlayback } from "./tune-session";
 import { useLocale } from "@/components/shell/preferences";
 import type { PlaybackSession } from "@/lib/audio";
-import { formatSeconds } from "@/lib/format";
+import { Icon } from "@/components/ui/icon";
+import { PlayButton, SeekBar, VolumeSlider } from "./controls";
 import { t } from "@/lib/i18n";
 
 interface MiniPlayerContextValue {
@@ -115,100 +116,81 @@ function MiniPlayerDock({ tune, volume, onVolumeChange, onClose }: MiniPlayerDoc
   const { player, playTune } = useMiniPlayer();
   const status = usePlaybackStatus(player);
   const locale = useLocale();
-  const action = status.starting ? "cancel" : status.playing ? "pause" : "play";
-  const duration = Math.max(0.01, status.durationSeconds || tune.durationMs / 1000);
+  const duration = status.durationSeconds || tune.durationMs / 1000;
+  const dock = useRef<HTMLElement>(null);
+
+  useLayoutEffect(() => {
+    const element = dock.current;
+    if (!element) return;
+    const root = document.documentElement;
+    const observer = new ResizeObserver(() => {
+      root.style.setProperty("--dock-height", `${element.offsetHeight}px`);
+    });
+    observer.observe(element);
+    return () => {
+      observer.disconnect();
+      root.style.removeProperty("--dock-height");
+    };
+  }, []);
 
   return (
     <section
-      aria-label="Mini player"
-      className="fixed inset-x-0 bottom-0 z-30 border-t border-accent/60 bg-surface"
+      ref={dock}
+      aria-label={t(locale, "miniPlayer")}
+      className="sticky bottom-0 z-30 max-h-[60dvh] overflow-y-auto border-t border-accent bg-surface pb-[env(safe-area-inset-bottom)]"
     >
-      <div className="mx-auto flex max-w-6xl flex-wrap items-center gap-3 px-4 py-2.5 sm:flex-nowrap sm:px-6">
-        <button
-          type="button"
-          onClick={() => void playTune(tune)}
-          aria-label={t(locale, action)}
-          title={t(locale, action)}
-          className="inline-flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-control bg-accent text-xs font-bold text-on-color transition-opacity hover:opacity-90"
-        >
-          {status.starting ? "■" : status.playing ? "❚❚" : "▶"}
-        </button>
-
-        <div className="min-w-0 flex-1 sm:max-w-52 sm:flex-none">
+      <div className="mx-auto grid max-w-6xl grid-cols-[auto_minmax(0,1fr)_auto_auto] items-center gap-x-2 px-3 py-2 sm:gap-x-4 sm:px-6 md:grid-cols-[auto_minmax(0,1fr)_minmax(0,2fr)_8rem_auto]">
+        <PlayButton locale={locale} status={status} onClick={() => void playTune(tune)} />
+        <div className="min-w-0">
           <Link
             href={`/tunes/${tune.id}`}
-            className="block truncate text-xs font-semibold text-text hover:text-accent"
+            className="block truncate font-semibold hover:text-accent"
+            title={tune.title}
           >
             {tune.title}
           </Link>
-          <div className="flex items-center gap-1.5 truncate text-xs text-text-muted">
+          <div className="flex items-center gap-2 text-xs text-text-muted">
             <Link
               href={`/users/${encodeURIComponent(tune.author.username)}`}
-              className="truncate hover:text-text"
+              className="truncate hover:underline"
             >
               {tune.author.displayName}
             </Link>
-            <span aria-hidden="true">·</span>
-            <span className="font-mono">{tune.bpm} BPM</span>
+            <span className="hidden shrink-0 font-mono lg:inline">{tune.bpm} BPM</span>
           </div>
         </div>
-
-        <div className="flex w-full items-center gap-2.5 sm:w-auto sm:flex-1">
-          <span className="min-w-[5ch] shrink-0 text-right font-mono text-xs text-text-muted">
-            {formatSeconds(status.currentTime)}
-          </span>
-          <input
-            type="range"
-            min={0}
-            max={duration}
-            step={0.1}
-            value={Math.min(status.currentTime, duration)}
-            onChange={(e) => player.seek(Number(e.target.value))}
+        <div className="col-span-full row-start-2 md:col-span-1 md:row-auto">
+          <SeekBar
+            locale={locale}
+            current={status.currentTime}
+            duration={duration}
             disabled={!status.ready}
-            aria-label="Seek mini player"
-            className="h-1 flex-1 cursor-pointer accent-accent"
+            onSeek={(seconds) => player.seek(seconds)}
           />
-          <span className="min-w-[5ch] shrink-0 font-mono text-xs text-text-muted">
-            {formatSeconds(duration)}
-          </span>
         </div>
-
-        <label className="hidden items-center gap-1.5 font-mono text-xs text-text-muted md:inline-flex">
-          VOL
-          <input
-            type="range"
-            min={0}
-            max={1}
-            step={0.05}
-            value={volume}
-            onChange={(e) => onVolumeChange(Number(e.target.value))}
-            aria-label="Mini player volume"
-            className="w-16 cursor-pointer accent-accent"
-          />
-        </label>
-
-        {status.error && (
-          <span role="alert" className="text-xs text-danger">
-            {status.error.message || t(locale, "errorHeading")}
-          </span>
-        )}
-
-        <div className="flex shrink-0 items-center gap-1.5">
-          <Link
-            href={`/tunes/${tune.id}`}
-            className="hidden rounded-control border border-border bg-elevated px-2.5 py-1 text-xs font-medium text-text transition-colors hover:border-accent/60 sm:inline-flex"
-          >
-            {t(locale, "openPlayer")} ↗
+        <div className="flex w-20 items-center gap-1 text-text-muted sm:w-32">
+          <Icon name={volume === 0 ? "silent" : "volume"} />
+          <VolumeSlider locale={locale} value={volume} max={1} onChange={onVolumeChange} />
+        </div>
+        <div className="flex items-center gap-2">
+          <Link href={`/tunes/${tune.id}`} className="button hidden lg:inline-flex">
+            {t(locale, "openPlayer")}
           </Link>
           <button
             type="button"
             onClick={onClose}
             aria-label={t(locale, "closePlayer")}
-            className="cursor-pointer rounded-control border border-border bg-canvas px-2 py-1 font-mono text-xs text-text-muted transition-colors hover:border-danger/60 hover:text-text"
+            className="button button-icon button-quiet"
+            title={t(locale, "closePlayer")}
           >
-            ×
+            <Icon name="close" />
           </button>
         </div>
+        {status.error && (
+          <p role="alert" className="col-span-full text-sm text-danger">
+            {t(locale, status.ready ? "playbackFailed" : "playbackLoadingFailed")}
+          </p>
+        )}
       </div>
     </section>
   );

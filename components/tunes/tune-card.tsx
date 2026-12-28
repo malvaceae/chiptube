@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import type { TuneListItem } from "cdk-blocks";
+import { PlayButton } from "@/components/playback/controls";
 import { useMiniPlayer } from "@/components/playback/mini-player";
 import { usePlaybackStatus } from "@/components/playback/provider";
 import { TuneThumbnail } from "./thumbnail";
@@ -21,7 +22,6 @@ export function TuneCard({
   const { currentTune, player, playTune } = useMiniPlayer();
   const isCurrent = currentTune?.id === tune.id;
   const status = usePlaybackStatus(player, isCurrent);
-  const action = status.starting ? "cancel" : status.playing ? "pause" : "play";
   const progressRatio =
     isCurrent && status.durationSeconds > 0 ? status.currentTime / status.durationSeconds : null;
 
@@ -38,19 +38,14 @@ export function TuneCard({
           />
         </Link>
 
-        <button
-          type="button"
+        <PlayButton
+          locale={locale}
+          mode="preview"
+          subject={tune.title}
+          status={status}
+          className={`absolute bottom-3.5 left-2 ${isCurrent ? "button-primary" : "bg-surface hover:border-accent"}`}
           onClick={() => void playTune(tune)}
-          aria-label={`${t(locale, action)} ${tune.title}`}
-          title={t(locale, action)}
-          className={`absolute bottom-3.5 left-2 inline-flex size-8 cursor-pointer items-center justify-center rounded-control border text-xs font-bold transition-colors ${
-            isCurrent
-              ? "border-accent bg-accent text-on-color"
-              : "border-border bg-surface/90 text-text hover:border-accent hover:bg-accent hover:text-on-color"
-          }`}
-        >
-          {status.starting ? "■" : status.playing ? "❚❚" : "▶"}
-        </button>
+        />
 
         <span className="pointer-events-none absolute right-2 bottom-3.5 rounded-control bg-black/80 px-1.5 py-0.5 font-mono text-xs text-white">
           {formatDurationMs(tune.durationMs)}
