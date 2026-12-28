@@ -18,6 +18,7 @@ import { hydrateTunes, tuneQuery } from "../cdk-blocks/catalog";
 import { collectFiles, purgeFile, uploadKey } from "../cdk-blocks/files";
 import { cancelUpload, expireUploads, finishUpload, startUpload } from "../cdk-blocks/uploads";
 import { addComment, deleteComment, setLike, recordPlay } from "../cdk-blocks/social";
+import { removeAccount, removeTune, resumeRemoval } from "../cdk-blocks/removal";
 import { updateTune } from "../cdk-blocks/tune-write";
 import { updateProfileInputSchema } from "../lib/validation/schemas";
 import { encodeSmf } from "../lib/midi";
@@ -345,4 +346,118 @@ test("likes express a target state and comment IDs survive lost responses", asyn
   assert.equal(await recordPlay(db, "absent"), false);
   await assert.rejects(setLike(db, "listener", input), { status: 404 });
   await assert.rejects(addComment(db, me, comment), { status: 404 });
+});
+
+test("a failed file deletion hides the tune but keeps the key and can be resumed", async () => {
+  const input = await upload();
+  const { id } = await finishUpload(db, files, "author", input);
+  await assert.rejects(removeTune(db, files, "listener", id), { status: 404 });
+  const key = (
+    await db
+      .selectFrom("tunes")
+      .select("midi_file_key")
+      .where("id", "=", id)
+      .executeTakeFirstOrThrow()
+  ).midi_file_key;
+  const broken = Object.create(files) as FileBucket;
+  broken.delete = async () => {
+    throw new Error("Simulated file failure");
+  };
+  await assert.rejects(removeTune(db, broken, "author", id), /Simulated file failure/);
+  assert.equal(await tuneQuery(db).where("tunes.id", "=", id).executeTakeFirst(), undefined);
+  const pending = await db
+    .selectFrom("tunes")
+    .select(["midi_file_key", "status"])
+    .where("id", "=", id)
+    .executeTakeFirstOrThrow();
+  assert.deepEqual(pending, { midi_file_key: key, status: "deleting" });
+  assert.ok(await files.get(key));
+  await assert.rejects(updateTune(db, "author", { id, ...fields }), { status: 404 });
+  await assert.rejects(setLike(db, "listener", { tuneId: id, liked: true }), { status: 404 });
+  assert.equal(await removeTune(db, files, "author", id), true);
+  assert.equal(await removeTune(db, files, "author", id), true);
+  assert.equal(await files.get(key), null);
+  assert.deepEqual(await files.listVersions(key), []);
+  await assert.rejects(finishUpload(db, files, "author", input), { status: 404 });
+});
+
+test("a deletion with more than 3,000 related records progresses in bounded transactions", async () => {
+  const { id } = await finishUpload(db, files, "author", await upload());
+  for (let start = 0; start < 3001; start += 500) {
+    await db
+      .insertInto("tune_likes")
+      .values(
+        Array.from({ length: Math.min(500, 3001 - start) }, (_, i) => ({
+          tune_id: id,
+          user_id: "synthetic-" + (start + i),
+        })),
+      )
+      .execute();
+  }
+  assert.equal(await removeTune(db, files, "author", id), false);
+  assert.ok((await resumeRemoval(() => removeTune(db, files, "author", id))).complete);
+  assert.equal(
+    await db
+      .selectFrom("tune_likes")
+      .select("tune_id")
+      .where("tune_id", "=", id)
+      .executeTakeFirst(),
+    undefined,
+  );
+});
+
+test("account cleanup blocks new writes, removes all works and reconciles other authors' counts", async () => {
+  const subject = identity("leaving");
+  const old = await signInAccount(db, subject);
+  const me = (await lookupAccount(db, subject.userSub, old))!;
+  const first = await finishUpload(db, files, "author", await upload());
+  const second = await finishUpload(db, files, "listener", await upload("listener"));
+  await finishUpload(db, files, me.id, await upload(me.id));
+  const interrupted = await upload(me.id);
+  for (const { id } of [first, second]) {
+    await setLike(db, me.id, { tuneId: id, liked: true });
+    await setLike(db, "author", { tuneId: id, liked: true });
+    await addComment(db, me, { tuneId: id, body: "test", requestId: id });
+  }
+  await db
+    .insertInto("tune_comments")
+    .values(
+      Array.from({ length: 401 }, (_, i) => ({
+        id: "bulk-" + i,
+        tune_id: first.id,
+        user_id: me.id,
+        body: "test",
+      })),
+    )
+    .execute();
+  await db.updateTable("tunes").set({ comment_count: 402 }).where("id", "=", first.id).execute();
+  assert.equal(await removeAccount(db, files, me.id), false);
+  assert.equal(await lookupAccount(db, subject.userSub, old), null);
+  assert.equal((await lookupAccount(db, subject.userSub, old, true))?.deleting, true);
+  assert.equal(await publicProfile(db, me.username), null);
+  await assert.rejects(finishUpload(db, files, me.id, interrupted), { status: 403 });
+  await assert.rejects(upload(me.id), { status: 403 });
+  await assert.rejects(
+    addComment(db, me, { tuneId: first.id, body: "new", requestId: "later1234" }),
+    { status: 403 },
+  );
+  assert.ok((await resumeRemoval(() => removeAccount(db, files, me.id))).complete);
+  for (const { id } of [first, second]) {
+    const row = await read(id);
+    assert.equal(Number(row.comment_count), 0);
+    assert.equal(Number(row.like_count), 1);
+  }
+  assert.equal(await lookupAccount(db, subject.userSub, old, true), null);
+  assert.equal(
+    await db
+      .selectFrom("user_handles")
+      .select("username")
+      .where("user_id", "=", me.id)
+      .executeTakeFirst(),
+    undefined,
+  );
+  const fresh = await signInAccount(db, subject);
+  assert.notEqual(fresh, old);
+  assert.equal(await lookupAccount(db, subject.userSub, old), null);
+  assert.notEqual((await lookupAccount(db, subject.userSub, fresh))?.id, me.id);
 });

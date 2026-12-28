@@ -22,6 +22,7 @@ export function toIsoString(value: Date | string | null): string | null {
 }
 
 export interface UserProfile {
+  deleting?: boolean;
   id: string;
   username: string;
   displayName: string;

@@ -10,6 +10,7 @@ import { loadTuneSong, useRecordPlay } from "@/components/tune-playback";
 import { useCurrentUser } from "@/components/use-auth";
 import { useLocale } from "@/components/use-preferences";
 import { formatRelativeDate, formatSeconds, getTrackColor } from "@/lib/format";
+import { finishRemoval } from "@/lib/removal";
 import { t } from "@/lib/i18n";
 import { GM_DRUM_CHANNEL, midiChannelIndex, getGmInstrumentName, type MidiSong } from "@/lib/midi";
 import {
@@ -316,8 +317,10 @@ function TunePlayback({ tuneId, initialTune }: TunePlayerProps) {
     if (!window.confirm(t(locale, "confirmDeleteTune"))) return;
     setDeleting(true);
     try {
-      await tunes.remove(tune.id);
-      router.push("/");
+      const done = await finishRemoval(() => tunes.remove(tune.id));
+      router.replace(done ? "/" : "/settings?tab=tunes");
+    } catch (error) {
+      setActionError(error instanceof Error ? error.message : t(locale, "removalFailure"));
     } finally {
       setDeleting(false);
     }

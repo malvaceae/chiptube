@@ -183,11 +183,13 @@ export async function lookupAccount(
   let query = db
     .selectFrom("users")
     .select(profileColumns)
+    .select("deleting_at")
     .where("oidc_user_id", "=", subject)
     .where("account_key", "=", key);
   if (!includeDeleting) query = query.where("deleting_at", "is", null);
   const row = await query.executeTakeFirst();
-  return row ? profile(row) : null;
+  if (!row) return null;
+  return row.deleting_at ? { ...profile(row), deleting: true } : profile(row);
 }
 
 export async function updateProfile(

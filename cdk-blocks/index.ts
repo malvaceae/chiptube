@@ -57,6 +57,7 @@ import {
   publicProfile,
   updateProfile,
 } from "./accounts";
+import { removeAccount, removeTune, resumeRemoval } from "./removal";
 import { createKysely } from "./db";
 import { recordPlay, setLike, addComment, deleteComment } from "./social";
 
@@ -137,9 +138,11 @@ const midiFiles = new FileBucket(scope, "midi-files", {
   ],
 });
 
-async function getOptionalUser(context: BlocksContext) {
+async function getOptionalUser(context: BlocksContext, includeDeleting = false) {
   const identity = await auth.getCurrentUser(context);
-  return identity ? lookupAccount(kysely, identity.userSub, accountKey(context, deployment)) : null;
+  return identity
+    ? lookupAccount(kysely, identity.userSub, accountKey(context, deployment), includeDeleting)
+    : null;
 }
 
 async function requireAppUser(context: BlocksContext, includeDeleting = false) {
@@ -156,7 +159,7 @@ async function requireAppUser(context: BlocksContext, includeDeleting = false) {
 
 export const users = new ApiNamespace(scope, "users", (context) => ({
   async me(): Promise<UserProfile | null> {
-    return getOptionalUser(context);
+    return getOptionalUser(context, true);
   },
 
   async getByUsername(username: string): Promise<{
@@ -215,34 +218,22 @@ export const users = new ApiNamespace(scope, "users", (context) => ({
     return hydrateTunes(kysely, rows);
   },
 
-  async deleteAccount(): Promise<{ deletedTunes: number }> {
+  async pendingRemovals() {
     const me = await requireAppUser(context);
-
-    const ownedTunes = await kysely
+    const rows = await kysely
       .selectFrom("tunes")
-      .select(["id", "midi_file_key"])
+      .select("id")
       .where("user_id", "=", me.id)
+      .where("status", "=", "deleting")
+      .limit(10)
       .execute();
+    return rows.map((row) => row.id);
+  },
 
-    const tuneIds = ownedTunes.map((t) => t.id);
-    const fileKeys = ownedTunes.map((t) => t.midi_file_key);
-
-    if (tuneIds.length > 0) {
-      await kysely.deleteFrom("tune_tags").where("tune_id", "in", tuneIds).execute();
-      await kysely.deleteFrom("tune_likes").where("tune_id", "in", tuneIds).execute();
-      await kysely.deleteFrom("tune_comments").where("tune_id", "in", tuneIds).execute();
-      await kysely.deleteFrom("tunes").where("id", "in", tuneIds).execute();
-    }
-
-    await kysely.deleteFrom("tune_likes").where("user_id", "=", me.id).execute();
-    await kysely.deleteFrom("tune_comments").where("user_id", "=", me.id).execute();
-    await kysely.deleteFrom("users").where("id", "=", me.id).execute();
-
-    if (fileKeys.length > 0) {
-      await midiFiles.deleteBatch(fileKeys);
-    }
-
-    return { deletedTunes: tuneIds.length };
+  async deleteAccount(accountId: string) {
+    const me = await requireAppUser(context, true);
+    if (me.id !== parseOrThrow(idSchema, accountId)) throw new ApiError("Account changed", 409);
+    return resumeRemoval(() => removeAccount(kysely, midiFiles, me.id));
   },
 }));
 
@@ -348,11 +339,9 @@ export const tunes = new ApiNamespace(scope, "tunes", (context) => ({
     const cleanId = parseOrThrow(idSchema, id);
     const cappedLimit = parseOrThrow(relatedLimitSchema, limit);
 
-    const current = await kysely
-      .selectFrom("tunes")
-      .select(["id", "user_id"])
-      .where("id", "=", cleanId)
-      .where("status", "=", "published")
+    const current = await tuneQuery(kysely)
+      .where("tunes.id", "=", cleanId)
+      .where("tunes.status", "=", "published")
       .executeTakeFirst();
 
     if (!current) return [];
@@ -442,26 +431,10 @@ export const tunes = new ApiNamespace(scope, "tunes", (context) => ({
     return updateTune(kysely, me.id, parseOrThrow(updateTuneInputSchema, input));
   },
 
-  async remove(id: string): Promise<{ ok: true }> {
+  async remove(id: string) {
     const me = await requireAppUser(context);
-    const cleanId = parseOrThrow(idSchema, id);
-
-    const existing = await kysely
-      .selectFrom("tunes")
-      .select(["id", "user_id", "midi_file_key"])
-      .where("id", "=", cleanId)
-      .executeTakeFirst();
-
-    if (!existing) throw new ApiError("Tune not found", 404);
-    if (existing.user_id !== me.id) throw new ApiError("Forbidden", 403);
-
-    await kysely.deleteFrom("tune_tags").where("tune_id", "=", cleanId).execute();
-    await kysely.deleteFrom("tune_likes").where("tune_id", "=", cleanId).execute();
-    await kysely.deleteFrom("tune_comments").where("tune_id", "=", cleanId).execute();
-    await kysely.deleteFrom("tunes").where("id", "=", cleanId).execute();
-    await midiFiles.delete(existing.midi_file_key);
-
-    return { ok: true };
+    const tuneId = parseOrThrow(idSchema, id);
+    return resumeRemoval(() => removeTune(kysely, midiFiles, me.id, tuneId));
   },
 
   async setLike(input: { tuneId: string; liked: boolean }) {
@@ -473,21 +446,21 @@ export const tunes = new ApiNamespace(scope, "tunes", (context) => ({
     const cleanId = parseOrThrow(idSchema, tuneId);
     const capped = parseOrThrow(commentLimitSchema, limit);
 
-    const tune = await kysely
-      .selectFrom("tunes")
-      .select(["id", "user_id", "status"])
-      .where("id", "=", cleanId)
-      .executeTakeFirst();
-
-    if (!tune) return [];
-    if (tune.status !== "published") {
-      const viewer = await getOptionalUser(context);
-      if (viewer?.id !== tune.user_id) return [];
-    }
-
+    const viewer = await getOptionalUser(context);
+    const allowed = tuneQuery(kysely)
+      .clearSelect()
+      .select("tunes.id")
+      .where("tunes.id", "=", cleanId)
+      .where((eb) =>
+        viewer
+          ? eb.or([eb("tunes.status", "=", "published"), eb("tunes.user_id", "=", viewer.id)])
+          : eb("tunes.status", "=", "published"),
+      );
     const rows = await kysely
       .selectFrom("tune_comments")
+      .where("tune_comments.tune_id", "in", allowed)
       .innerJoin("users", "users.id", "tune_comments.user_id")
+      .where("users.deleting_at", "is", null)
       .select([
         "tune_comments.id",
         "tune_comments.tune_id",
@@ -537,7 +510,8 @@ export const tunes = new ApiNamespace(scope, "tunes", (context) => ({
           FROM tune_tags
           INNER JOIN tags ON tags.id = tune_tags.tag_id
           INNER JOIN tunes ON tunes.id = tune_tags.tune_id
-          WHERE tunes.status = 'published'
+          INNER JOIN users ON users.id = tunes.user_id
+          WHERE tunes.status = 'published' AND users.deleting_at IS NULL
           GROUP BY tags.id, tags.slug
           ORDER BY tune_count DESC, tags.slug ASC
           LIMIT ${safeLimit}`,

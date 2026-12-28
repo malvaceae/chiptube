@@ -83,7 +83,7 @@ export const MESSAGES = {
     editTuneHeading: "Edit Tune",
     tuneNotFound: "Tune not found or private.",
     backToHome: "Back to Home",
-    confirmDeleteTune: "Delete this tune and its MIDI file permanently?",
+    confirmDeleteTune: "Hide this tune and delete it with its MIDI file? This cannot be undone.",
     comments: "Comments",
     writeComment: "Write a comment...",
     postComment: "Post Comment",
@@ -177,11 +177,14 @@ export const MESSAGES = {
     profileSaved: "Profile saved.",
     dangerZoneHeading: "Danger Zone",
     dangerZoneDesc:
-      "Deleting your account permanently removes your profile, all uploaded tunes, MIDI files in storage, likes, and comments.",
+      "Your profile and tunes will be hidden first. MIDI files, likes and comments are then removed. Local Studio projects are kept.",
     deleteAccount: "Delete Account",
     deletingAccount: "Deleting Account...",
     confirmDeleteAccount:
-      "Delete your account, all published/draft tunes, MIDI files, likes, and comments permanently?",
+      "Delete your account, all tunes, MIDI files, likes and comments? This cannot be undone.",
+    removalPending: "Deletion is still in progress.",
+    removalFailure: "Could not check the deletion status.",
+    resumeRemoval: "Resume deletion",
 
     // User profile
     joinedLabel: "JOINED",
@@ -272,7 +275,8 @@ export const MESSAGES = {
     editTuneHeading: "チューンを編集",
     tuneNotFound: "チューンが見つからないか、非公開です。",
     backToHome: "ホームへ戻る",
-    confirmDeleteTune: "このチューンとMIDIファイルを完全に削除しますか？",
+    confirmDeleteTune:
+      "このチューンを非公開にし、MIDIファイルとともに削除しますか？この操作は取り消せません。",
     comments: "コメント",
     writeComment: "コメントを書く...",
     postComment: "コメント投稿",
@@ -361,11 +365,14 @@ export const MESSAGES = {
     profileSaved: "プロフィールを保存しました。",
     dangerZoneHeading: "アカウント削除",
     dangerZoneDesc:
-      "アカウントを削除すると、プロフィール、すべての投稿・下書き、ストレージ上のMIDIファイル、いいね、コメントが完全に削除されます。",
+      "プロフィールと投稿を非公開にしてから、MIDIファイル、いいね、コメントを順に削除します。この端末のStudioプロジェクトは残ります。",
     deleteAccount: "アカウントを削除",
     deletingAccount: "削除中...",
     confirmDeleteAccount:
-      "アカウントとすべての公開・下書きチューン、MIDIファイル、いいね、コメントを完全に削除しますか？",
+      "アカウントとすべての投稿、下書き、MIDIファイル、いいね、コメントを削除しますか？この操作は取り消せません。",
+    removalPending: "削除が完了していません。",
+    removalFailure: "削除状況を確認できませんでした。",
+    resumeRemoval: "削除を再開",
 
     // User profile
     joinedLabel: "登録",

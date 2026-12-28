@@ -8,6 +8,7 @@ import { TuneCard } from "@/components/tune-card";
 import { useCurrentUser } from "@/components/use-auth";
 import { useLocale } from "@/components/use-preferences";
 import { formatDurationMs, formatRelativeDate } from "@/lib/format";
+import { finishRemoval } from "@/lib/removal";
 import { t } from "@/lib/i18n";
 import {
   MAX_BIO_LENGTH,
@@ -50,6 +51,9 @@ export function SettingsPanel({ initialTab = "tunes" }: { initialTab?: SettingsT
   const [profileSaving, setProfileSaving] = useState(false);
   const [profileMessage, setProfileMessage] = useState<string | null>(null);
   const [profileError, setProfileError] = useState<string | null>(null);
+  const [pendingRemoval, setPendingRemoval] = useState<string[]>([]);
+  const [removalError, setRemovalError] = useState(false);
+  const [removalRevision, setRemovalRevision] = useState(0);
   const [deletingAccount, setDeletingAccount] = useState(false);
 
   if (user && profileInitializedFor !== user.id) {
@@ -62,7 +66,7 @@ export function SettingsPanel({ initialTab = "tunes" }: { initialTab?: SettingsT
   const dataLoading = Boolean(user && loadedForUserId !== user.id);
 
   useEffect(() => {
-    if (!user) return;
+    if (!user || user.deleting) return;
     let cancelled = false;
     Promise.all([users.listMyTunes(), users.listMyLikes()]).then(([owned, liked]) => {
       if (!cancelled) {
@@ -75,6 +79,25 @@ export function SettingsPanel({ initialTab = "tunes" }: { initialTab?: SettingsT
       cancelled = true;
     };
   }, [user]);
+
+  useEffect(() => {
+    if (!user || user.deleting) return;
+    let active = true;
+    users.pendingRemovals().then(
+      (ids) => {
+        if (active) {
+          setPendingRemoval(ids);
+          setRemovalError(false);
+        }
+      },
+      () => {
+        if (active) setRemovalError(true);
+      },
+    );
+    return () => {
+      active = false;
+    };
+  }, [user, removalRevision]);
 
   const handleSaveTune = async (e: FormEvent) => {
     e.preventDefault();
@@ -108,15 +131,18 @@ export function SettingsPanel({ initialTab = "tunes" }: { initialTab?: SettingsT
     }
   };
 
-  const handleDeleteTune = async (tuneId: string) => {
-    if (!window.confirm(t(locale, "confirmDeleteTune"))) return;
+  const handleDeleteTune = async (tuneId: string, resume = false) => {
+    if (!resume && !window.confirm(t(locale, "confirmDeleteTune"))) return;
     setTuneFeedback(null);
     try {
-      await tunes.remove(tuneId);
+      const done = await finishRemoval(() => tunes.remove(tuneId));
+      if (!done) setTuneFeedback(t(locale, "removalPending"));
       setMyTunes((prev) => prev.filter((item) => item.id !== tuneId));
       if (editing?.id === tuneId) setEditing(null);
     } catch (err: unknown) {
       setTuneFeedback(err instanceof Error ? err.message : "Failed to delete tune.");
+    } finally {
+      setRemovalRevision((value) => value + 1);
     }
   };
 
@@ -144,12 +170,17 @@ export function SettingsPanel({ initialTab = "tunes" }: { initialTab?: SettingsT
   };
 
   const handleDeleteAccount = async () => {
-    if (!window.confirm(t(locale, "confirmDeleteAccount"))) {
+    if (!user || (!user.deleting && !window.confirm(t(locale, "confirmDeleteAccount")))) {
       return;
     }
     setDeletingAccount(true);
+    setProfileError(null);
     try {
-      await users.deleteAccount();
+      if (!(await finishRemoval(() => users.deleteAccount(user.id)))) {
+        setDeletingAccount(false);
+        setProfileError(t(locale, "removalPending"));
+        return;
+      }
       await signOut();
       router.push("/");
     } catch (err: unknown) {
@@ -178,6 +209,22 @@ export function SettingsPanel({ initialTab = "tunes" }: { initialTab?: SettingsT
     );
   }
 
+  if (user?.deleting) {
+    return (
+      <div className="space-y-4">
+        {headerBlock}
+        <output>{profileError ?? t(locale, "removalPending")}</output>
+        <button
+          type="button"
+          disabled={deletingAccount}
+          onClick={() => void handleDeleteAccount()}
+          className="text-sm text-danger"
+        >
+          {t(locale, "resumeRemoval")}
+        </button>
+      </div>
+    );
+  }
   if (authState?.state !== "signedIn" || !user) {
     return (
       <div className="space-y-6">
@@ -235,6 +282,27 @@ export function SettingsPanel({ initialTab = "tunes" }: { initialTab?: SettingsT
 
       {tab === "tunes" && (
         <section className="space-y-4">
+          {removalError && (
+            <button
+              type="button"
+              onClick={() => setRemovalRevision((n) => n + 1)}
+              className="text-xs text-danger"
+            >
+              {t(locale, "removalFailure")} {t(locale, "tryAgain")}
+            </button>
+          )}
+          {pendingRemoval.length > 0 && (
+            <div className="space-x-2 text-xs">
+              <output>{t(locale, "removalPending")}</output>
+              <button
+                type="button"
+                onClick={() => void handleDeleteTune(pendingRemoval[0], true)}
+                className="text-danger"
+              >
+                {t(locale, "resumeRemoval")}
+              </button>
+            </div>
+          )}
           {tuneFeedback && (
             <p className="rounded-control border border-border bg-surface px-3 py-2 text-xs text-accent">
               {tuneFeedback}
