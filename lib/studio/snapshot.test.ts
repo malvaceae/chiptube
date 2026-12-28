@@ -105,3 +105,25 @@ it("rejects corrupt metrical data, duplicate ids and references outside the orig
     assert.throws(() => restoreProject({ ...snapshot, ...change }));
   assert.throws(() => migrateLegacyProject({ tracks: [] }));
 });
+
+it("rebuilds imported source indices from a version 1 document without losing subsequent edits", () => {
+  const project = imported();
+  project.tracks[0].notes.splice(1, 1);
+  project.tracks[0].notes[0].velocity = 48;
+  project.tracks[0].solo = true;
+  project.bars = 1;
+  const old = structuredClone(project);
+  old.source!.parts.clear();
+  old.source!.usedChannels.clear();
+  assert.deepEqual(migrateLegacyProject(old), project);
+  assert.throws(() => migrateLegacyProject({ ...old, source: { document: { tracks: [] } } }));
+});
+
+it("rejects repeated parts before expanding any note ranges", () => {
+  const snapshot = snapshotProject(imported());
+  const track = { ...snapshot.tracks[0], notes: [{ from: 0, count: Number.MAX_SAFE_INTEGER }] };
+  assert.throws(
+    () => restoreProject({ ...snapshot, tracks: [track, track] }),
+    /Duplicate Studio track/,
+  );
+});

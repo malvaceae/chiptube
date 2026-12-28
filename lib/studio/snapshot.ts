@@ -136,6 +136,11 @@ function unpack(entries: (StudioNote | Run)[], original: StudioNote[] | undefine
 
 export function restoreProject(value: unknown): StudioProject {
   const { source, tracks, ...fields } = snapshotSchema.parse(value);
+  if (
+    new Set(tracks.map((t) => t.id)).size !== tracks.length ||
+    new Set(tracks.map((t) => midiChannelIndex(t.channel, t.port))).size !== tracks.length
+  )
+    throw new Error("Duplicate Studio track or channel.");
   let imported: StudioProject | undefined;
   if (source) {
     const doc = parseSmfDocument(source.bytes);
@@ -155,12 +160,7 @@ export function restoreProject(value: unknown): StudioProject {
     ...(imported && { source: imported.source }),
     tracks: tracks.map((t) => ({ ...t, notes: unpack(t.notes, byId.get(t.id)) })),
   };
-  if (
-    new Set(tracks.map((t) => t.id)).size !== tracks.length ||
-    new Set(tracks.map((t) => midiChannelIndex(t.channel, t.port))).size !== tracks.length ||
-    !Number.isSafeInteger(getTotalTicks(project))
-  )
-    throw new Error("Invalid Studio draft.");
+  if (!Number.isSafeInteger(getTotalTicks(project))) throw new Error("Invalid Studio draft.");
   return project;
 }
 
@@ -169,12 +169,27 @@ export function migrateLegacyProject(value: unknown): StudioProject {
     .object({
       beatUnit: z.number().optional(),
       tracks: z.array(z.looseObject({ channel: z.number() })),
-      source: z.undefined().optional(),
+      source: z
+        .object({
+          document: z.custom<MidiDocument>(
+            (value) =>
+              typeof value === "object" &&
+              value !== null &&
+              "tracks" in value &&
+              Array.isArray(value.tracks),
+          ),
+          patternIndex: tick.optional(),
+        })
+        .optional(),
     })
     .loose()
     .parse(value);
+  const { source, ...fields } = legacy;
   return restoreProject({
-    ...legacy,
+    ...fields,
+    ...(source && {
+      source: { bytes: encodeSmf(source.document), patternIndex: source.patternIndex },
+    }),
     beatUnit: legacy.beatUnit ?? 4,
     tracks: legacy.tracks.map((track) => ({
       port: 0,
