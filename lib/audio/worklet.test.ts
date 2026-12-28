@@ -284,3 +284,73 @@ it("anchors continuous loop time to the end of the rendered quantum", () => {
     Reflect.set(globalThis, "currentTime", original);
   }
 });
+
+describe("updating the playing timeline", () => {
+  const tempo = { ratio: 1, until: 4 };
+  it("keeps the current loop intact and plays only the latest recorded version from the next sample boundary", () => {
+    const { send, process } = setup();
+    const duration = 512 / 48000;
+    const empty = prepareTimeline([], duration, 48000);
+    const sound = prepareTimeline(
+      [
+        {
+          type: "noteOn",
+          noteId: 3,
+          time: 0,
+          channel: 0,
+          pitch: 64,
+          velocity: 90,
+          isDrum: false,
+          voices: [createPsgVoiceSpec({ pitch: 64, velocity: 90, waveform: "pulse50" })],
+        },
+      ],
+      duration,
+      48000,
+    );
+    send({ type: "loadTimeline", playbackId: 2, timeline: empty });
+    send({ type: "setLoop", loop: true });
+    send({ type: "play", playbackId: 3 });
+    process();
+    send({ type: "updateTimeline", playbackId: 3, timeline: empty, nextLoop: true, tempo });
+    send({ type: "updateTimeline", playbackId: 3, timeline: sound, nextLoop: true, tempo });
+    for (let i = 0; i < 3; i++) assert.ok(process().every((x) => x === 0));
+    assert.ok(process().some((x) => x !== 0));
+  });
+
+  it("scales only the first tempo interval and keeps the playhead after later tempo changes", () => {
+    const { send, process, finish, reports } = setup();
+    send({ type: "seek", playbackId: 2, time: 1 });
+    send({ type: "play", playbackId: 3 });
+    finish();
+    const before = 1 + 128 / 48000;
+    reports.length = 0;
+    send({
+      type: "updateTimeline",
+      playbackId: 4,
+      timeline: prepareTimeline([], 5, 48000),
+      nextLoop: false,
+      tempo: { ratio: 2, until: 0.5 },
+    });
+    process();
+    assert.equal(reports[0].playbackId, 4);
+    assert.equal(reports[0].playing, true);
+    assert.equal(reports[0].currentTime, before + 0.5);
+    assert.equal(reports[0].durationSeconds, 5);
+  });
+
+  it("does not restart an ended song when an edit finishes loading late", () => {
+    const { send, process, reports } = setup();
+    send({ type: "loadTimeline", playbackId: 2, timeline: prepareTimeline([], 64 / 48000, 48000) });
+    send({ type: "play", playbackId: 3 });
+    process();
+    send({
+      type: "updateTimeline",
+      playbackId: 4,
+      timeline: prepareTimeline([], 5, 48000),
+      nextLoop: false,
+      tempo,
+    });
+    assert.equal(reports.at(-1)?.playing, false);
+    assert.equal(reports.at(-1)?.ended, true);
+  });
+});

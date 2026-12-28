@@ -163,8 +163,48 @@ export class PlaybackSession {
     }
   }
 
+  async updateSong(
+    song: MidiSong,
+    options: { psgByChannel?: ReadonlyMap<number, PsgWaveform>; nextLoop: boolean },
+  ) {
+    if (
+      !this.player ||
+      !this.installed ||
+      !this.snapshot.playing ||
+      this.snapshot.starting ||
+      !this.song
+    )
+      return false;
+    this.cancel();
+    const request = new AbortController();
+    this.request = request;
+    const { signal } = request;
+    const previous = this.song;
+    const ratio = song.tempos[0].microsecondsPerQuarter / previous.tempos[0].microsecondsPerQuarter;
+    const until = previous.tempos[1]?.time ?? previous.durationSeconds;
+    const nextLoop =
+      options.nextLoop && song.durationSeconds === previous.durationSeconds && ratio === 1;
+    try {
+      const updated = await this.player.updateSong(song, {
+        signal,
+        psgByChannel: options.psgByChannel,
+        nextLoop,
+        tempo: { ratio, until },
+      });
+      if (!updated || signal.aborted) return false;
+      this.song = song;
+      this.psgByChannel = options.psgByChannel;
+      return true;
+    } catch (error) {
+      if (!signal.aborted) throw error;
+      return false;
+    } finally {
+      if (this.request === request) this.request = null;
+    }
+  }
+
   pause() {
-    if (this.snapshot.starting) this.cancel();
+    if (this.snapshot.starting || this.installed) this.cancel();
     if (!this.player) return;
     if (!this.installed) {
       this.manager.release(this.owner);

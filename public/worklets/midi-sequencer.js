@@ -13,6 +13,8 @@ function clockTolerance(seconds) {
 
 export class MidiSequencer {
   reader = new TimelineReader(EMPTY);
+  /** @type {TimelineReader | null} */
+  nextReader = null;
   cursor = 0;
   durationSeconds = 0;
   currentTime = 0;
@@ -34,6 +36,7 @@ export class MidiSequencer {
 
   /** @param {import("./midi-timeline.js").PlaybackTimeline | null} timeline */
   load(timeline) {
+    this.nextReader = null;
     this.reader = new TimelineReader(timeline ?? EMPTY);
     const duration = timeline?.durationSeconds ?? 0;
     this.durationSeconds = Number.isFinite(duration) ? Math.max(0, duration) : 0;
@@ -43,6 +46,10 @@ export class MidiSequencer {
 
   /** @param {number} seconds */
   seek(seconds) {
+    if (this.nextReader) {
+      this.reader = this.nextReader;
+      this.nextReader = null;
+    }
     this.ended = false;
     this.cursor = 0;
     this.repeatedCycle = false;
@@ -66,6 +73,13 @@ export class MidiSequencer {
     this.startTime = this.currentTime;
     this.elapsedFrames = 0;
     this.tempoScale = Math.max(0.25, Math.min(4, scale));
+  }
+
+  /** @param {import("./midi-timeline.js").PlaybackTimeline} timeline */
+  queueLoop(timeline) {
+    if (timeline.durationSeconds !== this.durationSeconds) return false;
+    this.nextReader = new TimelineReader(timeline);
+    return true;
   }
 
   /** @param {number} excess */

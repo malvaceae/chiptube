@@ -115,7 +115,10 @@ export class AudioOutput {
     if (message.type === "loadSampleBank") {
       // このWorklet専用のバンク。転送後の音色選択にはPCM以外の定義だけを使う。
       port.postMessage(message, [message.sampleData.buffer]);
-    } else if (message.type === "loadTimeline" && message.timeline) {
+    } else if (
+      (message.type === "loadTimeline" || message.type === "updateTimeline") &&
+      message.timeline
+    ) {
       port.postMessage(message, timelineBuffers(message.timeline));
     } else {
       port.postMessage(message);

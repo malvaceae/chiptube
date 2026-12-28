@@ -164,6 +164,40 @@ export class MidiPlayer {
     this.initialControls.clear();
   }
 
+  private async prepareTimeline(
+    song: MidiSong,
+    psgByChannel: ReadonlyMap<number, PsgWaveform> | undefined,
+    signal: AbortSignal,
+  ) {
+    const files = requiredPresets(song, psgByChannel).map((p) => p.soundFontFile);
+    const banks = await this.loader.loadMany(files, signal);
+    signal.throwIfAborted();
+    const events = compileSongTimeline(song, banks, { psgByChannel });
+    const timeline = prepareTimeline(events, song.durationSeconds, this.output.sampleRate);
+    for (const [key, bank] of banks) this.sendBank(key, bank);
+    return timeline;
+  }
+
+  async updateSong(
+    song: MidiSong,
+    options: {
+      signal: AbortSignal;
+      psgByChannel?: ReadonlyMap<number, PsgWaveform>;
+      nextLoop: boolean;
+      tempo: { ratio: number; until: number };
+    },
+  ) {
+    const { signal, psgByChannel, nextLoop, tempo } = options;
+    const active = this.playbackId;
+    if (!active || this.disposed) return false;
+    const timeline = await this.prepareTimeline(song, psgByChannel, signal);
+    if (signal.aborted || active !== this.playbackId || this.disposed) return false;
+    if (!nextLoop) this.liveNotes.clear();
+    const playbackId = nextLoop ? active : this.advancePlaybackId();
+    this.post({ type: "updateTimeline", timeline, playbackId, nextLoop, tempo });
+    return true;
+  }
+
   async loadSong(
     song: MidiSong,
     options?: {
@@ -194,17 +228,10 @@ export class MidiPlayer {
     try {
       if (!this.output.connected) await waitFor(this.ensureInitialized(), signal);
       signal.throwIfAborted();
-      const files = requiredPresets(song, options?.psgByChannel).map((p) => p.soundFontFile);
-      const banks = await this.loader.loadMany(files, signal);
+      const timeline = await this.prepareTimeline(song, options?.psgByChannel, signal);
       signal.throwIfAborted();
-      const events = compileSongTimeline(song, banks, options);
       this.liveNotes.clear();
-      for (const [key, bank] of banks) this.sendBank(key, bank);
-      this.post({
-        type: "loadTimeline",
-        playbackId,
-        timeline: prepareTimeline(events, song.durationSeconds, this.output.sampleRate),
-      });
+      this.post({ type: "loadTimeline", playbackId, timeline });
       this.playbackId = playbackId;
       if (this.loading.startTime > 0) this.seek(this.loading.startTime);
       if (activation) {

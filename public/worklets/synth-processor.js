@@ -37,7 +37,12 @@ class ChipTubeSynthProcessor extends scope.AudioWorkletProcessor {
     if (!msg || typeof msg.type !== "string") return;
     if (msg.type === "seek" && !Number.isFinite(msg.time)) return;
     if (this.seekJob) {
-      if (msg.type !== "seek" && msg.type !== "loadTimeline" && msg.type !== "panic") {
+      if (
+        msg.type !== "seek" &&
+        msg.type !== "loadTimeline" &&
+        msg.type !== "panic" &&
+        (msg.type !== "updateTimeline" || msg.nextLoop)
+      ) {
         this.deferred.push(msg);
         return;
       }
@@ -81,6 +86,22 @@ class ChipTubeSynthProcessor extends scope.AudioWorkletProcessor {
         this.engine.loadTimeline(msg.timeline);
         this.postStatus();
         break;
+      case "updateTimeline": {
+        const { timeline, nextLoop, tempo } = msg;
+        if (!this.engine.playing) {
+          this.postStatus();
+          break;
+        }
+        if (nextLoop && this.engine.sequencer.queueLoop(timeline)) break;
+        // 変わるのは先頭のテンポ区間だけ。処理時点で鳴っているtickを新しい秒数に写す。
+        const at = this.engine.currentTime;
+        const time = at + Math.min(at, tempo.until) * (tempo.ratio - 1);
+        this.engine.loadTimeline(timeline);
+        this.engine.play();
+        if (this.engine.playing) this.seekJob = this.engine.beginSeek(time, 2048) ?? null;
+        else this.postStatus();
+        break;
+      }
       case "play":
         this.engine.play();
         this.postStatus();

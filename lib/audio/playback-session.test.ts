@@ -428,3 +428,40 @@ it("maps MIDI timestamps to audible time including earlier messages and discards
   preview.stop();
   assert.equal(preview.positionAt(13600), null);
 });
+
+it("cancels stale edit preparations on a newer edit, a stop or an output handoff", async (t) => {
+  for (const operation of ["update", "stop", "handoff"]) {
+    await t.test(operation, async (t) => {
+      const { mini, preview, messages, fetching, data, requests } = setup(t);
+      await preview.load(oneNote(1920), psg);
+      const before = messages.filter((m) => m.type === "loadTimeline").length;
+      const waiting = preview.updateSong(oneNote(1920), { nextLoop: true });
+      await fetching.promise;
+      if (operation === "update") {
+        assert.ok(await preview.updateSong(oneNote(1920), { ...psg, nextLoop: true }));
+        assert.equal(messages.filter((m) => m.type === "loadTimeline").length, before);
+        assert.equal(messages.filter((m) => m.type === "updateTimeline").length, 1);
+        assert.equal(messages.filter((m) => m.type === "play").length, 1);
+      } else if (operation === "stop") preview.stop();
+      else await mini.load(oneNote(960), psg);
+      data.resolve();
+      assert.equal(await waiting, false);
+      await turn();
+      assert.equal(requests[0].aborted, true);
+      assert.equal(
+        messages.filter((m) => m.type === "updateTimeline").length,
+        operation === "update" ? 1 : 0,
+      );
+    });
+  }
+});
+
+it("rebuilds immediately instead of queuing a loop when the duration changes", async (t) => {
+  const { preview, messages } = setup(t);
+  await preview.load(oneNote(1920), psg);
+  assert.ok(await preview.updateSong(oneNote(960), { ...psg, nextLoop: true }));
+  const update = messages.at(-1);
+  assert.ok(update?.type === "updateTimeline");
+  assert.equal(update.nextLoop, false);
+  assert.equal(update.timeline.durationSeconds, 1);
+});

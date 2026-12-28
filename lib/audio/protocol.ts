@@ -78,6 +78,13 @@ export type WorkletInboundMessage =
       playbackId: number;
       timeline: PlaybackTimeline | null;
     }
+  | {
+      type: "updateTimeline";
+      playbackId: number;
+      timeline: PlaybackTimeline;
+      nextLoop: boolean;
+      tempo: { ratio: number; until: number };
+    }
   | { type: "play"; playbackId: number }
   | { type: "pause"; playbackId: number }
   | { type: "seek"; playbackId: number; time: number }
