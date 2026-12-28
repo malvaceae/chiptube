@@ -4,7 +4,7 @@ import { parseSf2, resolveVoiceParams, Sf2Generator as G, type Sf2Modulator } fr
 import { makeSf2, mod } from "@/lib/sf2/fixture";
 import { SynthEngine } from "../../public/worklets/synth-processor.js";
 import { createPsgVoiceSpec, toWorkletVoiceSpec } from "./timeline";
-import { sample } from "./sample-fixture";
+import { assertSampleVoice, sample } from "./sample-fixture";
 
 const timecents = (sec: number) => Math.round(1200 * Math.log2(sec));
 
@@ -335,6 +335,7 @@ describe("SynthEngine (AudioWorklet DSP core)", () => {
     engine.render(left, right);
     const filteredRms = measureRms(left);
     assert.equal(engine.voices[0].dynFilterFcCents, -4762.5);
+    assertSampleVoice(engine.voices[0]);
     assert.equal(engine.voices[0].filter.targetCents, 5237.5);
     assert.ok(
       filteredRms < openRms * 0.3,

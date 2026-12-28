@@ -646,7 +646,7 @@ describe("SoundFont envelopes and oscillators", () => {
   });
 
   it("keeps master gain zero and channel mute effective at maximum LFO depth", () => {
-    const { engine, on, render } = sample([
+    const { engine, on, specs, render } = sample([
       [G.ModLfoToVolume, 960],
       [G.DelayModLfo, -32768],
       [G.ReleaseVolEnv, 1200],
@@ -659,7 +659,8 @@ describe("SoundFont envelopes and oscillators", () => {
     engine.setChannelMuted(0, true);
     render(221);
     assert.equal(engine.voices.length, 0);
-    on();
+    engine.noteOn(0, 60, 127, specs());
+    assert.equal(engine.voices.length, 0);
     assert.equal(rms(render(6000)), 0);
   });
 

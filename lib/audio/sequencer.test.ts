@@ -394,7 +394,7 @@ describe("notes at the seek position", () => {
     assert.deepEqual(render(engine, 1024).left, expected);
     engine.seek(300);
     assert.equal(engine.voices[0].volume.stage, "sustain");
-    assert.equal(engine.renderedFrames - engine.voices[0].startFrame, rate * 300);
+    assert.equal(engine.pool.frame - engine.voices[0].startFrame, rate * 300);
     assert.ok(rms(render(engine, 256).left) > 0.001);
   });
 });

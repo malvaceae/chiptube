@@ -1,53 +1,35 @@
 import { renderPsg, skipPsg } from "./psg-oscillator.js";
-import { renderSample, skipSample, validRegion } from "./sf2-sample.js";
+import { renderSample, skipSample } from "./sf2-sample.js";
 import { MidiSequencer } from "./midi-sequencer.js";
 import { spent } from "./midi-seek.js";
 import { clearKeys, MidiPorts } from "./midi-ports.js";
-import { createCutoffTable } from "./sf2-filter.js";
 import { StereoMixer } from "./stereo-mixer.js";
 import { resetChannelControllers, setController } from "./midi-channel.js";
-import { BLOCK_SIZE, DEFAULT_MAX_VOICES } from "./sf2-parameters.js";
-import { Voice, SEEK_MIN_NOTE_SECONDS } from "./voice.js";
-import { VoiceModulation } from "./voice-modulation.js";
+import { BLOCK_SIZE } from "./sf2-parameters.js";
+import { SEEK_MIN_NOTE_SECONDS } from "./voice.js";
+import { VoicePool } from "./voice-pool.js";
 
 const SILENT_VOICES = [];
 // シーク直前の8制御区間だけは実波形を通してフィルターの履歴を作る。
 const FILTER_PREROLL = BLOCK_SIZE * 8;
-function sameLayer(v, spec) {
-  if (!v?.legatoSource || v.source !== spec.source) return false;
-  if (spec.source === "psg") return v.waveform === spec.waveform;
-  return (
-    v.bankKey === spec.bankKey &&
-    v.presetId === spec.presetId &&
-    v.spec.zoneId === spec.zoneId &&
-    v.spec.sampleIndex === spec.sampleIndex
-  );
-}
-
 export class SynthEngine {
   constructor(sampleRate, options = {}) {
     this.sampleRate = sampleRate > 0 ? sampleRate : 44100;
-    this.maxVoices = Number.isFinite(options.maxVoices)
-      ? Math.max(8, Math.min(128, Math.trunc(options.maxVoices)))
-      : DEFAULT_MAX_VOICES;
     this.masterGain = options.masterGain ?? 0.65;
 
-    /** @type {Map<string, Float32Array>} */
-    this.sampleBanks = new Map();
     this.ports = new MidiPorts();
-    this.voices = [];
-    this.modulation = new VoiceModulation();
-    this.pendingVoices = [];
-    this.renderedFrames = 0;
-    this.nextControlFrame = Infinity;
+    this.pool = new VoicePool(this.sampleRate, this.ports, options.maxVoices);
     this.controlInterval = BLOCK_SIZE / this.sampleRate;
 
-    this.cutoffTable = createCutoffTable(this.sampleRate);
     this.mixer = new StereoMixer(this.sampleRate);
     this.liveMixer = null;
     this.pausedSong = null;
     this.effectPort = -1;
     this.sequencer = new MidiSequencer(this.sampleRate);
+  }
+
+  get voices() {
+    return this.pool.active;
   }
 
   get currentTime() {
@@ -67,7 +49,7 @@ export class SynthEngine {
   }
 
   registerSampleBank(bankKey, sampleData) {
-    this.sampleBanks.set(bankKey, sampleData);
+    this.pool.sampleBanks.set(bankKey, sampleData);
   }
 
   loadTimeline(events, durationSeconds, index) {
@@ -100,8 +82,7 @@ export class SynthEngine {
         if (ch.lastNoteId === undefined) ch.lastNoteHeld = false;
       } else this.silenceKeys(ch);
     }
-    this.voices.length = 0;
-    this.nextControlFrame = Infinity;
+    this.pool.clear();
     if (this.mixer !== this.pausedSong?.mixer) {
       this.mixer.clear();
       this.effectPort = -1;
@@ -110,25 +91,24 @@ export class SynthEngine {
 
   suspendSong() {
     this.pausedSong = {
-      frame: this.renderedFrames,
+      frame: this.pool.frame,
       voices: this.voices.filter((v) => v.noteId !== undefined),
       mixer: this.mixer,
       effectPort: this.effectPort,
     };
-    this.voices.length = 0;
-    this.nextControlFrame = Infinity;
+    this.pool.clear();
   }
 
   alignPausedVoices(song) {
     // 試奏中も音声時計は進むため、曲の制御区間と離鍵予定を同じ標本数だけずらす。
-    const elapsed = this.renderedFrames - song.frame;
+    const elapsed = this.pool.frame - song.frame;
     for (const voice of song.voices) {
       voice.startFrame += elapsed;
       voice.nextControlFrame += elapsed;
       voice.earliestRelease += elapsed;
       voice.endFrame += elapsed;
     }
-    song.frame = this.renderedFrames;
+    song.frame = this.pool.frame;
   }
 
   controlledVoices() {
@@ -147,9 +127,7 @@ export class SynthEngine {
     }
     this.effectPort = song.effectPort;
     this.alignPausedVoices(song);
-    this.voices = song.voices.concat(this.voices);
-    while (this.voices.length > this.maxVoices) this.stealVoice();
-    this.nextControlFrame = this.renderedFrames;
+    this.pool.resume(song.voices);
   }
 
   seek(timeSeconds) {
@@ -169,8 +147,8 @@ export class SynthEngine {
     this.resetControllers();
     const seq = this.sequencer;
     const end = seq.cursor;
-    const start = yield* seq.seekStart(SEEK_MIN_NOTE_SECONDS, this.maxVoices, budget);
-    const frame = this.renderedFrames;
+    const start = yield* seq.seekStart(SEEK_MIN_NOTE_SECONDS, this.pool.maxVoices, budget);
+    const frame = this.pool.frame;
     seq.cursor = 0;
     try {
       let event;
@@ -179,12 +157,12 @@ export class SynthEngine {
         if (spent(budget, 1)) yield;
       }
       if (start < end) {
-        this.renderedFrames = frame - seq.framesBeforePosition(seq.events[start].time);
-        this.nextControlFrame = this.renderedFrames;
+        this.pool.frame = frame - seq.framesBeforePosition(seq.events[start].time);
+        this.pool.nextControlFrame = this.pool.frame;
         while (seq.cursor < end) {
           const next = seq.events[seq.cursor++];
           const at = frame - seq.framesBeforePosition(next.time);
-          if (at > this.renderedFrames) yield* this.skipTo(at, frame - FILTER_PREROLL, budget);
+          if (at > this.pool.frame) yield* this.skipTo(at, frame - FILTER_PREROLL, budget);
           this.dispatchTimelineEvent(next);
           const cost = next.type === "noteOn" ? 32 * (1 + next.voices.length) : 4;
           if (spent(budget, cost + this.voices.length)) yield;
@@ -194,7 +172,7 @@ export class SynthEngine {
       if (!this.playing) this.suspendSong();
     } finally {
       // 別のシークや全音停止が割り込んでも仮の時計や途中の命令位置を残さない。
-      this.renderedFrames = frame;
+      this.pool.frame = frame;
       seq.cursor = end;
     }
   }
@@ -227,7 +205,7 @@ export class SynthEngine {
       // 無効なチャンネルにはペダル解除が届かないため、保持中の音もここで離す。
       if (voice.channel >>> 4 !== port || voice.tailChannel) continue;
       voice.sustained = voice.sostenuto = false;
-      this.releaseKey(voice);
+      this.pool.releaseKey(voice);
     }
   }
 
@@ -246,7 +224,7 @@ export class SynthEngine {
       this.discardPausedChannel(channel);
       for (const v of this.voices) {
         if (v.channel === channel) {
-          v.mute(this.renderedFrames);
+          v.mute(this.pool.frame);
         }
       }
     }
@@ -266,7 +244,7 @@ export class SynthEngine {
         if (ch.tuningProgram === program) v.captureTuning(this.ports.tuningProgram(v.channel, ch));
       }
     }
-    this.nextControlFrame = this.renderedFrames;
+    this.pool.nextControlFrame = this.pool.frame;
   }
 
   systemReset(port, mode) {
@@ -277,14 +255,13 @@ export class SynthEngine {
       this.effectPort = -1;
     }
     for (let i = this.voices.length - 1; i >= 0; i--) {
-      if (this.voices[i].channel >>> 4 === port) this.removeVoice(i);
+      if (this.voices[i].channel >>> 4 === port) this.pool.removeVoice(i);
     }
   }
 
   stopAllImmediate() {
     this.pausedSong = null;
-    this.voices.length = 0;
-    this.nextControlFrame = Infinity;
+    this.pool.clear();
     this.mixer.clear();
     this.effectPort = -1;
   }
@@ -307,7 +284,7 @@ export class SynthEngine {
       v.sostenuto = false;
       if (v.noteId === undefined && !v.sustained) continue;
       v.sustained = false;
-      this.releaseKey(v);
+      this.pool.releaseKey(v);
     }
   }
 
@@ -351,7 +328,7 @@ export class SynthEngine {
           (v.noteId === undefined) === (noteId === undefined)
         ) {
           v.sustained = v.sostenuto = false;
-          this.releaseKey(v);
+          this.pool.releaseKey(v);
         }
       }
     }
@@ -359,7 +336,7 @@ export class SynthEngine {
   }
 
   playKey(ch, channel, key, from) {
-    const { pitch, voices: voiceSpecs, noteId } = key;
+    const { pitch, noteId } = key;
     // CC84は音域外の鍵やミュート中の押鍵でも消費する。
     const audition = this.pausedSong && noteId === undefined;
     if (audition && this.mixer === this.pausedSong.mixer) {
@@ -392,108 +369,7 @@ export class SynthEngine {
       } else if (v.midiPitch === pitch) this.keyUp(v, ch);
     }
 
-    // ペアは左右を一度に確保する。ゾーン順や上限によって片側だけが採用されるのを防ぐ。
-    const pending = this.pendingVoices;
-    for (let i = 0; i < voiceSpecs.length && pending.length < this.maxVoices; i++) {
-      const spec = voiceSpecs[i];
-      const right = spec.stereoLeft ? voiceSpecs[++i] : undefined;
-      if (spec.stereoLeft && (pending.length + 2 > this.maxVoices || !right)) continue;
-      if (legato) {
-        const reused = this.takeLegatoLayer(spec, right);
-        if (reused) {
-          reused.retrigger(ch, key, spec, portaStartKey, this.ports, this.modulation);
-          pending.push(reused);
-          if (right) {
-            reused.pitchSource.retrigger(
-              ch,
-              key,
-              right,
-              portaStartKey,
-              this.ports,
-              this.modulation,
-            );
-            pending.push(reused.pitchSource);
-          }
-          continue;
-        }
-      }
-      const voice = this.createVoice(channel, key, spec, portaStartKey);
-      if (!voice) continue;
-      if (right === undefined) {
-        pending.push(voice);
-      } else {
-        const partner = this.createVoice(channel, key, right, portaStartKey);
-        if (!partner) continue;
-        voice.pitchSource = partner;
-        partner.pitchFollower = voice;
-        voice.step = partner.step * (voice.sampleRate / partner.sampleRate);
-        pending.push(voice, partner);
-      }
-    }
-    if (legato) {
-      for (const voice of this.voices) {
-        if (!voice.legatoSource) continue;
-        voice.legatoSource = false;
-        voice.sostenuto = false;
-        this.releaseKey(voice);
-      }
-    }
-    if (!pending.length) return;
-
-    // 同じNote Onのレイヤーを除外し、すべての排他対象を確定してから発音枠を空ける。
-    for (const voice of pending) {
-      if (!voice.exclusiveClass) continue;
-      for (const existing of this.voices) {
-        if (
-          existing.channel === channel &&
-          existing.bankKey === voice.bankKey &&
-          existing.presetId === voice.presetId &&
-          existing.exclusiveClass === voice.exclusiveClass
-        )
-          this.releaseExclusive(existing);
-      }
-    }
-    while (this.voices.length + pending.length > this.maxVoices) this.stealVoice();
-    this.voices.push(...pending);
-    pending.length = 0;
-    this.nextControlFrame = this.renderedFrames;
-  }
-
-  takeLegatoLayer(spec, right) {
-    for (let i = 0; i < this.voices.length; i++) {
-      const v = this.voices[i];
-      if (!sameLayer(v, spec) || v.pitchFollower || Boolean(v.pitchSource) !== Boolean(right))
-        continue;
-      // 片側が既に終わった組は両側を新しく鳴らす。左右の音程制御は切り離さない。
-      if (right && (this.voices[i + 1] !== v.pitchSource || !sameLayer(v.pitchSource, right)))
-        continue;
-      this.voices.splice(i, right ? 2 : 1);
-      return v;
-    }
-  }
-
-  createVoice(channel, key, spec, portaStartKey) {
-    const ch = this.ports.channels[channel];
-    let sampleData = null;
-    if (spec.source === "sample") {
-      sampleData = this.sampleBanks.get(spec.bankKey);
-      if (!sampleData || !validRegion(spec, sampleData)) return null;
-    }
-    const v = new Voice(
-      channel,
-      key,
-      spec,
-      sampleData,
-      this.cutoffTable,
-      this.sampleRate,
-      this.renderedFrames,
-    );
-    v.captureTuning(this.ports.tuningProgram(channel, ch));
-    v.setPortamento(ch, portaStartKey, this.ports);
-    this.modulation.apply(v, ch);
-    v.updateSampleStep();
-    v.updateFilter(this.renderedFrames, false);
-    return v;
+    this.pool.start(channel, key, portaStartKey, legato);
   }
 
   noteOff(channel, pitch, noteId) {
@@ -525,15 +401,7 @@ export class SynthEngine {
     const sustain =
       ch.sustain && (!ch.timelineSustain || this.playing || voice.noteId !== undefined);
     if (voice.sostenuto || sustain) voice.sustained = true;
-    else this.releaseKey(voice);
-  }
-
-  releaseKey(voice) {
-    // 離鍵とペダルの判定は元の順序で済ませ、発音が短い場合だけリリースの開始を待つ。
-    if (this.renderedFrames < voice.earliestRelease && !voice.released) {
-      voice.releasePending = true;
-      this.nextControlFrame = Math.min(this.nextControlFrame, voice.earliestRelease);
-    } else voice.enterRelease();
+    else this.pool.releaseKey(voice);
   }
 
   controlChange(channel, controller, value, fromTimeline = false) {
@@ -541,7 +409,7 @@ export class SynthEngine {
     if (!ch) return;
     const ccNum = controller & 0x7f;
     const v = value & 0x7f;
-    this.nextControlFrame = this.renderedFrames;
+    this.pool.nextControlFrame = this.pool.frame;
     if (ccNum >= 124) return this.changeMode(channel, ccNum, v);
     if (setController(ch, ccNum, v) === "tuning") {
       for (const voice of this.controlledVoices()) {
@@ -561,7 +429,7 @@ export class SynthEngine {
           for (const voice of this.controlledVoices()) {
             if (voice.channel === channel && voice.sustained && !voice.sostenuto) {
               voice.sustained = false;
-              this.releaseKey(voice);
+              this.pool.releaseKey(voice);
             }
           }
         }
@@ -594,7 +462,7 @@ export class SynthEngine {
               voice.sostenuto = false;
               if (voice.sustained && !ch.sustain) {
                 voice.sustained = false;
-                this.releaseKey(voice);
+                this.pool.releaseKey(voice);
               }
             }
           }
@@ -616,7 +484,7 @@ export class SynthEngine {
         this.discardPausedChannel(channel);
         for (let i = this.voices.length - 1; i >= 0; i--) {
           if (this.voices[i].channel === channel) {
-            this.removeVoice(i);
+            this.pool.removeVoice(i);
           }
         }
         break;
@@ -626,7 +494,7 @@ export class SynthEngine {
           voice.sostenuto = false;
           if (voice.sustained) {
             voice.sustained = false;
-            this.releaseKey(voice);
+            this.pool.releaseKey(voice);
           }
         }
         this.ports.channels[channel] = resetChannelControllers(ch);
@@ -646,7 +514,7 @@ export class SynthEngine {
   pitchBend(channel, value) {
     const ch = this.ports.performanceChannel(channel);
     if (!ch) return;
-    this.nextControlFrame = this.renderedFrames;
+    this.pool.nextControlFrame = this.pool.frame;
     ch.revision++;
     ch.pitchBend = Math.max(-8192, Math.min(8191, value));
   }
@@ -654,7 +522,7 @@ export class SynthEngine {
   polyPressure(channel, pitch, value) {
     const ch = this.ports.performanceChannel(channel);
     if (!ch) return;
-    this.nextControlFrame = this.renderedFrames;
+    this.pool.nextControlFrame = this.pool.frame;
     ch.revision++;
     ch.keyPressure[pitch & 127] = Math.max(0, Math.min(127, value));
   }
@@ -662,65 +530,9 @@ export class SynthEngine {
   channelPressure(channel, value) {
     const ch = this.ports.performanceChannel(channel);
     if (!ch) return;
-    this.nextControlFrame = this.renderedFrames;
+    this.pool.nextControlFrame = this.pool.frame;
     ch.revision++;
     ch.channelPressure = Math.max(0, Math.min(127, value));
-  }
-
-  releaseExclusive(voice) {
-    if (voice.endFrame !== Infinity) return;
-    voice.exclusiveClass = 0;
-    voice.exclusiveRelease = true;
-    voice.sustained = false;
-    voice.sostenuto = false;
-    voice.controllers = null;
-    this.modulation.apply(voice, voice.tailChannel ?? this.ports.channels[voice.channel]);
-    this.releaseKey(voice);
-  }
-
-  removeVoice(index) {
-    const v = this.voices[index];
-    if (v.pitchSource) v.pitchSource.pitchFollower = null;
-    // §7.10で右の音程制御は左右共通。右だけが終了しても左からの参照は残す。
-    v.pitchFollower = null;
-    this.voices.splice(index, 1);
-  }
-
-  voicePriority(voice) {
-    if (voice.endFrame !== Infinity || voice.exclusiveRelease) return -Infinity;
-    // FluidSynthの既定の優先度。発音直後の無音区間はアタック完了時の音量で比較する。
-    const status = voice.rhythm
-      ? 4000
-      : voice.released || voice.releasePending
-        ? -2000
-        : voice.sustained
-          ? -1000
-          : 0;
-    const age = Math.max(1, this.renderedFrames - voice.startFrame);
-    const starting = voice.volume.stage === "delay" || voice.volume.stage === "attack";
-    const gain = voice.baseGain * voice.targetDynGain * (starting ? 1 : voice.volAmp);
-    const attenuationCb = Math.max(0.1, -200 * Math.log10(gain));
-    return status + (1000 * this.sampleRate) / age + 500 / attenuationCb;
-  }
-
-  stealVoice() {
-    let index = 0;
-    let lowest = Infinity;
-    for (let i = 0; i < this.voices.length; i++) {
-      const voice = this.voices[i];
-      if (voice.pitchSource?.pitchFollower) continue;
-      // 大きい側を残せるよう、ステレオは優先度の高い側で1組として比較する。
-      let priority = this.voicePriority(voice);
-      if (voice.pitchFollower)
-        priority = Math.max(priority, this.voicePriority(voice.pitchFollower));
-      if (priority < lowest) {
-        lowest = priority;
-        index = i;
-      }
-    }
-    const partner = this.voices[index].pitchFollower;
-    this.removeVoice(index);
-    if (partner) this.removeVoice(this.voices.indexOf(partner));
   }
 
   dispatchThrough(time) {
@@ -735,7 +547,7 @@ export class SynthEngine {
         break;
       case "master":
         if (this.ports.masterControl(ev.port, ev.parameter, ev.value))
-          this.nextControlFrame = this.renderedFrames;
+          this.pool.nextControlFrame = this.pool.frame;
         break;
       case "systemReset":
         this.systemReset(ev.port, ev.mode);
@@ -752,7 +564,7 @@ export class SynthEngine {
           ch.randomPan = true;
         }
         ch.revision++;
-        this.nextControlFrame = this.renderedFrames;
+        this.pool.nextControlFrame = this.pool.frame;
         break;
       }
       case "partMode": {
@@ -797,13 +609,13 @@ export class SynthEngine {
   updateVoice(v, interpolate) {
     const ch = v.tailChannel ?? this.ports.channels[v.channel];
     if (v.releasePending) {
-      if (this.renderedFrames >= v.earliestRelease) v.enterRelease();
-      else this.nextControlFrame = Math.min(this.nextControlFrame, v.earliestRelease);
+      if (this.pool.frame >= v.earliestRelease) v.enterRelease();
+      else this.pool.nextControlFrame = Math.min(this.pool.nextControlFrame, v.earliestRelease);
     }
-    this.modulation.apply(v, ch);
-    if (v.nextControlFrame === this.renderedFrames) {
+    this.pool.modulation.apply(v, ch);
+    if (v.nextControlFrame === this.pool.frame) {
       v.nextControlFrame += BLOCK_SIZE;
-      const age = this.renderedFrames - v.startFrame;
+      const age = this.pool.frame - v.startFrame;
       if (age === 0) {
         const port = v.channel >>> 4;
         if (this.effectPort === -1) this.effectPort = port;
@@ -812,18 +624,18 @@ export class SynthEngine {
       v.advanceModulation(age);
       const source = v.pitchSource;
       if (source && !source.pitchFollower) {
-        this.modulation.apply(source, ch);
+        this.pool.modulation.apply(source, ch);
         source.advanceModulation(age);
         v.step = source.step * (v.sampleRate / source.sampleRate);
       }
-      v.updateGain(ch, this.renderedFrames);
-      v.updateFilter(this.renderedFrames, interpolate);
+      v.updateGain(ch, this.pool.frame);
+      v.updateFilter(this.pool.frame, interpolate);
     }
-    this.nextControlFrame = Math.min(this.nextControlFrame, v.nextControlFrame);
+    this.pool.nextControlFrame = Math.min(this.pool.nextControlFrame, v.nextControlFrame);
   }
 
   updateVoices() {
-    this.nextControlFrame = Infinity;
+    this.pool.nextControlFrame = Infinity;
     // 発音したフレームから64標本ごとに更新する。呼び出し側のバッファ境界には依存しない。
     for (const v of this.voices) this.updateVoice(v, true);
   }
@@ -868,7 +680,7 @@ export class SynthEngine {
     if (source !== v) this.skipLfos(v, age, blocks);
     v.nextControlFrame += blocks * BLOCK_SIZE;
     if (right) right.nextControlFrame += blocks * BLOCK_SIZE;
-    this.nextControlFrame += blocks * BLOCK_SIZE;
+    this.pool.nextControlFrame += blocks * BLOCK_SIZE;
   }
 
   skipLfos(v, age, blocks) {
@@ -878,7 +690,7 @@ export class SynthEngine {
 
   skipSamples(v, end, warm) {
     if (end >= v.endFrame) return false;
-    const count = end - this.renderedFrames;
+    const count = end - this.pool.frame;
     if (v.source === "psg") skipPsg(v, count);
     else if (!skipSample(v.sampleData, v, count, warm && (v.gain || v.gainStep) ? v.filter : null))
       return false;
@@ -887,7 +699,7 @@ export class SynthEngine {
   }
 
   *skipTo(frame, warmFrom, budget) {
-    const start = this.renderedFrames;
+    const start = this.pool.frame;
     if (frame <= start) return;
     const longSpan = frame - start > 65536 * BLOCK_SIZE;
     let next = Infinity;
@@ -895,43 +707,43 @@ export class SynthEngine {
     for (let i = 0; i < this.voices.length;) {
       let v = this.voices[i];
       let right = v.pitchSource?.pitchFollower ? v.pitchSource : null;
-      this.renderedFrames = start;
-      while (v && this.renderedFrames < frame) {
-        const warm = this.renderedFrames >= warmFrom;
+      this.pool.frame = start;
+      while (v && this.pool.frame < frame) {
+        const warm = this.pool.frame >= warmFrom;
         const until = warm ? frame : Math.min(frame, warmFrom);
-        this.nextControlFrame = Infinity;
+        this.pool.nextControlFrame = Infinity;
         this.updateVoice(v, warm);
         if (right) this.updateVoice(right, warm);
-        if (!warm && this.nextControlFrame === this.renderedFrames + BLOCK_SIZE) {
-          this.skipSteadyBlocks(v, right, until - this.renderedFrames, longSpan, budget);
+        if (!warm && this.pool.nextControlFrame === this.pool.frame + BLOCK_SIZE) {
+          this.skipSteadyBlocks(v, right, until - this.pool.frame, longSpan, budget);
         }
-        const end = Math.min(this.nextControlFrame, until);
+        const end = Math.min(this.pool.nextControlFrame, until);
         if (right && !this.skipSamples(right, end, warm)) {
-          this.removeVoice(i + 1);
+          this.pool.removeVoice(i + 1);
           right = null;
         }
         if (!this.skipSamples(v, end, warm)) {
-          this.removeVoice(i);
+          this.pool.removeVoice(i);
           v = right;
           right = null;
         }
-        this.renderedFrames = end;
+        this.pool.frame = end;
         if (spent(budget, (right ? 2 : 1) * (warm ? 16 : 2))) yield;
       }
       if (v) {
-        next = Math.min(next, this.nextControlFrame);
+        next = Math.min(next, this.pool.nextControlFrame);
         i += right ? 2 : 1;
       }
     }
-    this.renderedFrames = frame;
-    this.nextControlFrame = next;
+    this.pool.frame = frame;
+    this.pool.nextControlFrame = next;
   }
 
   render(leftOut, rightOut) {
     if (this.mixer === this.pausedSong?.mixer) {
       leftOut.fill(0);
       rightOut.fill(0);
-      this.renderedFrames += leftOut.length;
+      this.pool.frame += leftOut.length;
       return;
     }
     const seq = this.sequencer;
@@ -955,24 +767,24 @@ export class SynthEngine {
 
   renderFrames(leftOut, rightOut, start, end) {
     for (let f = start; f < end; f++) {
-      if (this.renderedFrames === this.nextControlFrame) this.updateVoices();
+      if (this.pool.frame === this.pool.nextControlFrame) this.updateVoices();
 
       for (let i = this.voices.length - 1; i >= 0; i--) {
         const v = this.voices[i];
 
-        if (this.renderedFrames + 1 >= v.endFrame) {
-          this.removeVoice(i);
+        if (this.pool.frame + 1 >= v.endFrame) {
+          this.pool.removeVoice(i);
           continue;
         }
         const quiet = v.gain === 0 && v.gainStep === 0;
 
         let sample = v.source === "psg" ? renderPsg(v) : renderSample(v.sampleData, v, quiet);
         if (sample === null) {
-          this.removeVoice(i);
+          this.pool.removeVoice(i);
           continue;
         }
         // 波形の末尾を読み終えた標本もミックスに含める。
-        if (v.source === "sample" && v.pos >= v.end) this.removeVoice(i);
+        if (v.source === "sample" && v.pos >= v.end) this.pool.removeVoice(i);
 
         // 遅延中も標本位置だけは進め、無音の期間にフィルターへ信号を入れない。
         if (quiet) continue;
@@ -981,14 +793,14 @@ export class SynthEngine {
         const mono = sample * v.gain;
         v.gain = v.gain * v.fadeFactor + v.gainStep;
         if (!Number.isFinite(mono)) {
-          if (this.voices[i] === v) this.removeVoice(i);
+          if (this.voices[i] === v) this.pool.removeVoice(i);
           continue;
         }
-        this.mixer.add(mono, v.mix, v.nextControlFrame - this.renderedFrames);
+        this.mixer.add(mono, v.mix, v.nextControlFrame - this.pool.frame);
       }
 
       this.mixer.write(this.masterGain, leftOut, rightOut, f);
-      this.renderedFrames++;
+      this.pool.frame++;
     }
   }
 }

@@ -5,7 +5,7 @@ import { parseSf2, Sf2Generator as G } from "@/lib/sf2";
 import { makeSf2 } from "@/lib/sf2/fixture";
 import { SynthEngine } from "../../public/worklets/synth-processor.js";
 import { compileSongTimeline, createPsgVoiceSpec } from "./timeline";
-import { mod, rms, sample } from "./sample-fixture";
+import { assertSampleVoice, mod, rms, sample } from "./sample-fixture";
 
 function nrpn(engine: SynthEngine, generator: number, value: number, channel = 0) {
   const data = value + 8192;
@@ -219,7 +219,8 @@ describe("SoundFont NRPN", () => {
     nrpn(engine, G.ModLfoToVolume, -100);
     const second = on();
     engine.noteOn(1, 60, 127, specs());
-    const other = engine.voices.at(-1)!;
+    const other = engine.voices.at(-1);
+    assertSampleVoice(other);
     render();
     for (const v of [first, second]) {
       assert.deepEqual(

@@ -4,7 +4,7 @@ import { makeSf2 } from "@/lib/sf2/fixture";
 import { parseSf2, resolveVoiceParams, Sf2Generator as G } from "@/lib/sf2";
 import { SynthEngine } from "../../public/worklets/synth-processor.js";
 import { toWorkletVoiceSpec } from "./timeline";
-import { sample, rms } from "./sample-fixture";
+import { assertSampleVoice, sample, rms } from "./sample-fixture";
 
 // FluidSynthは分子と分母をそれぞれ単精度の周波数に丸めてから比を取る。
 const hertz = (n: number) => Math.fround(440 * 2 ** ((n - 69) / 12));
@@ -80,8 +80,11 @@ describe("legato voices", () => {
     assert.equal(soft.released, true);
     assert.equal(common.noteId, 90);
     assert.equal(common.released, false);
-    assert.equal(e.voices.at(-1)?.pos, 0);
-    assert.notEqual(soft.spec.zoneId, e.voices.at(-1)?.spec.zoneId);
+    const loud = e.voices.at(-1);
+    assertSampleVoice(soft);
+    assertSampleVoice(loud);
+    assert.equal(loud.pos, 0);
+    assert.notEqual(soft.spec.zoneId, loud.spec.zoneId);
   });
   it("moves both sides of a stereo layer together, without killing it by exclusive class", () => {
     const bank = parseSf2(

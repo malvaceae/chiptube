@@ -4,7 +4,7 @@ import { makeSf2 } from "@/lib/sf2/fixture";
 import { parseSf2, resolveVoiceParams, Sf2Generator as G } from "@/lib/sf2";
 import { SynthEngine } from "../../public/worklets/synth-processor.js";
 import { createPsgVoiceSpec, toWorkletVoiceSpec } from "./timeline";
-import { sample } from "./sample-fixture";
+import { assertSampleVoice, sample } from "./sample-fixture";
 
 function stereo(order: number[], pairs: number) {
   const bank = parseSf2(
@@ -101,15 +101,16 @@ describe("Voice allocation at the polyphony limit", () => {
       const { engine, layers } = stereo(order, 8);
       engine.noteOn(0, 60, 100, layers);
       assert.equal(engine.voices.length, 8);
-      assert.deepEqual(
-        engine.voices.map((v) => v.spec.sampleIndex).sort(),
-        [0, 1, 2, 3, 4, 5, 6, 7],
-      );
+      const indices: number[] = [];
       for (const v of engine.voices) {
+        assertSampleVoice(v);
+        indices.push(v.spec.sampleIndex);
         const partner = v.pitchSource ?? v.pitchFollower;
+        assertSampleVoice(partner);
         assert.ok(engine.voices.includes(partner));
         assert.equal(partner.spec.sampleIndex, v.spec.sampleIndex ^ 1);
       }
+      assert.deepEqual(indices.sort(), [0, 1, 2, 3, 4, 5, 6, 7]);
       const l = new Float32Array(1024),
         r = new Float32Array(1024);
       engine.render(l, r);
@@ -130,7 +131,10 @@ describe("Voice allocation at the polyphony limit", () => {
       assert.equal(engine.voices.filter((v) => v.pitchSource).length, 2);
       for (const v of engine.voices) {
         if (v.pitchSource) assert.equal(v.pitchSource.pitchFollower, v);
-        else assert.equal(v.pitchFollower.pitchSource, v);
+        else {
+          assert.ok(v.pitchFollower);
+          assert.equal(v.pitchFollower.pitchSource, v);
+        }
       }
     }
   });

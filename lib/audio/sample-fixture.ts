@@ -1,9 +1,20 @@
+import assert from "node:assert/strict";
+import type { Voice } from "../../public/worklets/voice.js";
 import { makeSf2 } from "@/lib/sf2/fixture";
 import { parseSf2, resolveVoiceParams, Sf2Generator as G, type Sf2Modulator } from "@/lib/sf2";
 import { SynthEngine } from "../../public/worklets/synth-processor.js";
 import { toWorkletVoiceSpec } from "./timeline";
 
 export { mod } from "@/lib/sf2/fixture";
+
+export function assertSampleVoice(voice: Voice | null | undefined): asserts voice is Voice & {
+  filter: NonNullable<Voice["filter"]>;
+  spec: Extract<Voice["spec"], { source: "sample" }>;
+} {
+  assert.ok(voice);
+  assert.equal(voice.spec.source, "sample");
+  assert.ok(voice.filter);
+}
 
 export function sample(
   generators: [number, number][] = [],
@@ -27,7 +38,9 @@ export function sample(
   }
   function on(pitch = 60, velocity = 127) {
     engine.noteOn(0, pitch, velocity, specs(pitch, velocity));
-    return engine.voices.at(-1)!;
+    const voice = engine.voices.at(-1);
+    assertSampleVoice(voice);
+    return voice;
   }
   function render(n = 64) {
     const left = new Float32Array(n);
