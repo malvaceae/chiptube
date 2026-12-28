@@ -5,35 +5,30 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { tunes, users, type TuneListItem } from "cdk-blocks";
 import { usePages } from "@/components/tunes/use-pages";
+import {
+  TuneFields,
+  initialTuneFields,
+  tuneInput,
+  type TuneFormValue,
+} from "@/components/tunes/tune-fields";
 import { TuneCard } from "@/components/tunes/tune-card";
 import { useCurrentUser } from "@/components/shell/current-user";
 import { useLocale } from "@/components/shell/preferences";
 import { DeleteButton } from "@/components/ui/delete-button";
 import { formatDurationMs, formatDate, formatCount } from "@/lib/format";
 import { finishRemoval } from "@/lib/removal";
-import { t } from "@/lib/i18n";
+import { t, type MessageKey } from "@/lib/i18n";
 import {
   MAX_BIO_LENGTH,
-  MAX_DESCRIPTION_LENGTH,
   MAX_DISPLAY_NAME_LENGTH,
-  MAX_TAGS_PER_TUNE,
-  splitTags,
   updateTuneInputSchema,
-  MAX_TITLE_LENGTH,
   MAX_USERNAME_LENGTH,
   type ProfileChanges,
-  type TuneStatus,
 } from "@/lib/validation/schemas";
 
 type SettingsTab = "tunes" | "likes" | "profile";
 
-interface EditingTune {
-  id: string;
-  title: string;
-  description: string;
-  tagsInput: string;
-  status: TuneStatus;
-}
+type EditingTune = TuneFormValue & { id: string };
 
 export function SettingsPanel({ initialTab = "tunes" }: { initialTab?: SettingsTab }) {
   const session = useCurrentUser();
@@ -66,7 +61,7 @@ function AccountSettings({
   const { items: myLikes } = liked;
 
   const [editing, setEditing] = useState<EditingTune | null>(null);
-  const [tuneFeedback, setTuneFeedback] = useState<string | null>(null);
+  const [tuneFeedback, setTuneFeedback] = useState<MessageKey | null>(null);
   const [tuneSaving, setTuneSaving] = useState(false);
 
   const [changes, setChanges] = useState<ProfileChanges>({});
@@ -79,8 +74,8 @@ function AccountSettings({
     });
   };
   const [profileSaving, setProfileSaving] = useState(false);
-  const [profileMessage, setProfileMessage] = useState<string | null>(null);
-  const [profileError, setProfileError] = useState<string | null>(null);
+  const [profileMessage, setProfileMessage] = useState<MessageKey | null>(null);
+  const [profileError, setProfileError] = useState<MessageKey | null>(null);
   const [pendingRemoval, setPendingRemoval] = useState<string[]>([]);
   const [removalError, setRemovalError] = useState(false);
   const [removalRevision, setRemovalRevision] = useState(0);
@@ -112,19 +107,10 @@ function AccountSettings({
     setTuneSaving(true);
     setTuneFeedback(null);
     try {
-      const input = updateTuneInputSchema.safeParse({
-        id: editing.id,
-        title: editing.title,
-        description: editing.description,
-        tags: splitTags(editing.tagsInput),
-        status: editing.status,
-      });
+      const input = updateTuneInputSchema.safeParse({ id: editing.id, ...tuneInput(editing) });
       if (!input.success) {
         setTuneFeedback(
-          t(
-            locale,
-            input.error.issues[0].path[0] === "tags" ? "studioCheckTags" : "studioCheckTitle",
-          ),
+          input.error.issues[0].path[0] === "tags" ? "checkTuneTags" : "checkTuneTitle",
         );
         return;
       }
@@ -132,9 +118,9 @@ function AccountSettings({
       setMyTunes((list) => list.map((item) => (item.id === updated.id ? updated : item)));
       liked.reload();
       setEditing(null);
-      setTuneFeedback(t(locale, "tuneUpdated"));
-    } catch (err: unknown) {
-      setTuneFeedback(err instanceof Error ? err.message : "Failed to update tune.");
+      setTuneFeedback("tuneUpdated");
+    } catch {
+      setTuneFeedback("updateFailed");
     } finally {
       setTuneSaving(false);
     }
@@ -144,12 +130,12 @@ function AccountSettings({
     setTuneFeedback(null);
     try {
       const done = await finishRemoval(() => tunes.remove(tuneId));
-      if (!done) setTuneFeedback(t(locale, "removalPending"));
+      if (!done) setTuneFeedback("removalPending");
       setMyTunes((prev) => prev.filter((item) => item.id !== tuneId));
       liked.reload();
       if (editing?.id === tuneId) setEditing(null);
-    } catch (err: unknown) {
-      setTuneFeedback(err instanceof Error ? err.message : "Failed to delete tune.");
+    } catch {
+      setTuneFeedback("deleteFailed");
     } finally {
       setRemovalRevision((value) => value + 1);
     }
@@ -165,10 +151,10 @@ function AccountSettings({
       const updated = await users.updateProfile(user.id, changes);
       profileSaved(updated);
       setChanges({});
-      setProfileMessage(t(locale, "profileSaved"));
+      setProfileMessage("profileSaved");
       router.refresh();
-    } catch (err: unknown) {
-      setProfileError(err instanceof Error ? err.message : "Failed to save profile.");
+    } catch {
+      setProfileError("updateFailed");
     } finally {
       setProfileSaving(false);
     }
@@ -183,19 +169,18 @@ function AccountSettings({
     try {
       if (!(await finishRemoval(() => users.deleteAccount(user.id)))) {
         setDeletingAccount(false);
-        setProfileError(t(locale, "removalPending"));
+        setProfileError("removalPending");
         return;
       }
       if (await signOut()) router.replace("/");
-    } catch (err: unknown) {
-      setProfileError(err instanceof Error ? err.message : "Failed to delete account.");
+    } catch {
+      setProfileError("deleteFailed");
       setDeletingAccount(false);
     }
   };
 
   const headerBlock = (
     <div className="space-y-1">
-      <p className="text-xs font-semibold tracking-wider text-accent">SETTINGS</p>
       <h1 className="text-xl font-semibold tracking-tight text-text">
         {t(locale, "settingsHeading")}
       </h1>
@@ -217,12 +202,12 @@ function AccountSettings({
     return (
       <div className="space-y-4">
         {headerBlock}
-        <output>{profileError ?? t(locale, "removalPending")}</output>
+        <output>{t(locale, profileError ?? "removalPending")}</output>
         <button
           type="button"
           disabled={deletingAccount}
           onClick={() => void handleDeleteAccount()}
-          className="text-sm text-danger"
+          className="button button-danger"
         >
           {t(locale, "resumeRemoval")}
         </button>
@@ -239,11 +224,7 @@ function AccountSettings({
             {t(locale, "signInRequired")}
           </p>
           <p className="mt-2 text-sm text-text">{t(locale, "signInToSettings")}</p>
-          <button
-            type="button"
-            onClick={signIn}
-            className="mt-5 cursor-pointer rounded-control bg-accent px-4 py-2 text-xs font-semibold text-on-color transition-opacity hover:opacity-90"
-          >
+          <button type="button" onClick={signIn} className="button button-primary mt-5">
             {t(locale, "signIn")}
           </button>
         </div>
@@ -280,10 +261,7 @@ function AccountSettings({
           ))}
         </div>
 
-        <Link
-          href={`/users/${encodeURIComponent(user.username)}`}
-          className="rounded-control border border-border bg-surface px-3 py-1.5 font-mono text-xs text-text-muted transition-colors hover:border-accent/60 hover:text-text"
-        >
+        <Link href={`/users/${encodeURIComponent(user.username)}`} className="button">
           @{user.username} ↗
         </Link>
       </div>
@@ -294,7 +272,7 @@ function AccountSettings({
             <button
               type="button"
               onClick={() => setRemovalRevision((n) => n + 1)}
-              className="text-xs text-danger"
+              className="button button-danger"
             >
               {t(locale, "removalFailure")} {t(locale, "tryAgain")}
             </button>
@@ -305,17 +283,20 @@ function AccountSettings({
               <button
                 type="button"
                 onClick={() => void handleDeleteTune(pendingRemoval[0])}
-                className="text-danger"
+                className="button button-danger"
               >
                 {t(locale, "resumeRemoval")}
               </button>
             </div>
           )}
-          {tuneFeedback && (
-            <p className="rounded-control border border-border bg-surface px-3 py-2 text-xs text-accent">
-              {tuneFeedback}
-            </p>
-          )}
+          {tuneFeedback &&
+            (tuneFeedback === "tuneUpdated" ? (
+              <output className="text-sm text-success">{t(locale, tuneFeedback)}</output>
+            ) : (
+              <p role="alert" className="text-sm text-danger">
+                {t(locale, tuneFeedback)}
+              </p>
+            ))}
 
           {editing && (
             <form
@@ -326,83 +307,21 @@ function AccountSettings({
                 <h2 className="text-sm font-semibold text-text">{t(locale, "editTuneHeading")}</h2>
                 <button
                   type="button"
+                  disabled={tuneSaving}
                   onClick={() => setEditing(null)}
-                  className="cursor-pointer text-xs text-text-muted hover:text-text"
+                  className="button button-quiet"
                 >
                   {t(locale, "cancel")}
                 </button>
               </div>
 
-              <div>
-                <label htmlFor="edit-title" className="block text-xs font-medium text-text">
-                  {t(locale, "fieldTitle")}
-                </label>
-                <input
-                  id="edit-title"
-                  type="text"
-                  required
-                  maxLength={MAX_TITLE_LENGTH}
-                  value={editing.title}
-                  onChange={(e) => setEditing({ ...editing, title: e.target.value })}
-                  className="mt-1 w-full rounded-control border border-border bg-elevated px-3 py-2 text-sm text-text"
-                />
-              </div>
-
-              <div>
-                <label htmlFor="edit-desc" className="block text-xs font-medium text-text">
-                  {t(locale, "fieldDescription")}
-                </label>
-                <textarea
-                  id="edit-desc"
-                  rows={3}
-                  maxLength={MAX_DESCRIPTION_LENGTH}
-                  value={editing.description}
-                  onChange={(e) => setEditing({ ...editing, description: e.target.value })}
-                  className="mt-1 w-full rounded-control border border-border bg-elevated px-3 py-2 text-sm text-text"
-                />
-              </div>
-
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                <div>
-                  <label htmlFor="edit-tags" className="block text-xs font-medium text-text">
-                    {t(locale, "fieldTags")} ({splitTags(editing.tagsInput).length}/
-                    {MAX_TAGS_PER_TUNE})
-                  </label>
-                  <input
-                    id="edit-tags"
-                    type="text"
-                    value={editing.tagsInput}
-                    onChange={(e) => setEditing({ ...editing, tagsInput: e.target.value })}
-                    className="mt-1 w-full rounded-control border border-border bg-elevated px-3 py-2 text-sm text-text"
-                  />
-                </div>
-                <div>
-                  <label htmlFor="edit-status" className="block text-xs font-medium text-text">
-                    {t(locale, "fieldVisibility")}
-                  </label>
-                  <select
-                    id="edit-status"
-                    value={editing.status}
-                    onChange={(e) =>
-                      setEditing({
-                        ...editing,
-                        status: e.target.value === "draft" ? "draft" : "published",
-                      })
-                    }
-                    className="mt-1 w-full rounded-control border border-border bg-elevated px-3 py-2 text-sm text-text"
-                  >
-                    <option value="published">{t(locale, "visibilityPublic")}</option>
-                    <option value="draft">{t(locale, "visibilityDraftShort")}</option>
-                  </select>
-                </div>
-              </div>
-
+              <TuneFields
+                value={editing}
+                onChange={(next) => setEditing({ ...next, id: editing.id })}
+                disabled={tuneSaving}
+              />
               <div className="flex justify-end gap-2 pt-1">
-                <button
-                  type="submit"
-                  disabled={tuneSaving}
-                  className="cursor-pointer rounded-control bg-accent px-4 py-1.5 text-xs font-semibold text-on-color disabled:opacity-40"
-                >
+                <button type="submit" disabled={tuneSaving} className="button button-primary">
                   {tuneSaving ? t(locale, "saving") : t(locale, "saveChanges")}
                 </button>
               </div>
@@ -416,10 +335,7 @@ function AccountSettings({
           ) : owned.failed ? null : myTunes.length === 0 ? (
             <div className="rounded-panel border border-border bg-surface p-8 text-center">
               <p className="text-sm text-text">{t(locale, "noUploadedTunes")}</p>
-              <Link
-                href="/upload"
-                className="mt-4 inline-flex rounded-control bg-accent px-4 py-2 text-xs font-semibold text-on-color"
-              >
+              <Link href="/upload" className="button button-primary mt-4">
                 {t(locale, "uploadMidiCta")}
               </Link>
             </div>
@@ -461,16 +377,11 @@ function AccountSettings({
                   <div className="flex items-center gap-2">
                     <button
                       type="button"
-                      onClick={() =>
-                        setEditing({
-                          id: tune.id,
-                          title: tune.title,
-                          description: tune.description,
-                          tagsInput: tune.tags.map((tag) => tag.name).join(", "),
-                          status: tune.status,
-                        })
-                      }
-                      className="cursor-pointer rounded-control border border-border bg-elevated px-3 py-1 text-xs font-medium text-text hover:border-accent/60"
+                      onClick={() => {
+                        setTuneFeedback(null);
+                        setEditing({ id: tune.id, ...initialTuneFields(tune) });
+                      }}
+                      className="button"
                     >
                       {t(locale, "edit")}
                     </button>
@@ -528,7 +439,7 @@ function AccountSettings({
                 value={changes.username ?? user.username}
                 disabled={profileSaving}
                 onChange={(e) => editField("username", e.target.value)}
-                className="mt-1.5 w-full rounded-control border border-border bg-elevated px-3 py-2 font-mono text-sm text-text"
+                className="field mt-1.5 w-full"
               />
               <p className="mt-1 text-xs text-text-muted">{t(locale, "usernameHelp")}</p>
             </div>
@@ -548,7 +459,7 @@ function AccountSettings({
                 value={changes.displayName ?? user.displayName}
                 disabled={profileSaving}
                 onChange={(e) => editField("displayName", e.target.value)}
-                className="mt-1.5 w-full rounded-control border border-border bg-elevated px-3 py-2 text-sm text-text"
+                className="field mt-1.5 w-full"
               />
             </div>
 
@@ -564,14 +475,16 @@ function AccountSettings({
                 disabled={profileSaving}
                 onChange={(e) => editField("bio", e.target.value)}
                 placeholder={t(locale, "bioPlaceholder")}
-                className="mt-1.5 w-full rounded-control border border-border bg-elevated px-3 py-2 text-sm text-text placeholder:text-text-muted"
+                className="field mt-1.5 w-full"
               />
             </div>
 
-            {profileMessage && <p className="text-xs text-success">{profileMessage}</p>}
+            {profileMessage && (
+              <output className="text-sm text-success">{t(locale, profileMessage)}</output>
+            )}
             {profileError && (
               <p role="alert" className="text-xs text-danger">
-                {profileError}
+                {t(locale, profileError)}
               </p>
             )}
 
@@ -579,7 +492,7 @@ function AccountSettings({
               <button
                 type="submit"
                 disabled={profileSaving || Object.keys(changes).length === 0}
-                className="cursor-pointer rounded-control bg-accent px-4 py-2 text-xs font-semibold text-on-color disabled:opacity-40"
+                className="button button-primary"
               >
                 {profileSaving ? t(locale, "saving") : t(locale, "saveProfile")}
               </button>

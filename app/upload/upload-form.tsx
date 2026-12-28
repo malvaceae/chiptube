@@ -9,6 +9,7 @@ import {
   type FormEvent,
 } from "react";
 import Link from "next/link";
+import { TuneFields, tuneInput, type TuneFormValue } from "@/components/tunes/tune-fields";
 import { usePublication } from "@/components/tunes/use-publication";
 import { PlayButton, SeekBar } from "@/components/playback/controls";
 import { usePlaybackSession, usePlaybackStatus } from "@/components/playback/provider";
@@ -16,23 +17,15 @@ import { TuneThumbnail } from "@/components/tunes/thumbnail";
 import { useCurrentUser } from "@/components/shell/current-user";
 import { useLocale } from "@/components/shell/preferences";
 import { formatDurationMs } from "@/lib/format";
-import { t } from "@/lib/i18n";
+import { t, type MessageKey } from "@/lib/i18n";
+import { midiReadError } from "@/components/tunes/midi-read-error";
 import {
-  SmfParseError,
   extractPianoRollThumbnail,
   parseSmfBlob,
   type MidiSongSummary,
   type PianoRollNotePreview,
 } from "@/lib/midi";
-import {
-  MAX_DESCRIPTION_LENGTH,
-  publishFields,
-  splitTags,
-  MAX_TAGS_PER_TUNE,
-  MAX_TITLE_LENGTH,
-  summarizeMidiUpload,
-  type TuneStatus,
-} from "@/lib/validation/schemas";
+import { publishFields, MAX_TITLE_LENGTH, summarizeMidiUpload } from "@/lib/validation/schemas";
 
 interface ParsedPreview {
   file: File;
@@ -57,17 +50,14 @@ function UploadEditor({ user, loading, signIn, problem }: ReturnType<typeof useC
   const [preview, setPreview] = useState<ParsedPreview | null>(null);
   const [dragging, setDragging] = useState(false);
   const { error } = previewStatus;
-  const previewError =
-    error &&
-    (previewReady || error instanceof SmfParseError
-      ? error.message
-      : "Selected file is not a valid Standard MIDI File.");
-
-  const [title, setTitle] = useState("");
-  const [description, setDescription] = useState("");
-  const [tagsInput, setTagsInput] = useState("");
-  const [status, setStatus] = useState<TuneStatus>("published");
-  const [submitError, setSubmitError] = useState<string | null>(null);
+  const previewError = error && t(locale, previewReady ? "playbackFailed" : midiReadError(error));
+  const [value, setValue] = useState<TuneFormValue>({
+    title: "",
+    description: "",
+    tagsInput: "",
+    status: "published",
+  });
+  const [submitError, setSubmitError] = useState<MessageKey | null>(null);
 
   useEffect(() => {
     if (!user) player.pause();
@@ -91,7 +81,11 @@ function UploadEditor({ user, loading, signIn, problem }: ReturnType<typeof useC
       const cleanName = file.name.replace(/\.(mid|midi)$/i, "").slice(0, MAX_TITLE_LENGTH);
       const previous = fileTitle.current;
       fileTitle.current = cleanName;
-      setTitle((current) => (current.trim() && current !== previous ? current : cleanName));
+      setValue((current) =>
+        current.title.trim() && current.title !== previous
+          ? current
+          : { ...current, title: cleanName },
+      );
       return song;
     });
   };
@@ -120,22 +114,14 @@ function UploadEditor({ user, loading, signIn, problem }: ReturnType<typeof useC
     e.preventDefault();
     if (publication.phase === "unknown") return publication.send();
     if (!preview) {
-      setSubmitError("Please select a valid .mid file.");
+      setSubmitError("readMidiFailed");
       return;
     }
 
-    const fields = publishFields.safeParse({
-      title,
-      description,
-      tags: splitTags(tagsInput),
-      status,
-    });
+    const fields = publishFields.safeParse(tuneInput(value));
     if (!fields.success) {
       setSubmitError(
-        t(
-          locale,
-          fields.error.issues[0].path[0] === "tags" ? "studioCheckTags" : "studioCheckTitle",
-        ),
+        fields.error.issues[0].path[0] === "tags" ? "checkTuneTags" : "checkTuneTitle",
       );
       return;
     }
@@ -158,7 +144,6 @@ function UploadEditor({ user, loading, signIn, problem }: ReturnType<typeof useC
     return (
       <div className="space-y-6">
         <div className="space-y-1">
-          <p className="text-xs font-semibold tracking-wider text-accent">UPLOAD</p>
           <h1 className="text-xl font-semibold tracking-tight text-text">
             {t(locale, "uploadHeading")}
           </h1>
@@ -169,17 +154,10 @@ function UploadEditor({ user, loading, signIn, problem }: ReturnType<typeof useC
           </p>
           <p className="mt-2 text-sm text-text">{t(locale, "signInToUpload")}</p>
           <div className="mt-5 flex flex-wrap justify-center gap-2">
-            <button
-              type="button"
-              onClick={signIn}
-              className="cursor-pointer rounded-control bg-accent px-4 py-2 text-xs font-semibold text-on-color transition-opacity hover:opacity-90"
-            >
+            <button type="button" onClick={signIn} className="button button-primary">
               {t(locale, "signIn")}
             </button>
-            <Link
-              href="/studio"
-              className="rounded-control border border-border bg-elevated px-4 py-2 text-xs font-medium text-text hover:border-accent/60"
-            >
+            <Link href="/studio" className="button">
               {t(locale, "openStudioCta")}
             </Link>
           </div>
@@ -197,7 +175,6 @@ function UploadEditor({ user, loading, signIn, problem }: ReturnType<typeof useC
   return (
     <div className="space-y-6">
       <div className="space-y-1">
-        <p className="text-xs font-semibold tracking-wider text-accent">UPLOAD</p>
         <h1 className="text-xl font-semibold tracking-tight text-text">
           {t(locale, "uploadHeading")}
         </h1>
@@ -244,7 +221,7 @@ function UploadEditor({ user, loading, signIn, problem }: ReturnType<typeof useC
               type="button"
               disabled={publication.locked}
               onClick={() => fileInputRef.current?.click()}
-              className="mt-3 cursor-pointer rounded-control border border-border bg-elevated px-3.5 py-1.5 text-xs font-medium text-text transition-colors hover:border-accent/60"
+              className="button mt-3"
             >
               {preview ? t(locale, "changeMidiFile") : t(locale, "chooseMidiFile")}
             </button>
@@ -307,101 +284,29 @@ function UploadEditor({ user, loading, signIn, problem }: ReturnType<typeof useC
           )}
         </section>
 
-        <fieldset
-          disabled={publication.locked}
-          className="space-y-4 rounded-panel border border-border bg-surface p-5"
-        >
-          <div>
-            <label htmlFor="tune-title" className="block text-xs font-semibold text-text">
-              {t(locale, "fieldTitle")}
-            </label>
-            <input
-              id="tune-title"
-              type="text"
-              required
-              maxLength={MAX_TITLE_LENGTH}
-              value={title}
-              onChange={(e) => setTitle(e.target.value)}
-              placeholder={t(locale, "fieldTitlePlaceholder")}
-              className="mt-1.5 w-full rounded-control border border-border bg-elevated px-3 py-2 text-sm text-text placeholder:text-text-muted"
-            />
-          </div>
-
-          <div>
-            <label htmlFor="tune-description" className="block text-xs font-semibold text-text">
-              {t(locale, "fieldDescription")}
-            </label>
-            <textarea
-              id="tune-description"
-              rows={4}
-              maxLength={MAX_DESCRIPTION_LENGTH}
-              value={description}
-              onChange={(e) => setDescription(e.target.value)}
-              placeholder={t(locale, "fieldDescriptionPlaceholder")}
-              className="mt-1.5 w-full rounded-control border border-border bg-elevated px-3 py-2 text-sm text-text placeholder:text-text-muted"
-            />
-          </div>
-
-          <div>
-            <label htmlFor="tune-tags" className="block text-xs font-semibold text-text">
-              {t(locale, "fieldTags")} ({splitTags(tagsInput).length}/{MAX_TAGS_PER_TUNE})
-            </label>
-            <input
-              id="tune-tags"
-              type="text"
-              value={tagsInput}
-              onChange={(e) => setTagsInput(e.target.value)}
-              placeholder={t(locale, "fieldTagsPlaceholder")}
-              className="mt-1.5 w-full rounded-control border border-border bg-elevated px-3 py-2 text-sm text-text placeholder:text-text-muted"
-            />
-          </div>
-
-          <div>
-            <span className="block text-xs font-semibold text-text">
-              {t(locale, "fieldVisibility")}
-            </span>
-            <div className="mt-1.5 flex gap-2">
-              {(
-                [
-                  { value: "published", label: t(locale, "visibilityPublic") },
-                  { value: "draft", label: t(locale, "visibilityDraft") },
-                ] as const
-              ).map((option) => (
-                <button
-                  key={option.value}
-                  type="button"
-                  onClick={() => setStatus(option.value)}
-                  className={`cursor-pointer rounded-control border px-3.5 py-1.5 text-xs font-medium transition-colors ${
-                    status === option.value
-                      ? "border-accent bg-elevated text-accent"
-                      : "border-border bg-canvas text-text-muted hover:text-text"
-                  }`}
-                >
-                  {option.label}
-                </button>
-              ))}
-            </div>
-          </div>
-        </fieldset>
+        <section className="rounded-panel border border-border bg-surface p-5">
+          <TuneFields value={value} onChange={setValue} disabled={publication.locked} />
+        </section>
 
         {(submitError || publication.error) && (
           <p role="alert" className="text-xs text-danger">
-            {submitError || publication.error}
+            {submitError ? t(locale, submitError) : publication.error}
           </p>
         )}
 
         <div className="flex justify-end gap-2">
           {publication.phase === "sending" && (
-            <button type="button" onClick={publication.cancel} className="text-sm text-text">
+            <button type="button" onClick={publication.cancel} className="button">
               {t(locale, "cancel")}
             </button>
           )}
           <button
             type="submit"
             disabled={
-              publication.busy || (publication.phase !== "unknown" && (!preview || !title.trim()))
+              publication.busy ||
+              (publication.phase !== "unknown" && (!preview || !value.title.trim()))
             }
-            className="cursor-pointer rounded-control bg-accent px-5 py-2 text-sm font-semibold text-on-color transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40"
+            className="button button-primary"
           >
             {publication.phase === "unknown"
               ? t(locale, "checkUpload")
@@ -409,7 +314,7 @@ function UploadEditor({ user, loading, signIn, problem }: ReturnType<typeof useC
                 ? t(locale, "finalizing")
                 : publication.busy
                   ? t(locale, "uploading")
-                  : status === "published"
+                  : value.status === "published"
                     ? t(locale, "publishTune")
                     : t(locale, "saveDraft")}
           </button>

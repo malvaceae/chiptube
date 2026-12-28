@@ -38,12 +38,12 @@ export function usePublication(accountId: string | undefined) {
   const [phase, setPhase] = useState<"idle" | "sending" | "committing" | "unknown">(() =>
     pending(accountId) ? "unknown" : "idle",
   );
-  const [error, setError] = useState<string | null>(null);
+  const [failed, setFailed] = useState(false);
   const [owner, setOwner] = useState(accountId);
   if (owner !== accountId) {
     setOwner(accountId);
     setPhase(pending(accountId) ? "unknown" : "idle");
-    setError(null);
+    setFailed(false);
   }
   useLayoutEffect(() => {
     return () => {
@@ -57,7 +57,7 @@ export function usePublication(accountId: string | undefined) {
     active.current?.abort();
     active.current = null;
     setPhase("idle");
-    setError(null);
+    setFailed(false);
     return true;
   }
 
@@ -66,7 +66,7 @@ export function usePublication(accountId: string | undefined) {
     const controller = new AbortController();
     active.current = controller;
     const { signal } = controller;
-    setError(null);
+    setFailed(false);
     const previous = pending(accountId);
     let checking = !!previous;
     try {
@@ -97,9 +97,7 @@ export function usePublication(accountId: string | undefined) {
       else if (!checking) remember(accountId, null);
       const unresolved = pending(accountId);
       setPhase(unresolved ? "unknown" : "idle");
-      setError(
-        unresolved ? null : error instanceof Error ? error.message : t(locale, "uploadNotSaved"),
-      );
+      setFailed(!unresolved);
     }
   }
 
@@ -107,7 +105,12 @@ export function usePublication(accountId: string | undefined) {
     phase,
     locked: phase !== "idle",
     busy: phase === "sending" || phase === "committing",
-    error: phase === "unknown" ? t(locale, "uploadUnknown") : error,
+    error:
+      phase === "unknown"
+        ? t(locale, "uploadUnknown")
+        : failed
+          ? t(locale, "uploadNotSaved")
+          : null,
     cancel,
     send,
   };

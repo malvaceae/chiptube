@@ -3,28 +3,14 @@
 import { useLocale } from "@/components/shell/preferences";
 import { t } from "@/lib/i18n";
 
-export default function Error({
-  error,
-  reset,
-}: {
-  error: Error & { digest?: string };
-  reset: () => void;
-}) {
+export default function ErrorPage({ retry }: { retry: () => void }) {
   const locale = useLocale();
-
   return (
-    <div className="mx-auto max-w-lg rounded-panel border border-border bg-surface p-6">
-      <div className="flex items-center gap-2">
-        <span className="size-2 rounded-full bg-danger" aria-hidden="true" />
-        <p className="text-xs font-semibold tracking-wider text-danger">ERROR</p>
-      </div>
-      <h2 className="mt-3 text-base font-semibold text-text">{t(locale, "errorHeading")}</h2>
-      <p className="mt-2 font-mono text-xs break-all text-text-muted">{error.message}</p>
-      <button
-        type="button"
-        onClick={reset}
-        className="mt-5 inline-flex cursor-pointer items-center rounded-control bg-accent px-4 py-2 text-sm font-medium text-on-color transition-opacity hover:opacity-90"
-      >
+    <div className="mx-auto max-w-lg py-12 text-center">
+      <h1 role="alert" className="mb-4 text-lg font-semibold text-danger">
+        {t(locale, "errorHeading")}
+      </h1>
+      <button type="button" onClick={retry} className="button button-primary">
         {t(locale, "tryAgain")}
       </button>
     </div>

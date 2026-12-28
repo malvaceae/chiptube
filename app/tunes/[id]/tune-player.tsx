@@ -15,6 +15,12 @@ import { TuneComments } from "./comments";
 import { tunes, type TuneListItem, type Page, type TuneCommentItem } from "cdk-blocks";
 import { PlayerStage } from "./player-stage";
 import { ChannelMixer, type ChannelMeta } from "./channel-mixer";
+import {
+  TuneFields,
+  initialTuneFields,
+  tuneInput,
+  type TuneFormValue,
+} from "@/components/tunes/tune-fields";
 import { PublishedDate } from "@/components/tunes/published-date";
 import { Avatar } from "@/components/ui/avatar";
 import { Icon } from "@/components/ui/icon";
@@ -26,16 +32,9 @@ import { useLocale } from "@/components/shell/preferences";
 import { formatCount } from "@/lib/format";
 import { handleTuneAccessError } from "@/lib/tune-access";
 import { finishRemoval } from "@/lib/removal";
-import { t } from "@/lib/i18n";
+import { t, type MessageKey } from "@/lib/i18n";
 import { GM_DRUM_CHANNEL, midiChannelIndex, getGmInstrumentName, type MidiSong } from "@/lib/midi";
-import {
-  MAX_DESCRIPTION_LENGTH,
-  MAX_TAGS_PER_TUNE,
-  splitTags,
-  updateTuneInputSchema,
-  MAX_TITLE_LENGTH,
-  type TuneStatus,
-} from "@/lib/validation/schemas";
+import { updateTuneInputSchema } from "@/lib/validation/schemas";
 
 interface TunePlayerProps {
   tuneId: string;
@@ -59,10 +58,7 @@ function TuneAccess(props: TunePlayerProps) {
       <div className="py-12 text-center">
         <p className="text-xs font-semibold tracking-wider text-text-muted">404</p>
         <p className="mt-2 text-sm text-text">{t(locale, "tuneNotFound")}</p>
-        <Link
-          href="/"
-          className="mt-4 inline-flex rounded-control border border-border bg-elevated px-3.5 py-1.5 text-xs font-medium text-text hover:border-accent/60"
-        >
+        <Link href="/" className="button mt-4">
           {t(locale, "backToHome")}
         </Link>
       </div>
@@ -105,17 +101,13 @@ function TunePlayback({
   const [mutedChannels, setMutedChannels] = useState<Set<number>>(() => new Set());
   const [soloChannel, setSoloChannel] = useState<number | null>(null);
   const [copied, setCopied] = useState(false);
-  const [actionError, setActionError] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<MessageKey | null>(null);
   const [likePending, setLikePending] = useState(false);
 
   // 本人向けその場編集フォーム状態
-  const [editing, setEditing] = useState(false);
-  const [editTitle, setEditTitle] = useState("");
-  const [editDescription, setEditDescription] = useState("");
-  const [editTags, setEditTags] = useState("");
-  const [editStatus, setEditStatus] = useState<TuneStatus>("published");
+  const [editing, setEditing] = useState<TuneFormValue | null>(null);
   const [savingEdit, setSavingEdit] = useState(false);
-  const [editError, setEditError] = useState<string | null>(null);
+  const [editError, setEditError] = useState<MessageKey | null>(null);
 
   const channelMetas = useMemo<ChannelMeta[]>(() => {
     if (!song) return [];
@@ -206,7 +198,7 @@ function TunePlayback({
       setLikedByMe(result.liked);
       setTune((prev) => (prev ? { ...prev, likeCount: result.likeCount } : prev));
     } catch {
-      setActionError(t(locale, "likeFailed"));
+      setActionError("likeFailed");
     } finally {
       setLikePending(false);
     }
@@ -249,7 +241,7 @@ function TunePlayback({
       anchor.click();
       setTimeout(() => URL.revokeObjectURL(anchor.href), 1000);
     } catch {
-      if (!signal.aborted) setActionError(t(locale, "downloadFailed"));
+      if (!signal.aborted) setActionError("downloadFailed");
     } finally {
       downloading.current = null;
     }
@@ -257,41 +249,26 @@ function TunePlayback({
 
   const openEditForm = () => {
     if (!tune) return;
-    setEditTitle(tune.title);
-    setEditDescription(tune.description);
-    setEditTags(tune.tags.map((tg) => tg.name).join(", "));
-    setEditStatus(tune.status);
     setEditError(null);
-    setEditing(true);
+    setEditing(initialTuneFields(tune));
   };
 
   const handleSaveEdit = async (e: FormEvent) => {
     e.preventDefault();
-    if (!tune) return;
+    if (!tune || !editing) return;
     setSavingEdit(true);
     setEditError(null);
     try {
-      const input = updateTuneInputSchema.safeParse({
-        id: tune.id,
-        title: editTitle,
-        description: editDescription,
-        tags: splitTags(editTags),
-        status: editStatus,
-      });
+      const input = updateTuneInputSchema.safeParse({ id: tune.id, ...tuneInput(editing) });
       if (!input.success) {
-        setEditError(
-          t(
-            locale,
-            input.error.issues[0].path[0] === "tags" ? "studioCheckTags" : "studioCheckTitle",
-          ),
-        );
+        setEditError(input.error.issues[0].path[0] === "tags" ? "checkTuneTags" : "checkTuneTitle");
         return;
       }
       setTune(await tunes.update(input.data));
-      setEditing(false);
+      setEditing(null);
       router.refresh();
     } catch {
-      setEditError(t(locale, "updateFailed"));
+      setEditError("updateFailed");
     } finally {
       setSavingEdit(false);
     }
@@ -303,7 +280,7 @@ function TunePlayback({
       const done = await finishRemoval(() => tunes.remove(tune.id));
       router.replace(done ? "/" : "/settings?tab=tunes");
     } catch {
-      setActionError(t(locale, "removalFailure"));
+      setActionError("deleteFailed");
     }
   };
 
@@ -413,7 +390,7 @@ function TunePlayback({
         )}
         {actionError && (
           <p role="alert" className="mt-2 text-danger">
-            {actionError}
+            {t(locale, actionError)}
           </p>
         )}
         {isOwner && (
@@ -438,70 +415,18 @@ function TunePlayback({
               <h2 className="text-xs font-semibold text-text">{t(locale, "editTuneHeading")}</h2>
               <button
                 type="button"
-                onClick={() => setEditing(false)}
+                disabled={savingEdit}
+                onClick={() => setEditing(null)}
                 className="button button-quiet"
               >
                 {t(locale, "cancel")}
               </button>
             </div>
-            <div>
-              <label htmlFor="inline-edit-title" className="block text-xs text-text-muted">
-                {t(locale, "fieldTitle")}
-              </label>
-              <input
-                id="inline-edit-title"
-                type="text"
-                required
-                maxLength={MAX_TITLE_LENGTH}
-                value={editTitle}
-                onChange={(e) => setEditTitle(e.target.value)}
-                className="field mt-1 w-full"
-              />
-            </div>
-            <div>
-              <label htmlFor="inline-edit-desc" className="block text-xs text-text-muted">
-                {t(locale, "fieldDescription")}
-              </label>
-              <textarea
-                id="inline-edit-desc"
-                rows={3}
-                maxLength={MAX_DESCRIPTION_LENGTH}
-                value={editDescription}
-                onChange={(e) => setEditDescription(e.target.value)}
-                className="field mt-1 w-full"
-              />
-            </div>
-            <div>
-              <label htmlFor="inline-edit-tags" className="block text-xs text-text-muted">
-                {t(locale, "fieldTags")} ({splitTags(editTags).length}/{MAX_TAGS_PER_TUNE})
-              </label>
-              <input
-                id="inline-edit-tags"
-                type="text"
-                value={editTags}
-                onChange={(e) => setEditTags(e.target.value)}
-                className="field mt-1 w-full"
-              />
-            </div>
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex gap-2">
-                {(["published", "draft"] as const).map((st) => (
-                  <button
-                    key={st}
-                    type="button"
-                    onClick={() => setEditStatus(st)}
-                    className="button"
-                    aria-pressed={editStatus === st}
-                  >
-                    {st === "published"
-                      ? t(locale, "visibilityPublic")
-                      : t(locale, "visibilityDraftShort")}
-                  </button>
-                ))}
-              </div>
+            <TuneFields value={editing} onChange={setEditing} disabled={savingEdit} />
+            <div className="flex justify-end gap-2">
               <button
                 type="submit"
-                disabled={savingEdit || !editTitle.trim()}
+                disabled={savingEdit || !editing.title.trim()}
                 className="button button-primary"
               >
                 {savingEdit ? t(locale, "saving") : t(locale, "save")}
@@ -509,7 +434,7 @@ function TunePlayback({
             </div>
             {editError && (
               <p role="alert" className="text-xs text-danger">
-                {editError}
+                {t(locale, editError)}
               </p>
             )}
           </form>

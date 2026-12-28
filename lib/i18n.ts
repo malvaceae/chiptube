@@ -4,6 +4,13 @@ export type ResolvedTheme = "dark" | "light";
 
 export const MESSAGES = {
   en: {
+    midiTooLarge: "Choose a MIDI file of 2 MiB or less.",
+    midiTooComplex:
+      "This MIDI file exceeds the playback limits for duration, notes, tracks or events.",
+    midiNeedsPattern: "Open this Format 2 file in Studio to choose a pattern.",
+    unsupportedMidi: "This MIDI format or time division is unsupported.",
+    deleteFailed: "Could not complete the deletion. Check the current status and try again.",
+    pageMissing: "This page is unavailable.",
     keyPreview: "Select a piano key with the up and down arrows and press Enter to preview it.",
     metricBar: "Bar",
     totalPrefix: "Total",
@@ -139,7 +146,7 @@ export const MESSAGES = {
     signInToUpload: "Sign in to upload and publish MIDI tunes.",
     midiFileLabel: "MIDI File (.mid / .midi)",
     midiFileHelp:
-      "Standard MIDI File up to 2 MB. Drop a file to preview audio locally before publishing.",
+      "Standard MIDI File up to 2 MiB. Drop a file to preview audio locally before publishing.",
     dropMidiPrompt: "Drag and drop a .mid file here, or choose from your device",
     chooseMidiFile: "Choose MIDI File",
     changeMidiFile: "Change MIDI File",
@@ -227,8 +234,8 @@ export const MESSAGES = {
     noMidiDevice: "No MIDI device detected",
     webMidiUnsupported:
       "Web MIDI API is not supported in this browser — piano roll editing and playback remain fully available.",
-    studioCheckTitle: "Check the title and description. A non-empty title is required.",
-    studioCheckTags: "Check each tag and the number of tags before uploading.",
+    checkTuneTitle: "Check the title and description. A non-empty title is required.",
+    checkTuneTags: "Check the number of tags, their length and the characters used.",
     studioRecord: "Record MIDI during playback",
     studioStopRecording: "Finish recording",
     studioQuantize: "Snap starts to grid",
@@ -250,7 +257,6 @@ export const MESSAGES = {
       "Could not read the local draft. Autosave is off. Export your work as a MIDI file before leaving.",
     studioSaveFailed: "Autosave failed. Export your work as a MIDI file before leaving.",
     studioSignInToPublish: "Sign in to publish your Studio project to ChipTube.",
-    studioDescPlaceholder: "Created in ChipTube Studio...",
     addTrack: "Add track",
 
     // Settings
@@ -293,6 +299,12 @@ export const MESSAGES = {
     tryAgain: "Try again",
   },
   ja: {
+    midiTooLarge: "2MiB以下のMIDIファイルを選択してください。",
+    midiTooComplex: "曲の長さ、音符、トラックまたはイベントの数が再生できる上限を超えています。",
+    midiNeedsPattern: "このFormat 2のファイルはStudioで開き、パターンを選んでください。",
+    unsupportedMidi: "このMIDIファイルの形式または時間分解能には対応していません。",
+    deleteFailed: "削除が完了しませんでした。状態を確認してもう一度お試しください。",
+    pageMissing: "このページは見つからないか、表示できません。",
     keyPreview: "鍵盤では上下キーで音を選びEnterで試聴",
     metricBar: "小節",
     totalPrefix: "全",
@@ -386,7 +398,7 @@ export const MESSAGES = {
     navUpload: "投稿",
     navSettings: "設定",
     navMyChannel: "マイチャンネル",
-    navLikedTunes: "いいねした曲",
+    navLikedTunes: "いいねした作品",
     signIn: "ログイン",
     signOut: "ログアウト",
     sessionFailed: "アカウントを取得できませんでした。",
@@ -404,10 +416,10 @@ export const MESSAGES = {
     clearTags: "タグをすべて解除",
     sortLatest: "新着",
     sortPopular: "人気",
-    latestTunes: "新着チューン",
-    popularTunes: "人気チューン",
-    noTunesFound: "公開されているチューンはまだありません。",
-    noTunesFiltered: "条件に一致するチューンが見つかりませんでした。",
+    latestTunes: "新着作品",
+    popularTunes: "人気作品",
+    noTunesFound: "公開されている作品はまだありません。",
+    noTunesFiltered: "条件に一致する作品が見つかりませんでした。",
     clearFilters: "絞り込みを解除",
     uploadMidiCta: "MIDIを投稿",
     openStudioCta: "Studioを開く",
@@ -422,12 +434,12 @@ export const MESSAGES = {
     delete: "削除",
 
     // Upload
-    uploadHeading: "MIDIチューンを投稿",
+    uploadHeading: "MIDIファイルを投稿",
     signInRequired: "ログインが必要です",
-    signInToUpload: "MIDIチューンを投稿・公開するにはログインしてください。",
+    signInToUpload: "MIDIファイルを投稿するにはログインしてください。",
     midiFileLabel: "MIDIファイル (.mid / .midi)",
-    midiFileHelp: "最大2 MBまでの標準MIDIファイルに対応。投稿前にブラウザ上で試聴できます。",
-    dropMidiPrompt: ".mid ファイルをここにドラッグ&ドロップ、または端末から選択",
+    midiFileHelp: "2MiB以下の標準MIDIファイルに対応。投稿前にブラウザ上で試聴できます。",
+    dropMidiPrompt: "MIDIファイルをここにドロップするか、端末から選択してください",
     chooseMidiFile: "MIDIファイルを選択",
     changeMidiFile: "別のファイルを選択",
     statDuration: "再生時間",
@@ -464,18 +476,18 @@ export const MESSAGES = {
     openPlayer: "再生画面へ",
     closePlayer: "閉じる",
     clearSolo: "ソロ解除",
-    editTuneHeading: "チューンを編集",
-    tuneNotFound: "チューンが見つからないか、非公開です。",
+    editTuneHeading: "作品を編集",
+    tuneNotFound: "作品が見つからないか、非公開です。",
     backToHome: "ホームへ戻る",
     confirmDeleteTune:
-      "このチューンを非公開にし、MIDIファイルとともに削除しますか？この操作は取り消せません。",
+      "この作品を非公開にし、MIDIファイルとともに削除しますか？この操作は取り消せません。",
     comments: "コメント",
     writeComment: "コメントを書く...",
     postComment: "コメント投稿",
     signInToComment: "コメントを投稿するにはログインしてください。",
     noComments: "コメントはまだありません。",
     relatedTunes: "関連作品",
-    noRelated: "関連チューンはまだありません。",
+    noRelated: "関連作品はまだありません。",
 
     // Studio
     exportMid: "書き出す",
@@ -511,8 +523,8 @@ export const MESSAGES = {
     noMidiDevice: "MIDIデバイス未検出",
     webMidiUnsupported:
       "このブラウザはWeb MIDI API非対応です — ピアノロール編集と音源再生はそのまま利用できます。",
-    studioCheckTitle: "曲名は必須です。曲名と説明の文字数を確認してください。",
-    studioCheckTags: "タグの数、文字数と使用できる文字を確認してください。",
+    checkTuneTitle: "曲名は必須です。曲名と説明の文字数を確認してください。",
+    checkTuneTags: "タグの数、文字数と使用できる文字を確認してください。",
     studioRecord: "再生しながらMIDIを録音",
     studioStopRecording: "録音を終了",
     studioQuantize: "押鍵をグリッドに合わせる",
@@ -533,20 +545,19 @@ export const MESSAGES = {
       "下書きを読み込めないため、自動保存を停止しています。画面を離れる前にMIDIファイルに書き出してください。",
     studioSaveFailed: "自動保存に失敗しました。画面を離れる前にMIDIファイルに書き出してください。",
     studioSignInToPublish: "StudioのプロジェクトをChipTubeへ公開するにはログインしてください。",
-    studioDescPlaceholder: "ChipTube Studioで制作...",
     addTrack: "トラックを追加",
 
     // Settings
-    settingsHeading: "マイチューン・アカウント設定",
+    settingsHeading: "投稿とアカウントの設定",
     signInToSettings: "プロフィール、投稿作品、いいね一覧を管理するにはログインしてください。",
-    tabMyTunes: "マイチューン",
+    tabMyTunes: "自分の作品",
     tabLikes: "いいね",
     tabProfile: "プロフィール・アカウント",
-    loadingTunes: "チューンを読み込み中...",
-    noUploadedTunes: "まだアップロードしたチューンがありません。",
-    noLikedTunes: "いいねしたチューンはまだありません。",
+    loadingTunes: "作品を読み込み中...",
+    noUploadedTunes: "まだ投稿した作品はありません。",
+    noLikedTunes: "いいねした作品はまだありません。",
     saveChanges: "変更を保存",
-    tuneUpdated: "チューンを更新しました。",
+    tuneUpdated: "作品を更新しました。",
     publicProfileHeading: "公開プロフィール",
     fieldUsername: "ユーザー名",
     usernameHelp: "半角小文字・数字・アンダースコア・ハイフン (3 ~ 30文字)。",
@@ -568,7 +579,7 @@ export const MESSAGES = {
 
     // User profile
     joinedLabel: "登録",
-    publishedTunesHeading: "公開チューン",
+    publishedTunesHeading: "公開作品",
     exploreChipTube: "ホームで曲を探す",
 
     // Error

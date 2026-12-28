@@ -12,6 +12,7 @@ import {
   type FormEvent,
 } from "react";
 import { flushSync } from "react-dom";
+import { TuneFields, tuneInput, type TuneFormValue } from "@/components/tunes/tune-fields";
 import { usePublication } from "@/components/tunes/use-publication";
 import { usePlaybackSession, usePlaybackStatus } from "@/components/playback/provider";
 import { TimingFields } from "./timing-fields";
@@ -29,7 +30,8 @@ import { loadTuneSong } from "@/components/playback/tune-session";
 import { useCurrentUser } from "@/components/shell/current-user";
 import { useLocale } from "@/components/shell/preferences";
 import { useStudioPlayback } from "@/lib/studio/use-studio-playback";
-import { t } from "@/lib/i18n";
+import { t, type MessageKey } from "@/lib/i18n";
+import { midiReadError } from "@/components/tunes/midi-read-error";
 import { createMidiSong, parseSmfDocumentBlob, type MidiDocument } from "@/lib/midi";
 import { exportStudioMidi, type StudioMidiTarget } from "@/lib/studio/export";
 import {
@@ -53,14 +55,7 @@ import {
 import { editorReducer, openProject, type StudioEdit, type TrackFields } from "@/lib/studio/editor";
 import type { StudioRecorder } from "@/lib/studio/recorder";
 import { useWebMidi } from "@/lib/studio/use-web-midi";
-import {
-  publishFields,
-  splitTags,
-  MAX_TAGS_PER_TUNE,
-  MAX_DESCRIPTION_LENGTH,
-  MAX_TITLE_LENGTH,
-  type TuneStatus,
-} from "@/lib/validation/schemas";
+import { publishFields, MAX_TITLE_LENGTH } from "@/lib/validation/schemas";
 
 interface StudioWorkspaceProps {
   initialTuneId?: string | null;
@@ -78,6 +73,12 @@ function clearTuneParameter() {
   url.searchParams.delete("tune");
   window.history.replaceState(null, "", url);
 }
+
+const initialPublishInfo = {
+  description: "",
+  tagsInput: "chiptune, studio",
+  status: "published",
+} as const;
 
 export function StudioWorkspace(props: StudioWorkspaceProps) {
   const locale = useLocale();
@@ -152,10 +153,9 @@ function StudioEditor({
   const playing = status.playing || status.starting;
   const [loadingTune, setLoadingTune] = useState(Boolean(initialTuneId && !library?.recovery));
   const [loadedFromTitle, setLoadedFromTitle] = useState<string | null>(null);
-  const [tuneLoadError, setTuneLoadError] = useState<string | null>(null);
+  const [tuneLoadError, setTuneLoadError] = useState<MessageKey | null>(null);
   const [previewError, setPreviewError] = useState<string | null>(null);
-  const loadNoticeError =
-    tuneLoadError ?? (previewError || status.error ? t(locale, "playbackFailed") : null);
+  const loadNoticeError = tuneLoadError ?? (previewError || status.error ? "playbackFailed" : null);
   useEffect(() => {
     if (initialTuneId && edited && saved) clearTuneParameter();
   }, [initialTuneId, edited, saved]);
@@ -173,10 +173,8 @@ function StudioEditor({
   );
 
   const [publishOpen, setPublishOpen] = useState(false);
-  const [publishDescription, setPublishDescription] = useState("");
-  const [publishTags, setPublishTags] = useState("chiptune, studio");
-  const [publishStatus, setPublishStatus] = useState<TuneStatus>("published");
-  const [publishError, setPublishError] = useState<string | null>(null);
+  const [publishInfo, setPublishInfo] = useState<Omit<TuneFormValue, "title">>(initialPublishInfo);
+  const [publishError, setPublishError] = useState<MessageKey | null>(null);
 
   const activeTrack: StudioTrack = useMemo(
     () => project.tracks.find((tr) => tr.id === activeTrackId) ?? project.tracks[0],
@@ -299,7 +297,7 @@ function StudioEditor({
           setEdited(false);
           setLoadedFromTitle(detail.tune.title);
         } catch {
-          if (!signal.aborted) setTuneLoadError(t(locale, "playbackLoadingFailed"));
+          if (!signal.aborted) setTuneLoadError("playbackLoadingFailed");
         } finally {
           if (!signal.aborted) setLoadingTune(false);
         }
@@ -308,16 +306,7 @@ function StudioEditor({
     return () => {
       controller.abort();
     };
-  }, [
-    activate,
-    initialTuneId,
-    player,
-    library?.recovery,
-    loadingTune,
-    accountLoading,
-    viewerId,
-    locale,
-  ]);
+  }, [activate, initialTuneId, player, library?.recovery, loadingTune, accountLoading, viewerId]);
 
   const pressNote = useCallback(
     (track: StudioTrack, pitch: number, velocity: number, durationMs?: number) => {
@@ -492,9 +481,7 @@ function StudioEditor({
     setPreviewError(null);
     if (publication.cancel()) setPublishOpen(false);
     setExportAll(false);
-    setPublishDescription("");
-    setPublishTags("chiptune, studio");
-    setPublishStatus("published");
+    setPublishInfo(initialPublishInfo);
     setPublishError(null);
     fileLoad.current = null;
     if (!save) clearTuneParameter();
@@ -518,7 +505,7 @@ function StudioEditor({
       if (!signal.aborted && result.project)
         openDraft(result.project, result.revision, result.entries, false);
     } catch {
-      if (!signal.aborted) setTuneLoadError(t(locale, "studioProjectFailed"));
+      if (!signal.aborted) setTuneLoadError("studioProjectFailed");
     }
   };
 
@@ -529,7 +516,7 @@ function StudioEditor({
       if (signal.aborted) return;
       openDraft(createEmptyStudioProject(t(locale, "studioUntitled")), 0, entries, false);
     } catch {
-      if (!signal.aborted) setTuneLoadError(t(locale, "studioProjectFailed"));
+      if (!signal.aborted) setTuneLoadError("studioProjectFailed");
     }
   };
 
@@ -539,8 +526,8 @@ function StudioEditor({
     try {
       const song = createMidiSong(document, { patternIndex });
       await replaceProject(midiSongToStudioProject(song, title), signal);
-    } catch {
-      if (!signal.aborted) setTuneLoadError(t(locale, "readMidiFailed"));
+    } catch (error) {
+      if (!signal.aborted) setTuneLoadError(midiReadError(error));
     }
   };
 
@@ -555,8 +542,8 @@ function StudioEditor({
       const request = { document, title: file.name.replace(/\.(mid|midi)$/i, ""), signal };
       if (document.format === 2) setPendingImport(request);
       else await openImport(request);
-    } catch {
-      if (!signal.aborted) setTuneLoadError(t(locale, "readMidiFailed"));
+    } catch (error) {
+      if (!signal.aborted) setTuneLoadError(midiReadError(error));
     }
   };
 
@@ -590,7 +577,7 @@ function StudioEditor({
       bytes = prepareMidi(exportAll ? "all" : "mix");
       if (!bytes) return;
     } catch {
-      setTuneLoadError(t(locale, "exportFailed"));
+      setTuneLoadError("exportFailed");
       return;
     }
     const blob = new Blob([bytes], { type: "audio/midi" });
@@ -607,22 +594,17 @@ function StudioEditor({
     setPublishError(null);
     if (publication.phase === "unknown") return publication.send();
     try {
-      const fields = publishFields.safeParse({
-        title: project.title,
-        description: publishDescription,
-        tags: splitTags(publishTags),
-        status: publishStatus,
-      });
+      const fields = publishFields.safeParse(tuneInput({ ...publishInfo, title: project.title }));
       if (!fields.success) {
         const field = fields.error.issues[0].path[0];
-        setPublishError(t(locale, field === "tags" ? "studioCheckTags" : "studioCheckTitle"));
+        setPublishError(field === "tags" ? "checkTuneTags" : "checkTuneTitle");
         return;
       }
       const bytes = prepareMidi("publish");
       if (!bytes) return;
       await publication.send(new Blob([bytes], { type: "audio/midi" }), fields.data);
     } catch {
-      setPublishError(t(locale, "publishFailed"));
+      setPublishError("publishFailed");
     }
   };
 
@@ -823,7 +805,7 @@ function StudioEditor({
         )}
         {loadNoticeError && (
           <p role="alert" className="studio-notice text-danger">
-            {loadNoticeError}
+            {t(locale, loadNoticeError)}
           </p>
         )}
         {recording && (
@@ -1105,74 +1087,19 @@ function StudioEditor({
             </div>
           ) : (
             <form onSubmit={(e) => void handlePublish(e)} className="space-y-3">
-              <div>
-                <label htmlFor="pub-title" className="block text-xs font-medium text-text">
-                  {t(locale, "fieldTitle")}
-                </label>
-                <input
-                  id="pub-title"
-                  disabled={publication.locked}
-                  type="text"
-                  required
-                  maxLength={MAX_TITLE_LENGTH}
-                  value={project.title}
-                  onChange={(e) => updateTitle(e.target.value)}
-                  onBlur={endGroup}
-                  className="field mt-1 w-full"
-                />
-              </div>
-
-              <div>
-                <label htmlFor="pub-desc" className="block text-xs font-medium text-text">
-                  {t(locale, "fieldDescription")}
-                </label>
-                <textarea
-                  id="pub-desc"
-                  rows={3}
-                  maxLength={MAX_DESCRIPTION_LENGTH}
-                  disabled={publication.locked}
-                  value={publishDescription}
-                  onChange={(e) => setPublishDescription(e.target.value)}
-                  placeholder={t(locale, "studioDescPlaceholder")}
-                  className="field mt-1 w-full"
-                />
-              </div>
-
-              <div>
-                <label htmlFor="pub-tags" className="block text-xs font-medium text-text">
-                  {t(locale, "fieldTags")} ({splitTags(publishTags).length}/{MAX_TAGS_PER_TUNE})
-                </label>
-                <input
-                  id="pub-tags"
-                  type="text"
-                  disabled={publication.locked}
-                  value={publishTags}
-                  onChange={(e) => setPublishTags(e.target.value)}
-                  className="field mt-1 w-full"
-                />
-              </div>
-
-              <div>
-                <label htmlFor="pub-status" className="block text-xs font-medium text-text">
-                  {t(locale, "fieldVisibility")}
-                </label>
-                <select
-                  id="pub-status"
-                  disabled={publication.locked}
-                  value={publishStatus}
-                  onChange={(e) =>
-                    setPublishStatus(e.target.value === "draft" ? "draft" : "published")
-                  }
-                  className="field mt-1 w-full"
-                >
-                  <option value="published">{t(locale, "visibilityPublic")}</option>
-                  <option value="draft">{t(locale, "visibilityDraft")}</option>
-                </select>
-              </div>
+              <TuneFields
+                value={{ ...publishInfo, title: project.title }}
+                disabled={publication.locked}
+                onChange={({ title, ...info }) => {
+                  if (title !== project.title) updateTitle(title);
+                  else setPublishInfo(info);
+                }}
+                onTitleBlur={endGroup}
+              />
 
               {(publishError || publication.error) && (
                 <p role="alert" className="text-xs text-danger">
-                  {publishError || publication.error}
+                  {publishError ? t(locale, publishError) : publication.error}
                 </p>
               )}
 
@@ -1194,7 +1121,7 @@ function StudioEditor({
                       ? t(locale, "finalizing")
                       : publication.busy
                         ? t(locale, "uploading")
-                        : t(locale, publishStatus === "draft" ? "saveDraft" : "publishTune")}
+                        : t(locale, publishInfo.status === "draft" ? "saveDraft" : "publishTune")}
                 </button>
               </div>
             </form>
