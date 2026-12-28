@@ -268,14 +268,17 @@ function StudioEditor({
     dispatch({ type: "redo" });
   }, [beginEdit, future.length, stopRecording]);
 
+  useLayoutEffect(() => () => fileLoad.current?.abort(), []);
+  const viewerId = user?.deleting ? null : (user?.id ?? null);
   useLayoutEffect(() => {
+    if (!loadingTune || accountLoading) return;
     const controller = new AbortController();
     initialLoad.current = controller;
     const { signal } = controller;
     if (initialTuneId && !library?.recovery) {
       void (async () => {
         try {
-          const { detail, song } = await loadTuneSong(initialTuneId, signal);
+          const { detail, song } = await loadTuneSong(initialTuneId, signal, viewerId);
           if (signal.aborted) return;
           const imported = midiSongToStudioProject(song, `${detail.tune.title} (Remix)`);
           player.stop();
@@ -295,9 +298,8 @@ function StudioEditor({
     }
     return () => {
       controller.abort();
-      fileLoad.current?.abort();
     };
-  }, [activate, initialTuneId, player, library?.recovery]);
+  }, [activate, initialTuneId, player, library?.recovery, loadingTune, accountLoading, viewerId]);
 
   const pressNote = useCallback(
     (track: StudioTrack, pitch: number, velocity: number, durationMs?: number) => {

@@ -122,3 +122,37 @@ test("tunes.requestUpload rejects unauthenticated callers with 401", async () =>
     },
   );
 });
+
+test("anonymous detail pages consistently reject missing and invalid ids without requiring cookies", async () => {
+  const id = "missing-" + crypto.randomUUID();
+  const tunes = ApiNamespaceClient<typeof tunesType>("tunes", { url: await getApiUrl() });
+  assert.equal(await tunes.get(id), null);
+  assert.equal(await tunes.open(id, null), null);
+  assert.equal(await tunes.download(id, null), null);
+  for (const path of ["/tunes/" + id, "/tunes/%3Cbad%3E", "/users/%3Cbad%3E"]) {
+    const response = await fetch(new URL(path, baseUrl));
+    assert.equal(response.status, 404);
+    await response.body?.cancel();
+  }
+  const search = await fetch(new URL("/?q=" + "x".repeat(101), baseUrl));
+  assert.equal(search.status, 200);
+  await search.body?.cancel();
+});
+
+test("a supplied account id never replaces authentication", async () => {
+  const url = await getApiUrl();
+  const tunes = ApiNamespaceClient<typeof tunesType>("tunes", { url });
+  const users = ApiNamespaceClient<typeof usersType>("users", { url });
+  for (const call of [
+    () => users.listMyTunes("test"),
+    () => users.listMyLikes("test"),
+    () => tunes.open("test", "test"),
+    () => tunes.download("test", "test"),
+    () => tunes.listComments("test", "test"),
+  ])
+    await assert.rejects(
+      call,
+      (err: unknown) =>
+        typeof err === "object" && err !== null && "status" in err && err.status === 401,
+    );
+});

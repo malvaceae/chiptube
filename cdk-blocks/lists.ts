@@ -7,7 +7,7 @@ import {
   type TuneSort,
 } from "../lib/validation/schemas";
 import { toIsoString, type TuneCommentItem, type TuneListItem } from "./api";
-import { tuneQuery, hydrateTunes } from "./catalog";
+import { tuneQuery, hydrateTunes, readableTune } from "./catalog";
 import type { AppDatabase } from "./db";
 
 interface BrowseOptions extends PageInput {
@@ -167,15 +167,7 @@ export async function listComments(
   viewer: string | undefined,
   { cursor, limit }: PageInput,
 ): Promise<Page<TuneCommentItem>> {
-  const visible = tuneQuery(db)
-    .clearSelect()
-    .select("tunes.id")
-    .where("tunes.id", "=", tuneId)
-    .where((eb) =>
-      viewer
-        ? eb.or([eb("tunes.status", "=", "published"), eb("tunes.user_id", "=", viewer)])
-        : eb("tunes.status", "=", "published"),
-    );
+  const visible = readableTune(db, tuneId, viewer).clearSelect().select("tunes.id");
   const all = db
     .selectFrom("tune_comments as c")
     .innerJoin("users as u", "u.id", "c.user_id")

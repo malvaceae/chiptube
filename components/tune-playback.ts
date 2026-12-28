@@ -7,9 +7,10 @@ import { downloadSong } from "@/lib/audio";
 export async function loadTuneSong(
   id: string,
   signal: AbortSignal,
-  onDetail?: (detail: Awaited<ReturnType<typeof tunes.get>>) => void,
+  accountId: string | null,
+  onDetail?: (detail: Awaited<ReturnType<typeof tunes.open>>) => void,
 ) {
-  const detail = await tunes.get(id);
+  const detail = await tunes.open(id, accountId);
   signal.throwIfAborted();
   onDetail?.(detail);
   if (!detail) throw new Error("Tune not found.");

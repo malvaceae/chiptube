@@ -13,19 +13,29 @@ import { MAX_COMMENT_LENGTH } from "@/lib/validation/schemas";
 interface TuneCommentsProps {
   tuneId: string;
   tuneOwnerId: string;
-  initialComments: Page<TuneCommentItem>;
+  initialComments: Page<TuneCommentItem> | null;
+  published: boolean;
 }
 
-export function TuneComments({ tuneId, tuneOwnerId, initialComments }: TuneCommentsProps) {
+export function TuneComments({
+  tuneId,
+  tuneOwnerId,
+  initialComments,
+  published,
+}: TuneCommentsProps) {
   const { problem, loading, user, signIn } = useCurrentUser();
   const locale = useLocale();
   const {
     items: comments,
+    loading: commentsLoading,
+    failed,
     append,
     update,
     controls,
     total,
-  } = usePages(initialComments, (cursor) => tunes.listComments(tuneId, { cursor }));
+  } = usePages(initialComments, (cursor) =>
+    tunes.listComments(tuneId, user?.id ?? null, { cursor }),
+  );
   const pending = useRef<{ user: string; body: string; requestId: string } | null>(null);
   const [body, setBody] = useState("");
   const [submitting, setSubmitting] = useState(false);
@@ -76,7 +86,12 @@ export function TuneComments({ tuneId, tuneOwnerId, initialComments }: TuneComme
         <span className="font-mono text-xs text-text-muted">{total}</span>
       </div>
 
-      {loading || problem || user?.deleting ? null : user ? (
+      {commentsLoading ||
+      failed ||
+      !published ||
+      loading ||
+      problem ||
+      user?.deleting ? null : user ? (
         <form onSubmit={(e) => void handleSubmit(e)} className="space-y-2">
           <textarea
             rows={2}
@@ -115,7 +130,9 @@ export function TuneComments({ tuneId, tuneOwnerId, initialComments }: TuneComme
         </div>
       )}
 
-      {comments.length === 0 ? (
+      {commentsLoading ? (
+        <p>{t(locale, "loading")}</p>
+      ) : failed ? null : comments.length === 0 ? (
         <p className="py-4 text-center text-xs text-text-muted">{t(locale, "noComments")}</p>
       ) : (
         <ul className="divide-y divide-border">

@@ -40,7 +40,7 @@ import {
 } from "./api";
 import { listTunes, relatedTunes, listComments } from "./lists";
 export type { Page } from "./lists";
-import { hydrateTunes, tuneQuery } from "./catalog";
+import { describeTune, openTune, downloadTune } from "./catalog";
 export type {
   UserProfile,
   TuneAuthor,
@@ -140,16 +140,11 @@ const midiFiles = new FileBucket(scope, "midi-files", {
   ],
 });
 
-async function getOptionalUser(context: BlocksContext, checkSession = false) {
+async function getSession(context: BlocksContext) {
   const identity = await auth.getCurrentUser(context);
   if (!identity) return null;
-  const user = await lookupAccount(
-    kysely,
-    identity.userSub,
-    accountKey(context, deployment),
-    checkSession,
-  );
-  if (checkSession && !user) throw new ApiError("Sign in again", 401);
+  const user = await lookupAccount(kysely, identity.userSub, accountKey(context, deployment), true);
+  if (!user) throw new ApiError("Sign in again", 401);
   return user;
 }
 
@@ -173,7 +168,7 @@ async function requireAccount(context: BlocksContext, accountId: string, include
 
 export const users = new ApiNamespace(scope, "users", (context) => ({
   async me(): Promise<UserProfile | null> {
-    return getOptionalUser(context, true);
+    return getSession(context);
   },
 
   async getByUsername(username: string, input?: PageRequest) {
@@ -240,39 +235,22 @@ export const tunes = new ApiNamespace(scope, "tunes", (context) => ({
 
   async get(id: string) {
     const cleanId = parseOrThrow(idSchema, id);
+    const visible = await describeTune(kysely, cleanId);
+    if (visible) return visible;
+    const identity = await auth.getCurrentUser(context);
+    if (!identity) return null;
+    const me = await lookupAccount(kysely, identity.userSub, accountKey(context, deployment));
+    return me ? describeTune(kysely, cleanId, me.id) : null;
+  },
 
-    const row = await tuneQuery(kysely)
-      .select(["tunes.user_id", "tunes.midi_file_key"])
-      .where("tunes.id", "=", cleanId)
-      .executeTakeFirst();
+  async open(id: string, accountId: string | null) {
+    const viewer = accountId === null ? null : await requireAccount(context, accountId);
+    return openTune(kysely, midiFiles, parseOrThrow(idSchema, id), viewer?.id);
+  },
 
-    if (!row) return null;
-
-    const viewer = await getOptionalUser(context);
-    if (row.status !== "published" && viewer?.id !== row.user_id) {
-      return null;
-    }
-
-    const [hydrated] = await hydrateTunes(kysely, [row]);
-    const likedRow = viewer
-      ? await kysely
-          .selectFrom("tune_likes")
-          .select(["tune_id"])
-          .where("tune_id", "=", row.id)
-          .where("user_id", "=", viewer.id)
-          .executeTakeFirst()
-      : undefined;
-
-    const midiFileHandle = await midiFiles.getFileHandle(row.midi_file_key, {
-      expiresIn: 60,
-    });
-
-    return {
-      tune: hydrated,
-      likedByMe: Boolean(likedRow),
-      isOwner: viewer?.id === row.user_id,
-      midiFileHandle,
-    };
+  async download(id: string, accountId: string | null) {
+    const viewer = accountId === null ? null : await requireAccount(context, accountId);
+    return downloadTune(kysely, midiFiles, parseOrThrow(idSchema, id), viewer?.id);
   },
 
   async listRelated(id: string, limit = 6): Promise<TuneListItem[]> {
@@ -335,10 +313,10 @@ export const tunes = new ApiNamespace(scope, "tunes", (context) => ({
     return setLike(kysely, me.id, parseOrThrow(likeInputSchema, input));
   },
 
-  async listComments(tuneId: string, input?: PageRequest) {
+  async listComments(tuneId: string, accountId: string | null, input?: PageRequest) {
     const cleanId = parseOrThrow(idSchema, tuneId);
     const page = parseOrThrow(commentPageSchema, input === undefined ? {} : input);
-    const viewer = await getOptionalUser(context);
+    const viewer = accountId === null ? null : await requireAccount(context, accountId);
     return listComments(kysely, cleanId, viewer?.id, page);
   },
 

@@ -2,6 +2,7 @@ import type { InferResult } from "kysely";
 import type { PianoRollNotePreview } from "../lib/midi";
 import { toIsoString, type TuneListItem, type TuneTagItem } from "./api";
 import type { AppDatabase } from "./db";
+import type { MidiFiles } from "./files";
 
 export function tuneQuery(db: AppDatabase) {
   return db
@@ -108,4 +109,47 @@ export async function hydrateTunes(
     publishedAt: toIsoString(row.published_at),
     createdAt: toIsoString(row.created_at) ?? new Date().toISOString(),
   }));
+}
+
+export function readableTune(db: AppDatabase, id: string, viewer?: string) {
+  return tuneQuery(db)
+    .where("tunes.id", "=", id)
+    .where((eb) =>
+      viewer
+        ? eb.or([eb("tunes.status", "=", "published"), eb("tunes.user_id", "=", viewer)])
+        : eb("tunes.status", "=", "published"),
+    );
+}
+
+export async function describeTune(db: AppDatabase, id: string, viewer?: string) {
+  const row = await readableTune(db, id, viewer).executeTakeFirst();
+  if (!row) return null;
+  // 下書きの内容や署名付きURLをページのHTML・メタデータに含めない。
+  return { tune: row.status === "published" ? (await hydrateTunes(db, [row]))[0] : null };
+}
+
+export async function openTune(db: AppDatabase, files: MidiFiles, id: string, viewer?: string) {
+  const row = await readableTune(db, id, viewer).select("tunes.midi_file_key").executeTakeFirst();
+  if (!row) return null;
+  const [[tune], liked, midiFileHandle] = await Promise.all([
+    hydrateTunes(db, [row]),
+    viewer
+      ? db
+          .selectFrom("tune_likes")
+          .select("tune_id")
+          .where("tune_id", "=", id)
+          .where("user_id", "=", viewer)
+          .executeTakeFirst()
+      : undefined,
+    files.getFileHandle(row.midi_file_key, { expiresIn: 60 }),
+  ]);
+  return { tune, likedByMe: Boolean(liked), isOwner: viewer === row.author_id, midiFileHandle };
+}
+
+export async function downloadTune(db: AppDatabase, files: MidiFiles, id: string, viewer?: string) {
+  const row = await readableTune(db, id, viewer)
+    .clearSelect()
+    .select("tunes.midi_file_key")
+    .executeTakeFirst();
+  return row ? files.getFileHandle(row.midi_file_key, { expiresIn: 60 }) : null;
 }

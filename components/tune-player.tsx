@@ -1,9 +1,18 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type FormEvent,
+} from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { tunes, type TuneListItem } from "cdk-blocks";
+import { TuneComments } from "@/components/tune-comments";
+import { tunes, type TuneListItem, type Page, type TuneCommentItem } from "cdk-blocks";
 import { PianoRollCanvas } from "@/components/piano-roll-canvas";
 import { usePlaybackSession, usePlaybackStatus } from "@/components/playback-provider";
 import { loadTuneSong, useRecordPlay } from "@/components/tune-playback";
@@ -27,6 +36,7 @@ const TEMPO_SCALES = [0.5, 0.75, 1, 1.25, 1.5] as const;
 interface TunePlayerProps {
   tuneId: string;
   initialTune: TuneListItem | null;
+  initialComments: Page<TuneCommentItem> | null;
 }
 
 interface ChannelMeta {
@@ -43,7 +53,7 @@ export function TunePlayer(props: TunePlayerProps) {
   return <TunePlayback key={JSON.stringify([props.tuneId, user?.id])} {...props} />;
 }
 
-function TunePlayback({ tuneId, initialTune }: TunePlayerProps) {
+function TunePlayback({ tuneId, initialTune, initialComments }: TunePlayerProps) {
   const router = useRouter();
   const { user, problem, signIn } = useCurrentUser();
   const locale = useLocale();
@@ -59,7 +69,16 @@ function TunePlayback({ tuneId, initialTune }: TunePlayerProps) {
   const [tune, setTune] = useState<TuneListItem | null>(initialTune);
   const [notFoundState, setNotFoundState] = useState(false);
   const [song, setSong] = useState<MidiSong | null>(null);
-  const [downloadUrl, setDownloadUrl] = useState<string | null>(null);
+  const accountId = user?.deleting ? null : (user?.id ?? null);
+  const downloading = useRef<AbortController | null>(null);
+  const [manualShare, setManualShare] = useState("");
+  useLayoutEffect(
+    () => () => {
+      const active = downloading.current;
+      active?.abort();
+    },
+    [],
+  );
   const [likedByMe, setLikedByMe] = useState(false);
   const [isOwner, setIsOwner] = useState(false);
   const [hasStarted, setHasStarted] = useState(false);
@@ -110,7 +129,7 @@ function TunePlayback({ tuneId, initialTune }: TunePlayerProps) {
 
   const load = useCallback(() => {
     void player.load(async (signal) => {
-      const { song } = await loadTuneSong(tuneId, signal, (detail) => {
+      const { song } = await loadTuneSong(tuneId, signal, accountId, (detail) => {
         if (!detail) {
           setNotFoundState(true);
           return;
@@ -118,13 +137,12 @@ function TunePlayback({ tuneId, initialTune }: TunePlayerProps) {
         setTune(detail.tune);
         setLikedByMe(detail.likedByMe);
         setIsOwner(detail.isOwner);
-        setDownloadUrl(detail.midiFileHandle.getUrl());
       });
       signal.throwIfAborted();
       setSong(song);
       return song;
     });
-  }, [player, tuneId]);
+  }, [player, tuneId, accountId]);
 
   useEffect(load, [load]);
 
@@ -266,12 +284,45 @@ function TunePlayback({ tuneId, initialTune }: TunePlayerProps) {
   };
 
   const handleShare = async () => {
+    if (tune?.status !== "published") return;
+    const url = new URL("/tunes/" + tune.id, window.location.origin).href;
     try {
-      await navigator.clipboard.writeText(window.location.href);
+      await navigator.clipboard.writeText(url);
+      setManualShare("");
       setCopied(true);
       setTimeout(() => setCopied(false), 1800);
     } catch {
-      // Clipboard API unavailable
+      setManualShare(url);
+    }
+  };
+
+  const handleDownload = async () => {
+    if (!tune || downloading.current) return;
+    const controller = new AbortController();
+    downloading.current = controller;
+    const { signal } = controller;
+    setActionError(null);
+    try {
+      const file = await tunes.download(tune.id, accountId);
+      signal.throwIfAborted();
+      if (!file) {
+        player.stop();
+        setNotFoundState(true);
+        return;
+      }
+      const response = await fetch(file.getUrl(), { signal });
+      if (!response.ok) throw new Error("Download failed");
+      const blob = await response.blob();
+      signal.throwIfAborted();
+      const anchor = document.createElement("a");
+      anchor.href = URL.createObjectURL(blob);
+      anchor.download = tune.title + ".mid";
+      anchor.click();
+      setTimeout(() => URL.revokeObjectURL(anchor.href), 1000);
+    } catch {
+      if (!signal.aborted) setActionError(t(locale, "errorHeading"));
+    } finally {
+      downloading.current = null;
     }
   };
 
@@ -638,23 +689,32 @@ function TunePlayback({ tuneId, initialTune }: TunePlayerProps) {
               {t(locale, "openInStudio")}
             </Link>
 
+            {tune.status === "published" && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => void handleShare()}
+                  className="cursor-pointer rounded-control border border-border bg-surface px-3 py-1.5 text-xs font-medium text-text-muted transition-colors hover:text-text"
+                >
+                  {copied ? t(locale, "copiedUrl") : t(locale, "share")}
+                </button>
+                {manualShare && (
+                  <input
+                    readOnly
+                    aria-label={t(locale, "share")}
+                    value={manualShare}
+                    onFocus={(event) => event.currentTarget.select()}
+                  />
+                )}
+              </>
+            )}
             <button
               type="button"
-              onClick={() => void handleShare()}
-              className="cursor-pointer rounded-control border border-border bg-surface px-3 py-1.5 text-xs font-medium text-text-muted transition-colors hover:text-text"
+              onClick={() => void handleDownload()}
+              className="cursor-pointer rounded-control border border-border bg-surface px-3 py-1.5 font-mono text-xs text-text-muted transition-colors hover:text-text"
             >
-              {copied ? t(locale, "copiedUrl") : t(locale, "share")}
+              .MID
             </button>
-
-            {downloadUrl && (
-              <a
-                href={downloadUrl}
-                download={`${tune.title}.mid`}
-                className="rounded-control border border-border bg-surface px-3 py-1.5 font-mono text-xs text-text-muted transition-colors hover:text-text"
-              >
-                .MID
-              </a>
-            )}
 
             {isOwner && (
               <>
@@ -792,6 +852,12 @@ function TunePlayback({ tuneId, initialTune }: TunePlayerProps) {
           </div>
         )}
       </section>
+      <TuneComments
+        tuneId={tune.id}
+        tuneOwnerId={tune.author.id}
+        published={tune.status === "published"}
+        initialComments={initialComments}
+      />
     </div>
   );
 }

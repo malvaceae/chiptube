@@ -14,7 +14,13 @@ import {
   setAccountCookie,
 } from "../cdk-blocks/accounts";
 import { createKysely } from "../cdk-blocks/db";
-import { hydrateTunes, tuneQuery } from "../cdk-blocks/catalog";
+import {
+  describeTune,
+  openTune,
+  downloadTune,
+  hydrateTunes,
+  tuneQuery,
+} from "../cdk-blocks/catalog";
 import { collectFiles, purgeFile, uploadKey } from "../cdk-blocks/files";
 import { cancelUpload, expireUploads, finishUpload, startUpload } from "../cdk-blocks/uploads";
 import { addComment, deleteComment, setLike, recordPlay } from "../cdk-blocks/social";
@@ -595,4 +601,23 @@ test("comment cursors survive deletion of the boundary and keep private discussi
   await updateTune(db, "author", { ...fields, id, status: "draft" });
   assert.equal((await listComments(db, id, "listener", { limit: 50 })).total, 0);
   assert.equal((await listComments(db, id, "author", { limit: 50 })).total, 50);
+});
+
+test("page metadata and signed MIDI access reflect visibility on each request", async () => {
+  const { id } = await finishUpload(db, files, "author", await upload());
+  const meta = await describeTune(db, id);
+  assert.equal(meta?.tune?.id, id);
+  assert.ok(!("midiFileHandle" in meta!));
+  assert.ok(await downloadTune(db, files, id));
+  await updateTune(db, "author", { ...fields, id, status: "draft" });
+  for (const viewer of [undefined, "listener"]) {
+    assert.equal(await describeTune(db, id, viewer), null);
+    assert.equal(await openTune(db, files, id, viewer), null);
+    assert.equal(await downloadTune(db, files, id, viewer), null);
+  }
+  assert.deepEqual(await describeTune(db, id, "author"), { tune: null });
+  assert.equal((await openTune(db, files, id, "author"))?.isOwner, true);
+  assert.ok(await downloadTune(db, files, id, "author"));
+  await removeTune(db, files, "author", id);
+  assert.equal(await downloadTune(db, files, id, "author"), null);
 });

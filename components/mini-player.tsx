@@ -62,7 +62,7 @@ export function MiniPlayerProvider({ children }: { children: ReactNode }) {
       const started =
         same && ready
           ? await player.play()
-          : await player.load(async (signal) => (await loadTuneSong(tune.id, signal)).song, {
+          : await player.load(async (signal) => (await loadTuneSong(tune.id, signal, null)).song, {
               autoplay: true,
             });
       if (started && selected.current === tune.id) void recordPlay(tune);
