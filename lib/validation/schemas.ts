@@ -76,17 +76,6 @@ export function normalizeTagSlug(raw: string): string {
     .replace(/^-|-$/g, "");
 }
 
-export function sanitizeUsername(raw: string): string {
-  const base = raw
-    .trim()
-    .toLowerCase()
-    .replace(/[^a-z0-9_-]/g, "")
-    .replace(/^[_-]+|[_-]+$/g, "")
-    .slice(0, MAX_USERNAME_LENGTH)
-    .replace(/[_-]+$/g, "");
-  return base.length >= 3 ? base : "composer";
-}
-
 export const tagInputSchema = textField
   .min(1)
   .max(MAX_TAG_LENGTH)

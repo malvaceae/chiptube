@@ -19,7 +19,6 @@ import {
   listTunesInputSchema,
   normalizeTagSlug,
   requestUploadInputSchema,
-  sanitizeUsername,
   summarizeMidiUpload,
   profileChangesSchema,
   updateProfileInputSchema,
@@ -31,11 +30,16 @@ describe("validation schemas and thumbnail extraction", () => {
       assert.equal(idSchema.safeParse(value).success, false);
       assert.equal(profileLookupSchema.safeParse(value).success, false);
     }
-    for (const schema of [relatedLimitSchema, popularLimitSchema, commentLimitSchema]) {
-      for (const value of [null, "2", -1, 0, 1.5, 101, Infinity, NaN]) {
+    for (const [schema, max] of [
+      [relatedLimitSchema, 20],
+      [popularLimitSchema, 24],
+      [commentLimitSchema, 100],
+    ] as const) {
+      for (const value of [null, "2", -1, 0, 1.5, max + 1, Infinity, NaN]) {
         assert.equal(schema.safeParse(value).success, false);
       }
       assert.equal(schema.parse(1), 1);
+      assert.equal(schema.parse(max), max);
     }
     for (const body of ["a\0b", "\ud800"]) {
       assert.equal(
@@ -69,8 +73,9 @@ describe("validation schemas and thumbnail extraction", () => {
     const at = (n: number) =>
       parseSmf(encodeSmf({ format: 0, division: 32767, tracks: [{ events, endTick: start + n }] }));
     assert.equal(summarizeMidiUpload(at(16)).durationMs, 0x7fffffff);
-    assert.equal(summarizeSong(at(17)).durationMs, 0x80000000);
-    assert.throws(() => summarizeMidiUpload(at(17)), { code: "DURATION_TOO_LONG" });
+    const tooLong = at(17);
+    assert.equal(summarizeSong(tooLong).durationMs, 0x80000000);
+    assert.throws(() => summarizeMidiUpload(tooLong), { code: "DURATION_TOO_LONG" });
   });
 
   it("enforces the DB duration range only when preparing an upload", () => {
@@ -104,7 +109,7 @@ describe("validation schemas and thumbnail extraction", () => {
       false,
     );
   });
-  it("normalizes tag slugs and usernames safely", () => {
+  it("normalizes tag slugs while preserving musical symbols and non-Latin text", () => {
     assert.equal(normalizeTagSlug("  8-Bit Chiptune!  "), "8-bit-chiptune");
     assert.equal(normalizeTagSlug("チップチューン 8bit"), "チップチューン-8bit");
     assert.equal(normalizeTagSlug("!!!"), "");
@@ -116,30 +121,16 @@ describe("validation schemas and thumbnail extraction", () => {
       "音楽",
       "가",
     ]);
-
-    assert.equal(sanitizeUsername("Demo Composer!"), "democomposer");
-    assert.equal(sanitizeUsername("a"), "composer");
-    assert.equal(sanitizeUsername("a".repeat(29) + "-rest"), "a".repeat(29));
   });
 
   it("enforces file size, content type, pagination, and field length limits", () => {
-    assert.equal(
-      requestUploadInputSchema.safeParse({ fileSize: 1024, contentType: "audio/midi" }).success,
-      true,
-    );
-    assert.equal(
-      requestUploadInputSchema.safeParse({ fileSize: 10, contentType: "audio/midi" }).success,
-      false,
-    );
-    assert.equal(
-      requestUploadInputSchema.safeParse({ fileSize: 5 * 1024 * 1024, contentType: "audio/midi" })
-        .success,
-      false,
-    );
-    assert.equal(
-      requestUploadInputSchema.safeParse({ fileSize: 1024, contentType: "text/html" }).success,
-      false,
-    );
+    const accepts = (fileSize: number, contentType = "audio/midi") =>
+      requestUploadInputSchema.safeParse({ fileSize, contentType }).success;
+    assert.equal(accepts(13), false);
+    assert.equal(accepts(14), true);
+    assert.equal(accepts(2 * 1024 * 1024), true);
+    assert.equal(accepts(2 * 1024 * 1024 + 1), false);
+    assert.equal(accepts(1024, "text/html"), false);
 
     assert.equal(
       createTuneInputSchema.safeParse({
@@ -159,7 +150,8 @@ describe("validation schemas and thumbnail extraction", () => {
       false,
     );
 
-    assert.equal(listTunesInputSchema.safeParse({ limit: 100 }).success, false);
+    assert.equal(listTunesInputSchema.safeParse({ limit: 50 }).success, true);
+    assert.equal(listTunesInputSchema.safeParse({ limit: 51 }).success, false);
     assert.equal(listTunesInputSchema.safeParse({ offset: 1 }).success, false);
     for (const cursor of [
       { id: "work", at: "not-a-date" },
