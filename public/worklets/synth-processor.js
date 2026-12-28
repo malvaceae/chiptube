@@ -1,58 +1,18 @@
-import { psgStep, renderPsg, skipPsg } from "./psg-oscillator.js";
-import { renderSample, sampleMode, skipSample, validRegion } from "./sf2-sample.js";
+import { renderPsg, skipPsg } from "./psg-oscillator.js";
+import { renderSample, skipSample, validRegion } from "./sf2-sample.js";
 import { MidiSequencer } from "./midi-sequencer.js";
 import { spent } from "./midi-seek.js";
 import { clearKeys, MidiPorts } from "./midi-ports.js";
-import { keyOffset, tuningOffset } from "./midi-tuning.js";
-import { createCutoffTable, LowPass } from "./sf2-filter.js";
-import { StereoMixer, VoiceMix } from "./stereo-mixer.js";
-import { portamentoMilliseconds, resetChannelControllers, setController } from "./midi-channel.js";
-import {
-  DEFAULT_DYNAMIC_MODULATORS,
-  Sf2Generator as G,
-  evaluateModulator,
-} from "./sf2-modulation.js";
-import {
-  BLOCK_SIZE,
-  centibelsToGain,
-  DEFAULT_MAX_VOICES,
-  computePlaybackRate,
-  resolveVoiceTiming,
-  velocityToGain,
-} from "./sf2-parameters.js";
-import { Envelope, TriangleLfo } from "./voice-envelope.js";
+import { createCutoffTable } from "./sf2-filter.js";
+import { StereoMixer } from "./stereo-mixer.js";
+import { resetChannelControllers, setController } from "./midi-channel.js";
+import { BLOCK_SIZE, DEFAULT_MAX_VOICES } from "./sf2-parameters.js";
+import { Voice, SEEK_MIN_NOTE_SECONDS } from "./voice.js";
+import { VoiceModulation } from "./voice-modulation.js";
 
 const SILENT_VOICES = [];
 // シーク直前の8制御区間だけは実波形を通してフィルターの履歴を作る。
 const FILTER_PREROLL = BLOCK_SIZE * 8;
-const MUTE_FADE_SECONDS = 0.005;
-// 短い打楽器音がエンベロープの遅延中に消えないよう、FluidSynthのsynth.min-note-lengthに合わせる。
-const SF2_MIN_NOTE_SECONDS = 0.01;
-const PSG_MIN_NOTE_SECONDS = 0.005;
-
-function setVoiceTiming(v, timing) {
-  v.volume.delay = timing.volEnvDelay ?? 0;
-  v.volume.attack = timing.volEnvAttack ?? 0.001;
-  v.volume.hold = timing.volEnvHold ?? 0;
-  v.volume.decay = timing.volEnvDecay ?? 0.001;
-  v.volume.sustain = timing.volEnvSustainLevel ?? 1;
-  v.volume.release = timing.volEnvRelease ?? 0.05;
-  v.modulation.delay = timing.modEnvDelay ?? 0;
-  v.modulation.attack = timing.modEnvAttack ?? 0.001;
-  v.modulation.hold = timing.modEnvHold ?? 0;
-  v.modulation.decay = timing.modEnvDecay ?? 0.001;
-  v.modulation.sustain = timing.modEnvSustain ?? 0;
-  v.modulation.release = timing.modEnvRelease ?? 0.05;
-  v.vibLfo.delaySec = timing.vibLfoDelay ?? 0;
-  v.vibLfo.freqHz = timing.vibLfoFreqHz ?? 5;
-  v.modLfo.delaySec = timing.modLfoDelay ?? 0;
-  v.modLfo.freqHz = timing.modLfoFreqHz ?? 5;
-}
-
-function limitDepth(cents) {
-  return Math.max(-12000, Math.min(12000, cents));
-}
-
 function sameLayer(v, spec) {
   if (!v?.legatoSource || v.source !== spec.source) return false;
   if (spec.source === "psg") return v.waveform === spec.waveform;
@@ -76,13 +36,11 @@ export class SynthEngine {
     this.sampleBanks = new Map();
     this.ports = new MidiPorts();
     this.voices = [];
-    this.linkValues = [];
-    this.modOffsets = new Float64Array(G.OverridingRootKey + 1);
+    this.modulation = new VoiceModulation();
     this.pendingVoices = [];
     this.renderedFrames = 0;
     this.nextControlFrame = Infinity;
     this.controlInterval = BLOCK_SIZE / this.sampleRate;
-    this.blocksPerSecond = this.sampleRate / BLOCK_SIZE;
 
     this.cutoffTable = createCutoffTable(this.sampleRate);
     this.mixer = new StereoMixer(this.sampleRate);
@@ -211,11 +169,7 @@ export class SynthEngine {
     this.resetControllers();
     const seq = this.sequencer;
     const end = seq.cursor;
-    const start = yield* seq.seekStart(
-      Math.max(SF2_MIN_NOTE_SECONDS, PSG_MIN_NOTE_SECONDS),
-      this.maxVoices,
-      budget,
-    );
+    const start = yield* seq.seekStart(SEEK_MIN_NOTE_SECONDS, this.maxVoices, budget);
     const frame = this.renderedFrames;
     seq.cursor = 0;
     try {
@@ -292,7 +246,7 @@ export class SynthEngine {
       this.discardPausedChannel(channel);
       for (const v of this.voices) {
         if (v.channel === channel) {
-          this.muteVoice(v);
+          v.mute(this.renderedFrames);
         }
       }
     }
@@ -309,18 +263,10 @@ export class SynthEngine {
       for (const v of this.voices) {
         if (v.tailChannel || v.channel >>> 4 !== port) continue;
         const ch = this.ports.channels[v.channel];
-        if (ch.tuningProgram === program) this.captureTuning(v, ch);
+        if (ch.tuningProgram === program) v.captureTuning(this.ports.tuningProgram(v.channel, ch));
       }
     }
     this.nextControlFrame = this.renderedFrames;
-  }
-
-  captureTuning(v, ch) {
-    // 非リアルタイム調律が発音中の声へ漏れないように、発音・再調律の時点で値を確定する。
-    const program = this.ports.tuningProgram(v.channel, ch);
-    v.keyTuning = keyOffset(program, v.keynum);
-    v.rootTuning = keyOffset(program, v.rootKey);
-    if (v.pitchSource && !v.pitchSource.pitchFollower) this.captureTuning(v.pitchSource, ch);
   }
 
   systemReset(port, mode) {
@@ -363,83 +309,6 @@ export class SynthEngine {
       v.sustained = false;
       this.releaseKey(v);
     }
-  }
-
-  evaluateVoiceDynamicModulators(v, ch) {
-    const newControllers = v.controllers !== ch;
-    if (!newControllers && v.revision === ch.revision) return;
-    v.controllers = ch;
-    v.revision = ch.revision;
-    const spec = v.spec;
-    const offsets = this.modOffsets;
-    if (v.source === "sample" && ch.generatorOffsets) offsets.set(ch.generatorOffsets);
-    else {
-      offsets.fill(0);
-      if (v.source === "psg") {
-        offsets[G.CoarseTune] = ch.rpnCoarseTune;
-        offsets[G.FineTune] = ch.rpnFineTuneCents;
-      }
-    }
-    for (const m of v.dynamicModulators) {
-      offsets[m.destOper] += evaluateModulator(
-        m,
-        v.keynum,
-        v.velocity,
-        v.midiPitch,
-        ch,
-        this.linkValues,
-      );
-    }
-
-    if (
-      v.source === "sample" &&
-      (newControllers || v.hasTimingMods || v.timingRevision !== ch.timingRevision)
-    ) {
-      v.timingRevision = ch.timingRevision;
-      setVoiceTiming(v, resolveVoiceTiming(spec, offsets, v.exclusiveRelease));
-    }
-
-    // 逆方向の変調で相殺できるよう、初期値と変調の総和にだけ減衰の下限を適用する。
-    v.targetDynGain = centibelsToGain(
-      Math.max(0, (spec.attenuationCb ?? 0) + offsets[G.InitialAttenuation]),
-    );
-    // ランダムパンは同じ押鍵の全レイヤーで共有し、シークやループでも位置を再現する。
-    const notePan = ch.randomPan
-      ? (Math.imul(v.noteId ?? v.midiPitch, 0x9e3779b1) >>> 0) / 4294967296 - 0.5
-      : 0;
-    v.targetPan = Math.max(
-      -0.5,
-      Math.min(0.5, (spec.pan ?? 0) + offsets[G.Pan] / 1000 + ch.master.pan + notePan),
-    );
-    v.targetPitchCents =
-      tuningOffset(v.keyTuning, v.rootTuning, ch.partScale, v.rootKey, v.scaleTuning, v.keynum) +
-      offsets[G.CoarseTune] * 100 +
-      offsets[G.FineTune] +
-      ch.master.fineTune +
-      (v.rhythm ? 0 : (ch.master.coarseTune + ch.partShift) * 100);
-    v.effReverbSend = Math.max(
-      0,
-      Math.min(1, (spec.reverbSend ?? 0) + offsets[G.ReverbEffectsSend] / 1000),
-    );
-    v.effChorusSend = Math.max(
-      0,
-      Math.min(1, (spec.chorusSend ?? 0) + offsets[G.ChorusEffectsSend] / 1000),
-    );
-    v.dynFilterFcCents = offsets[G.InitialFilterFc];
-    v.dynFilterQDb = offsets[G.InitialFilterQ] / 10;
-    v.vibToPitchCents = limitDepth((spec.vibLfoToPitchCents ?? 0) + offsets[G.VibLfoToPitch]);
-    v.modLfoToPitchCents = limitDepth((spec.modLfoToPitchCents ?? 0) + offsets[G.ModLfoToPitch]);
-    v.modLfoToFilterFcCents = limitDepth(
-      (spec.modLfoToFilterFcCents ?? 0) + offsets[G.ModLfoToFilterFc],
-    );
-    v.modLfoToVolumeCb = Math.max(
-      -960,
-      Math.min(960, (spec.modLfoToVolumeCb ?? 0) + offsets[G.ModLfoToVolume]),
-    );
-    v.modEnvToPitchCents = limitDepth((spec.modEnvToPitchCents ?? 0) + offsets[G.ModEnvToPitch]);
-    v.modEnvToFilterFcCents = limitDepth(
-      (spec.modEnvToFilterFcCents ?? 0) + offsets[G.ModEnvToFilterFc],
-    );
   }
 
   beginKey(ch, pitch, noteId) {
@@ -532,10 +401,17 @@ export class SynthEngine {
       if (legato) {
         const reused = this.takeLegatoLayer(spec, right);
         if (reused) {
-          this.retrigger(reused, ch, key, spec, portaStartKey);
+          reused.retrigger(ch, key, spec, portaStartKey, this.ports, this.modulation);
           pending.push(reused);
           if (right) {
-            this.retrigger(reused.pitchSource, ch, key, right, portaStartKey);
+            reused.pitchSource.retrigger(
+              ch,
+              key,
+              right,
+              portaStartKey,
+              this.ports,
+              this.modulation,
+            );
             pending.push(reused.pitchSource);
           }
           continue;
@@ -596,181 +472,28 @@ export class SynthEngine {
     }
   }
 
-  retrigger(v, ch, key, spec, portaStartKey) {
-    const { pitch, velocity, noteId } = key;
-    v.rhythm = key.isDrum;
-    const previousGain = v.baseGain * v.targetDynGain;
-    v.legatoSource = false;
-    v.noteId = noteId;
-    v.midiPitch = pitch;
-    v.keynum = spec.keynum ?? pitch;
-    v.velocity = spec.velocity ?? velocity;
-    v.spec = spec;
-    this.captureTuning(v, ch);
-    v.controllers = null;
-    if (v.source === "psg") {
-      v.baseGain = velocityToGain(v.velocity);
-      setVoiceTiming(v, spec);
-    } else {
-      v.dynamicModulators = spec.dynamicModulators;
-      v.coarseTune = spec.coarseTune;
-      v.fineTuneCents = spec.fineTuneCents;
-    }
-    this.evaluateVoiceDynamicModulators(v, ch);
-    v.volume.retrigger(previousGain, v.baseGain * v.targetDynGain);
-    v.modulation.retrigger();
-    this.setPortamento(v, ch, portaStartKey);
-  }
-
-  setPortamento(v, ch, from) {
-    const distance = from >= 0 ? from - v.keynum : 0;
-    const ms = portamentoMilliseconds(
-      ch,
-      Boolean(this.ports.portamentoLsbSeen[v.channel >>> 4]),
-      distance,
-    );
-    const blocks = Math.round(
-      Math.fround(Math.fround(this.sampleRate * Math.fround(0.001)) * ms) / BLOCK_SIZE,
-    );
-    if (!blocks || !v.scaleTuning) return;
-    // グライドが終わる前のレガートでは次の区間に残っている差も引き継ぐ。
-    if (!v.portaInitial && v.portaCents !== 0) this.stepPortamento(v);
-    const source = keyOffset(this.ports.tuningProgram(v.channel, ch), from);
-    const delta =
-      tuningOffset(source, v.rootTuning, ch.partScale, v.rootKey, v.scaleTuning, from) -
-      tuningOffset(v.keyTuning, v.rootTuning, ch.partScale, v.rootKey, v.scaleTuning, v.keynum);
-    v.portaCents = Math.fround(v.portaCents + Math.fround(distance * v.scaleTuning + delta));
-    v.portaStep = Math.fround(v.portaCents / blocks);
-    v.portaInitial = true;
-  }
-
-  stepPortamento(v) {
-    const next = Math.fround(v.portaCents - v.portaStep);
-    v.portaCents = next * v.portaStep > 0 ? next : 0;
-  }
-
   createVoice(channel, key, spec, portaStartKey) {
-    const { pitch, velocity, noteId } = key;
     const ch = this.ports.channels[channel];
     let sampleData = null;
-    if (spec.source !== "psg") {
-      sampleData = this.sampleBanks.get(spec.bankKey) ?? null;
+    if (spec.source === "sample") {
+      sampleData = this.sampleBanks.get(spec.bankKey);
       if (!sampleData || !validRegion(spec, sampleData)) return null;
     }
-
-    const effectiveVelocity = spec.velocity ?? velocity;
-    const baseGain = spec.source === "psg" ? velocityToGain(effectiveVelocity) : 1;
-
-    const keynum = spec.keynum ?? pitch;
-    const resolvedDynamicMods =
-      spec.source === "psg" ? DEFAULT_DYNAMIC_MODULATORS : spec.dynamicModulators;
-    const voice = {
-      noteId,
-      earliestRelease:
-        this.renderedFrames +
-        (spec.source === "psg"
-          ? noteId === undefined
-            ? 0
-            : Math.round(this.sampleRate * PSG_MIN_NOTE_SECONDS)
-          : Math.floor(this.sampleRate * SF2_MIN_NOTE_SECONDS)),
-      releasePending: false,
+    const v = new Voice(
       channel,
-      rhythm: key.isDrum,
-      midiPitch: pitch,
-      velocity: effectiveVelocity,
-      source: spec.source ?? "sample",
-      waveform: spec.waveform ?? "pulse50",
-      sampleData,
-      bankKey: spec.bankKey,
-      presetId: spec.presetId,
-      hasLooped: false,
-      pitchSource: null,
-      pitchFollower: null,
-      step: 0,
-      outputSampleRate: this.sampleRate,
-      sampleRate: spec.sampleRate ?? this.sampleRate,
-      pos: spec.start ?? 0,
-      start: spec.start ?? 0,
-      end: spec.end ?? 0,
-      loopStart: spec.loopStart ?? 0,
-      loopEnd: spec.loopEnd ?? 0,
-      sampleMode: spec.source === "psg" ? "no-loop" : sampleMode(spec),
-      phase: 0,
-      lfsr: 0x7fff,
-      keynum,
-      rootKey: spec.rootKey ?? 60,
-      scaleTuning: spec.scaleTuning ?? 100,
-      coarseTune: spec.coarseTune ?? 0,
-      fineTuneCents: spec.fineTuneCents ?? 0,
-      pitchCorrection: spec.pitchCorrection ?? 0,
+      key,
       spec,
-      controllers: null,
-      tailChannel: null,
-      revision: -1,
-      hasTimingMods: resolvedDynamicMods.some(
-        (m) => m.destOper >= G.DelayModLfo && m.destOper <= G.KeynumToVolEnvDecay,
-      ),
-      timingRevision: 0,
-      keyTuning: 0,
-      rootTuning: 0,
-      // NRPNで一時的に無音になった声は保持し、音色本来の減衰が終わった声は解放する。
-      canChangeSustain:
-        spec.source === "sample" &&
-        (spec.timingGenerators[G.SustainVolEnv - G.DelayModLfo] < 1000 ||
-          resolvedDynamicMods.some((m) => m.destOper === G.SustainVolEnv)),
-      endFrame: Infinity,
-      baseGain,
-      exclusiveClass: spec.exclusiveClass ?? 0,
-      exclusiveRelease: false,
-      dynamicModulators: resolvedDynamicMods,
-      sustained: false,
-      sostenuto: false,
-      released: false,
-
-      portaCents: 0,
-      portaStep: 0,
-      portaInitial: false,
-      legatoSource: false,
-
-      startFrame: this.renderedFrames,
-      nextControlFrame: this.renderedFrames,
-      volume: new Envelope("volume"),
-      modulation: new Envelope("modulation"),
-      volAmp: 0,
-      modEnvToPitchCents: 0,
-      modEnvToFilterFcCents: 0,
-      vibLfo: new TriangleLfo(),
-      vibToPitchCents: 0,
-      modLfo: new TriangleLfo(),
-      modLfoToPitchCents: 0,
-      modLfoToFilterFcCents: 0,
-      modLfoToVolumeCb: 0,
-
-      targetDynGain: 1,
-      targetPan: spec.pan ?? 0,
-      mix: new VoiceMix(),
-      gain: 0,
-      gainStep: 0,
-      fadeFactor: 1,
-      targetGain: 0,
-      targetPitchCents: 0,
-      effReverbSend: 0,
-      effChorusSend: 0,
-      dynFilterFcCents: 0,
-      dynFilterQDb: 0,
-      modEnvValue: 0,
-
-      filter: spec.source === "psg" ? null : new LowPass(this.cutoffTable),
-    };
-
-    this.captureTuning(voice, ch);
-    this.setPortamento(voice, ch, portaStartKey);
-    if (spec.source === "psg") setVoiceTiming(voice, spec);
-    this.evaluateVoiceDynamicModulators(voice, ch);
-
-    this.updateSampleStep(voice);
-    this.updateVoiceFilter(voice, 0, 0);
-    return voice;
+      sampleData,
+      this.cutoffTable,
+      this.sampleRate,
+      this.renderedFrames,
+    );
+    v.captureTuning(this.ports.tuningProgram(channel, ch));
+    v.setPortamento(ch, portaStartKey, this.ports);
+    this.modulation.apply(v, ch);
+    v.updateSampleStep();
+    v.updateFilter(this.renderedFrames, false);
+    return v;
   }
 
   noteOff(channel, pitch, noteId) {
@@ -810,7 +533,7 @@ export class SynthEngine {
     if (this.renderedFrames < voice.earliestRelease && !voice.released) {
       voice.releasePending = true;
       this.nextControlFrame = Math.min(this.nextControlFrame, voice.earliestRelease);
-    } else this.enterRelease(voice);
+    } else voice.enterRelease();
   }
 
   controlChange(channel, controller, value, fromTimeline = false) {
@@ -822,7 +545,8 @@ export class SynthEngine {
     if (ccNum >= 124) return this.changeMode(channel, ccNum, v);
     if (setController(ch, ccNum, v) === "tuning") {
       for (const voice of this.controlledVoices()) {
-        if (voice.channel === channel && !voice.tailChannel) this.captureTuning(voice, ch);
+        if (voice.channel === channel && !voice.tailChannel)
+          voice.captureTuning(this.ports.tuningProgram(channel, ch));
       }
     }
     switch (ccNum) {
@@ -943,17 +667,6 @@ export class SynthEngine {
     ch.channelPressure = Math.max(0, Math.min(127, value));
   }
 
-  enterRelease(voice) {
-    voice.releasePending = false;
-    if (voice.released) return;
-    voice.released = true;
-    voice.volume.startRelease();
-    voice.modulation.startRelease();
-    if (voice.pitchSource && !voice.pitchSource.pitchFollower && !voice.pitchSource.released) {
-      voice.pitchSource.modulation.startRelease();
-    }
-  }
-
   releaseExclusive(voice) {
     if (voice.endFrame !== Infinity) return;
     voice.exclusiveClass = 0;
@@ -961,52 +674,8 @@ export class SynthEngine {
     voice.sustained = false;
     voice.sostenuto = false;
     voice.controllers = null;
-    this.evaluateVoiceDynamicModulators(
-      voice,
-      voice.tailChannel ?? this.ports.channels[voice.channel],
-    );
+    this.modulation.apply(voice, voice.tailChannel ?? this.ports.channels[voice.channel]);
     this.releaseKey(voice);
-  }
-
-  muteVoice(voice) {
-    voice.sustained = false;
-    voice.sostenuto = false;
-    this.enterRelease(voice);
-    this.fadeOut(voice, Math.max(1, Math.floor(this.sampleRate * MUTE_FADE_SECONDS)));
-  }
-
-  fadeOut(voice, frames) {
-    // 8kHzでは最後の64標本が5msを超える。ミュートと自然終了の早い方を守る。
-    const endFrame = this.renderedFrames + frames;
-    if (voice.endFrame <= endFrame) return;
-    voice.endFrame = endFrame;
-    // LFOで最大96dB増幅された声も、エフェクトに送る前に−100dB以下まで減衰させる。
-    voice.gainStep = 0;
-    voice.fadeFactor = (1e-5 / Math.max(1, voice.gain)) ** (1 / frames);
-  }
-
-  updateSampleStep(voice) {
-    if (voice.pitchSource) return;
-    const mod = voice.modLfo.val * voice.modLfoToPitchCents;
-    const vib = voice.vibLfo.val * voice.vibToPitchCents;
-    const env = Math.fround(voice.modEnvValue) * voice.modEnvToPitchCents;
-    if (voice.source === "psg") {
-      const cents =
-        (voice.keynum - 69) * voice.scaleTuning +
-        voice.coarseTune * 100 +
-        voice.fineTuneCents +
-        voice.targetPitchCents +
-        voice.portaCents +
-        vib +
-        env +
-        mod;
-      voice.step = psgStep(cents, this.sampleRate);
-      return;
-    }
-    voice.step = computePlaybackRate(voice, mod, vib, env);
-    if (voice.pitchFollower) {
-      voice.pitchFollower.step = voice.step * (voice.pitchFollower.sampleRate / voice.sampleRate);
-    }
   }
 
   removeVoice(index) {
@@ -1052,17 +721,6 @@ export class SynthEngine {
     const partner = this.voices[index].pitchFollower;
     this.removeVoice(index);
     if (partner) this.removeVoice(this.voices.indexOf(partner));
-  }
-
-  updateVoiceFilter(voice, modEnvVal, modLfoVal, interpolate = true) {
-    if (!voice.filter) return;
-    voice.filter.set(
-      (voice.spec.initialFilterFcCents ?? 13500) + voice.dynFilterFcCents,
-      Math.fround(modEnvVal * voice.modEnvToFilterFcCents) +
-        Math.fround(modLfoVal * voice.modLfoToFilterFcCents),
-      (voice.spec.initialFilterQDb ?? 0) + voice.dynFilterQDb,
-      interpolate && voice.startFrame !== this.renderedFrames ? BLOCK_SIZE : 0,
-    );
   }
 
   dispatchThrough(time) {
@@ -1136,46 +794,13 @@ export class SynthEngine {
     }
   }
 
-  advanceModulation(v, ageFrames) {
-    v.modulation.advance(this.blocksPerSecond);
-    v.modEnvValue = v.modulation.modulationValue();
-    v.vibLfo.advance(ageFrames, this.sampleRate, this.controlInterval);
-    v.modLfo.advance(ageFrames, this.sampleRate, this.controlInterval);
-    if (v.pitchSource) return;
-    // 最初の区間では開始鍵を使う。以後はFluidSynthと同じく単精度の差分を積み上げる。
-    if (v.portaInitial) v.portaInitial = false;
-    else if (v.portaCents !== 0) this.stepPortamento(v);
-    this.updateSampleStep(v);
-  }
-
-  updateGain(v, ch) {
-    const envelope = v.volume;
-    envelope.advance(this.blocksPerSecond);
-    v.volAmp = envelope.volumeGain(-v.modLfo.val * v.modLfoToVolumeCb);
-    if (v.endFrame === Infinity) {
-      v.gain = v.targetGain;
-      // MIDIのマスター音量はチャンネル音量と同じ二乗則で、利用者の出力音量とは独立させる。
-      v.targetGain = v.baseGain * v.targetDynGain * v.volAmp * ch.master.volume ** 2;
-      v.gainStep = (v.targetGain - v.gain) / BLOCK_SIZE;
-      if (
-        envelope.value === 0 &&
-        (v.released || (envelope.stage === "sustain" && !v.canChangeSustain))
-      ) {
-        this.fadeOut(v, v.gain === 0 ? 1 : BLOCK_SIZE);
-      }
-    }
-    if (v.gain !== 0 || v.gainStep !== 0) {
-      v.mix.set(v.targetPan, ch, v.effReverbSend, v.effChorusSend, BLOCK_SIZE);
-    }
-  }
-
   updateVoice(v, interpolate) {
     const ch = v.tailChannel ?? this.ports.channels[v.channel];
     if (v.releasePending) {
-      if (this.renderedFrames >= v.earliestRelease) this.enterRelease(v);
+      if (this.renderedFrames >= v.earliestRelease) v.enterRelease();
       else this.nextControlFrame = Math.min(this.nextControlFrame, v.earliestRelease);
     }
-    this.evaluateVoiceDynamicModulators(v, ch);
+    this.modulation.apply(v, ch);
     if (v.nextControlFrame === this.renderedFrames) {
       v.nextControlFrame += BLOCK_SIZE;
       const age = this.renderedFrames - v.startFrame;
@@ -1184,15 +809,15 @@ export class SynthEngine {
         if (this.effectPort === -1) this.effectPort = port;
         else if (this.effectPort !== port) this.effectPort = -2;
       }
-      this.advanceModulation(v, age);
+      v.advanceModulation(age);
       const source = v.pitchSource;
       if (source && !source.pitchFollower) {
-        this.evaluateVoiceDynamicModulators(source, ch);
-        this.advanceModulation(source, age);
+        this.modulation.apply(source, ch);
+        source.advanceModulation(age);
         v.step = source.step * (v.sampleRate / source.sampleRate);
       }
-      this.updateGain(v, ch);
-      this.updateVoiceFilter(v, v.modEnvValue, v.modLfo.val, interpolate);
+      v.updateGain(ch, this.renderedFrames);
+      v.updateFilter(this.renderedFrames, interpolate);
     }
     this.nextControlFrame = Math.min(this.nextControlFrame, v.nextControlFrame);
   }
@@ -1230,7 +855,7 @@ export class SynthEngine {
         const at = age + BLOCK_SIZE * i;
         source.vibLfo.advance(at, this.sampleRate, this.controlInterval);
         source.modLfo.advance(at, this.sampleRate, this.controlInterval);
-        this.updateSampleStep(source);
+        source.updateSampleStep();
         total += source.step;
       }
       source.step = total / (blocks + 1);
