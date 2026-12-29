@@ -107,7 +107,7 @@ export async function hydrateTunes(
       displayName: row.author_display_name,
     },
     publishedAt: toIsoString(row.published_at),
-    createdAt: toIsoString(row.created_at) ?? new Date().toISOString(),
+    createdAt: toIsoString(row.created_at)!,
   }));
 }
 

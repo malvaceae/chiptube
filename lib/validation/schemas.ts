@@ -112,11 +112,10 @@ export const requestUploadInputSchema = z.object({
   contentType: z.enum(ALLOWED_MIDI_CONTENT_TYPES).default("audio/midi"),
 });
 
+export const UPLOAD_ID_PATTERN = /^[a-zA-Z0-9_-]{8,64}$/;
+
 export const createTuneInputSchema = z.object({
-  uploadId: z
-    .string()
-    .trim()
-    .regex(/^[a-zA-Z0-9_-]{8,64}$/),
+  uploadId: z.string().trim().regex(UPLOAD_ID_PATTERN),
   title: textField.min(1).max(MAX_TITLE_LENGTH),
   description: textField.max(MAX_DESCRIPTION_LENGTH).default(""),
   tags: z.array(tagInputSchema).max(MAX_TAGS_PER_TUNE).default([]),

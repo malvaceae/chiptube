@@ -3,6 +3,7 @@
 import { useLayoutEffect, useRef, useState } from "react";
 import { tunes } from "cdk-blocks";
 import { publish, UnknownPublication } from "@/lib/publication";
+import { UPLOAD_ID_PATTERN } from "@/lib/validation/schemas";
 import { t } from "@/lib/i18n";
 import { useCurrentUser } from "./use-current-user";
 import { useLocale } from "@/hooks/use-preferences";
@@ -13,7 +14,7 @@ function pending(accountId: string) {
   if (reservations.has(accountId)) return reservations.get(accountId) ?? null;
   try {
     const id = sessionStorage.getItem("chiptube-publication:" + accountId);
-    return id && /^[a-zA-Z0-9_-]{8,64}$/.test(id) ? id : null;
+    return id && UPLOAD_ID_PATTERN.test(id) ? id : null;
   } catch {
     return null;
   }

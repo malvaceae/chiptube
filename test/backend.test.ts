@@ -27,7 +27,11 @@ import { addComment, deleteComment, setLike, recordPlay } from "../cdk-blocks/so
 import { removeAccount, removeTune, resumeRemoval } from "../cdk-blocks/removal";
 import { updateTune } from "../cdk-blocks/tune-write";
 import { listTunes, listComments, relatedTunes } from "../cdk-blocks/lists";
-import { cursorSchema, updateProfileInputSchema } from "../lib/validation/schemas";
+import {
+  ALLOWED_MIDI_CONTENT_TYPES,
+  cursorSchema,
+  updateProfileInputSchema,
+} from "../lib/validation/schemas";
 import { encodeSmf } from "../lib/midi";
 
 // CDK Blocksのローカルエンジンは作業ディレクトリをデータの保存先とする。
@@ -44,7 +48,7 @@ const store = new Database(scope, "db", { migrationsPath: join(root, "cdk-blocks
 const db = createKysely(store);
 const files = new FileBucket(scope, "midi-files", {
   maxUploadBytes: 2097152,
-  allowedContentTypes: ["audio/midi"],
+  allowedContentTypes: [...ALLOWED_MIDI_CONTENT_TYPES],
 });
 const midi = Buffer.from(
   encodeSmf({ format: 0, division: 480, tracks: [{ events: [], endTick: 600 }] }),
@@ -70,12 +74,12 @@ before(async () => {
   await seedUser("listener");
 });
 
-async function upload(owner = "author", body = midi) {
+async function upload(owner = "author", body = midi, contentType = "audio/midi") {
   const { uploadId } = await startUpload(db, files, owner, {
     fileSize: body.length,
-    contentType: "audio/midi",
+    contentType,
   });
-  await files.put(uploadKey(owner, uploadId), body, { contentType: "audio/midi" });
+  await files.put(uploadKey(owner, uploadId), body, { contentType });
   return { ...fields, uploadId };
 }
 
@@ -141,6 +145,7 @@ test("publication is atomic with tags, protects the original and survives a lost
     /Tag failure/,
   );
   const [tune] = await hydrateTunes(db, [await read(first.id)]);
+  assert.equal(tune.createdAt, new Date(existing.created_at).toISOString());
   assert.equal(tune.title, fields.title);
   assert.equal(tune.status, "published");
   assert.deepEqual(
@@ -148,6 +153,16 @@ test("publication is atomic with tags, protects the original and survives a lost
     fields.tags,
   );
   await assert.rejects(updateTune(db, "listener", { ...fields, id: first.id }), { status: 404 });
+});
+
+test("accepts alternate MIDI media types through upload and finalization", async () => {
+  for (const contentType of ["audio/x-midi", "application/octet-stream"]) {
+    const input = await upload("author", midi, contentType);
+    const { id } = await finishUpload(db, files, "author", input);
+    const file = await files.get((await storedTune(id)).midi_file_key);
+    assert.deepEqual(file?.body, midi);
+    assert.equal(await removeTune(db, files, "author", id), true);
+  }
 });
 
 test("concurrent finalizations converge on one tune even with commit conflicts", async () => {

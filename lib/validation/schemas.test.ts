@@ -9,6 +9,7 @@ import {
   tempoEvent,
 } from "@/lib/midi";
 import {
+  UPLOAD_ID_PATTERN,
   createTuneInputSchema,
   idSchema,
   profileLookupSchema,
@@ -141,12 +142,27 @@ describe("validation schemas and thumbnail extraction", () => {
     }
   });
 
+  it("only trims upload IDs on API input", () => {
+    const schema = createTuneInputSchema.shape.uploadId;
+    for (const id of ["aZ_0-123", "a".repeat(64)]) {
+      assert.ok(UPLOAD_ID_PATTERN.test(id));
+      assert.equal(UPLOAD_ID_PATTERN.test(" " + id), false);
+      assert.equal(schema.parse(" " + id + " "), id);
+    }
+    for (const id of ["a".repeat(7), "a".repeat(65), "abcdefgh/"]) {
+      assert.equal(UPLOAD_ID_PATTERN.test(id), false);
+      assert.equal(schema.safeParse(id).success, false);
+    }
+  });
+
   it("enforces file size, content type, pagination, and field length limits", () => {
     const accepts = (fileSize: number, contentType = "audio/midi") =>
       requestUploadInputSchema.safeParse({ fileSize, contentType }).success;
     assert.equal(accepts(13), false);
     assert.equal(accepts(14), true);
     assert.equal(accepts(1024), true);
+    assert.equal(accepts(1024, "audio/x-midi"), true);
+    assert.equal(accepts(1024, "application/octet-stream"), true);
     assert.equal(accepts(2 * 1024 * 1024), true);
     assert.equal(accepts(2 * 1024 * 1024 + 1), false);
     assert.equal(accepts(1024, "text/html"), false);
