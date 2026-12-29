@@ -1,14 +1,46 @@
 import { Icon } from "@/components/ui/icon";
-import { useLayoutEffect, useRef, useState } from "react";
+import { Fragment, useLayoutEffect, useRef, useState } from "react";
 import { Dialog } from "@/components/ui/dialog";
 import { useLocale } from "@/hooks/use-preferences";
 import { usePlaybackSession } from "@/hooks/use-playback";
 import type { MidiImport } from "@/hooks/use-midi-import";
 import { t, type MessageKey } from "@/lib/i18n";
 import { formatSeconds } from "@/lib/format";
-import { parseSmfDocumentBlob, createMidiSong, summarizeSong, type MidiDocument } from "@/lib/midi";
+import { parseSmfDocumentBlob, createMidiSong, type MidiDocument, type MidiSong } from "@/lib/midi";
 import { midiReadError } from "./midi-read-error";
 import { FilePlayback, MidiFile } from "./midi-file";
+
+function SongInfo({ song }: { song: MidiSong }) {
+  const locale = useLocale();
+  const { numerator, denominator } = song.timeSignatures[0];
+  // Format 2では、選択中のパターンに属するテキストだけを調べる。
+  const hasText = song.tracks.some(({ index }) =>
+    song.document.tracks[index].events.some(
+      (e) => e.type === "meta" && e.metaType >= 1 && e.metaType <= 9 && e.data.length > 0,
+    ),
+  );
+  const tracks = song.tracks.length;
+  const notes = song.tracks.reduce((n, track) => n + track.notes.length, 0);
+  const noteCount = (n: number) => n + t(locale, n === 1 ? "previewNote" : "previewNotes");
+  return (
+    <p>
+      Format {song.format} · {song.ppq ? "PPQ " + song.ppq : "SMPTE"} · {numerator}/{denominator} ·{" "}
+      {Math.round(song.tempos[0].bpm)} BPM
+      <br />
+      {tracks}
+      {t(locale, tracks === 1 ? "previewTrack" : "previewTracks")} ·{" "}
+      {t(locale, hasText ? "midiHasText" : "midiNoText")} · {formatSeconds(song.durationSeconds)} ·{" "}
+      {noteCount(notes)}
+      {song.tracks.map(({ index, name, notes }) => (
+        <Fragment key={index}>
+          <br />
+          <bdi>{name.trim() || t(locale, "unnamedTrack") + (index + 1)}</bdi> ·{" "}
+          {noteCount(notes.length)}
+        </Fragment>
+      ))}
+    </p>
+  );
+}
 
 export default function MidiPreview({
   onDismiss,
@@ -57,15 +89,9 @@ export default function MidiPreview({
     }
   }
 
-  const summary = input && summarizeSong(input.song);
-  function exit() {
-    if (!listen) return onDismiss();
-    player.pause();
-    setListen(false);
-  }
   const edit =
     input &&
-    (summary?.ppq ? (
+    (input.song.ppq ? (
       <button type="button" className="primary" onClick={() => onEdit(input)}>
         {t(locale, "editSeparately")}
       </button>
@@ -73,7 +99,7 @@ export default function MidiPreview({
       <p>{t(locale, "smptePreview")}</p>
     ));
   return (
-    <Dialog title={t(locale, listen ? "previewOriginal" : "openMidi")} onDismiss={exit}>
+    <Dialog title={t(locale, listen ? "previewOriginal" : "openMidi")} onDismiss={onDismiss}>
       <div className="stack">
         {listen ? (
           <>
@@ -86,16 +112,8 @@ export default function MidiPreview({
         ) : (
           <>
             <p>{t(locale, "previewPrivate")}</p>
-            <MidiFile file={file} onFile={select}>
-              {summary && (
-                <p>
-                  Format {summary.format} · {summary.ppq ? "PPQ " + summary.ppq : "SMPTE"} ·{" "}
-                  {Math.round(summary.initialBpm)} BPM · {formatSeconds(summary.durationSeconds)}
-                  <br />
-                  {t(locale, "statTracks")} {summary.trackCount} · {t(locale, "statNotes")}{" "}
-                  {summary.noteCount}
-                </p>
-              )}
+            <MidiFile file={file} onFile={select} details>
+              {input && <SongInfo song={input.song} />}
             </MidiFile>
             {patterns && file && (
               <label>

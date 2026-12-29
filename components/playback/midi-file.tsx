@@ -11,10 +11,12 @@ export function MidiFile({
   file,
   onFile,
   disabled,
+  details,
   children,
 }: {
   file: File | null;
   disabled?: boolean;
+  details?: boolean;
   onFile: (file: File) => void;
   children?: ReactNode;
 }) {
@@ -23,7 +25,7 @@ export function MidiFile({
   const [over, setOver] = useState(false);
   const pick = () => input.current?.click();
   const drop = {
-    className: (file ? "file line" : "drop") + (over ? " dragging" : ""),
+    className: (file ? (details ? "info" : "file line") : "drop") + (over ? " dragging" : ""),
     onDragOver(event: DragEvent) {
       event.preventDefault();
       if (!disabled) setOver(true);
@@ -56,11 +58,20 @@ export function MidiFile({
       />
       {file ? (
         <div {...drop}>
-          <Icon name="waves" size={24} />
-          <div className="grow">
-            <b>{file.name}</b>
-            {children}
-          </div>
+          {details ? (
+            <>
+              <strong>{file.name}</strong>
+              {children}
+            </>
+          ) : (
+            <>
+              <Icon name="waves" size={24} />
+              <div className="grow">
+                <b>{file.name}</b>
+                {children}
+              </div>
+            </>
+          )}
           <button className="chip" type="button" disabled={disabled} onClick={pick}>
             {t(locale, "changeFile")}
           </button>
