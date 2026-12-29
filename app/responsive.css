@@ -164,6 +164,8 @@
   .miniId small {
     display: block;
     line-height: 1.3;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
   .dockSeek {
     grid-row: 2;

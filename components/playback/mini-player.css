@@ -18,6 +18,12 @@
 }
 .miniId {
   flex: 0 1 220px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.miniId .name:focus-visible {
+  outline-offset: -2px;
 }
 .dockSeek {
   flex: 1;
@@ -75,12 +81,6 @@ input[type="range"]::-moz-range-thumb {
   background: var(--level);
 }
 
-.dock .miniId small {
-  display: block;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
 .dock .frame[role="alert"] {
   height: auto;
   padding-block: 4px;

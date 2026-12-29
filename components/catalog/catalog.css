@@ -88,6 +88,9 @@
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
 }
+.songInfo .name {
+  width: fit-content;
+}
 .credit,
 .facts {
   display: flex;
