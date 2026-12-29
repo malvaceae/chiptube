@@ -57,10 +57,10 @@ body:has(.workTop) #accountPanel {
     min-width: 0;
   }
   .workTop .saved {
-    overflow: hidden;
-    text-overflow: ellipsis;
+    flex-shrink: 0;
   }
   .workTop .projname {
+    min-width: 0;
     width: auto;
     max-width: 100%;
     justify-content: start;
