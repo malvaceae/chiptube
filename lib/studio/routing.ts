@@ -15,6 +15,7 @@ import { SystemExclusiveReader } from "@/lib/midi/system-exclusive";
 import { changeChannelMode, defaultChannelMode } from "../../public/worklets/channel-mode.js";
 import type { StudioTrack } from "./project";
 import type { StudioSource } from "./source";
+import { MIDI_PORT_COUNT } from "../../public/worklets/midi-settings.js";
 
 type NoteIds = Map<MidiChannelEvent, string>;
 
@@ -23,7 +24,8 @@ export function midiValue(value: number, minimum = 0) {
 }
 
 export function portEvent(port: number, tick: number): MidiEvent {
-  if (!Number.isInteger(port) || port < 0 || port > 255) throw new RangeError("Invalid MIDI port");
+  if (!Number.isInteger(port) || port < 0 || port >= MIDI_PORT_COUNT)
+    throw new RangeError("Invalid MIDI port");
   return { type: "meta", metaType: 0x21, tick, data: Uint8Array.of(port) };
 }
 

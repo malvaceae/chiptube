@@ -10,6 +10,7 @@ import {
 } from "@/lib/midi";
 import { getTotalTicks, type StudioNote, type StudioProject } from "./project";
 import { importSong, sourceNoteId } from "./source";
+import { MIDI_CHANNEL_COUNT, MIDI_PORT_COUNT } from "../../public/worklets/midi-settings.js";
 
 const id = z.string().min(1);
 const byte = z.int().min(0).max(127);
@@ -28,7 +29,10 @@ type Run = z.infer<typeof runSchema>;
 const trackSchema = z.object({
   id,
   name: z.string(),
-  port: z.int().min(0).max(255),
+  port: z
+    .int()
+    .min(0)
+    .max(MIDI_PORT_COUNT - 1),
   channel: z.int().min(0).max(15),
   isDrum: z.boolean(),
   synthMode: z.enum(["sf2", "psg"]),
@@ -57,7 +61,7 @@ const snapshotSchema = z.object({
   ppq: z.int().min(1).max(0x7fff),
   bars: z.int().positive(),
   gridDivision: z.literal([4, 8, 16]),
-  tracks: z.array(trackSchema).min(1).max(4096),
+  tracks: z.array(trackSchema).min(1).max(MIDI_CHANNEL_COUNT),
   source: z
     .object({
       bytes: z.instanceof(Uint8Array),

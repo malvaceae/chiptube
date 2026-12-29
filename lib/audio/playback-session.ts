@@ -3,6 +3,7 @@ import { waitFor } from "./cancellation";
 import { STOPPED, type MidiPlayer } from "./midi-player";
 import type { PlaybackManager } from "./playback-manager";
 import type { PlaybackStatus, PsgWaveform } from "./protocol";
+import { DEFAULT_MASTER_GAIN, isMidiChannelIndex } from "../../public/worklets/midi-settings.js";
 
 type StartCheck = (signal: AbortSignal) => Promise<boolean>;
 type SongSource = MidiSong | ((signal: AbortSignal) => Promise<MidiSong>);
@@ -37,7 +38,7 @@ export class PlaybackSession {
 
   constructor(
     private readonly manager: PlaybackManager,
-    private gain = 0.65,
+    private gain = DEFAULT_MASTER_GAIN,
   ) {}
 
   getSnapshot = () => this.snapshot;
@@ -298,7 +299,7 @@ export class PlaybackSession {
   }
 
   setChannelMuted(channel: number, muted: boolean) {
-    if (!Number.isInteger(channel) || channel < 0 || channel >= 4096) return;
+    if (!isMidiChannelIndex(channel)) return;
     if (muted) this.muted.add(channel);
     else this.muted.delete(channel);
     this.player?.setChannelMuted(channel, muted);

@@ -5,6 +5,7 @@ import { MidiPorts } from "./midi-ports.js";
 import { VoiceRenderer } from "./voice-renderer.js";
 import { restorePerformance } from "./voice-seek.js";
 import { VoicePool } from "./voice-pool.js";
+import { DEFAULT_MASTER_GAIN } from "./midi-settings.js";
 
 /** @typedef {import("../../lib/audio/protocol").TimelineEvent} TimelineEvent */
 
@@ -12,7 +13,7 @@ export class SynthEngine {
   /** @param {number} sampleRate @param {{maxVoices?: number, masterGain?: number}} [options] */
   constructor(sampleRate, options = {}) {
     this.sampleRate = sampleRate > 0 ? sampleRate : 44100;
-    this.masterGain = options.masterGain ?? 0.65;
+    this.masterGain = options.masterGain ?? DEFAULT_MASTER_GAIN;
 
     this.ports = new MidiPorts();
     this.pool = new VoicePool(this.sampleRate, this.ports, options.maxVoices);

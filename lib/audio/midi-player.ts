@@ -12,6 +12,7 @@ import type {
 } from "./protocol";
 import { SoundFontLoader } from "./soundfont-loader";
 import { compileSongTimeline, createPsgVoiceSpec, toWorkletVoiceSpec } from "./timeline";
+import { MIDI_PORT_COUNT, isMidiChannelIndex } from "../../public/worklets/midi-settings.js";
 
 type StatusListener = (status: PlaybackStatus) => void;
 
@@ -326,7 +327,7 @@ export class MidiPlayer {
   }
 
   setChannelMuted(channel: number, muted: boolean): void {
-    if (this.disposed || !Number.isInteger(channel) || channel < 0 || channel >= 4096) return;
+    if (this.disposed || !isMidiChannelIndex(channel)) return;
     this.channelMutes.set(channel, muted);
     if (muted) {
       for (const key of this.liveNotes.keys()) {
@@ -384,7 +385,7 @@ export class MidiPlayer {
       if (
         !Number.isInteger(port) ||
         port < 0 ||
-        port > 255 ||
+        port >= MIDI_PORT_COUNT ||
         !Number.isInteger(localChannel) ||
         localChannel < 0 ||
         localChannel > 15 ||

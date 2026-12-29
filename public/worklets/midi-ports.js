@@ -2,6 +2,7 @@
 import { changeChannelMode, defaultChannelMode, isChannelEnabled } from "./channel-mode.js";
 import { createChannelState, defaultMaster } from "./midi-channel.js";
 import { TuningTable } from "./midi-tuning.js";
+import { MIDI_CHANNEL_COUNT, MIDI_PORT_COUNT, isMidiChannelIndex } from "./midi-settings.js";
 
 /** @typedef {ReturnType<typeof createChannelState>} Channel */
 /** @typedef {import("../../lib/midi/types").MidiSystemMode} SystemMode */
@@ -21,7 +22,7 @@ function setInitialBank(ch, mode) {
 export class MidiPorts {
   channels = Array.from({ length: 16 }, (_, i) => createChannelState(i === 9));
   indices = this.channels.map((_, i) => i);
-  portamentoLsbSeen = new Uint8Array(256);
+  portamentoLsbSeen = new Uint8Array(MIDI_PORT_COUNT);
   /** @type {SystemMode[]} */
   portModes = [];
   /** @type {(typeof defaultMaster | undefined)[]} */
@@ -33,7 +34,7 @@ export class MidiPorts {
 
   /** @param {number} channel */
   channelState(channel) {
-    if (!Number.isInteger(channel) || channel < 0 || channel >= 4096) return;
+    if (!isMidiChannelIndex(channel)) return;
     let state = this.channels[channel];
     if (!state) {
       state = createChannelState(channel % 16 === 9, this.masters[channel >>> 4]);
@@ -54,7 +55,7 @@ export class MidiPorts {
 
   /** @param {number} channel @param {number} controller @param {number} value */
   changeMode(channel, controller, value) {
-    if (channel < 0 || channel >= 4096 || channel % 16 !== 0) return false;
+    if (channel < 0 || channel >= MIDI_CHANNEL_COUNT || channel % 16 !== 0) return false;
     const port = channel >>> 4;
     const current = this.channelModes[port] ?? defaultChannelMode;
     const next = changeChannelMode(current, controller, value);
@@ -97,7 +98,7 @@ export class MidiPorts {
 
   /** @param {number} port @param {SystemMode} mode */
   resetPort(port, mode) {
-    if (!Number.isInteger(port) || port < 0 || port > 255) return false;
+    if (!Number.isInteger(port) || port < 0 || port >= MIDI_PORT_COUNT) return false;
     this.portModes[port] = mode;
     this.masters[port] = undefined;
     this.tunings[port] = undefined;
@@ -115,7 +116,7 @@ export class MidiPorts {
    * @param {import("../../lib/midi/types").MidiTuning} tuning
    */
   applyTuning(port, tuning) {
-    if (!Number.isInteger(port) || port < 0 || port > 255) return;
+    if (!Number.isInteger(port) || port < 0 || port >= MIDI_PORT_COUNT) return;
     if (tuning.kind === "part") {
       const ch = this.performanceChannel(port * 16 + tuning.channel);
       if (!ch) return;
@@ -149,7 +150,7 @@ export class MidiPorts {
     if (
       !Number.isInteger(port) ||
       port < 0 ||
-      port > 255 ||
+      port >= MIDI_PORT_COUNT ||
       !Number.isFinite(value) ||
       !Object.hasOwn(defaultMaster, parameter)
     )

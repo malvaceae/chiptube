@@ -44,6 +44,23 @@ const psg = { autoplay: true, psgByChannel: new Map([[0, "triangle" as const]]) 
 const turn = () => new Promise<void>((resolve) => setImmediate(resolve));
 
 describe("shared playback", { timeout: 5000 }, () => {
+  it("uses the default gain and mutes only valid port and channel indices", async (t) => {
+    const { preview, messages } = setup(t);
+    for (const channel of [-1, 1.5, 4095, 4096, NaN]) preview.setChannelMuted(channel, true);
+    assert.ok(await preview.load(oneNote(480), psg));
+    assert.deepEqual(
+      messages.filter((m) => m.type === "setChannelMuted"),
+      [{ type: "setChannelMuted", channel: 4095, muted: true }],
+    );
+    assert.deepEqual(
+      messages.findLast((m) => m.type === "setMasterGain"),
+      {
+        type: "setMasterGain",
+        gain: 0.65,
+      },
+    );
+  });
+
   it("keeps a prepared song after the browser blocks playback and retries on user input", async (t) => {
     let blocked = true;
     const { mini, messages } = setup(t, {

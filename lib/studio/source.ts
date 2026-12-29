@@ -12,6 +12,7 @@ import {
 import { limitTitle } from "@/lib/validation/schemas";
 import { barCount, meterSections, type MeterSection } from "./meter";
 import type { StudioProject, StudioTrack } from "./project";
+import { MIDI_CHANNEL_COUNT } from "../../public/worklets/midi-settings.js";
 
 export interface SourcePart extends MidiInitialChannel {
   notes: MidiNote[];
@@ -89,11 +90,11 @@ export function importSong(song: MidiSong, id: string, title: string): StudioPro
   if (!parts.size) {
     let address = 0;
     while (
-      address < 4096 &&
+      address < MIDI_CHANNEL_COUNT &&
       (reservedPorts.has(address >>> 4) || usedChannels.has(address) || address % 16 === 9)
     )
       address++;
-    if (address === 4096) address = 0;
+    if (address === MIDI_CHANNEL_COUNT) address = 0;
     parts.set(`part-${address}`, {
       trackIndex: song.tracks.at(-1)!.index,
       port: address >>> 4,

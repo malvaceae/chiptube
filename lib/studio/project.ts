@@ -10,6 +10,7 @@ import {
 import { compileStudioSong } from "./document";
 import { tickAtBar } from "./meter";
 import { importSong, type StudioSource } from "./source";
+import { MIDI_PORT_COUNT } from "../../public/worklets/midi-settings.js";
 
 type StudioSynthMode = "sf2" | "psg";
 export type StudioGridDivision = 4 | 8 | 16;
@@ -137,7 +138,7 @@ export function nextStudioChannel(project: StudioProject, drum = false, exceptId
     const address = free(origin.port);
     if (address) return address;
   }
-  for (let port = 0; port < 256; port++) {
+  for (let port = 0; port < MIDI_PORT_COUNT; port++) {
     if (
       origin
         ? ports.has(port) || source?.usedPorts.has(port)
