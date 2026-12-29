@@ -8,36 +8,26 @@ export {
   parseSmfDocument,
   parseSmfDocumentBlob,
 } from "./smf-parser";
-export { createMidiSong, type MidiSongOptions } from "./song";
+export { createMidiSong } from "./song";
 export { gsPartModeEvent } from "./system-exclusive";
 export { summarizeSong } from "./summary";
-export { bpmToMicroseconds, microsecondsToBpm, TempoMap, type RawTempoChange } from "./tempo";
+export { bpmToMicroseconds, TempoMap } from "./tempo";
 export {
   channelColorIndex,
   extractPianoRollThumbnail,
   type PianoRollNotePreview,
 } from "./thumbnail";
 export {
-  DEFAULT_MICROSECONDS_PER_QUARTER,
   DEFAULT_SMF_LIMITS,
   GM_DRUM_CHANNEL,
   midiChannelIndex,
   SmfParseError,
   type MidiChannelEvent,
-  type MidiDivision,
   type MidiDocument,
   type MidiEvent,
   type MidiEventTrack,
   type MidiInitialChannel,
-  type MidiMetaEvent,
-  type MidiSequenceEvent,
-  type SmfChunk,
-  type SmpteDivision,
-  type MidiChannelPressure,
-  type MidiControlEvent,
   type MidiNote,
-  type MidiPitchBend,
-  type MidiPolyPressure,
   type MidiSong,
   type MidiSystemMode,
   type MidiTuning,
@@ -46,8 +36,4 @@ export {
   type MidiSongSummary,
   type MidiTempoEvent,
   type MidiTimeSignatureEvent,
-  type MidiTrack,
-  type SmfFormat,
-  type SmfParseErrorCode,
-  type SmfParseLimits,
 } from "./types";
