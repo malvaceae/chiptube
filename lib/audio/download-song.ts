@@ -1,7 +1,13 @@
 import { DEFAULT_SMF_LIMITS, isSmfHeader, parseSmf, SmfParseError } from "@/lib/midi";
+import { PlaybackLoadError } from "./playback-error";
 
 export async function downloadSong(url: string, signal: AbortSignal) {
-  return parseSmf(await readMidiResponse(url, signal));
+  const bytes = await readMidiResponse(url, signal).catch((error) => {
+    signal.throwIfAborted();
+    if (error instanceof SmfParseError) throw error;
+    throw new PlaybackLoadError("network", error);
+  });
+  return parseSmf(bytes);
 }
 
 export async function downloadMidi(url: string, signal: AbortSignal) {

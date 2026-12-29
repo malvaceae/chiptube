@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it, type TestContext } from "node:test";
 import type { MidiSong } from "@/lib/midi";
+import { PlaybackLoadError } from "./playback-error";
 import { PlaybackManager } from "./playback-manager";
 import { PlaybackSession } from "./playback-session";
 import { key, mockAudio, oneNote } from "./player-fixture";
@@ -43,6 +44,47 @@ const psg = { autoplay: true, psgByChannel: new Map([[0, "triangle" as const]]) 
 const turn = () => new Promise<void>((resolve) => setImmediate(resolve));
 
 describe("shared playback", { timeout: 5000 }, () => {
+  it("keeps a prepared song after the browser blocks playback and retries on user input", async (t) => {
+    let blocked = true;
+    const { mini, messages } = setup(t, {
+      async resume() {
+        if (blocked) throw new DOMException("Audio disabled", "NotAllowedError");
+      },
+    });
+    await mini.load(oneNote(960), { psgByChannel: psg.psgByChannel });
+    assert.equal(await mini.play(), false);
+    assert.equal(mini.getSnapshot().error?.name, "NotAllowedError");
+    assert.equal(mini.getSnapshot().ready, true);
+    assert.equal(mini.getSnapshot().starting, false);
+    blocked = false;
+    assert.ok(await mini.play());
+    assert.equal(mini.getSnapshot().error, null);
+    assert.equal(messages.filter((message) => message.type === "play").length, 1);
+  });
+
+  it("retries only the failed SoundFont without losing the song or cursor", async (t) => {
+    const { mini, messages, data, counts } = setup(t);
+    data.resolve();
+    t.mock.method(globalThis, "fetch", async () => new Response(null, { status: 503 }), {
+      times: 1,
+    });
+    await mini.load(oneNote(960));
+    mini.seek(0.25);
+    assert.equal(await mini.play(), false);
+    const { ready, error, currentTime } = mini.getSnapshot();
+    assert.equal(ready, true);
+    assert.equal(currentTime, 0.25);
+    assert.ok(error instanceof PlaybackLoadError && error.source === "soundFont");
+    assert.equal(
+      messages.some((message) => message.type === "play"),
+      false,
+    );
+    assert.ok(await mini.play());
+    assert.equal(mini.getSnapshot().error, null);
+    assert.equal(counts.requests, 1);
+    assertSeekAndPlay(messages, 0.25);
+  });
+
   it("returns the cursor to the start on completion without seeking through the release", async (t) => {
     const { mini, data, messages, report } = setup(t);
     data.resolve();

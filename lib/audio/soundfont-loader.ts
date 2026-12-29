@@ -1,5 +1,6 @@
 import { parseSf2, type Sf2Bank } from "@/lib/sf2";
 import { waitFor } from "./cancellation";
+import { PlaybackLoadError } from "./playback-error";
 
 interface PendingBank {
   controller: AbortController;
@@ -17,14 +18,19 @@ export class SoundFontLoader {
   }
 
   private async fetchBank(file: string, signal: AbortSignal): Promise<Sf2Bank> {
-    const response = await fetch(`${this.baseUrl}/${file}`, { signal });
-    signal.throwIfAborted();
-    if (!response.ok) throw new Error(`Failed to fetch SoundFont "${file}" (${response.status})`);
-    const buffer = await response.arrayBuffer();
-    signal.throwIfAborted();
-    const bank = parseSf2(buffer);
-    this.cache.set(file, bank);
-    return bank;
+    try {
+      const response = await fetch(`${this.baseUrl}/${file}`, { signal });
+      signal.throwIfAborted();
+      if (!response.ok) throw new Error(`Failed to fetch SoundFont "${file}" (${response.status})`);
+      const buffer = await response.arrayBuffer();
+      signal.throwIfAborted();
+      const bank = parseSf2(buffer);
+      this.cache.set(file, bank);
+      return bank;
+    } catch (error) {
+      signal.throwIfAborted();
+      throw new PlaybackLoadError("soundFont", error);
+    }
   }
 
   async load(file: string, signal?: AbortSignal): Promise<Sf2Bank> {

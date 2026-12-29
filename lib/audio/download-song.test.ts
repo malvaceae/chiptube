@@ -2,12 +2,37 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { DEFAULT_SMF_LIMITS, encodeSmf, parseSmf } from "@/lib/midi";
 import { downloadMidi, downloadSong } from "./download-song";
+import { PlaybackLoadError } from "./playback-error";
 import { oneNote } from "./player-fixture";
 
 const url = "/example.mid";
 const data = Uint8Array.from(encodeSmf(oneNote(480)));
 
 describe("MIDI download", () => {
+  it("distinguishes interrupted downloads from MIDI parsing failures and retries both", async (t) => {
+    const { signal } = new AbortController();
+    const disconnection = new TypeError("Interrupted response");
+    const stream = new ReadableStream({
+      start(controller) {
+        controller.error(disconnection);
+      },
+    });
+    const responses = [new Response(stream), new Response(new Uint8Array(18)), new Response(data)];
+    t.mock.method(globalThis, "fetch", async () => responses.shift());
+    await assert.rejects(
+      downloadSong(url, signal),
+      (error) =>
+        error instanceof PlaybackLoadError &&
+        error.source === "network" &&
+        error.cause === disconnection,
+    );
+    await assert.rejects(downloadSong(url, signal), {
+      name: "SmfParseError",
+      code: "INVALID_HEADER",
+    });
+    assert.deepEqual(await downloadSong(url, signal), parseSmf(data));
+  });
+
   it("validates a complete file and a streamed file before returning a song", async (t) => {
     const { signal } = new AbortController();
     const responses = [
