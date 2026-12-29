@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useId, useState } from "react";
 import { AccountMenu } from "@/components/shell/account-menu";
 import { Brand } from "@/components/shell/brand";
 import { useLocale } from "@/components/shell/preferences";
@@ -29,6 +29,7 @@ export function StudioHeader({
   publication,
 }: StudioHeaderProps) {
   const locale = useLocale();
+  const savedState = useId();
   const [panel, setPanel] = useState<"actions" | "publish" | null>(null);
   const close = () => setPanel(null);
   const actions = (
@@ -76,13 +77,14 @@ export function StudioHeader({
         <button
           type="button"
           onClick={onProjects}
+          aria-describedby={savedState}
           aria-haspopup="dialog"
           title={t(locale, "studioProjects")}
         >
           <strong>{title || t(locale, "studioUntitled")}</strong>
           <Icon name="down" size={15} />
         </button>
-        <output className={saved === false ? "text-warning" : "text-text-muted"}>
+        <output id={savedState} className={saved === false ? "text-warning" : "text-text-muted"}>
           {saved && <Icon name="check" size={13} />}
           {t(locale, saving ? "studioSaving" : saved ? "studioSaved" : "studioUnsaved")}
         </output>

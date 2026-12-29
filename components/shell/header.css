@@ -3,11 +3,16 @@
     --header-height: 63px;
   }
   .site-header {
+    container: site-header / inline-size;
     position: sticky;
     top: 0;
     z-index: 30;
     background: var(--canvas);
     border-bottom: 1px solid var(--border);
+  }
+  .site-header,
+  .studio-header {
+    anchor-name: --header-bar;
   }
   .header-row,
   .brand,
@@ -63,7 +68,6 @@
     flex: none;
   }
   .upload-link {
-    min-height: 34px;
     padding-inline: 15px;
     font-size: 0.8125rem;
   }
@@ -85,7 +89,7 @@
       max(var(--page-inset), calc((100vw - var(--page-width)) / 2 + var(--page-inset))) auto auto;
     margin: 0;
     padding: 12px;
-    inline-size: min(318px, calc(100vw - 20px));
+    inline-size: min(19.875rem, calc(100vw - 2 * var(--page-inset)));
     max-block-size: calc(100dvh - var(--header-height) - 18px);
     overflow-y: auto;
     overscroll-behavior: contain;
@@ -94,6 +98,12 @@
     background: var(--surface);
     color: var(--text);
     box-shadow: 0 12px 50px rgb(0 0 0 / 32%);
+  }
+  @supports (top: anchor(--header-bar bottom)) {
+    .account-menu {
+      top: calc(anchor(--header-bar bottom) + 5px);
+      max-block-size: calc(100dvh - anchor-size(--header-bar block) - 16px);
+    }
   }
   .header-search {
     display: contents;
@@ -137,6 +147,9 @@
     font-size: 0.875rem;
   }
   @media (width >= 760px) {
+    .header-row .brand {
+      flex-shrink: 0;
+    }
     .header-search form {
       reading-flow: flex-visual;
     }
@@ -195,6 +208,15 @@
     }
     .header-search input {
       font-size: 1rem;
+    }
+  }
+  @container site-header (760px <= width < 40rem) {
+    .upload-link {
+      padding-inline: 0;
+      min-width: 44px;
+    }
+    .upload-link span {
+      display: none;
     }
   }
   @media (width < 760px) {
@@ -293,7 +315,10 @@
       outline-offset: -4px;
     }
   }
-  @media (width < 360px) {
+  @container site-header (width < 22.5rem) and (width < 760px) {
+    .page-frame.header-row {
+      padding-inline: 8px;
+    }
     .brand {
       gap: 4px;
     }
@@ -304,7 +329,7 @@
       width: 24px;
     }
     .header-row nav {
-      margin-inline: clamp(4px, 10vw - 28px, 8px);
+      margin-inline: 4px;
     }
     .header-actions {
       margin-inline-start: 0;
