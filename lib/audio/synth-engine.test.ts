@@ -9,6 +9,13 @@ import { loadTimeline } from "./timeline-fixture";
 
 const timecents = (sec: number) => Math.round(1200 * Math.log2(sec));
 
+function shortReleaseVoice(pitch: number) {
+  return {
+    ...createPsgVoiceSpec({ waveform: "pulse50", pitch, velocity: 100 }),
+    volEnvRelease: 0.01,
+  };
+}
+
 function playSine(
   engine: SynthEngine,
   pitch: number,
@@ -159,9 +166,7 @@ describe("SynthEngine (AudioWorklet DSP core)", () => {
   it("holds notes during sustain pedal (CC64) and releases when pedal lifts", () => {
     const engine = new SynthEngine(44100);
     engine.controlChange(0, 64, 127);
-    engine.noteOn(0, 60, 100, [
-      createPsgVoiceSpec({ waveform: "pulse50", pitch: 60, velocity: 100, release: 0.01 }),
-    ]);
+    engine.noteOn(0, 60, 100, [shortReleaseVoice(60)]);
     engine.noteOff(0, 60);
 
     assert.equal(engine.voices.length, 1);
@@ -288,13 +293,9 @@ describe("SynthEngine (AudioWorklet DSP core)", () => {
 
   it("holds only pre-existing notes under Sostenuto pedal (CC66)", () => {
     const engine = new SynthEngine(44100);
-    engine.noteOn(0, 60, 100, [
-      createPsgVoiceSpec({ waveform: "pulse50", pitch: 60, velocity: 100, release: 0.01 }),
-    ]);
+    engine.noteOn(0, 60, 100, [shortReleaseVoice(60)]);
     engine.controlChange(0, 66, 127); // sostenuto down -> captures C4
-    engine.noteOn(0, 64, 100, [
-      createPsgVoiceSpec({ waveform: "pulse50", pitch: 64, velocity: 100, release: 0.01 }),
-    ]);
+    engine.noteOn(0, 64, 100, [shortReleaseVoice(64)]);
 
     engine.noteOff(0, 60);
     engine.noteOff(0, 64);

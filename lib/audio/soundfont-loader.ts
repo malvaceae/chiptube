@@ -9,17 +9,12 @@ interface PendingBank {
 }
 
 export class SoundFontLoader {
-  private readonly baseUrl: string;
   private readonly cache = new Map<string, Sf2Bank>();
   private readonly inflight = new Map<string, PendingBank>();
 
-  constructor(baseUrl = "/soundfonts") {
-    this.baseUrl = baseUrl.replace(/\/$/, "");
-  }
-
   private async fetchBank(file: string, signal: AbortSignal): Promise<Sf2Bank> {
     try {
-      const response = await fetch(`${this.baseUrl}/${file}`, { signal });
+      const response = await fetch(`/soundfonts/${file}`, { signal });
       signal.throwIfAborted();
       if (!response.ok) throw new Error(`Failed to fetch SoundFont "${file}" (${response.status})`);
       const buffer = await response.arrayBuffer();

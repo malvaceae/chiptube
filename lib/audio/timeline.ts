@@ -12,24 +12,19 @@ export function createPsgVoiceSpec(params: {
   waveform: PsgWaveform;
   pitch: number;
   velocity: number;
-  pan?: number;
-  attack?: number;
-  decay?: number;
-  sustainGain?: number;
-  release?: number;
 }): WorkletVoiceSpec {
   return {
     source: "psg",
     waveform: params.waveform,
     keynum: params.pitch,
     velocity: params.velocity,
-    pan: params.pan ?? 0,
+    pan: 0,
     reverbSend: 0.08,
     chorusSend: 0,
-    volEnvAttack: Math.max(0.001, params.attack ?? 0.005),
-    volEnvDecay: Math.max(0.001, params.decay ?? 0.12),
-    volEnvSustainLevel: gainToEnvelopeLevel(params.sustainGain ?? 0.7),
-    volEnvRelease: Math.max(0.002, params.release ?? 0.06),
+    volEnvAttack: 0.005,
+    volEnvDecay: 0.12,
+    volEnvSustainLevel: gainToEnvelopeLevel(0.7),
+    volEnvRelease: 0.06,
   };
 }
 

@@ -297,7 +297,8 @@ describe("SMF playback system messages", () => {
     assert.equal(engine.ports.channels[0].rhythm, true);
   });
   it("clears the single-port effect tail on reset without changing master gain", () => {
-    const engine = new SynthEngine(48000, { masterGain: 0.33 });
+    const engine = new SynthEngine(48000);
+    engine.setMasterGain(0.33);
     const events = compileSongTimeline(read([note(0), gm(240)]), new Map(), {
       psgByChannel: new Map([[0, "triangle"]]),
     });
@@ -326,7 +327,8 @@ describe("SMF playback system messages", () => {
       master(200, 1, 0, 0),
       master(300, 1, 127, 127),
     ]);
-    const engine = new SynthEngine(48000, { masterGain: 0.45 });
+    const engine = new SynthEngine(48000);
+    engine.setMasterGain(0.45);
     loadTimeline(
       engine,
       compileSongTimeline(input, new Map(), { psgByChannel: new Map([[0, "triangle"]]) }),

@@ -8,7 +8,8 @@ function setup(t: TestContext) {
     signal?: AbortSignal | null;
     response: ReturnType<typeof Promise.withResolvers<Response>>;
   }[] = [];
-  t.mock.method(globalThis, "fetch", (_url: string, init?: RequestInit) => {
+  t.mock.method(globalThis, "fetch", (url: string, init?: RequestInit) => {
+    assert.match(url, /^\/soundfonts\/[^/]+\.sf2$/);
     const response = Promise.withResolvers<Response>();
     requests.push({ signal: init?.signal, response });
     return response.promise;

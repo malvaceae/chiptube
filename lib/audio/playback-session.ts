@@ -160,7 +160,6 @@ export class PlaybackSession {
       const started = this.installed
         ? await player.play()
         : await player.loadSong(this.song, {
-            autoplay: true,
             reportKeys: this.reportKeys,
             psgByChannel: this.psgByChannel,
             startTime: this.snapshot.currentTime,

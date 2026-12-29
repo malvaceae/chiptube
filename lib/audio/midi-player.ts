@@ -31,7 +31,7 @@ interface LiveKey {
 
 export class MidiPlayer {
   private readonly output: AudioOutput;
-  private readonly loader: SoundFontLoader;
+  private readonly loader = new SoundFontLoader();
   private readonly sentBankKeys = new Set<string>();
   private readonly liveNotes = new Map<number, LiveKey>();
   private liveSinceLoad = false;
@@ -40,8 +40,7 @@ export class MidiPlayer {
   private readonly channelMutes = new Map<number, boolean>();
   private disposed = false;
   private nextPlaybackId = 0;
-  private loading: { controller: AbortController; autoplay: boolean; startTime: number } | null =
-    null;
+  private loading: { controller: AbortController; startTime: number } | null = null;
   private playbackId = 0;
   private starting: AbortController | null = null;
   private readonly listeners = new Set<StatusListener>();
@@ -49,8 +48,7 @@ export class MidiPlayer {
   private clock: WorkletOutboundMessage["clock"];
   private readonly keyFrames: { position: number; keys: Int16Array }[] = [];
 
-  constructor(options?: { soundFontBaseUrl?: string; onFailure?: (error: Error) => void }) {
-    this.loader = new SoundFontLoader(options?.soundFontBaseUrl);
+  constructor(options?: { onFailure?: (error: Error) => void }) {
     this.output = new AudioOutput({
       connected: () => {
         for (const message of this.initialControls.values()) this.output.post(message);
@@ -128,10 +126,6 @@ export class MidiPlayer {
     ) {
       this.initialControls.set(message.type, message);
     }
-  }
-
-  ensureInitialized(): Promise<void> {
-    return this.output.ensureInitialized();
   }
 
   resume(): Promise<void> {
@@ -226,7 +220,6 @@ export class MidiPlayer {
     song: MidiSong,
     options?: {
       psgByChannel?: ReadonlyMap<number, PsgWaveform>;
-      autoplay?: boolean;
       reportKeys?: boolean;
       startTime?: number;
     },
@@ -238,20 +231,17 @@ export class MidiPlayer {
     }
     const playbackId = ++this.nextPlaybackId;
     const controller = new AbortController();
-    const autoplay = options?.autoplay ?? false;
-    this.loading = { controller, autoplay, startTime: options?.startTime ?? 0 };
+    this.loading = { controller, startTime: options?.startTime ?? 0 };
     this.clearTimeline(song.durationSeconds);
 
     const { signal } = controller;
     // 再開を拒否されても曲の準備を完了し、次の再生操作で再試行できるようにする。
-    const activation = autoplay
-      ? this.resume().then(
-          () => null,
-          (error: unknown) => ({ error }),
-        )
-      : null;
+    const activation = this.resume().then(
+      () => null,
+      (error: unknown) => ({ error }),
+    );
     try {
-      if (!this.output.connected) await waitFor(this.ensureInitialized(), signal);
+      if (!this.output.connected) await waitFor(this.output.ensureInitialized(), signal);
       signal.throwIfAborted();
       const timeline = await this.prepareTimeline(song, options?.psgByChannel, signal);
       signal.throwIfAborted();
@@ -259,12 +249,10 @@ export class MidiPlayer {
       this.post({ type: "loadTimeline", playbackId, timeline, reportKeys: options?.reportKeys });
       this.playbackId = playbackId;
       if (this.loading.startTime > 0) this.seek(this.loading.startTime);
-      if (activation) {
-        const failed = await waitFor(activation, signal);
-        signal.throwIfAborted();
-        if (failed) throw failed.error;
-        this.post({ type: "play", playbackId: this.advancePlaybackId() });
-      }
+      const failed = await waitFor(activation, signal);
+      signal.throwIfAborted();
+      if (failed) throw failed.error;
+      this.post({ type: "play", playbackId: this.advancePlaybackId() });
       return true;
     } catch (error) {
       if (!signal.aborted) throw error;
@@ -276,7 +264,7 @@ export class MidiPlayer {
 
   async play(): Promise<boolean> {
     if (this.disposed || !this.playbackId) return false;
-    if (this.loading?.autoplay) this.loading.controller.abort();
+    this.loading?.controller.abort();
     this.starting?.abort();
     const controller = new AbortController();
     this.starting = controller;
@@ -294,7 +282,7 @@ export class MidiPlayer {
   }
 
   pause(): void {
-    if (this.loading?.autoplay) this.loading.controller.abort();
+    this.loading?.controller.abort();
     this.starting?.abort();
     this.liveNotes.clear();
     this.post({ type: "pause", playbackId: this.advancePlaybackId() });
@@ -454,13 +442,6 @@ export class MidiPlayer {
       }
     };
     return { ready: start(), release };
-  }
-
-  panic(): void {
-    if (this.loading?.autoplay) this.loading.controller.abort();
-    this.starting?.abort();
-    this.liveNotes.clear();
-    this.post({ type: "panic" });
   }
 
   async dispose(): Promise<void> {

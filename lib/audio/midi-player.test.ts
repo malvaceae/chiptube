@@ -16,13 +16,33 @@ function playback(
   return { ...audio, player };
 }
 
+async function blockedPlayback(t: TestContext) {
+  let blocked = true;
+  const resuming = Promise.withResolvers<void>();
+  const resumed = Promise.withResolvers<void>();
+  const { player, workletReady, messages } = playback(t, {
+    async resume() {
+      if (blocked) throw new Error("blocked");
+      resuming.resolve();
+      return resumed.promise;
+    },
+  });
+  workletReady.resolve();
+  await assert.rejects(
+    player.loadSong(oneNote(480), { psgByChannel: new Map([[0, "triangle"]]) }),
+    /blocked/,
+  );
+  blocked = false;
+  return { player, messages, resuming, resumed };
+}
+
 describe("MidiPlayer while a SoundFont or worklet is loading", () => {
   it("preserves only the latest initial controls for each setting and channel", async (t) => {
     const { player, workletReady, messages } = playback(t);
     player.setMasterGain(0.7);
     player.setLoop(true);
     player.setChannelMuted(0, true);
-    const pending = player.ensureInitialized();
+    const pending = player.resume();
     player.setMasterGain(0);
     player.setTempoScale(1.4);
     player.setMasterGain(NaN);
@@ -52,7 +72,7 @@ describe("MidiPlayer while a SoundFont or worklet is loading", () => {
       ],
     );
     player.setMasterGain(0.4);
-    await player.ensureInitialized();
+    await player.resume();
     assert.equal(messages.length, 6);
   });
 
@@ -62,7 +82,7 @@ describe("MidiPlayer while a SoundFont or worklet is loading", () => {
     const first = player.pressNote(key).ready;
     player.setChannelMuted(0, false);
     workletReady.resolve();
-    await player.ensureInitialized();
+    await player.resume();
     player.setChannelMuted(1, true);
     const second = player.pressNote({ ...key, channel: 1 }).ready;
     player.setChannelMuted(1, false);
@@ -263,7 +283,7 @@ describe("MidiPlayer while a SoundFont or worklet is loading", () => {
     for (const reset of [
       () => player.pause(),
       () => player.seek(0),
-      () => player.panic(),
+      () => player.unload(),
       () => {
         player.setChannelMuted(0, true);
         player.setChannelMuted(0, false);
@@ -292,7 +312,7 @@ describe("MidiPlayer while a SoundFont or worklet is loading", () => {
     await Promise.all([old, song]);
     assert.deepEqual(
       messages.map((m) => m.type),
-      ["loadSampleBank", "loadTimeline"],
+      ["loadSampleBank", "loadTimeline", "play"],
     );
     assert.equal(counts.requests, 1);
   });
@@ -329,7 +349,7 @@ describe("MidiPlayer while a SoundFont or worklet is loading", () => {
     await next;
     assert.deepEqual(
       messages.map((m) => m.type),
-      ["loadTimeline"],
+      ["loadTimeline", "play"],
     );
   });
 
@@ -356,13 +376,13 @@ describe("MidiPlayer while a SoundFont or worklet is loading", () => {
     assert.equal(messages.filter((m) => m.type === "loadSampleBank").length, 1);
   });
 
-  it("drops late requests after panic, pause, seek or a temporary channel mute", async (t) => {
+  it("drops late requests after release, pause, seek or a temporary channel mute", async (t) => {
     const { player, workletReady, fetching, data, messages, counts } = playback(t);
     workletReady.resolve();
-    const first = player.pressNote(key).ready;
+    const first = player.pressNote(key);
     await fetching.promise;
-    player.panic();
     const second = player.pressNote({ ...key, pitch: 61 }).ready;
+    first.release();
     player.pause();
     const third = player.pressNote({ ...key, pitch: 62 }).ready;
     player.seek(0);
@@ -370,7 +390,7 @@ describe("MidiPlayer while a SoundFont or worklet is loading", () => {
     player.setChannelMuted(0, true);
     player.setChannelMuted(0, false);
     data.resolve();
-    await Promise.all([first, second, third, fourth]);
+    await Promise.all([first.ready, second, third, fourth]);
     assert.equal(
       messages.some((m) => m.type === "noteOn" || m.type === "loadSampleBank"),
       false,
@@ -423,9 +443,7 @@ describe("MidiPlayer while a SoundFont or worklet is loading", () => {
           },
         });
         const request =
-          action === "live"
-            ? player.pressNote(key).ready
-            : player.loadSong(oneNote(480), { autoplay: true });
+          action === "live" ? player.pressNote(key).ready : player.loadSong(oneNote(480));
         const immediate = resumes;
         assert.equal(counts.nodes, 0);
         workletReady.resolve();
@@ -438,10 +456,7 @@ describe("MidiPlayer while a SoundFont or worklet is loading", () => {
   });
 
   it("settles a cancelled play without waiting for browser permission", async (t) => {
-    const resumed = Promise.withResolvers<void>();
-    const { player, workletReady, messages } = playback(t, { resume: () => resumed.promise });
-    workletReady.resolve();
-    await player.loadSong(oneNote(480), { psgByChannel: new Map([[0, "noise"]]) });
+    const { player, messages, resumed } = await blockedPlayback(t);
     let cancelled = false;
     const pending = player.play().then((result) => {
       cancelled = !result;
@@ -460,7 +475,7 @@ describe("MidiPlayer while a SoundFont or worklet is loading", () => {
     workletReady.resolve();
     data.resolve();
     player.setChannelMuted(8, true);
-    await player.loadSong(oneNote(480), { autoplay: true });
+    await player.loadSong(oneNote(480));
     player.unload();
     assert.equal(await player.play(), false);
     assert.equal(messages.findLast((m) => m.type === "loadTimeline")?.playbackId, 0);
@@ -477,7 +492,7 @@ describe("MidiPlayer while a SoundFont or worklet is loading", () => {
       failure: (e) => errors.push(e),
     });
     workletReady.resolve();
-    await player.ensureInitialized();
+    await player.resume();
     const fail = nodes[0].onprocessorerror;
     assert.ok(fail);
     fail();
@@ -491,8 +506,8 @@ describe("MidiPlayer while a SoundFont or worklet is loading", () => {
   it("closes a failed audio context and permits a retry", async (t) => {
     const close = Promise.withResolvers<void>();
     const { player, workletReady, counts } = playback(t, { close: close.promise });
-    const pending = player.ensureInitialized();
-    const second = player.ensureInitialized();
+    const pending = player.resume();
+    const second = player.resume();
     workletReady.reject(new Error("fixture module failure"));
     let rejected = false;
     const result = Promise.all(
@@ -509,7 +524,7 @@ describe("MidiPlayer while a SoundFont or worklet is loading", () => {
     assert.equal(counts.closed, 1);
     assert.equal(counts.nodes, 0);
     workletReady.promise = Promise.resolve();
-    await player.ensureInitialized();
+    await player.resume();
     assert.deepEqual(counts, { contexts: 2, closed: 1, nodes: 1, requests: 0 });
   });
 
@@ -517,9 +532,9 @@ describe("MidiPlayer while a SoundFont or worklet is loading", () => {
     const { player, workletReady, data, counts, messages } = playback(t);
     workletReady.resolve();
     data.resolve();
-    await player.loadSong(oneNote(480), { autoplay: true });
+    await player.loadSong(oneNote(480));
     player.pause();
-    player.panic();
+    player.unload();
     await player.loadSong(oneNote(960));
     const live = player.pressNote(key);
     await live.ready;
@@ -533,9 +548,9 @@ describe("MidiPlayer while a SoundFont or worklet is loading", () => {
         "loadTimeline",
         "play",
         "pause",
-        "panic",
         "loadTimeline",
         "loadTimeline",
+        "play",
         "noteOn",
         "noteOff",
       ],
@@ -589,9 +604,9 @@ describe("MidiPlayer while a SoundFont or worklet is loading", () => {
   it("cancels unshared SoundFonts immediately on replacement, autoplay cancellation and disposal", async (t) => {
     const { player, requests, workletReady, messages, data } = playback(t);
     workletReady.resolve();
-    for (const action of ["replace", "pause", "panic", "dispose"] as const) {
+    for (const action of ["replace", "pause", "unload", "dispose"] as const) {
       const count = requests.length;
-      const song = player.loadSong(oneNote(480), { autoplay: action !== "replace" });
+      const song = player.loadSong(oneNote(480));
       await new Promise<void>((resolve) => setImmediate(resolve));
       assert.equal(requests.length, count + 1);
       const request = requests[count];
@@ -602,11 +617,12 @@ describe("MidiPlayer while a SoundFont or worklet is loading", () => {
         await player[action]();
       }
       assert.equal(request.aborted, true);
-      await song;
+      assert.equal(await song, false);
     }
     data.resolve();
+    assert.equal(messages.filter((m) => m.type === "play").length, 1);
     assert.equal(
-      messages.some((m) => m.type === "play" || m.type === "loadSampleBank"),
+      messages.some((m) => m.type === "loadSampleBank"),
       false,
     );
   });
@@ -617,7 +633,6 @@ describe("MidiPlayer while a SoundFont or worklet is loading", () => {
     const older = player.loadSong(oneNote(480));
     await fetching.promise;
     await player.loadSong(oneNote(960), { psgByChannel: new Map([[0, "triangle"]]) });
-    await player.play();
     const live = player.pressNote(key).ready;
     data.resolve();
     await Promise.all([older, live]);
@@ -637,7 +652,6 @@ describe("MidiPlayer while a SoundFont or worklet is loading", () => {
     await player.loadSong(oneNote(480), {
       psgByChannel: new Map([[0, "triangle"]]),
       reportKeys: true,
-      autoplay: true,
     });
     assert.equal(messages.find((m) => m.type === "loadTimeline")?.reportKeys, true);
     const { playbackId } = messages.find((m) => m.type === "play")!;
@@ -675,7 +689,6 @@ describe("MidiPlayer while a SoundFont or worklet is loading", () => {
     workletReady.resolve();
     const psg = { psgByChannel: new Map([[0, "triangle" as const]]) };
     await player.loadSong(oneNote(480), psg);
-    await player.play();
     const first = messages.find((m) => m.type === "play")!;
     const report = (playbackId: number, time: number) => {
       port.onmessage?.(
@@ -718,7 +731,7 @@ describe("MidiPlayer while a SoundFont or worklet is loading", () => {
     assert.equal(reports.at(-1)?.playing, false);
     data.promise = Promise.resolve();
     await player.loadSong(oneNote(480));
-    const second = messages.findLast((m) => m.type === "loadTimeline")!;
+    const second = messages.findLast((m) => m.type === "play")!;
     assert.notEqual(second.playbackId, first.playbackId);
     report(second.playbackId, 0.1);
     report(first.playbackId, 0.4);
@@ -730,11 +743,10 @@ describe("MidiPlayer while a SoundFont or worklet is loading", () => {
     const reports: PlaybackStatus[] = [];
     player.subscribe((status) => reports.push(status));
     workletReady.resolve();
-    const old = player.loadSong(oneNote(480), { autoplay: true });
+    const old = player.loadSong(oneNote(480));
     await fetching.promise;
     await player.loadSong(oneNote(960), {
       psgByChannel: new Map([[0, "triangle"]]),
-      autoplay: true,
     });
     player.pause();
     data.resolve();
@@ -746,12 +758,12 @@ describe("MidiPlayer while a SoundFont or worklet is loading", () => {
     assert.equal(reports.at(-1)?.durationSeconds, 1);
   });
 
-  it("cancels autoplay on pause or panic during a fetch without disturbing a newer live note", async (t) => {
-    for (const stop of ["pause", "panic"] as const) {
+  it("cancels autoplay on pause or unload during a fetch without disturbing a newer live note", async (t) => {
+    for (const stop of ["pause", "unload"] as const) {
       await t.test(stop, async (t) => {
         const { player, workletReady, messages, fetching, data } = playback(t);
         workletReady.resolve();
-        const old = player.loadSong(oneNote(480), { autoplay: true });
+        const old = player.loadSong(oneNote(480));
         await fetching.promise;
         player[stop]();
         const live = player.pressNote({ ...key, psgWaveform: "triangle" });
@@ -761,7 +773,7 @@ describe("MidiPlayer while a SoundFont or worklet is loading", () => {
         live.release();
         assert.deepEqual(
           messages.map((m) => m.type),
-          [stop, "noteOn", "noteOff"],
+          [...(stop === "pause" ? ["pause"] : []), "noteOn", "noteOff"],
         );
       });
     }
@@ -775,7 +787,7 @@ describe("MidiPlayer while a SoundFont or worklet is loading", () => {
     });
     workletReady.resolve();
     player.setLoop(true);
-    const pending = player.loadSong(oneNote(480), { autoplay: true });
+    const pending = player.loadSong(oneNote(480));
     await fetching.promise;
     player.setLoop(false);
     data.resolve();
@@ -793,16 +805,20 @@ describe("MidiPlayer while a SoundFont or worklet is loading", () => {
   it("silences an audition on a deferred seek while the song is fetching", async (t) => {
     const { player, workletReady, fetching, data, messages } = playback(t);
     workletReady.resolve();
-    const pending = player.loadSong(oneNote(960), { autoplay: true });
+    const pending = player.loadSong(oneNote(960));
     await fetching.promise;
     const note = player.pressNote({ ...key, psgWaveform: "triangle" });
     await note.ready;
     player.seek(0.5);
+    const current = player.pressNote({ ...key, psgWaveform: "triangle" });
+    await current.ready;
     note.release();
     assert.deepEqual(
       messages.map((m) => m.type),
-      ["noteOn", "panic"],
+      ["noteOn", "panic", "noteOn"],
     );
+    current.release();
+    assert.equal(messages.at(-1)?.type, "noteOff");
     data.resolve();
     assert.ok(await pending);
     assert.deepEqual(
@@ -813,16 +829,7 @@ describe("MidiPlayer while a SoundFont or worklet is loading", () => {
   });
 
   it("keeps a pause effective while the audio context is resuming", async (t) => {
-    const resuming = Promise.withResolvers<void>();
-    const resumed = Promise.withResolvers<void>();
-    const { player, workletReady, messages } = playback(t, {
-      resume() {
-        resuming.resolve();
-        return resumed.promise;
-      },
-    });
-    workletReady.resolve();
-    await player.loadSong(oneNote(480), { psgByChannel: new Map([[0, "triangle"]]) });
+    const { player, messages, resuming, resumed } = await blockedPlayback(t);
     const start = player.play();
     await resuming.promise;
     player.pause();
@@ -853,7 +860,7 @@ it("applies the Studio audition mix for PSG and SF2 without replacing automation
     ]);
     live.release();
   }
-  await player.loadSong(oneNote(960), { autoplay: true });
+  await player.loadSong(oneNote(960));
   const before = messages.length;
   await player.pressNote({ ...synth, port: 0 }).ready;
   assert.deepEqual(
