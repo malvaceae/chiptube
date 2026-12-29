@@ -299,7 +299,7 @@
   }
 }
 @media (max-width: 879px) {
-  .tools .pack .desktop,
+  .tools .desktop,
   .metrics .meter,
   .corner .measureName {
     display: none;
@@ -337,6 +337,10 @@
     grid-template-columns: auto minmax(0, 1fr) var(--action);
     gap: 0 var(--tool-gap);
     padding: 8px var(--edge);
+  }
+  .tools:has(.pendingTransport) {
+    grid-template-rows: repeat(2, var(--action));
+    row-gap: var(--tool-gap);
   }
   .pTools {
     padding-inline: var(--edge);
@@ -399,6 +403,9 @@
   }
   .footline {
     flex: none;
+  }
+  .pendingRoll ~ .footline {
+    min-height: 48px;
   }
 }
 @media (max-width: 419px) {

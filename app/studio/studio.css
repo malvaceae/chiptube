@@ -53,6 +53,33 @@
   gap: 15px;
   padding: 0 18px;
 }
+.pendingTransport {
+  padding-inline: 10px;
+  gap: 22px;
+  color: var(--outline);
+}
+.pendingRoll {
+  flex: 1;
+  display: grid;
+  min-height: 0;
+  background: var(--s);
+}
+.pendingRoll section {
+  grid-area: 1 / 1;
+  border-top: var(--bar) solid var(--e);
+  margin-left: var(--left);
+  background:
+    linear-gradient(var(--bd) 1px, transparent 1px) 0 0 / 100% var(--rh),
+    linear-gradient(90deg, var(--bd) 1px, transparent 1px) 0 0 / 48px 100% var(--bg);
+}
+.pendingRoll output {
+  grid-area: 1 / 1;
+  place-self: center;
+  background: var(--bg);
+}
+.pendingRoll output:not(:empty) {
+  padding: 6px 12px;
+}
 .pack {
   gap: 4px;
 }

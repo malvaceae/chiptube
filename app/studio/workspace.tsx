@@ -12,6 +12,8 @@ import {
   useEffectEvent,
 } from "react";
 import { flushSync } from "react-dom";
+import { Logo } from "@/components/shell/logo";
+import { Icon } from "@/components/ui/icon";
 import { useMiniPlayer } from "@/hooks/use-mini-player";
 import { usePlaybackSession, usePlaybackStatus } from "@/hooks/use-playback";
 import { useMidiImport } from "@/hooks/use-midi-import";
@@ -68,6 +70,52 @@ function clearStudioParameter(key: "tune" | "resume") {
   window.history.replaceState(null, "", url);
 }
 
+function StudioFrame() {
+  const locale = useLocale();
+  const [waiting, setWaiting] = useState(false);
+  useEffect(() => {
+    const timer = window.setTimeout(() => setWaiting(true), 300);
+    return () => window.clearTimeout(timer);
+  }, []);
+
+  return (
+    <>
+      <header className="workTop line">
+        <Logo />
+        <strong className="projname">Studio</strong>
+      </header>
+      <main id="body" tabIndex={-1} className="workspace">
+        <div className="tools line" aria-hidden="true">
+          <div className="line pendingTransport">
+            <span className="desktop">
+              <Icon name="back" />
+            </span>
+            <Icon name="play" size={20} />
+            <Icon name="record" size={15} />
+            <Icon name="loop" />
+          </div>
+        </div>
+        <div className="area">
+          <div className="rack" aria-hidden="true">
+            <div className="line rackTitle">
+              <strong>{t(locale, "trackList")}</strong>
+            </div>
+          </div>
+          <div className="roll">
+            <div className="pTools" />
+            <div className="pendingRoll">
+              <section aria-label={t(locale, "roll")} aria-busy="true" />
+              <output>{waiting && t(locale, "studioLoading")}</output>
+            </div>
+            <div className="velocity" />
+            <div className="footline" />
+          </div>
+        </div>
+      </main>
+    </>
+  );
+}
+
 export function StudioWorkspace({ initialTuneId }: StudioWorkspaceProps) {
   const { user } = useCurrentUser();
   const [privateOwner, setPrivateOwner] = useState<string | null>(null);
@@ -76,7 +124,6 @@ export function StudioWorkspace({ initialTuneId }: StudioWorkspaceProps) {
   useLayoutEffect(() => {
     if (revoked) clearStudioParameter("tune");
   }, [revoked]);
-  const locale = useLocale();
   const [library, setLibrary] = useState<WorkspaceDrafts | null>();
   const [publishTarget, setPublishTarget] = useState<string | null>(null);
   useEffect(() => {
@@ -94,12 +141,7 @@ export function StudioWorkspace({ initialTuneId }: StudioWorkspaceProps) {
     };
   }, []);
 
-  if (library === undefined)
-    return (
-      <main id="body" tabIndex={-1} className="workspace">
-        <output>{t(locale, "loading")}</output>
-      </main>
-    );
+  if (library === undefined) return <StudioFrame />;
   return (
     <StudioEditor
       key={String(revoked)}

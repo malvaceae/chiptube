@@ -105,7 +105,18 @@ test("direct navigation to Studio, upload and settings works alongside the uploa
   for (const path of ["/studio", "/upload", "/settings?tab=tunes"]) {
     const response = await fetch(new URL(path, baseUrl));
     assert.equal(response.status, 200, path);
-    await response.body?.cancel();
+    if (path === "/studio") {
+      const html = await response.text();
+      const frame = html.match(/<header class="workTop line">[\s\S]*?<\/main>/)?.[0];
+      assert.ok(frame);
+      assert.match(frame, /class="tools line"/);
+      assert.match(frame, /class="roll"/);
+      assert.match(frame, /aria-busy="true"/);
+      assert.match(frame, /<output><\/output>/);
+      assert.doesNotMatch(frame, /class="saved\b|<button\b|<input\b/);
+    } else {
+      await response.body?.cancel();
+    }
   }
 });
 
