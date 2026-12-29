@@ -1,63 +1,45 @@
-# AWS CDK Blocks Next.js App
+# ChipTube
 
-A Next.js 16 App Router frontend on CDK Blocks. Shows both halves of the App
-Router calling the same CDK Blocks backend: a **Server Component** that fetches on
-the server, and a **Client Component** that calls the API from the browser.
+ブラウザーでMIDI作品を聴き、Studioで制作し、投稿・共有するWebアプリです。Next.js App Routerを使い、APIと認証・ローカル開発用モックはCDK Blocksに置いています。主な画面はホーム、作品、Studio、投稿、設定です。
 
-## Getting Started
+## 開発環境
 
-```bash
-npm run dev          # Start the Next.js dev server (mocks, no AWS needed)
-npm run test:e2e     # Run the e2e test against the dev server
-npm run sandbox      # Deploy to AWS sandbox
+- Node.js 26以降とnpmを使います。依存関係は `package-lock.json` で管理します。
+- WebからCDK Blocksの型定義を直接参照します。初回の `npm run check` で `next typegen` が実行され、Next.jsの型情報が生成されます。CDK Blocksのクライアントは開発サーバー起動時に生成され、ビルドでも `prebuild` が生成します。
+
+## 主な入口
+
+- `app/`: Next.js App Routerの画面とルートレイアウト
+- `cdk-blocks/index.ts`: API、認証、DB、ファイル保存のCDK Blocks定義
+- `lib/`: MIDI処理、検証、検索などのアプリケーション処理
+- `components/`、`hooks/`: 共通UIとクライアント側の状態・操作
+
+## セットアップと起動
+
+```sh
+npm ci
+npm run check
+npm run dev
 ```
 
-Open http://localhost:3000 after `npm run dev`.
+開発サーバーは `http://localhost:3000` で開きます。CDK Blocksがフロントエンドを内部の3100番ポートで起動し、3000番へプロキシします。AWSアカウントやAWS認証情報は不要で、ローカルDB、FileBucket、認証モックを使います。起動するとローカル開発用データが作成・更新されるため、共有DBや本番データを使わないでください。停止は `Ctrl+C`、または `npm run dev:stop` です。
 
-## Project Structure
+## 検証コマンド
 
-| Path                       | Purpose                                                                          |
-| -------------------------- | -------------------------------------------------------------------------------- |
-| `cdk-blocks/index.ts`      | Backend: the `api` namespace (`greet`, `getServerTime`)                          |
-| `app/page.tsx`             | Server Component — fetches on the server                                         |
-| `app/client.tsx`           | Client Component — calls the API from the browser                                |
-| `app/layout.tsx`           | Root layout                                                                      |
-| `app/error.tsx`            | Route-level error boundary (catches what a section boundary doesn't)             |
-| `app/section-boundary.tsx` | Per-section error boundary, so one failing section doesn't take down the page    |
-| `test/e2e.test.ts`         | Boots the dev server and checks the home page, CDK Blocks config, and sample API |
+| コマンド                                                | 内容                                                    |
+| ------------------------------------------------------- | ------------------------------------------------------- |
+| `npm run check`                                         | Next.js型生成とTypeScript型検査、Oxlint、Oxfmtの確認    |
+| `npm test`                                              | 単体テストとローカルDBを使うバックエンド結合テスト      |
+| `npm run test:e2e`                                      | 起動中のアプリに対する画面・APIのE2E確認                |
+| `npm run build`                                         | CDK Blocksクライアント生成後にNext.jsをビルド           |
+| `npx dsql-lint cdk-blocks/migrations/db/001_schema.sql` | DSQLのSQL直接検査 (`check` と `build` には含まれません) |
 
-## What's Included
+E2Eは既定で3000番ポートを確認します。応答するアプリがあれば再利用するため、誤接続しないよう対象を確認してください。応答するアプリがなければ開発サーバーを起動してテスト後に停止します。別の対象を指定する場合は `TEST_URL` を使います。
 
-- **App Router** — Server + Client Components in `app/`.
-- **CDK Blocks API** — a public `api` namespace (`greet`, `getServerTime`); no auth
-  by default. To gate a method, add `Auth` and call
-  `await auth.requireAuth(context)` first (`npm run docs Auth`).
-- **Standalone output** — `next.config.ts` sets `output: 'standalone'` so the
-  build packages for Lambda deployment.
-- **One `tsconfig.json`**: it typechecks `app/` and `cdk-blocks/` together,
-  with Node types global, so `app/` can use `process` without an error, even in a
-  Client Component.
+新規の空DBには `cdk-blocks/migrations/db/001_schema.sql` を適用します。旧6本のマイグレーションを適用済みのローカルDBには重ねて適用せず、データを残して別の空DBを使ってください。
 
-## Commands
+## ドキュメント
 
-`npm run help` lists every command. `AGENTS.md` covers the development, test and deploy commands. Specific to this app:
-
-| Command         | Description                        |
-| --------------- | ---------------------------------- |
-| `npm run build` | `next build` (standalone output)   |
-| `npm run start` | Serve the production build locally |
-
-`npm run typegen` regenerates the secret and config key types; run it once and commit `.cdk-blocks/hosting-values.d.ts` before gating CI on `npm run typegen -- --check`.
-
-## Tests
-
-The home-page and CDK Blocks config checks do not depend on the sample page title or API methods.
-A separate `greet` test validates the sample API.
-When you replace the sample API, update or delete that test to exercise your own methods.
-To test an already-running app, set `TEST_URL` to its base URL; it must serve
-both the home page and `/.blocks-sandbox/config.json`. The sample API test uses
-the API URL from that config, including when it points to a separate backend.
-
-## For Agents
-
-Building Block docs: `npm run docs` lists the blocks, and `npm run docs <Block>...` prints their docs (`npm run docs -- --help` for more). `AGENTS.md` explains the rest.
+- [設計・仕様・開発検証の方針](DESIGN.md)
+- [エージェント向け開発ルール](AGENTS.md)
+- [SoundFontの出典](public/soundfonts/NOTICE.md)
