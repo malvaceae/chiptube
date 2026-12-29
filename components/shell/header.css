@@ -126,6 +126,24 @@
   .header-search form button:hover {
     color: var(--accent);
   }
+  .search-error {
+    position: absolute;
+    inset: calc(100% + 8px) 0 auto;
+    border: 1px solid var(--danger);
+    border-radius: var(--radius-panel);
+    padding: 8px 12px;
+    color: var(--danger);
+    background: var(--surface);
+    font-size: 0.875rem;
+  }
+  @media (width >= 760px) {
+    .header-search form {
+      reading-flow: flex-visual;
+    }
+    .header-search .search-submit {
+      order: -1;
+    }
+  }
   .header-search input {
     flex: 1;
     min-width: 0;
@@ -266,11 +284,9 @@
       min-height: 44px;
     }
     .header-search .search-submit {
-      order: 3;
       color: var(--accent);
     }
     .header-search .search-clear {
-      order: 2;
       color: var(--text-muted);
     }
     .header-search form button {
