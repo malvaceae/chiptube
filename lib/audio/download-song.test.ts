@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { DEFAULT_SMF_LIMITS, encodeSmf, parseSmf } from "@/lib/midi";
-import { downloadSong } from "./download-song";
+import { downloadMidi, downloadSong } from "./download-song";
 import { oneNote } from "./player-fixture";
 
 const url = "/example.mid";
@@ -33,6 +33,14 @@ describe("MIDI download", () => {
     assert.deepEqual(await downloadSong(url, signal), parseSmf(data));
     await assert.rejects(downloadSong(url, signal), { code: "INVALID_HEADER" });
     await assert.rejects(downloadSong(url, signal), { message: "Failed to download MIDI (404)." });
+  });
+
+  it("preserves original bytes for saving and rejects responses without MThd", async (t) => {
+    const { signal } = new AbortController();
+    const responses = [new Response(data), new Response("<html>error</html>")];
+    t.mock.method(globalThis, "fetch", async () => responses.shift());
+    assert.deepEqual(await downloadMidi(url, signal), data);
+    await assert.rejects(downloadMidi(url, signal), { code: "INVALID_HEADER" });
   });
 
   it("cancels an oversized response even with an incorrect declared length", async (t) => {

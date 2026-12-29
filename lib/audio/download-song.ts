@@ -1,6 +1,16 @@
-import { DEFAULT_SMF_LIMITS, parseSmf, SmfParseError } from "@/lib/midi";
+import { DEFAULT_SMF_LIMITS, isSmfHeader, parseSmf, SmfParseError } from "@/lib/midi";
 
 export async function downloadSong(url: string, signal: AbortSignal) {
+  return parseSmf(await readMidiResponse(url, signal));
+}
+
+export async function downloadMidi(url: string, signal: AbortSignal) {
+  const bytes = await readMidiResponse(url, signal);
+  if (!isSmfHeader(bytes)) throw new SmfParseError("INVALID_HEADER", "Invalid MIDI header");
+  return bytes;
+}
+
+async function readMidiResponse(url: string, signal: AbortSignal) {
   signal.throwIfAborted();
   const response = await fetch(url, { signal });
   signal.throwIfAborted();
@@ -10,7 +20,7 @@ export async function downloadSong(url: string, signal: AbortSignal) {
 
   // Content-Lengthの有無にかかわらず、展開後の受信量で制限する。
   const reader = response.body.getReader();
-  const chunks: Uint8Array[] = [];
+  const chunks: Uint8Array<ArrayBuffer>[] = [];
   let size = 0;
   try {
     for (;;) {
@@ -28,12 +38,12 @@ export async function downloadSong(url: string, signal: AbortSignal) {
     reader.releaseLock();
   }
 
-  if (chunks.length === 1) return parseSmf(chunks[0]);
+  if (chunks.length === 1) return chunks[0];
   const bytes = new Uint8Array(size);
   let offset = 0;
   for (const chunk of chunks) {
     bytes.set(chunk, offset);
     offset += chunk.byteLength;
   }
-  return parseSmf(bytes);
+  return bytes;
 }
