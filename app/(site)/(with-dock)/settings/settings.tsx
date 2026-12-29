@@ -1,17 +1,23 @@
 "use client";
+
 import { useRouter } from "next/navigation";
-import { useCurrentUser } from "@/hooks/use-current-user";
 import { AccountProblem } from "@/components/shell/current-user";
+import { useCurrentUser } from "@/hooks/use-current-user";
 import { useLocale } from "@/hooks/use-preferences";
 import { t } from "@/lib/i18n";
-import { Uploads } from "./uploads";
 import { Likes } from "./likes";
 import { Profile } from "./profile";
+import { Uploads } from "./uploads";
 
-const tabs = { tunes: "tabMyTunes", likes: "tabLikes", profile: "tabProfile" } as const;
-export function SettingsPanel({ tab }: { tab: keyof typeof tabs }) {
-  const { user, loading, problem, signIn } = useCurrentUser();
+const tabs = [
+  ["tunes", "tabMyTunes"],
+  ["likes", "tabLikes"],
+  ["profile", "tabProfile"],
+] as const;
+
+export function SettingsPanel({ tab }: { tab: (typeof tabs)[number][0] }) {
   const locale = useLocale();
+  const { user, loading, problem, signIn } = useCurrentUser();
   const router = useRouter();
   return (
     <main id="body" className="frame subpage" tabIndex={-1}>
@@ -32,24 +38,24 @@ export function SettingsPanel({ tab }: { tab: keyof typeof tabs }) {
       ) : (
         <>
           <fieldset aria-label={t(locale, "settingsTabs")} className="line stabs">
-            {(["tunes", "likes", "profile"] as const).map((mode) => (
+            {tabs.map(([id, label]) => (
               <button
+                key={id}
                 type="button"
                 className="chip"
-                key={mode}
-                aria-pressed={tab === mode}
-                onClick={() => router.push("/settings?tab=" + mode, { scroll: false })}
+                aria-pressed={tab === id}
+                onClick={() => router.push("/settings?tab=" + id)}
               >
-                {t(locale, tabs[mode])}
+                {t(locale, label)}
               </button>
             ))}
           </fieldset>
-          {tab === "tunes" ? (
-            <Uploads key={user.id} user={user} />
-          ) : tab === "likes" ? (
+          {tab === "likes" ? (
             <Likes key={user.id} id={user.id} />
-          ) : (
+          ) : tab === "profile" ? (
             <Profile key={user.id} user={user} />
+          ) : (
+            <Uploads key={user.id} id={user.id} />
           )}
         </>
       )}

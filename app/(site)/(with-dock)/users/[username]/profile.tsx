@@ -1,13 +1,13 @@
 "use client";
-import { Avatar } from "@/components/ui/avatar";
-import { PageControls } from "@/components/catalog/page-controls";
-import { useCurrentUser } from "@/hooks/use-current-user";
-import Link from "next/link";
-import { usePages } from "@/hooks/use-pages";
-import { users, type Page, type TuneListItem, type UserProfile } from "cdk-blocks";
-import { TuneCard } from "@/components/catalog/tune-card";
-import { useLocale } from "@/hooks/use-preferences";
 
+import Link from "next/link";
+import { users, type TuneListItem, type Page, type UserProfile } from "cdk-blocks";
+import { PageControls } from "@/components/catalog/page-controls";
+import { TuneCard } from "@/components/catalog/tune-card";
+import { Avatar } from "@/components/ui/avatar";
+import { useCurrentUser } from "@/hooks/use-current-user";
+import { usePages } from "@/hooks/use-pages";
+import { useLocale } from "@/hooks/use-preferences";
 import { t } from "@/lib/i18n";
 
 export function UserProfileView({
@@ -18,42 +18,59 @@ export function UserProfileView({
   tunes: Page<TuneListItem>;
 }) {
   const locale = useLocale();
-  const { items, total, controls } = usePages(tunes, async (cursor) => {
-    const data = await users.getByUsername(profile.username, { cursor });
-    if (data?.profile.id !== profile.id) throw new Error("Profile changed");
-    return data.tunes;
-  });
-
   const { user } = useCurrentUser();
-  return (
-    <>
-      <div className="byline line">
-        <Avatar username={profile.username} />
-        <h1>{profile.displayName}</h1>
-      </div>
-      {profile.bio && <p className="bio">{profile.bio}</p>}
-      {user?.id === profile.id && (
-        <div className="line wrap">
-          <Link href="/settings?tab=profile" className="minor">
-            {t(locale, "tabProfile")}
+  const { items, controls } = usePages(tunes, async (cursor) => {
+    const page = await users.getByUsername(profile.username, { cursor });
+    if (page?.profile.id !== profile.id) throw new Error("Profile changed");
+    return page.tunes;
+  });
+  const byline = (
+    <div className="byline line">
+      <Avatar username={profile.username} />
+      <h1>{profile.displayName}</h1>
+    </div>
+  );
+  const heading = <h2>{t(locale, "publishedTunesHeading")}</h2>;
+  const empty = !items.length && <p>{t(locale, "emptyProfile")}</p>;
+
+  if (user?.id === profile.id && !user.deleting) {
+    return (
+      <div className="narrow stack">
+        {byline}
+        {profile.bio && <p>{profile.bio}</p>}
+        <div className="line">
+          <Link className="minor" href="/settings?tab=profile">
+            {t(locale, "editProfile")}
           </Link>
-          <Link href="/settings?tab=tunes" className="minor">
+          <Link className="minor" href="/settings?tab=tunes">
             {t(locale, "tabMyTunes")}
           </Link>
         </div>
-      )}
-      <h2>
-        {t(locale, "publishedTunesHeading")} <span className="mono dim">{total}</span>
-      </h2>
-      {items.length ? (
-        <div className="cards">
-          {items.map((tune) => (
-            <TuneCard key={tune.id} tune={tune} />
-          ))}
-        </div>
-      ) : (
-        <p>{t(locale, "emptyProfile")}</p>
-      )}
+        {heading}
+        {items.map((tune) => (
+          <div className="info" key={tune.id}>
+            <strong>
+              <Link href={"/tunes/" + tune.id}>{tune.title}</Link>
+            </strong>
+            <p>{t(locale, "uploadedPublic")}</p>
+          </div>
+        ))}
+        {empty}
+        <PageControls {...controls} />
+      </div>
+    );
+  }
+
+  return (
+    <>
+      {byline}
+      {heading}
+      <div className="cards">
+        {items.map((tune) => (
+          <TuneCard key={tune.id} tune={tune} />
+        ))}
+      </div>
+      {empty}
       <PageControls {...controls} />
     </>
   );

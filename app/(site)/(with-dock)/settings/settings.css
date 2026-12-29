@@ -45,6 +45,10 @@
   min-width: 0;
   overflow-wrap: anywhere;
 }
+.subpage .info a {
+  display: inline;
+  font: inherit;
+}
 .subpage .narrow > details > summary {
   cursor: pointer;
   color: var(--muted);

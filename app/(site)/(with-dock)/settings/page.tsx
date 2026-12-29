@@ -1,16 +1,9 @@
 import type { Metadata } from "next";
 import { SettingsPanel } from "./settings";
 
-export const metadata: Metadata = {
-  title: "Settings",
-};
+export const metadata: Metadata = { title: "Settings" };
 
-export default async function SettingsPage({
-  searchParams,
-}: {
-  searchParams: Promise<{ tab?: string }>;
-}) {
+export default async function SettingsPage({ searchParams }: PageProps<"/settings">) {
   const { tab } = await searchParams;
-  const initialTab = tab === "likes" || tab === "profile" ? tab : "tunes";
-  return <SettingsPanel tab={initialTab} />;
+  return <SettingsPanel tab={tab === "likes" || tab === "profile" ? tab : "tunes"} />;
 }

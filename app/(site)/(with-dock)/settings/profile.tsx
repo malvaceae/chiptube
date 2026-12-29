@@ -1,149 +1,144 @@
-import { useState, type FormEvent } from "react";
-import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { useContext, useState, type FormEvent } from "react";
 import { users, type UserProfile } from "cdk-blocks";
-import { useLocale } from "@/hooks/use-preferences";
-import { useCurrentUser } from "@/hooks/use-current-user";
 import { DeleteButton } from "@/components/ui/delete-button";
-import { finishRemoval } from "@/lib/removal";
+import { Notify } from "@/components/ui/notifications";
+import { useCurrentUser } from "@/hooks/use-current-user";
+import { useLocale } from "@/hooks/use-preferences";
 import { t, type MessageKey } from "@/lib/i18n";
+import { finishRemoval } from "@/lib/removal";
 import {
   MAX_BIO_LENGTH,
   MAX_DISPLAY_NAME_LENGTH,
   MAX_USERNAME_LENGTH,
+  profileChangesSchema,
   type ProfileChanges,
 } from "@/lib/validation/schemas";
+
 export function Profile({ user }: { user: UserProfile }) {
-  const locale = useLocale(),
-    router = useRouter();
-  const { profileSaved, signOut, refresh, recheckAccount } = useCurrentUser();
+  const { profileSaved, signOut, refresh, recheckAccount, isCurrentAccount } = useCurrentUser();
+  const router = useRouter();
+  const locale = useLocale();
+  const notify = useContext(Notify);
   const [changes, setChanges] = useState<ProfileChanges>({});
-  const editField = (name: keyof ProfileChanges, value: string) => {
-    setProfileMessage(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<MessageKey | null>(null);
+  function change(name: keyof ProfileChanges, value: string) {
+    setError(null);
     setChanges((previous) => {
       const next = { ...previous, [name]: value };
-      if (value === user?.[name]) delete next[name];
+      if (user[name] === value) delete next[name];
       return next;
     });
-  };
-  const [profileSaving, setProfileSaving] = useState(false);
-  const [profileMessage, setProfileMessage] = useState<MessageKey | null>(null);
-  const [profileError, setProfileError] = useState<MessageKey | null>(null);
-  const [deletingAccount, setDeletingAccount] = useState(false);
-  const handleSaveProfile = async (e: FormEvent) => {
-    e.preventDefault();
-    if (profileSaving || deletingAccount) return;
-    setProfileSaving(true);
-    setProfileMessage(null);
-    setProfileError(null);
-    try {
-      const updated = await users.updateProfile(user.id, changes);
-      profileSaved(updated);
-      setChanges({});
-      setProfileMessage("profileSaved");
-      router.refresh();
-    } catch (error) {
-      recheckAccount(error);
-      setProfileError("updateFailed");
-    } finally {
-      setProfileSaving(false);
-    }
-  };
+  }
 
-  const handleDeleteAccount = async () => {
-    if (profileSaving || deletingAccount) return;
-    setDeletingAccount(true);
-    setProfileError(null);
+  async function save(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (busy) return;
+    setBusy(true);
+    setError(null);
     try {
-      if (!(await finishRemoval(() => users.deleteAccount(user.id)))) {
-        setDeletingAccount(false);
-        profileSaved({ ...user, deleting: true });
-        return;
-      }
-      if (await signOut()) router.replace("/");
-    } catch {
-      setProfileError("deleteFailed");
-      if (!user.deleting) refresh();
-      setDeletingAccount(false);
+      const next = await users.updateProfile(user.id, profileChangesSchema.parse(changes));
+      if (!isCurrentAccount()) return;
+      profileSaved(next);
+      setChanges({});
+      notify("profileSaved");
+      router.refresh();
+    } catch (failure) {
+      recheckAccount(failure);
+      setError("updateFailed");
+    } finally {
+      setBusy(false);
     }
-  };
+  }
+
+  async function remove() {
+    if (busy) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const complete = await finishRemoval(() => users.deleteAccount(user.id));
+      if (!isCurrentAccount()) return;
+      if (!complete) profileSaved({ ...user, deleting: true });
+      else if (await signOut()) router.replace("/");
+    } catch (failure) {
+      recheckAccount(failure);
+      setError("deleteFailed");
+      if (isCurrentAccount() && !user.deleting) refresh();
+    } finally {
+      setBusy(false);
+    }
+  }
 
   if (user.deleting)
     return (
       <div className="narrow stack">
         <p>{t(locale, "removalPending")}</p>
-        {profileError && <p role="alert">{t(locale, profileError)}</p>}
-        <button
-          type="button"
-          className="minor danger"
-          disabled={deletingAccount}
-          onClick={() => void handleDeleteAccount()}
-        >
-          {t(locale, deletingAccount ? "deletingAccount" : "resumeRemoval")}
+        {error && <p role="alert">{t(locale, error)}</p>}
+        <button type="button" className="minor danger" disabled={busy} onClick={remove}>
+          {t(locale, busy ? "deletingAccount" : "resumeRemoval")}
         </button>
       </div>
     );
+
   return (
-    <div className="narrow stack">
-      <form className="stack" onSubmit={handleSaveProfile}>
-        <label>
-          {t(locale, "fieldUsername")}
-          <input
-            required
-            maxLength={MAX_USERNAME_LENGTH}
-            value={changes.username ?? user.username}
-            onChange={(e) => editField("username", e.target.value)}
-            disabled={profileSaving || deletingAccount}
-            autoCapitalize="none"
-            spellCheck={false}
+    <form className="narrow stack" onSubmit={save}>
+      <label>
+        {t(locale, "fieldDisplayName")}
+        <input
+          id="displayName"
+          required
+          maxLength={MAX_DISPLAY_NAME_LENGTH}
+          disabled={busy}
+          value={changes.displayName ?? user.displayName}
+          onChange={(event) => change("displayName", event.target.value)}
+        />
+      </label>
+      <label>
+        {t(locale, "fieldBio")}
+        <textarea
+          id="bio"
+          rows={3}
+          maxLength={MAX_BIO_LENGTH}
+          disabled={busy}
+          value={changes.bio ?? user.bio}
+          onChange={(event) => change("bio", event.target.value)}
+        />
+      </label>
+      <button type="submit" className="primary" disabled={busy || !Object.keys(changes).length}>
+        {t(locale, busy ? "saving" : "saveChanges")}
+      </button>
+      {error && <p role="alert">{t(locale, error)}</p>}
+      <details>
+        <summary>@{user.username}</summary>
+        <div className="stack">
+          <label>
+            {t(locale, "fieldUsername")}
+            <input
+              required
+              autoCapitalize="none"
+              spellCheck={false}
+              disabled={busy}
+              maxLength={MAX_USERNAME_LENGTH}
+              value={changes.username ?? user.username}
+              onChange={(event) => change("username", event.target.value)}
+            />
+            <small>{t(locale, "usernameHelp")}</small>
+          </label>
+          <div className="info">
+            <strong>{t(locale, "deleteAccount")}</strong>
+            <p>{t(locale, "dangerZoneDesc")}</p>
+          </div>
+          <DeleteButton
+            locale={locale}
+            label={t(locale, "deleteAccount")}
+            disabled={busy}
+            subject={"@" + user.username}
+            prompt={t(locale, "confirmDeleteAccount")}
+            onDelete={remove}
           />
-          <small>{t(locale, "usernameHelp")}</small>
-        </label>
-        <label>
-          {t(locale, "fieldDisplayName")}
-          <input
-            required
-            maxLength={MAX_DISPLAY_NAME_LENGTH}
-            value={changes.displayName ?? user.displayName}
-            onChange={(e) => editField("displayName", e.target.value)}
-            disabled={profileSaving || deletingAccount}
-          />
-        </label>
-        <label>
-          {t(locale, "fieldBio")}
-          <textarea
-            rows={3}
-            maxLength={MAX_BIO_LENGTH}
-            value={changes.bio ?? user.bio}
-            onChange={(e) => editField("bio", e.target.value)}
-            disabled={profileSaving || deletingAccount}
-          />
-        </label>
-        {profileMessage && <output>{t(locale, profileMessage)}</output>}
-        <button
-          className="primary"
-          type="submit"
-          disabled={profileSaving || deletingAccount || Object.keys(changes).length === 0}
-        >
-          {t(locale, profileSaving ? "saving" : "saveChanges")}
-        </button>
-      </form>
-      {profileError && <p role="alert">{t(locale, profileError)}</p>}
-      <Link className="minor" href={"/users/" + encodeURIComponent(user.username)}>
-        @{user.username}
-      </Link>
-      <div className="info">
-        <strong>{t(locale, "deleteAccount")}</strong>
-        <p>{t(locale, "dangerZoneDesc")}</p>
-      </div>
-      <DeleteButton
-        disabled={profileSaving || deletingAccount}
-        locale={locale}
-        label={t(locale, "deleteAccount")}
-        subject={"@" + user.username}
-        prompt={t(locale, "confirmDeleteAccount")}
-        onDelete={handleDeleteAccount}
-      />
-    </div>
+        </div>
+      </details>
+    </form>
   );
 }

@@ -1,64 +1,75 @@
-import { useEffect, useState } from "react";
 import Link from "next/link";
-import { tunes, users, type UserProfile } from "cdk-blocks";
-import { EditTune } from "@/components/publication/edit-tune";
+import { usePathname } from "next/navigation";
+import { useContext, useEffect, useState } from "react";
+import { tunes, users, type TuneListItem } from "cdk-blocks";
 import { PageControls } from "@/components/catalog/page-controls";
-import { DeleteButton } from "@/components/ui/delete-button";
+import { EditTune, ChangeVisibility } from "@/components/publication/edit-tune";
 import { Icon } from "@/components/ui/icon";
-import { usePages } from "@/hooks/use-pages";
+import { Notify } from "@/components/ui/notifications";
 import { useCurrentUser } from "@/hooks/use-current-user";
+import { usePages } from "@/hooks/use-pages";
 import { useLocale } from "@/hooks/use-preferences";
-import { finishRemoval } from "@/lib/removal";
 import { t, type MessageKey } from "@/lib/i18n";
-export function Uploads({ user }: { user: UserProfile }) {
-  const { recheckAccount } = useCurrentUser();
+import { finishRemoval } from "@/lib/removal";
+
+export function Uploads({ id }: { id: string }) {
   const locale = useLocale();
-  const {
-    items,
-    loading,
-    failed,
-    controls,
-    update: setMyTunes,
-  } = usePages(null, (cursor) => users.listMyTunes(user.id, { cursor }));
-  const [tuneFeedback, setTuneFeedback] = useState<MessageKey | null>(null);
-  const [pendingRemoval, setPendingRemoval] = useState<string[]>([]);
-  const [removalError, setRemovalError] = useState(false);
-  const [removalRevision, setRemovalRevision] = useState(0);
+  const notify = useContext(Notify);
+  const { recheckAccount } = useCurrentUser();
+  const current = usePathname() === "/settings";
+  const { items, controls, loading, failed, update } = usePages(
+    null,
+    (cursor) => users.listMyTunes(id, { cursor }),
+    current,
+  );
+  const [pending, setPending] = useState<string[]>([]);
+  const [removing, setRemoving] = useState(false);
+  const [retry, setRetry] = useState(0);
+  const [error, setError] = useState<MessageKey | null>(null);
+  const [unavailable, setUnavailable] = useState(false);
+
   useEffect(() => {
-    if (user.deleting) return;
-    let active = true;
-    users.pendingRemovals(user.id).then(
+    let live = true;
+    void users.pendingRemovals(id).then(
       (ids) => {
-        if (active) {
-          setPendingRemoval(ids);
-          setRemovalError(false);
+        if (live) {
+          setPending(ids);
+          setUnavailable(false);
         }
       },
-      (error) => {
-        if (active) {
-          recheckAccount(error);
-          setRemovalError(true);
+      (failure) => {
+        if (live) {
+          recheckAccount(failure);
+          setUnavailable(true);
         }
       },
     );
     return () => {
-      active = false;
+      live = false;
     };
-  }, [user.id, user.deleting, removalRevision, recheckAccount]);
+  }, [id, retry, recheckAccount]);
 
-  const handleDeleteTune = async (tuneId: string) => {
-    setTuneFeedback(null);
+  async function remove(tuneId: string) {
+    if (removing) return;
+    setRemoving(true);
+    setError(null);
     try {
       const done = await finishRemoval(() => tunes.remove(tuneId));
-      if (!done) setTuneFeedback("removalPending");
-      setMyTunes((prev) => prev.filter((item) => item.id !== tuneId));
-    } catch (error) {
-      recheckAccount(error);
-      setTuneFeedback("deleteFailed");
+      update((tunes) => tunes.filter((tune) => tune.id !== tuneId));
+      if (!done) setError("removalPending");
+    } catch (failure) {
+      recheckAccount(failure);
+      setError("deleteFailed");
     } finally {
-      setRemovalRevision((value) => value + 1);
+      setRemoving(false);
+      setRetry((n) => n + 1);
     }
-  };
+  }
+
+  function updated(next: TuneListItem) {
+    update((tunes) => tunes.map((tune) => (tune.id === next.id ? next : tune)));
+    notify("tuneUpdated");
+  }
 
   return (
     <div className="narrow stack">
@@ -66,56 +77,37 @@ export function Uploads({ user }: { user: UserProfile }) {
         <strong>{t(locale, "siteTunes")}</strong>
         <p>{t(locale, "siteTunesHint")}</p>
       </div>
-      {removalError && (
-        <button
-          type="button"
-          className="minor danger"
-          onClick={() => setRemovalRevision((x) => x + 1)}
-        >
+      {unavailable && (
+        <button type="button" className="minor" onClick={() => setRetry((n) => n + 1)}>
           {t(locale, "removalFailure")} {t(locale, "tryAgain")}
         </button>
       )}
-      {pendingRemoval.length > 0 && (
+      {pending.length > 0 && (
         <button
           type="button"
           className="minor danger"
-          onClick={() => void handleDeleteTune(pendingRemoval[0])}
+          disabled={removing}
+          onClick={() => void remove(pending[0])}
         >
-          {t(locale, "resumeRemoval")} ({pendingRemoval.length})
+          {t(locale, "resumeRemoval")} ({pending.length})
         </button>
       )}
-      {tuneFeedback && <output>{t(locale, tuneFeedback)}</output>}
+      {error && <p role="alert">{t(locale, error)}</p>}
       {items.map((tune) => (
-        <div key={tune.id} className="file line">
+        <div className="file line" key={tune.id}>
           <Icon name="waves" size={24} />
           <div className="grow">
-            <Link href={"/tunes/" + tune.id}>
-              <b>{tune.title}</b>
-            </Link>
+            <EditTune tune={tune} onSaved={updated} onDelete={() => remove(tune.id)} />
             <small>
-              {t(locale, tune.status === "draft" ? "visibilityDraft" : "visibilityPublic")}
+              {t(locale, tune.status === "published" ? "visibilityPublic" : "visibilityDraft")}
             </small>
           </div>
-          <div className="line actions">
-            <EditTune
-              tune={tune}
-              onSaved={(updated) => {
-                setMyTunes((list) => list.map((item) => (item.id === updated.id ? updated : item)));
-                setTuneFeedback("tuneUpdated");
-              }}
-            />
-            <DeleteButton
-              locale={locale}
-              subject={tune.title}
-              prompt={t(locale, "confirmDeleteTune")}
-              onDelete={() => handleDeleteTune(tune.id)}
-            />
-          </div>
+          <ChangeVisibility tune={tune} onSaved={updated} />
         </div>
       ))}
       {!items.length && !loading && !failed && <p>{t(locale, "noUploadedTunes")}</p>}
       <PageControls {...controls} />
-      <Link className="primary" href="/upload">
+      <Link href="/upload" scroll={false} className="primary">
         {t(locale, "uploadMidiCta")}
       </Link>
     </div>

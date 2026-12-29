@@ -1,48 +1,35 @@
-import { cache } from "react";
-import { profileLookupSchema } from "@/lib/validation/schemas";
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
+import { cache } from "react";
 import { users } from "cdk-blocks";
+import { profileLookupSchema } from "@/lib/validation/schemas";
 import { UserProfileView } from "./profile";
 
 export const dynamic = "force-dynamic";
 
 const loadProfile = cache(async (username: string) => {
-  const checked = profileLookupSchema.safeParse(username);
-  return checked.success ? users.getByUsername(checked.data) : null;
+  const slug = profileLookupSchema.safeParse(username);
+  if (!slug.success) notFound();
+  const data = await users.getByUsername(slug.data);
+  if (!data) notFound();
+  return data;
 });
 
 export async function generateMetadata({
   params,
-}: {
-  params: Promise<{ username: string }>;
-}): Promise<Metadata> {
-  const { username } = await params;
-  const data = await loadProfile(username);
-  if (!data) {
-    return { title: "User Not Found" };
-  }
+}: PageProps<"/users/[username]">): Promise<Metadata> {
+  const { profile } = await loadProfile((await params).username);
   return {
-    title: `${data.profile.displayName} (@${data.profile.username})`,
-    description:
-      data.profile.bio || `Published MIDI tunes by ${data.profile.displayName} on ChipTube.`,
+    title: profile.displayName + " (@" + profile.username + ")",
+    description: profile.bio || "Published MIDI tunes by " + profile.displayName + " on ChipTube.",
   };
 }
 
-export default async function UserProfilePage({
-  params,
-}: {
-  params: Promise<{ username: string }>;
-}) {
-  const { username } = await params;
-  const data = await loadProfile(username);
-  if (!data) {
-    notFound();
-  }
-
+export default async function UserProfilePage({ params }: PageProps<"/users/[username]">) {
+  const { profile, tunes } = await loadProfile((await params).username);
   return (
     <main id="body" className="frame subpage" tabIndex={-1}>
-      <UserProfileView key={data.profile.id} profile={data.profile} tunes={data.tunes} />
+      <UserProfileView key={profile.id} profile={profile} tunes={tunes} />
     </main>
   );
 }
