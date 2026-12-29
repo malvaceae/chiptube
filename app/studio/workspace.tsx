@@ -184,7 +184,6 @@ function StudioEditor({
   const [tuneLoadError, setTuneLoadError] = useState<MessageKey | null>(null);
   const [previewError, setPreviewError] = useState<Error | null>(null);
   const soundError = previewError ?? status.error;
-  const loadNoticeError = tuneLoadError ?? (soundError && playbackError(soundError, true));
   useEffect(() => {
     if (initialTuneId && edited && saved) clearTuneParameter();
   }, [initialTuneId, edited, saved]);
@@ -681,7 +680,6 @@ function StudioEditor({
       : listFailed || tuneLoadError === "studioProjectFailed"
         ? "studioProjectFailed"
         : null;
-  const notice = storageNotice ?? loadNoticeError;
   async function saveProject(title: string) {
     if (!canSave) return false;
     flushSync(() => {
@@ -811,14 +809,25 @@ function StudioEditor({
             endGroup={endGroup}
           />
         </Transport>
-        {notice && (
+        {storageNotice && (
           <p role="alert" className="studioNotice warn">
-            {t(locale, notice)}
+            {t(locale, storageNotice)}
+            {saved === false && (
+              <button type="button" className="minor" onClick={() => void flush()}>
+                {t(locale, "tryAgain")}
+              </button>
+            )}
+          </p>
+        )}
+        {tuneLoadError && tuneLoadError !== storageNotice && (
+          <p role="alert" className="studioNotice warn">
+            {t(locale, tuneLoadError)}
             {initialTuneId &&
               !edited &&
               !recording &&
               !panel &&
-              (notice === "playbackNetworkFailed" || notice === "playbackLoadingFailed") && (
+              (tuneLoadError === "playbackNetworkFailed" ||
+                tuneLoadError === "playbackLoadingFailed") && (
                 <button
                   type="button"
                   className="minor"
@@ -830,11 +839,11 @@ function StudioEditor({
                   {t(locale, "tryAgain")}
                 </button>
               )}
-            {saved === false && (
-              <button type="button" className="minor" onClick={() => void flush()}>
-                {t(locale, "tryAgain")}
-              </button>
-            )}
+          </p>
+        )}
+        {soundError && (
+          <p role="alert" className="studioNotice warn">
+            {t(locale, playbackError(soundError, true))}
           </p>
         )}
         {draft.copied && <output className="studioNotice">{t(locale, "studioCopied")}</output>}

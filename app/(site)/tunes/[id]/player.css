@@ -64,6 +64,9 @@
   border-radius: 4px;
   padding: 6px 10px;
 }
+.hud .minor {
+  color: var(--fg);
+}
 .hud i {
   height: 10px;
   border-left: 1px solid #8b96b4;

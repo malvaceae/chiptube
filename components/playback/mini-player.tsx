@@ -1,6 +1,6 @@
 "use client";
 import { formatSeconds } from "@/lib/format";
-import { useCallback, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useContext, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import type { TuneListItem } from "cdk-blocks";
@@ -11,6 +11,7 @@ import { useCurrentUser } from "@/hooks/use-current-user";
 import { useLocale } from "@/hooks/use-preferences";
 import { t } from "@/lib/i18n";
 import { Icon } from "@/components/ui/icon";
+import { Notify } from "@/components/ui/notifications";
 import { loadTuneSong, checkPlayback, playbackError } from "./tune-session";
 import { PlayButton, SeekBar, VolumeControl } from "./controls";
 export function MiniPlayerProvider({ children }: { children: ReactNode }) {
@@ -18,6 +19,7 @@ export function MiniPlayerProvider({ children }: { children: ReactNode }) {
   const volume = useVolume();
   const player = usePlaybackSession(volume.gain);
   const recordPlay = useRecordPlay();
+  const notify = useContext(Notify);
   const { user, loading, problem } = useCurrentUser();
   const accountId = user && !user.deleting ? user.id : null;
   const lastTune = useRef<LastTune | null>(null);
@@ -47,6 +49,7 @@ export function MiniPlayerProvider({ children }: { children: ReactNode }) {
       function unavailable() {
         selected.current = null;
         setCurrentTune(null);
+        notify("tuneNotFound");
       }
       const started =
         same && ready
@@ -64,7 +67,7 @@ export function MiniPlayerProvider({ children }: { children: ReactNode }) {
             );
       if (started && selected.current === tune.id) void recordPlay(tune);
     },
-    [player, recordPlay],
+    [notify, player, recordPlay],
   );
 
   const stop = () => {
