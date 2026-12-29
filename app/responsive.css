@@ -79,6 +79,34 @@ body:has(.view.full) {
   }
 }
 @media (pointer: coarse) {
+  .songInfo .name,
+  .dock .miniId .name {
+    min-height: 44px;
+    align-content: center;
+  }
+  .songInfo .artist,
+  .songInfo .tagIn,
+  .view .inlineTag,
+  .view .author .byline,
+  .comments .line a,
+  .commentBox,
+  .top .user,
+  .workTop .user,
+  .stack input:not([type="radio"], [type="file"]),
+  .stack select,
+  .noteFields input,
+  .rollPage input,
+  .metrics input,
+  .tagBox #tokens .token {
+    min-height: 44px;
+  }
+  .workspace .roll {
+    --rh: 44px;
+    --bar: 45px;
+  }
+  .matrix {
+    scroll-padding-top: var(--bar);
+  }
   :where(
     .ib,
     .chip,
@@ -98,6 +126,19 @@ body:has(.view.full) {
       height: 44px;
       transform: translateY(-50%);
     }
+  }
+}
+@media (pointer: coarse) and (max-width: 759px) {
+  .workspace .roll {
+    --left: 44px;
+  }
+}
+@media (pointer: coarse) and (min-width: 760px) {
+  .top .search {
+    height: 46px;
+  }
+  .top .search input {
+    height: 100%;
   }
 }
 @media (pointer: coarse), (max-width: 959px) {

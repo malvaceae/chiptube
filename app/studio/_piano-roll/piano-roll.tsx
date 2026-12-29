@@ -75,6 +75,17 @@ export function StudioPianoRoll({
   const grid = useMemo(() => rollGrid(project, page, viewport), [project, page, viewport]);
   const { pixels: stepWidthPx, width: gridWidthPx } = grid;
   const rows = useMemo(() => keyRows(activeTrack, octaveOffset), [activeTrack, octaveOffset]);
+  useLayoutEffect(() => {
+    // タッチ用の鍵盤は1画面に収まらない。トラックを開いたときだけ音符の位置を合わせる。
+    const element = pane.current;
+    if (!element || !window.matchMedia("(pointer: coarse)").matches) return;
+    const note = element.querySelector<HTMLElement>(".notes .block:not(.ghost)");
+    if (!note) return;
+    const height = element.clientHeight - element.querySelector(".ruler")!.clientHeight;
+    const top = note.offsetTop;
+    if (top < element.scrollTop || top + note.offsetHeight > element.scrollTop + height)
+      element.scrollTop = top - (height - note.offsetHeight) / 2;
+  }, [activeTrack.id]);
   const placeCursor = (row: number, column: number, page = grid.pageIndex) =>
     setCursor({ row, column, page, target: seekTarget });
   const playheadX = (playheadTick - grid.startTick) * grid.scale;
