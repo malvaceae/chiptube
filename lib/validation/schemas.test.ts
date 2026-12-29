@@ -22,6 +22,7 @@ import {
   summarizeMidiUpload,
   profileChangesSchema,
   updateProfileInputSchema,
+  updateTuneInputSchema,
 } from "./schemas";
 
 describe("validation schemas and thumbnail extraction", () => {
@@ -49,6 +50,14 @@ describe("validation schemas and thumbnail extraction", () => {
       );
     }
     assert.equal(idSchema.parse(" _abc-9 "), "_abc-9");
+  });
+
+  it("accepts only nonempty validated changes to editable tune fields", () => {
+    const visibility = { id: "example", status: "draft" };
+    assert.deepEqual(updateTuneInputSchema.parse(visibility), visibility);
+    assert.equal(updateTuneInputSchema.safeParse({ ...visibility, title: "" }).success, false);
+    assert.equal(updateTuneInputSchema.safeParse({ id: "example" }).success, false);
+    assert.equal(updateTuneInputSchema.safeParse({ ...visibility, owner: "other" }).success, false);
   });
 
   it("rounds exact half milliseconds once for PPQ and SMPTE songs", () => {

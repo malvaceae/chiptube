@@ -227,6 +227,29 @@ test("purge removes all versions of the requested key only", async () => {
   assert.deepEqual((await files.get(other))?.body, midi);
 });
 
+test("visibility and metadata edits preserve each other and require ownership", async () => {
+  const { id } = await finishUpload(db, files, "author", await upload());
+  const change = { id, status: "published" } as const;
+  await updateTune(db, "author", {
+    id,
+    status: "draft",
+    title: "Revised",
+    description: "",
+    tags: ["New"],
+  });
+  await assert.rejects(updateTune(db, "listener", change), { status: 404 });
+  const renamed = await updateTune(db, "author", { id, title: "Renamed" });
+  assert.equal(renamed.status, "draft");
+  const published = await updateTune(db, "author", change);
+  assert.equal(published.status, "published");
+  assert.equal(published.title, "Renamed");
+  assert.equal(published.description, "");
+  assert.deepEqual(
+    published.tags.map((tag) => tag.name),
+    ["New"],
+  );
+});
+
 test("a public result never includes a tag added while withdrawing the tune", async () => {
   const { id } = await finishUpload(db, files, "author", await upload());
   const snapshot = await read(id);

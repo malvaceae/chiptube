@@ -1,5 +1,5 @@
 import { ApiError } from "aws-cdk-blocks";
-import { normalizeTagSlug, type TuneStatus } from "../lib/validation/schemas";
+import { normalizeTagSlug, type TuneStatus, type UpdateTuneInput } from "../lib/validation/schemas";
 import { hydrateTunes, tuneQuery } from "./catalog";
 import { generateId } from "./api";
 import { lockAccount, write, type AppDatabase } from "./db";
@@ -46,7 +46,7 @@ export interface TuneFields {
   status: TuneStatus;
 }
 
-export function updateTune(db: AppDatabase, owner: string, input: TuneFields & { id: string }) {
+export function updateTune(db: AppDatabase, owner: string, input: UpdateTuneInput) {
   return write(
     db,
     async (tx) => {
@@ -67,12 +67,12 @@ export function updateTune(db: AppDatabase, owner: string, input: TuneFields & {
           title: input.title,
           description: input.description,
           status: input.status,
-          published_at: row.published_at ?? (input.status === "published" ? now : null),
+          published_at: input.status === "published" && !row.published_at ? now : undefined,
           updated_at: now,
         })
         .where("id", "=", row.id)
         .execute();
-      await replaceTags(tx, row.id, input.tags);
+      if (input.tags !== undefined) await replaceTags(tx, row.id, input.tags);
       const [updated] = await hydrateTunes(
         tx,
         await tuneQuery(tx).where("tunes.id", "=", row.id).execute(),

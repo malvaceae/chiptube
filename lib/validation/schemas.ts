@@ -125,13 +125,23 @@ export const createTuneInputSchema = z.object({
 
 export const publishFields = createTuneInputSchema.omit({ uploadId: true });
 
-export const updateTuneInputSchema = z.object({
-  id: idSchema,
-  title: textField.min(1).max(MAX_TITLE_LENGTH),
-  description: textField.max(MAX_DESCRIPTION_LENGTH),
-  tags: z.array(tagInputSchema).max(MAX_TAGS_PER_TUNE),
-  status: z.enum(TUNE_STATUS_VALUES),
-});
+export const updateTuneInputSchema = z
+  .strictObject({
+    id: idSchema,
+    title: textField.min(1).max(MAX_TITLE_LENGTH).optional(),
+    description: textField.max(MAX_DESCRIPTION_LENGTH).optional(),
+    tags: z.array(tagInputSchema).max(MAX_TAGS_PER_TUNE).optional(),
+    status: z.enum(TUNE_STATUS_VALUES).optional(),
+  })
+  .refine(
+    ({ title, description, tags, status }) =>
+      title !== undefined ||
+      description !== undefined ||
+      tags !== undefined ||
+      status !== undefined,
+    "No tune changes",
+  );
+export type UpdateTuneInput = z.infer<typeof updateTuneInputSchema>;
 
 export const cursorSchema = z.union([
   z.strictObject({

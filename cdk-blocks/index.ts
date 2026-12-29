@@ -30,6 +30,7 @@ import {
   profileChangesSchema,
   type ProfileChanges,
   updateTuneInputSchema,
+  type UpdateTuneInput,
   type TuneStatus,
 } from "../lib/validation/schemas";
 import {
@@ -294,13 +295,7 @@ export const tunes = new ApiNamespace(scope, "tunes", (context) => ({
     return finishUpload(kysely, midiFiles, me.id, parseOrThrow(createTuneInputSchema, input));
   },
 
-  async update(input: {
-    id: string;
-    title: string;
-    description: string;
-    tags: string[];
-    status: TuneStatus;
-  }): Promise<TuneListItem> {
+  async update(input: UpdateTuneInput): Promise<TuneListItem> {
     const me = await requireAppUser(context);
     return updateTune(kysely, me.id, parseOrThrow(updateTuneInputSchema, input));
   },
