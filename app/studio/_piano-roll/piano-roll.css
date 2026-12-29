@@ -46,7 +46,9 @@
   font-size: 11px;
 }
 .matrix {
-  min-height: 0;
+  contain: size;
+  /* 横スクロールバーが領域を使う環境でも鍵盤3行分を残す。 */
+  min-height: calc(var(--bar) + 3.5 * var(--rh));
   flex: 1;
   overflow: auto;
   scrollbar-color: var(--line) var(--bg);

@@ -59,9 +59,10 @@
 .area {
   display: flex;
   flex: 1;
-  min-height: 0;
+  min-height: min-content;
 }
 .rack {
+  contain: size;
   width: var(--rack);
   display: flex;
   flex-direction: column;
