@@ -1,6 +1,14 @@
 "use client";
 
-import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import { authApi, users, type UserProfile } from "cdk-blocks";
 import { signInReturnPath } from "@/lib/auth-return";
 
@@ -17,6 +25,7 @@ export const CurrentUser = createContext<
       retry: () => void;
       refresh: () => void;
       recheckAccount: (error: unknown) => void;
+      isCurrentAccount: () => boolean;
       signIn: () => void;
       signOut: () => Promise<boolean>;
       profileSaved: (profile: UserProfile) => void;
@@ -41,6 +50,16 @@ export function useAccountSession() {
   const pending = useRef<symbol | null>(null);
   const channel = useRef<BroadcastChannel | null>(null);
   const changing = useRef(false);
+  const accountId = session.user?.id;
+  const currentId = useRef(accountId);
+  useLayoutEffect(() => {
+    currentId.current = accountId;
+  }, [accountId]);
+  // 別タブでアカウントを切り替えた後に、以前のリクエストが完了することがある。
+  const isCurrentAccount = useCallback(
+    () => !changing.current && currentId.current === accountId,
+    [accountId],
+  );
 
   const refresh = useCallback(() => {
     if (changing.current) return;
@@ -62,7 +81,7 @@ export function useAccountSession() {
   const recheckAccount = useCallback(
     (error: unknown) => {
       if (!error || typeof error !== "object" || !("status" in error)) return;
-      if (changing.current) return;
+      if (!isCurrentAccount()) return;
       if (error.status === 401) {
         pending.current = null;
         setSession({ ...signedOut, problem: "sessionExpired" });
@@ -70,7 +89,7 @@ export function useAccountSession() {
       // 所有者の変更と、ユーザー名の重複などの業務上の競合を区別する。
       else if (error.status === 403 || error.status === 404 || error.status === 409) refresh();
     },
-    [refresh],
+    [refresh, isCurrentAccount],
   );
 
   useEffect(() => {
@@ -110,7 +129,7 @@ export function useAccountSession() {
   }, [retry, refresh]);
 
   const signOut = async () => {
-    if (changing.current) return false;
+    if (!isCurrentAccount()) return false;
     changing.current = true;
     pending.current = null;
     setSession(waiting);
@@ -159,7 +178,7 @@ export function useAccountSession() {
   };
 
   const profileSaved = (profile: UserProfile) => {
-    if (changing.current) return;
+    if (!isCurrentAccount() || profile.id !== accountId) return;
     if (pending.current) refresh();
     setSession((previous) =>
       previous.user?.id === profile.id ? { ...previous, user: profile } : previous,
@@ -167,7 +186,16 @@ export function useAccountSession() {
     channel.current?.postMessage("update");
   };
 
-  return { ...session, profileSaved, signIn, signOut, retry, refresh, recheckAccount };
+  return {
+    ...session,
+    profileSaved,
+    signIn,
+    signOut,
+    retry,
+    refresh,
+    recheckAccount,
+    isCurrentAccount,
+  };
 }
 
 export function useCurrentUser() {

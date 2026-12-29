@@ -1,0 +1,455 @@
+#toolPanel {
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  padding: 0;
+  inline-size: min(360px, calc(100vw - 16px));
+  max-height: calc(100dvh - 24px);
+  overflow: auto;
+  overscroll-behavior: contain;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--s);
+  color: var(--fg);
+  box-shadow: 0 8px 26px #0104114d;
+}
+#toolPanel .dialogHead {
+  padding: 6px 10px 6px 16px;
+}
+#toolPanel .dialogIn {
+  padding: 6px 10px 10px;
+}
+#toolPanel .dialogIn:has(.dialogTracks) {
+  padding-inline: 6px;
+}
+#toolPanel p {
+  margin: 0 8px 6px;
+  font-size: 13px;
+  color: var(--muted);
+}
+[popovertarget="toolPanel"][aria-expanded="true"] {
+  background: var(--soft);
+  color: var(--a);
+}
+
+.metrics,
+.metrics label,
+.where {
+  display: flex;
+  align-items: center;
+}
+.metrics {
+  gap: 12px;
+  font: 500 12px/1.15 var(--body-font);
+  white-space: nowrap;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  flex: none;
+}
+.metrics label,
+.where,
+.meter {
+  border: 1px solid var(--outline);
+  background: var(--bg);
+  border-radius: 4px;
+  min-height: 40px;
+  gap: 6px;
+  justify-content: center;
+}
+.metrics label {
+  cursor: text;
+  padding: 0 12px;
+}
+.metrics .numbers label {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: max-content;
+  align-items: baseline;
+  align-content: center;
+}
+.where {
+  gap: 0;
+  overflow: hidden;
+  align-self: stretch;
+}
+.where label {
+  border: none;
+  border-radius: 0;
+  min-height: 38px;
+  padding: 0 10px;
+}
+.where label + label {
+  border-left: 1px solid var(--line);
+}
+.metrics input {
+  background: transparent;
+  color: var(--fg);
+  outline: none;
+  border: 0;
+  text-align: center;
+  padding: 0 2px;
+  min-width: 0;
+  width: 4ch;
+  font-size: 16px;
+  line-height: 1.1;
+  font-weight: 600;
+  height: 34px;
+  appearance: textfield;
+  box-sizing: content-box;
+}
+.metrics input::-webkit-inner-spin-button,
+.metrics input::-webkit-outer-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+.metrics .clockField {
+  padding: 0 10px;
+}
+.metrics #stamp {
+  font-size: 17px;
+  color: var(--a);
+  width: 9.25ch;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+}
+.metrics #beat {
+  width: 1.15ch;
+}
+.metrics #measure,
+.metrics #bars {
+  width: 2.9ch;
+}
+.metrics #bpm {
+  min-width: 3ch;
+  width: 3.25ch;
+  cursor: ns-resize;
+  max-width: 9ch;
+}
+.metrics .tempoField {
+  touch-action: none;
+  cursor: ns-resize;
+  user-select: none;
+}
+.metrics .tempoField.adjusting input {
+  color: var(--a);
+  caret-color: transparent;
+}
+.adjusting input::selection {
+  background: transparent;
+}
+.metrics .tempoField input:focus {
+  cursor: text;
+}
+.metrics label:focus-within,
+.metrics label:hover,
+.metrics .tempoField.adjusting {
+  background: var(--soft);
+  box-shadow: inset 0 0 0 1.5px var(--a);
+}
+.meter {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 36px;
+  color: var(--fg);
+  font-size: 14px;
+  padding-inline: 2px;
+  border: 0;
+  background: transparent;
+}
+.corner .meter {
+  display: none;
+}
+.rulerTrack {
+  position: relative;
+  cursor: pointer;
+  touch-action: pan-x pan-y;
+  user-select: none;
+  outline-offset: -3px;
+  min-width: 0;
+  overflow: hidden;
+}
+.rulerTrack:focus-visible {
+  box-shadow: 0 0 0 2px var(--a) inset;
+  outline: none;
+}
+.rulerTrack:hover {
+  background: var(--soft);
+}
+.rulerBar {
+  height: 100%;
+  top: 0;
+  position: absolute;
+  width: calc(100% / var(--bars));
+  padding-left: 0;
+}
+.rulerBar b {
+  font-weight: 600;
+  padding: 4px 8px;
+  line-height: 1.1;
+}
+.rulerBar b:hover {
+  color: var(--a);
+  text-decoration: underline;
+}
+.rulerTrack .cursor:before {
+  position: absolute;
+  bottom: 0;
+  width: 11px;
+  height: 7px;
+  clip-path: polygon(0 0, 100% 0, 50% 100%);
+}
+.notes {
+  overflow: clip;
+}
+.notes .cursor:before {
+  display: none;
+}
+.velocity > div {
+  overflow: hidden;
+}
+
+.tools {
+  height: auto;
+  min-height: 64px;
+  padding-block: 9px;
+  gap: 16px;
+}
+.tools .pack {
+  gap: 6px;
+}
+.metrics .long {
+  font-size: 14px;
+}
+.metrics #bars,
+.metrics #measure {
+  max-width: 4.3ch;
+}
+.metrics #stamp {
+  max-width: 12.5ch;
+}
+.tools > .pack {
+  flex: none;
+}
+.tools .midiIn {
+  flex: none;
+}
+@media (max-width: 1250px) {
+  .tools {
+    padding-inline: 12px;
+    gap: 12px;
+  }
+  .tools .pack {
+    gap: 4px;
+  }
+  .metrics {
+    gap: 10px;
+  }
+  .metrics label {
+    padding-inline: 9px;
+  }
+  .meter {
+    min-width: 34px;
+    padding: 0;
+  }
+}
+@media (max-width: 1099px) {
+  .tools {
+    padding-inline: 10px;
+    gap: 10px;
+  }
+  .tools .pack {
+    gap: 4px;
+  }
+  .metrics label {
+    padding-inline: 8px;
+  }
+  .metrics {
+    gap: 10px;
+    font-size: 11px;
+  }
+}
+@media (pointer: coarse), (max-width: 959px) {
+  .metrics label,
+  .where {
+    min-height: 44px;
+  }
+  .metrics input {
+    height: 40px;
+  }
+  .where label {
+    min-height: 42px;
+    min-width: 44px;
+  }
+}
+@media (max-width: 959px) {
+  .roll {
+    --unit: 10px;
+    --bar: 34px;
+  }
+  .tools > .grow {
+    min-width: 0;
+  }
+  .metrics #stamp {
+    font-size: 16px;
+  }
+  .tools {
+    padding-block: 8px;
+    min-height: 61px;
+  }
+}
+@media (max-width: 879px) {
+  .tools .pack .desktop,
+  .metrics .meter,
+  .corner .measureName {
+    display: none;
+  }
+  .corner .meter {
+    display: inline-flex;
+    font-size: 12px;
+    color: var(--muted);
+    font-weight: 600;
+    min-height: 0;
+  }
+  .metrics {
+    gap: 10px;
+  }
+}
+@media (max-width: 759px) {
+  .roll {
+    --unit: 14px;
+    --bar: 36px;
+  }
+}
+@media (min-width: 760px) {
+  .numbers {
+    display: contents;
+  }
+}
+@media (max-width: 759px) {
+  .workspace {
+    --edge: 12px;
+    --tool-gap: 8px;
+    --action: 44px;
+  }
+  .tools {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) var(--action);
+    gap: 0 var(--tool-gap);
+    padding: 8px var(--edge);
+  }
+  .pTools {
+    padding-inline: var(--edge);
+    gap: var(--tool-gap);
+  }
+  .pTools .history {
+    flex: 0 0 var(--action);
+  }
+  .tools > .grow {
+    display: none;
+  }
+  .tools > .pack:first-child {
+    grid-column: 1;
+    grid-row: 1;
+  }
+  .tools > .smProject {
+    grid-column: 3;
+    grid-row: 1;
+    justify-self: end;
+  }
+  .metrics {
+    display: contents;
+    font-size: 12px;
+  }
+  .metrics .clockField {
+    grid-column: 2;
+    grid-row: 1;
+    width: 100%;
+    max-width: 240px;
+    justify-self: end;
+  }
+  .tools .numbers {
+    display: flex;
+    grid-column: 1/-1;
+    grid-row: 2;
+    align-items: center;
+    column-gap: var(--tool-gap);
+    min-width: 0;
+    flex-wrap: wrap;
+  }
+  .tools .numbers > * {
+    flex: 1 0 auto;
+    margin-top: 8px;
+  }
+  .tools .numbers::after {
+    content: "";
+    flex: 0 0 var(--action);
+  }
+  .where label {
+    flex: 1 0 auto;
+  }
+  .metrics label {
+    padding-inline: 10px;
+  }
+  .metrics input {
+    padding: 0 1px;
+  }
+  .roll {
+    --rh: 26px;
+  }
+  .footline {
+    flex: none;
+  }
+}
+@media (max-width: 419px) {
+  .metrics {
+    font-size: 11px;
+  }
+  .metrics label {
+    padding-inline: 8px;
+    gap: 5px;
+  }
+}
+@media (max-width: 379px) {
+  .metrics #stamp.long {
+    font-size: clamp(12px, 3.8vw, 13px);
+    letter-spacing: 0;
+  }
+  .metrics .clockField:has(#stamp.long) {
+    padding-inline: 4px;
+  }
+}
+@media (max-width: 374px) {
+  .workspace {
+    --edge: 8px;
+  }
+  .tools .pack {
+    gap: 2px;
+  }
+  .metrics label {
+    padding-inline: 7px;
+    gap: 4px;
+  }
+  .metrics input {
+    font-size: 15px;
+  }
+  .metrics #stamp {
+    font-size: 15px;
+  }
+}
+
+#toolPanel .addToRack,
+#toolPanel .narrowSound {
+  display: none;
+}
+@media (max-width: 959px) {
+  #toolPanel .addToRack,
+  body:has(.footline .remove) #toolPanel .narrowSound {
+    display: inline-flex;
+  }
+}
+@media (max-width: 959px) and (max-height: 560px) {
+  #toolPanel .narrowSound {
+    display: inline-flex;
+  }
+}

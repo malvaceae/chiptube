@@ -16,47 +16,43 @@ export function DeleteButton({
   subject,
   prompt,
   label = t(locale, "delete"),
-  onDelete,
   disabled,
+  onDelete,
 }: DeleteButtonProps) {
-  const [open, setOpen] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const confirm = async () => {
-    if (busy) return;
-    setBusy(true);
+  const [state, setState] = useState<"idle" | "confirm" | "pending">("idle");
+  const pending = state === "pending";
+  const cancel = () => setState("idle");
+  async function remove() {
+    if (state !== "confirm") return;
+    setState("pending");
     try {
       await onDelete();
     } finally {
-      setBusy(false);
-      setOpen(false);
+      cancel();
     }
-  };
-
+  }
   return (
     <>
       <button
         type="button"
         className="minor danger"
         disabled={disabled}
-        onClick={() => setOpen(true)}
+        onClick={() => setState("confirm")}
       >
         {label}
       </button>
-      {open && (
-        <Dialog title={label} locked={busy} onDismiss={() => setOpen(false)}>
-          <strong>{subject}</strong>
-          <p>{prompt}</p>
-          <div className="line actions">
-            <button type="button" className="minor" disabled={busy} onClick={() => setOpen(false)}>
+      {state !== "idle" && (
+        <Dialog title={label} onDismiss={cancel} locked={pending}>
+          <div className="info">
+            <strong>{subject}</strong>
+            <p>{prompt}</p>
+          </div>
+          <div className="line">
+            <button type="button" className="minor" disabled={pending} onClick={cancel}>
               {t(locale, "cancel")}
             </button>
-            <button
-              type="button"
-              className="minor danger"
-              disabled={busy}
-              onClick={() => void confirm()}
-            >
-              {busy ? t(locale, "removalPending") : label}
+            <button type="button" className="minor danger grow" disabled={pending} onClick={remove}>
+              {pending ? t(locale, "removalPending") : label}
             </button>
           </div>
         </Dialog>

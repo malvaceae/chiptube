@@ -1,0 +1,100 @@
+.tagsWrap {
+  position: relative;
+}
+.filter .tags {
+  padding: 4px 0;
+  margin: 0;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
+  scroll-padding-inline: 44px;
+  overscroll-behavior-x: contain;
+}
+.tags::-webkit-scrollbar {
+  display: none;
+}
+.tag:focus-visible {
+  outline-offset: -3px;
+}
+.tags .tag {
+  white-space: nowrap;
+}
+.tagsWrap.hasNext {
+  --padR: 54px;
+}
+.tagsWrap.hasPrev {
+  --padL: 54px;
+}
+.tagsWrap .tags {
+  mask-image: linear-gradient(
+    to right,
+    transparent 0,
+    #000 var(--padL, 0px),
+    #000 calc(100% - var(--padR, 0px)),
+    transparent
+  );
+}
+.tagsWrap .tagArrow {
+  z-index: 1;
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  margin-block: auto;
+  height: 34px;
+  width: 34px;
+  border: 1px solid var(--line);
+  color: var(--fg);
+  background: var(--s);
+}
+.tagsWrap .tagArrow:disabled {
+  visibility: hidden;
+}
+.tagArrow.previous {
+  left: 0;
+}
+.tagArrow.next {
+  right: 0;
+}
+.result {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: -4px;
+  color: var(--muted);
+  font-size: 13px;
+}
+.chosenFilter {
+  max-width: 100%;
+  gap: 8px;
+  color: var(--a);
+  font-size: 13px;
+  padding: 7px 10px;
+  border: 1px solid currentColor;
+  background: var(--soft);
+}
+.chosenFilter span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  line-height: 1.4;
+}
+.tagIn {
+  min-height: 24px;
+}
+.tagIn:hover,
+.tagIn[aria-pressed="true"] {
+  color: var(--a);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.chosenFilter:hover,
+.clearGenres:hover {
+  background: var(--e);
+}
+.clearGenres {
+  min-height: 40px;
+  color: var(--a);
+  font-size: 13px;
+  padding: 7px 10px;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}

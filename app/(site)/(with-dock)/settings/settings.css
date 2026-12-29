@@ -1,0 +1,55 @@
+.subpage {
+  padding-top: 16px;
+  container-type: inline-size;
+}
+.subpage h1,
+.subpage h2,
+.stabs,
+.subpage .byline {
+  margin-bottom: 22px;
+}
+.subpage .byline h1 {
+  margin-block: 0;
+}
+.narrow {
+  width: min(100%, 560px);
+}
+.subpage .file {
+  flex-wrap: wrap;
+}
+.subpage .file .grow {
+  flex-basis: 120px;
+}
+
+.stabs {
+  flex-wrap: wrap;
+  min-width: 0;
+  margin-inline: 0;
+  margin-top: 0;
+  padding: 0;
+  border: 0;
+}
+.subpage .tuneName {
+  display: block;
+  min-width: 0;
+  min-height: 0;
+  line-height: inherit;
+  overflow-wrap: anywhere;
+}
+.subpage .byline,
+.subpage .narrow > .line {
+  flex-wrap: wrap;
+}
+.subpage .byline h1,
+.subpage .info a {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.subpage .narrow > details > summary {
+  cursor: pointer;
+  color: var(--muted);
+  padding-block: 10px;
+}
+.subpage .narrow > details[open] > summary {
+  margin-bottom: 6px;
+}

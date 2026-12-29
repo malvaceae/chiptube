@@ -2,141 +2,18 @@
 @import "tailwindcss/utilities.css" layer(utilities);
 @import "../components/ui/controls.css";
 @import "./(site)/header.css";
-@import "../components/shell/account-menu.css";
-@import "../components/catalog/catalog.css";
 @import "./(site)/(with-dock)/feed.css";
+@import "../components/catalog/catalog.css";
 @import "../components/playback/mini-player.css";
 @import "./(site)/tunes/[id]/player.css";
 @import "./studio/studio.css";
 @import "./studio/_piano-roll/piano-roll.css";
+@import "../components/ui/dialog.css";
+@import "./(site)/(with-dock)/settings/settings.css";
+@import "./responsive.css";
+@import "./(site)/(with-dock)/tag-filter.css";
+@import "../components/shell/account-menu.css";
+@import "./studio/transport.css";
+@import "./(site)/search.css";
 @import "../components/publication/publication.css";
-* {
-  box-sizing: border-box;
-}
-:root {
-  color-scheme: dark;
-  --bg: #0b0d12;
-  --s: #131620;
-  --e: #1b202e;
-  --bd: #262c3d;
-  --fg: #f1f5f9;
-  --muted: #9caac0;
-  --a: #22d3ee;
-  --aText: #071821;
-  --red: #ff7187;
-  --pad: clamp(18px, 4vw, 72px);
-  --key: #0f121b;
-  --line: #32394b;
-  --track: #9aa9be;
-  --soft: color-mix(in srgb, var(--a) 12%, var(--s));
-  --h: 62px;
-  --white-key: #f1f5f9;
-  --black-key: #0b0d12;
-  --track-1: #22d3ee;
-  --track-2: #f59e0b;
-  --track-3: #fb7185;
-  --track-4: #a78bfa;
-  --track-5: #34d399;
-  --track-6: #60a5fa;
-  --track-7: #fb923c;
-  --track-8: #a3e635;
-  --track-text: #0b0d12;
-  --note-fade: 0.2;
-  --outline: #75839b;
-  --success: #5fdfaf;
-  --warning: #f9b75c;
-  --mono: var(--font-jetbrains-mono), "Cascadia Mono", Consolas, monospace;
-}
-:root[data-theme="light"] {
-  color-scheme: light;
-  --bg: #f5f5f0;
-  --s: white;
-  --e: #ecece6;
-  --bd: #d9d9d2;
-  --fg: #18181b;
-  --muted: #52525b;
-  --a: #086c83;
-  --aText: white;
-  --red: #b51e39;
-  --key: #f0f1ec;
-  --line: #bbbdb9;
-  --track: #596174;
-  --track-text: #fff;
-  --note-fade: 0.04;
-  --outline: #777776;
-  --success: #06704c;
-  --warning: #854c05;
-  --white-key: #ffffff;
-  --black-key: #27272a;
-  --track-1: #067992;
-  --track-2: #a35c02;
-  --track-3: #c13b58;
-  --track-4: #7956c6;
-  --track-5: #097857;
-  --track-6: #2969b9;
-  --track-7: #b35008;
-  --track-8: #527810;
-}
-body,
-:where(h1, h2),
-p {
-  margin: 0;
-}
-body {
-  overflow-wrap: anywhere;
-  font:
-    0.875rem/1.55 var(--font-inter),
-    var(--font-ibm-plex-sans-jp),
-    "Segoe UI",
-    "Yu Gothic UI",
-    Meiryo,
-    system-ui,
-    sans-serif;
-  background: var(--bg);
-  color: var(--fg);
-  -webkit-font-smoothing: antialiased;
-}
-body:has(dialog[open]) {
-  overflow: hidden;
-}
-.frame {
-  margin: auto;
-  max-width: 1560px;
-  padding-inline: var(--pad);
-}
-html {
-  scroll-padding-top: calc(var(--h) + 14px);
-  scroll-padding-bottom: calc(var(--dock-height, 0px) + 14px);
-}
-@media (max-width: 759px) {
-  :root {
-    --h: 55px;
-    --pad: 16px;
-  }
-}
-@media (max-width: 369px) {
-  :root {
-    --pad: 10px;
-  }
-}
-main[tabindex="-1"]:focus {
-  outline: none;
-}
-
-a {
-  text-decoration: none;
-}
-:where(button, a, input, select, textarea) {
-  max-width: 100%;
-}
-
-[hidden] {
-  display: none !important;
-}
-
-:where(fieldset) {
-  margin: 0;
-  min-inline-size: 0;
-  padding: 0;
-  border: 0;
-}
+@import "./(site)/tunes/[id]/deck.css";

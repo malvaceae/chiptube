@@ -1,0 +1,575 @@
+@media (max-width: 480px) {
+  .dialogIn {
+    padding: 15px;
+  }
+  .dialogHead {
+    padding: 8px 12px 8px 16px;
+  }
+  .stack input:not([type="radio"]),
+  input[type="search"],
+  .stack textarea,
+  select {
+    font-size: 16px;
+  }
+  dialog {
+    margin: auto auto 0;
+    width: 100vw;
+    max-inline-size: 100vw;
+    max-height: calc(100dvh - 16px);
+    padding-bottom: env(safe-area-inset-bottom);
+    border-radius: 6px 6px 0 0;
+  }
+  .dialogIn .partBtn {
+    gap: 5px;
+  }
+  .dialogIn .strip {
+    padding-inline: 6px;
+  }
+}
+@media (pointer: coarse), (max-width: 959px) {
+  .dialogTracks .ms,
+  .dialogTracks .partBtn,
+  .dialogIn .minor,
+  .dialogIn .primary,
+  .dialogIn .ib {
+    min-width: 44px;
+    min-height: 44px;
+  }
+}
+
+@media (max-width: 1099px) {
+  .view {
+    grid-template-columns: 1fr;
+    max-width: 1000px;
+  }
+  .relGrid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .top > .frame {
+    gap: 22px;
+  }
+  .workspace {
+    --rack: 220px;
+  }
+  .rack .strip .partBtn {
+    gap: 4px;
+  }
+  .outputs {
+    gap: 8px;
+  }
+  .workTop .logo span {
+    display: none;
+  }
+}
+@media (max-width: 959px) {
+  .rack {
+    display: none;
+  }
+  .top > .frame,
+  nav {
+    gap: 16px;
+  }
+  .top .end {
+    gap: 12px;
+  }
+  .workTop {
+    gap: 10px;
+  }
+  .outputs {
+    display: none;
+  }
+  .smProject {
+    display: inline-flex;
+  }
+  .tools {
+    gap: 10px;
+    padding: 0 12px;
+  }
+  .tools .pack.desktop,
+  .tools .midiIn {
+    display: none;
+  }
+  .workTop .logo {
+    padding-right: 10px;
+  }
+  .project {
+    gap: 10px;
+  }
+  .projname {
+    max-width: 50vw;
+  }
+}
+@media (max-width: 759px) {
+  :root {
+    --h: 55px;
+    --pad: 16px;
+  }
+  .top .search,
+  .end .minor span,
+  .wideOnly,
+  .vol input,
+  .desktop {
+    display: none;
+  }
+  .smSearch {
+    display: inline-flex;
+  }
+  .end .minor {
+    border: 0;
+    background: none;
+    padding: 0;
+    width: 38px;
+  }
+  .top .end {
+    gap: 4px;
+  }
+  .top > .frame {
+    gap: 13px;
+  }
+  nav .gotoStudio {
+    font-size: 14px;
+    color: var(--fg);
+  }
+  .filter {
+    margin: 15px 0;
+    gap: 12px;
+  }
+  .tag {
+    height: 33px;
+    padding-inline: 12px;
+  }
+  .sort :is(button, a) {
+    font-size: 12px;
+    padding-inline: 10px;
+  }
+  .sort {
+    gap: 1px;
+  }
+  .compact .songInfo {
+    gap: 0;
+  }
+  .dock .frame {
+    display: grid;
+    height: auto;
+    grid-template-columns: auto 1fr auto auto;
+    gap: 2px 10px;
+    padding-block: 7px 2px;
+  }
+  .miniId {
+    min-width: 0;
+  }
+  .miniId .name {
+    min-height: 22px;
+  }
+  .miniId small {
+    display: block;
+    line-height: 1.3;
+  }
+  .dockSeek {
+    grid-row: 2;
+    grid-column: 1/-1;
+    gap: 10px;
+  }
+  .dock .vol {
+    margin-left: auto;
+  }
+  .dockSeek .mono {
+    font-size: 11px;
+  }
+  .dock .ib {
+    height: 40px;
+    width: 40px;
+  }
+  .view {
+    padding-top: 14px;
+    gap: 24px;
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .interact {
+    width: 100%;
+    gap: 7px;
+  }
+  .interact .minor,
+  .interact .primary {
+    padding-inline: 10px;
+    font-size: 12px;
+  }
+  .interact .minor span {
+    display: none;
+  }
+  .view h1 {
+    font-size: 21px;
+    margin-top: 13px;
+  }
+  .detailActions {
+    gap: 11px;
+  }
+  .mixbar {
+    gap: 9px;
+    padding-block: 9px;
+  }
+  .mixOpen {
+    font-size: 12px;
+  }
+  .channel span {
+    font-size: 11px;
+  }
+  .desc {
+    margin-block: 14px;
+    padding: 10px 0 14px;
+  }
+  .detailActions .author {
+    flex: 1 1 100%;
+  }
+  .tools {
+    gap: 6px;
+    padding: 0 9px;
+  }
+  .tools .pack {
+    gap: 1px;
+  }
+  .tools .ib {
+    width: 36px;
+    height: 38px;
+  }
+  .project {
+    display: block;
+  }
+  .saved {
+    line-height: 1.25;
+    font-size: 11px;
+  }
+  .projname {
+    max-width: 100%;
+    min-height: 24px;
+  }
+  .workTop {
+    padding-inline: 12px;
+  }
+  .pTools {
+    padding-inline: 12px;
+    gap: 8px;
+  }
+  .pTools .octave {
+    display: none;
+  }
+  .pickPart {
+    max-width: 52%;
+  }
+  .pickPart strong {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .roll {
+    --left: 42px;
+    --rh: 26px;
+  }
+  .keyrow {
+    font-size: 10px;
+    padding-right: 5px;
+  }
+  .footline {
+    height: auto;
+    min-height: 43px;
+    padding: 6px 11px;
+    padding-bottom: max(6px, env(safe-area-inset-bottom));
+    gap: 7px;
+    font-size: 11px;
+  }
+  .footline input {
+    min-width: 48px;
+    width: 28vw;
+  }
+  .footline :is(button, a) {
+    font-size: 11px;
+    white-space: nowrap;
+  }
+  .footline .chip {
+    padding: 0 6px;
+  }
+  .velocity {
+    display: none;
+  }
+}
+@media (max-width: 640px) {
+  .relGrid {
+    grid-template-columns: 1fr;
+  }
+  .view {
+    padding-top: 0;
+  }
+  .viewer {
+    margin-inline: calc(var(--pad) * -1);
+    border-width: 0 0 1px 0;
+    border-radius: 0;
+  }
+  .stage {
+    border-radius: 0;
+  }
+  .compact {
+    max-width: 100%;
+  }
+}
+@media (pointer: coarse), (max-width: 959px) {
+  nav :is(button, a),
+  .user,
+  .smSearch,
+  .top .minor,
+  .interact :is(button, a),
+  .dock .ib,
+  .deck .ib,
+  .coverPlay,
+  .sort :is(button, a),
+  .tags :is(button, a),
+  .tools :is(button, a),
+  .pTools :is(button, a),
+  .smProject,
+  .mixOpen,
+  .pickPart,
+  .more,
+  .minor,
+  .primary {
+    min-height: 44px;
+    min-width: 44px;
+  }
+  .ib,
+  .ms {
+    min-height: 40px;
+    min-width: 40px;
+  }
+  .tools .pack {
+    gap: 0;
+  }
+  .coverPlay {
+    height: 44px;
+  }
+  .sort {
+    padding: 0;
+  }
+  .tag {
+    padding-inline: 12px;
+  }
+  .dock input {
+    min-height: 36px;
+  }
+  .smallProgress {
+    height: 4px;
+  }
+  .top .end {
+    gap: 2px;
+  }
+  .strip {
+    padding-inline: 8px;
+  }
+  .strip .line {
+    gap: 4px;
+  }
+  .deck > .line {
+    gap: 2px;
+  }
+  .deck .speed {
+    min-width: 42px;
+    min-height: 44px;
+  }
+  .interact :is(button, a) {
+    padding-inline: 8px;
+  }
+  .channel {
+    padding-block: 1px;
+  }
+  .feed .tags {
+    padding: 1px;
+  }
+  .top > .frame {
+    gap: 8px;
+  }
+}
+@media (max-width: 369px) {
+  :root {
+    --pad: 10px;
+  }
+  .end .minor {
+    width: 36px;
+  }
+  .deck .clock span.dim,
+  .footline .guideBtn {
+    display: none;
+  }
+  .interact {
+    gap: 4px;
+  }
+  .interact :is(button, a) {
+    padding-inline: 6px !important;
+  }
+  .deck > .line {
+    gap: 0;
+  }
+  .top .gotoStudio {
+    gap: 4px;
+  }
+  .tools {
+    padding: 0 5px;
+    gap: 4px;
+  }
+  .top .end {
+    gap: 0;
+  }
+  .filter {
+    gap: 8px;
+  }
+  .pTools {
+    padding-inline: 6px;
+  }
+  .channel i {
+    display: none;
+  }
+}
+@media (max-height: 560px) {
+  .velocity,
+  .footline {
+    display: none;
+  }
+  .workspace {
+    min-height: 260px;
+  }
+  .workTop {
+    height: 46px;
+  }
+  .workspace {
+    height: calc(100dvh - 46px);
+  }
+}
+
+@media (pointer: coarse), (max-width: 959px) {
+  .ms {
+    min-height: 44px;
+    min-width: 44px;
+  }
+  .strip .partBtn {
+    min-height: 44px;
+  }
+  .deck .speed,
+  .logo {
+    min-width: 44px;
+    min-height: 44px;
+  }
+  .tags,
+  .channels {
+    padding-block: 3px;
+  }
+  .rackTitle,
+  .pTools {
+    height: auto;
+    min-height: 57px;
+    padding-block: 6px;
+  }
+  .strip .mixLevel {
+    padding-left: 0;
+  }
+  .top > .frame {
+    gap: 10px;
+  }
+  .workTop .logo {
+    min-width: 44px;
+  }
+  .rackTitle :is(button, a),
+  .pTools :is(button, a) {
+    flex-shrink: 0;
+  }
+  .filter :is(button, a):focus-visible,
+  .channels :is(button, a):focus-visible {
+    outline-offset: -2px;
+  }
+}
+@media (max-width: 959px) {
+  .dialogHead h2 {
+    line-height: 1.3;
+  }
+  .mixOpen {
+    gap: 5px;
+  }
+  .commentBox,
+  .author .byline {
+    min-height: 44px;
+  }
+}
+@media (max-width: 759px) {
+  .pTools .pickPart {
+    max-width: 50%;
+  }
+  .roll .footline :is(button, a) {
+    min-height: 36px;
+  }
+  .top .end {
+    margin-left: auto;
+  }
+  .mixbar {
+    padding-block: 6px;
+  }
+}
+@media (max-width: 369px) {
+  .deck > .line {
+    gap: 0;
+  }
+  .deck {
+    padding-inline: 2px;
+  }
+  .deck .vol {
+    padding: 0;
+  }
+}
+@media (max-height: 560px) {
+  .footline:has(.remove) {
+    display: flex;
+    min-height: 44px;
+  }
+}
+.search .ib.searchButton {
+  min-height: 28px;
+  min-width: 28px;
+  width: 28px;
+  height: 28px;
+}
+.search {
+  padding-left: 5px;
+  gap: 6px;
+}
+main[tabindex="-1"]:focus {
+  outline: none;
+}
+.view.full .viewer {
+  margin-inline: 0;
+}
+.workspace .projname b {
+  min-width: 0;
+}
+
+.logo {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  color: var(--fg);
+  text-decoration: none;
+  border-radius: 4px;
+  line-height: 1.3;
+}
+.logo:hover {
+  color: var(--a);
+}
+.top nav .gotoStudio {
+  color: var(--fg);
+}
+.top nav .gotoStudio:hover {
+  color: var(--a);
+}
+.user {
+  min-width: 36px;
+  min-height: 36px;
+  border-radius: 50%;
+}
+.user[aria-expanded="true"] {
+  outline: 2px solid var(--a);
+  outline-offset: 1px;
+}

@@ -1,29 +1,3 @@
-.radio small {
-  font-size: 0.75rem;
-  color: var(--muted);
-}
-.radio {
-  display: flex;
-  align-items: center;
-  min-height: 44px;
-  gap: 8px;
-  cursor: pointer;
-}
-.radio input {
-  width: 18px;
-  height: 18px;
-  padding: 0;
-  margin: 0;
-  flex: none;
-}
-.radio small {
-  margin-left: auto;
-}
-.drop {
-  border: 2px dashed var(--outline);
-  padding: 24px;
-  background: var(--bg);
-}
 .tagEditor {
   display: grid;
   gap: 6px;
@@ -32,7 +6,7 @@
 .tagEditor label {
   font-weight: 600;
 }
-.tagEditor .tagCount {
+.tagEditor #tagCount {
   font-variant-numeric: tabular-nums;
 }
 .tagAnchor {
@@ -59,10 +33,10 @@
   min-width: 0;
   padding: 5px 0 5px 7px;
 }
-.tokens {
+#tokens {
   display: contents;
 }
-.tokens .token {
+#tokens .token {
   display: inline-flex;
   min-width: 0;
   max-width: 100%;
@@ -70,18 +44,18 @@
   color: var(--fg);
   padding: 5px 7px;
   gap: 8px;
-  font-size: 0.8125rem;
+  font-size: 13px;
   border: 1px solid var(--line);
 }
-.tokens .token span {
+#tokens .token span {
   white-space: normal;
   overflow-wrap: anywhere;
   min-width: 0;
 }
-.tokens .token svg {
+#tokens .token svg {
   color: var(--muted);
 }
-.tokens .token:hover {
+#tokens .token:hover {
   color: var(--a);
   border-color: var(--a);
 }
@@ -96,7 +70,7 @@
 .tagToggle[aria-expanded="true"] svg {
   transform: rotate(180deg);
 }
-.stack .tagBox input.tagField {
+.stack .tagBox input#tagField {
   flex: 1 1 128px;
   width: 0;
   min-width: 70px;
@@ -106,22 +80,22 @@
   border: 0;
   background: none;
   outline: none;
-  font-size: 0.875rem;
+  font-size: 14px;
 }
 .tagBox:has([aria-invalid="true"]) {
   border-color: var(--red);
 }
-.tagNotice {
-  font-size: 0.8125rem;
+#tagNotice {
+  font-size: 13px;
   color: var(--red);
 }
-.tagNotice:empty {
+#tagNotice:empty {
   display: none;
 }
-.tagHint {
+#tagHint {
   line-height: 1.5;
 }
-.tagChoices {
+#tagChoices {
   position: absolute;
   z-index: 2;
   inset: calc(100% + 4px) 0 auto;
@@ -134,13 +108,11 @@
   background: var(--s);
   box-shadow: 0 8px 26px #0104114d;
 }
-.tagChoices.above {
+#tagChoices.above {
   inset: auto 0 calc(100% + 4px);
 }
-.tagChoices [role="option"] {
+#tagChoices [role="option"] {
   display: flex;
-  width: 100%;
-  text-align: start;
   align-items: center;
   gap: 8px;
   min-height: 36px;
@@ -149,28 +121,28 @@
   border-radius: 4px;
   font-weight: 500;
 }
-.tagChoices i {
-  font: 500 0.875rem var(--mono);
+#tagChoices i {
+  font: 500 14px var(--mono);
   width: 16px;
   color: var(--muted);
   text-align: center;
 }
-.tagChoices [role="option"] span {
+#tagChoices [role="option"] span {
   flex: 1;
   min-width: 0;
   overflow-wrap: anywhere;
 }
-.tagChoices [role="option"][aria-selected="true"] {
+#tagChoices [role="option"][aria-selected="true"] {
   color: var(--a);
 }
-.tagChoices [aria-disabled="true"] {
+#tagChoices [aria-disabled="true"] {
   opacity: 0.52;
   cursor: not-allowed;
 }
-.tagChoices [role="option"]:hover {
+#tagChoices [role="option"]:hover {
   background: var(--e);
 }
-.tagChoices .current {
+#tagChoices .current {
   background: var(--soft);
   outline: 1px solid var(--a);
   outline-offset: -1px;
@@ -179,15 +151,15 @@
   padding: 12px;
   color: var(--muted);
 }
-@media (any-pointer: coarse), (max-width: 759px) {
-  .stack .tagBox input.tagField {
-    font-size: 1rem;
+@media (pointer: coarse), (max-width: 759px) {
+  .stack .tagBox input#tagField {
+    font-size: 16px;
     height: 34px;
   }
-  .tokens .token {
+  #tokens .token {
     min-height: 34px;
   }
-  .tagChoices [role="option"] {
+  #tagChoices [role="option"] {
     min-height: 44px;
   }
   .tagBox .tagToggle {
@@ -195,19 +167,4 @@
     min-width: 44px;
     height: 44px;
   }
-}
-
-.filePicker .drop {
-  width: 100%;
-}
-.filePicker.dragging .drop,
-.file.dragging {
-  border-color: var(--a);
-  background: var(--soft);
-}
-.localPlayback .dockSeek {
-  min-width: 0;
-}
-.localPlayback .seek {
-  min-width: 36px;
 }

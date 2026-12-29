@@ -5,19 +5,23 @@
   background: var(--bg);
   border-bottom: 1px solid var(--bd);
 }
+html {
+  scroll-padding-top: calc(var(--h) + 14px);
+  scroll-padding-bottom: 110px;
+}
 .top > .frame {
   height: var(--h);
   gap: 30px;
 }
 .logo {
   gap: 8px;
-  font-size: 1.25rem;
+  font-size: 20px;
   letter-spacing: -0.04em;
   font-weight: 850;
 }
 .logo span {
   font-family: var(--mono);
-  font-size: 1.3125rem;
+  font-size: 21px;
   letter-spacing: -1.1px;
   font-weight: 850;
 }
@@ -26,12 +30,24 @@ nav {
   align-self: stretch;
   gap: 24px;
 }
-nav a {
+nav :is(button, a) {
   position: relative;
   line-height: 1;
   color: var(--muted);
   font-weight: 600;
   gap: 6px;
+}
+nav :is(button, a)[aria-current] {
+  color: var(--fg);
+}
+nav :is(button, a)[aria-current]:after {
+  content: "";
+  height: 2px;
+  background: var(--a);
+  position: absolute;
+  bottom: -1px;
+  left: 0;
+  right: 0;
 }
 .top .end {
   margin-left: auto;
@@ -62,284 +78,32 @@ nav a {
 .search input {
   flex: 1;
   min-width: 0;
-  font-size: 0.8125rem;
+  font-size: 13px;
   outline: none;
   border: 0;
   background: none;
   padding: 0;
   color: var(--fg);
 }
-.smSearch {
-  display: none;
-}
-@media (max-width: 1099px) {
-  .top > .frame {
-    gap: 22px;
-  }
-}
-@media (max-width: 959px) {
-  .top > .frame,
-  nav {
-    gap: 16px;
-  }
-  .top .end {
-    gap: 12px;
-  }
-}
-@media (max-width: 759px) {
-  .top .search,
-  .end .minor span {
-    display: none;
-  }
-  .smSearch {
-    display: inline-flex;
-  }
-  .end .minor {
-    border: 0;
-    background: none;
-    padding: 0;
-    width: 38px;
-  }
-  .top .end {
-    gap: 4px;
-  }
-  .top > .frame {
-    gap: 13px;
-  }
-  nav .gotoStudio {
-    font-size: 0.875rem;
-    color: var(--fg);
-  }
-}
-@media (any-pointer: coarse), (max-width: 959px) {
-  nav a,
-  .smSearch,
-  .top .minor {
-    min-height: 44px;
-    min-width: 44px;
-  }
-  .top .end {
-    gap: 2px;
-  }
-  .top > .frame {
-    gap: 8px;
-  }
-}
-@media (max-width: 369px) {
-  .end .minor {
-    width: 36px;
-  }
-  .top .gotoStudio {
-    gap: 4px;
-  }
-  .top .end {
-    gap: 0;
-  }
-}
-@media (any-pointer: coarse), (max-width: 959px) {
-  .logo {
-    min-width: 44px;
-    min-height: 44px;
-  }
-  .top > .frame {
-    gap: 10px;
-  }
-}
-@media (max-width: 759px) {
-  .top .end {
-    margin-left: auto;
-  }
-}
-.search .ib.searchButton {
-  min-height: 28px;
-  min-width: 28px;
-  width: 28px;
-  height: 28px;
-}
-.search {
-  padding-left: 5px;
-  gap: 6px;
-}
-.logo {
-  display: inline-flex;
-  flex: none;
-  align-items: center;
-  justify-content: center;
-  color: var(--fg);
-  text-decoration: none;
+kbd {
+  background: var(--e);
+  font-size: 12px;
+  min-width: 20px;
+  text-align: center;
+  border: 1px solid var(--line);
   border-radius: 4px;
-  line-height: 1.3;
 }
-.logo:hover {
-  color: var(--a);
-}
-.top nav .gotoStudio {
-  color: var(--fg);
-}
-.top nav .gotoStudio:hover {
-  color: var(--a);
-}
-@media (max-width: 959px) {
-  .top .user {
-    min-width: 44px;
-    min-height: 44px;
-  }
-}
-@media (max-width: 369px) {
-  .top > .frame {
-    gap: 12px;
-  }
-}
-.top .end,
-.top nav {
-  flex: none;
-}
-.top .logo {
-  position: relative;
-}
-.top .logo.mark span {
-  position: absolute;
-  visibility: hidden;
-  inset-inline-end: 0;
-  white-space: nowrap;
-}
-.search {
-  position: relative;
-}
-.search .searchBack {
-  display: none;
-}
-.search input::-webkit-search-cancel-button {
-  display: none;
-}
-.search .erase {
-  width: 28px;
-  min-width: 28px;
-  height: 28px;
-  min-height: 28px;
-}
-.search input:placeholder-shown ~ .erase,
-.search input:not(:placeholder-shown) ~ kbd {
-  display: none;
-}
-.search .searchProblem {
-  position: absolute;
-  inset: calc(100% + 4px) 0 auto;
+.avatar {
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
   background: var(--s);
-  border-radius: 4px;
-  border: 1px solid var(--red);
-  padding: 8px 12px;
-  color: var(--red);
-  font-size: 0.8125rem;
-  overflow-wrap: anywhere;
 }
-.search .searchProblem:empty {
+.avatarBtn,
+.user {
+  flex: none;
+}
+.smSearch,
+.smProject {
   display: none;
-}
-@media (max-width: 759px) {
-  .top > .frame {
-    gap: clamp(6px, calc(10vw - 26px), 16px);
-    padding-inline: clamp(8px, calc(16vw - 43px), 16px);
-  }
-  .top .logo {
-    gap: 5px;
-  }
-  .top .logo span {
-    font-size: 1.125rem;
-    letter-spacing: -1px;
-  }
-  .top .logo svg {
-    width: 28px;
-    height: 28px;
-  }
-  .top .end {
-    gap: 2px;
-  }
-  .top .end > :is(button, a),
-  .top .gotoStudio {
-    min-width: 44px;
-    min-height: 44px;
-  }
-  .top.searching .frame {
-    padding-inline: 6px;
-    gap: 0;
-  }
-  .top.searching .frame > :not(.search) {
-    display: none;
-  }
-  .top.searching .search {
-    display: flex;
-    max-width: none;
-    width: 100%;
-    margin: 0;
-    padding: 0 1px;
-    height: 44px;
-    gap: 0;
-    border: none;
-    isolation: isolate;
-    background: none;
-    color: var(--fg);
-  }
-  .top.searching .search:before {
-    content: "";
-    position: absolute;
-    inset: 1px 0 1px 48px;
-    background: var(--s);
-    border: 1px solid var(--outline);
-    border-radius: 5px;
-    z-index: -1;
-  }
-  .top.searching .search:focus-within:before {
-    border-color: var(--a);
-  }
-  .top.searching .search input {
-    font-size: 1rem;
-    height: 100%;
-    padding: 0 0 0 15px;
-  }
-  .top.searching .search kbd {
-    display: none;
-  }
-  .top.searching .search .ib {
-    display: inline-flex;
-    height: 44px;
-    width: 44px;
-    min-height: 44px;
-    min-width: 44px;
-    outline-offset: -4px;
-  }
-  .top.searching .search .searchButton {
-    order: 3;
-    color: var(--a);
-  }
-  .top.searching .search .erase {
-    order: 2;
-    color: var(--muted);
-  }
-  .top.searching .search input:placeholder-shown ~ .erase {
-    display: none;
-  }
-}
-@media (max-width: 359px) {
-  .top .logo {
-    gap: 4px;
-  }
-  .top .logo span {
-    font-size: 1rem;
-    letter-spacing: -0.9px;
-  }
-  .top .logo svg {
-    width: 24px;
-    height: 24px;
-  }
-  .top .end {
-    gap: 0;
-  }
-  .top .gotoStudio {
-    gap: 4px;
-  }
-}
-
-.search form {
-  display: contents;
 }

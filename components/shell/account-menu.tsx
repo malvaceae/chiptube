@@ -1,30 +1,59 @@
 "use client";
+
 import { lazy, Suspense, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Icon, type IconName } from "@/components/ui/icon";
 import { Avatar } from "@/components/ui/avatar";
 import { Popover } from "@/components/ui/popover";
-import { useCurrentUser } from "@/hooks/use-current-user";
 import { usePreferences } from "@/hooks/use-preferences";
+import { useCurrentUser } from "@/hooks/use-current-user";
 import { useMidiImport } from "@/hooks/use-midi-import";
 import { t } from "@/lib/i18n";
 import { AccountProblem } from "./current-user";
 
 const MidiPreview = lazy(() => import("@/components/playback/midi-preview"));
-function MenuLink({ icon, label, href }: { icon: IconName; label: string; href: string }) {
-  return (
-    <Link
-      className="row"
-      href={href}
-      onClick={(e) => e.currentTarget.closest<HTMLElement>("[popover]")?.hidePopover()}
-    >
+
+export function openAccount() {
+  const panel = document.getElementById("accountPanel");
+  if (panel && !panel.matches(":popover-open")) panel.showPopover();
+}
+
+function Row({
+  icon,
+  label,
+  href,
+  onClick,
+}: {
+  icon: IconName;
+  label: string;
+  href?: string;
+  onClick?: () => void;
+}) {
+  const content = (
+    <>
       <Icon name={icon} />
       {label}
       <Icon name="next" size={15} />
-    </Link>
+    </>
+  );
+  if (href)
+    return (
+      <Link
+        href={href}
+        className="row"
+        onClick={(event) => event.currentTarget.closest<HTMLElement>("[popover]")?.hidePopover()}
+      >
+        {content}
+      </Link>
+    );
+  return (
+    <button type="button" className="row" onClick={onClick}>
+      {content}
+    </button>
   );
 }
+
 export function AccountMenu({
   beforeSignIn,
   onImport,
@@ -32,17 +61,24 @@ export function AccountMenu({
   beforeSignIn?: () => Promise<boolean>;
   onImport?: () => void;
 }) {
-  const { user, loading, signIn, signOut, problem } = useCurrentUser();
-  const { locale, theme, color, setTheme, setLocale } = usePreferences();
-  const [local, setLocal] = useState(false);
-  const router = useRouter();
+  const { locale, color, theme, setTheme, setLocale } = usePreferences();
+  const { user, loading, problem, signIn, signOut } = useCurrentUser();
+  const [preview, setPreview] = useState(false);
   const { setIncoming } = useMidiImport();
-  const avatar = user ? <Avatar username={user.username} /> : <Icon name="person" size={20} />;
+  const router = useRouter();
+  const portrait = user && <Avatar username={user.username} />;
+  const light = color === "light";
+  const close = () => document.getElementById("accountPanel")?.hidePopover();
   return (
     <>
-      <Popover className="user" id="accountPanel" label={t(locale, "accountMenu")} button={avatar}>
+      <Popover
+        id="accountPanel"
+        className="user"
+        label={t(locale, user ? "accountMenu" : "guestMenu")}
+        button={portrait ?? <Icon name="person" size={20} />}
+      >
         <div className="who line">
-          {user ? avatar : <Icon name="person" size={22} />}
+          {portrait ?? <Icon name="person" size={22} />}
           <div className="grow">
             <b>{loading ? t(locale, "loading") : (user?.displayName ?? t(locale, "guest"))}</b>
             <small>{t(locale, user ? "postingAs" : "guestStudio")}</small>
@@ -51,6 +87,7 @@ export function AccountMenu({
             type="button"
             className="ib"
             aria-label={t(locale, "close")}
+            title={t(locale, "close")}
             popoverTarget="accountPanel"
             popoverTargetAction="hide"
           >
@@ -65,21 +102,17 @@ export function AccountMenu({
               {!user.deleting && (
                 <>
                   {user.username && (
-                    <MenuLink
+                    <Row
                       icon="person"
                       label={t(locale, "navMyChannel")}
                       href={"/users/" + encodeURIComponent(user.username)}
                     />
                   )}
-                  <MenuLink
-                    icon="folder"
-                    label={t(locale, "tabMyTunes")}
-                    href="/settings?tab=tunes"
-                  />
-                  <MenuLink icon="heart" label={t(locale, "tabLikes")} href="/settings?tab=likes" />
+                  <Row icon="folder" label={t(locale, "tabMyTunes")} href="/settings?tab=tunes" />
+                  <Row icon="heart" label={t(locale, "tabLikes")} href="/settings?tab=likes" />
                 </>
               )}
-              <MenuLink
+              <Row
                 icon="person"
                 label={t(locale, user.deleting ? "resumeRemoval" : "editProfile")}
                 href="/settings?tab=profile"
@@ -87,83 +120,68 @@ export function AccountMenu({
             </>
           ) : (
             !loading && (
-              <button
-                type="button"
-                className="row"
-                popoverTarget="accountPanel"
-                popoverTargetAction="hide"
+              <Row
+                icon="person"
+                label={t(locale, "signIn")}
                 onClick={async () => {
+                  close();
                   if (!beforeSignIn || (await beforeSignIn())) signIn();
                 }}
-              >
-                <Icon name="person" />
-                {t(locale, "signIn")}
-                <Icon name="next" size={15} />
-              </button>
+              />
             )
           )}
-          <div className="line">
-            <button
-              type="button"
-              className="row grow"
-              onClick={() => setTheme(color === "light" ? "dark" : "light")}
-            >
-              <Icon name={color === "light" ? "moon" : "sun"} />
-              {t(locale, color === "light" ? "themeDark" : "themeLight")}
-              <Icon name="next" size={15} />
-            </button>
-            <button
-              type="button"
-              className="chip"
-              aria-label={t(locale, "followSystem")}
-              title={t(locale, "followSystem")}
-              aria-pressed={theme === "system"}
-              onClick={() => setTheme(theme === "system" ? color : "system")}
-            >
-              {t(locale, "themeSystem")}
-            </button>
-          </div>
-          <button
-            type="button"
-            className="row"
+          <Row
+            icon={light ? "moon" : "sun"}
+            label={t(locale, light ? "themeDark" : "themeLight")}
+            onClick={() => {
+              close();
+              setTheme(light ? "dark" : "light");
+            }}
+          />
+          <Row
+            icon="globe"
+            label={t(locale, "languageLabel")}
             onClick={() => setLocale(locale === "ja" ? "en" : "ja")}
-          >
-            <Icon name="globe" />
-            {t(locale, "languageLabel")}
-            <Icon name="next" size={15} />
-          </button>
-          <button
-            type="button"
-            className="row"
-            popoverTarget="accountPanel"
-            popoverTargetAction="hide"
-            onClick={onImport ?? (() => setLocal(true))}
-          >
-            <Icon name="folder" />
-            {t(locale, "previewLocal")}
-            <Icon name="next" size={15} />
-          </button>
+          />
+          <Row
+            icon="folder"
+            label={t(locale, "previewLocal")}
+            onClick={() => {
+              close();
+              if (onImport) onImport();
+              else setPreview(true);
+            }}
+          />
           {user && (
-            <button
-              type="button"
-              className="row"
-              popoverTarget="accountPanel"
-              popoverTargetAction="hide"
-              onClick={() => void signOut()}
-            >
-              <Icon name="person" />
-              {t(locale, "signOut")}
-              <Icon name="next" size={15} />
-            </button>
+            <Row
+              icon="person"
+              label={t(locale, "signOut")}
+              onClick={() => {
+                close();
+                void signOut();
+              }}
+            />
           )}
         </div>
+        <button
+          type="button"
+          className="systemTheme"
+          aria-pressed={theme === "system"}
+          onClick={() => {
+            close();
+            setTheme(theme === "system" ? color : "system");
+          }}
+        >
+          <Icon name={theme === "system" ? "check" : "gear"} size={15} />
+          {t(locale, "followSystem")}
+        </button>
       </Popover>
-      {local && (
+      {preview && (
         <Suspense fallback={<output>{t(locale, "loading")}</output>}>
           <MidiPreview
-            onDismiss={() => setLocal(false)}
+            onDismiss={() => setPreview(false)}
             onEdit={(input) => {
-              setLocal(false);
+              setPreview(false);
               setIncoming(input);
               router.push("/studio");
             }}

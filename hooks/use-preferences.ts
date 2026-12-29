@@ -55,8 +55,7 @@ export function useDisplaySettings(serverDisplay: InitialDisplay) {
     const { locale, theme, color } = value;
     const root = document.documentElement;
     root.lang = locale;
-    if (color === "light") root.dataset.theme = color;
-    else delete root.dataset.theme;
+    root.dataset.theme = color;
     document
       .querySelector('meta[name="theme-color"]')
       ?.setAttribute("content", color === "light" ? "#F5F5F0" : "#0B0D12");

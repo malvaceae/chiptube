@@ -1,4 +1,5 @@
 import Link from "next/link";
+
 export function Logo({ home = false }: { home?: boolean }) {
   return (
     <Link className="logo" href="/" aria-label="ChipTube" aria-current={home ? "page" : undefined}>

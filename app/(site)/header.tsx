@@ -1,8 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { useLayoutEffect, useRef } from "react";
 import { usePathname, useSearchParams } from "next/navigation";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Logo } from "@/components/shell/logo";
 import { AccountMenu } from "@/components/shell/account-menu";
 import { Icon } from "@/components/ui/icon";
@@ -10,60 +10,121 @@ import { useLocale } from "@/hooks/use-preferences";
 import { t } from "@/lib/i18n";
 import { Search } from "./search";
 
-function watchHeader(frame: HTMLDivElement) {
+function watchLogo(frame: HTMLDivElement) {
   const logo = frame.querySelector<HTMLElement>(".logo")!;
-  const width = (selector: string) => frame.querySelector(selector)!.getBoundingClientRect().width;
-  function fitLogo() {
+  const mark = logo.querySelector("svg")!;
+  const text = logo.querySelector("span")!;
+  const nav = frame.querySelector("nav")!;
+  const end = frame.querySelector<HTMLElement>(".end")!;
+  function fit() {
     if (!logo.offsetWidth) return;
-    const s = getComputedStyle(frame);
+    const style = getComputedStyle(frame);
     const room =
       frame.clientWidth -
-      parseFloat(s.paddingLeft) -
-      parseFloat(s.paddingRight) -
-      2 * parseFloat(s.columnGap) -
-      width("nav") -
-      width(".end");
-    const full =
-      width(".logo svg") + parseFloat(getComputedStyle(logo).columnGap) + width(".logo span");
-    logo.classList.toggle("mark", room < full);
+      parseFloat(style.paddingLeft) -
+      parseFloat(style.paddingRight) -
+      2 * parseFloat(style.columnGap) -
+      nav.getBoundingClientRect().width -
+      end.getBoundingClientRect().width;
+    const width =
+      mark.getBoundingClientRect().width +
+      parseFloat(getComputedStyle(logo).columnGap) +
+      text.getBoundingClientRect().width;
+    logo.classList.toggle("mark", room < width);
   }
-  const observer = new ResizeObserver(fitLogo);
-  observer.observe(frame);
-  for (const node of frame.querySelectorAll(".logo span,.logo svg,nav,.end"))
-    observer.observe(node);
-  fitLogo();
+  const observer = new ResizeObserver(fit);
+  for (const node of [frame, mark, text, nav, end]) observer.observe(node);
+  fit();
   return () => observer.disconnect();
 }
 
 export function Header() {
   const frame = useRef<HTMLDivElement>(null);
-  const pathname = usePathname();
-  const home = pathname === "/";
-  const params = useSearchParams();
+  const input = useRef<HTMLInputElement>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const [searching, setSearching] = useState(false);
   const locale = useLocale();
-  useLayoutEffect(() => watchHeader(frame.current!), []);
+  const path = usePathname();
+  const params = useSearchParams();
+  const home = path === "/";
+
+  useLayoutEffect(() => watchLogo(frame.current!), []);
+  useLayoutEffect(() => {
+    if (searching && document.activeElement !== input.current) {
+      input.current?.focus({ preventScroll: true });
+      input.current?.select();
+    }
+  }, [searching]);
+  useEffect(() => {
+    const find = (e: KeyboardEvent) => {
+      if (
+        e.key !== "/" ||
+        e.defaultPrevented ||
+        e.isComposing ||
+        e.ctrlKey ||
+        e.metaKey ||
+        e.altKey ||
+        e.shiftKey ||
+        document.querySelector("dialog[open],.view.full")
+      )
+        return;
+      if (
+        e.target instanceof Element &&
+        e.target.closest("button,input,select,a,textarea,[contenteditable]")
+      )
+        return;
+      e.preventDefault();
+      if (trigger.current?.offsetWidth) setSearching(true);
+      else input.current?.focus();
+    };
+    document.addEventListener("keydown", find);
+    return () => document.removeEventListener("keydown", find);
+  }, []);
   return (
-    <header className="top">
+    <header className={searching ? "top searching" : "top"}>
       <div className="frame line" ref={frame}>
         <Logo home={home} />
         <nav aria-label={t(locale, "mainNav")}>
-          <Link href="/studio" className="gotoStudio">
+          <Link className="gotoStudio" href="/studio">
             <Icon name="studio" size={16} />
             Studio
           </Link>
         </nav>
         <Search
-          key={pathname + "?" + params.toString()}
-          query={home ? (params.get("q") ?? "") : ""}
-          tags={home ? params.getAll("tag") : []}
-          sort={home ? params.get("sort") : null}
-        >
-          <Link className="minor" href="/upload" aria-label={t(locale, "uploadMidiCta")}>
+          key={path + "?" + params.toString()}
+          input={input}
+          home={home}
+          searching={searching}
+          onOpen={() => setSearching(true)}
+          onClose={(cancel) => {
+            setSearching(false);
+            if (cancel)
+              requestAnimationFrame(() => trigger.current?.focus({ preventScroll: true }));
+          }}
+        />
+        <div className="end line">
+          <button
+            type="button"
+            ref={trigger}
+            className="ib smSearch"
+            aria-label={t(locale, "searchButton")}
+            title={t(locale, "searchButton")}
+            onClick={() => setSearching(true)}
+          >
+            <Icon name="search" />
+          </button>
+          <Link
+            className="minor"
+            href="/upload"
+            scroll={false}
+            title={t(locale, "uploadMidiCta")}
+            aria-label={t(locale, "uploadMidiCta")}
+          >
             <Icon name="up" size={17} />
             <span>{t(locale, "navUpload")}</span>
           </Link>
           <AccountMenu />
-        </Search>
+        </div>
       </div>
     </header>
   );

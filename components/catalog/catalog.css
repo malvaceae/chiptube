@@ -1,7 +1,5 @@
-.avatarBtn {
-  flex: none;
-}
-.cards {
+.cards,
+.relGrid {
   display: grid;
   gap: 28px 21px;
   grid-template-columns: repeat(4, minmax(0, 1fr));
@@ -33,7 +31,7 @@
 .duration {
   color: #fff;
   line-height: 1.4;
-  font-size: 0.75rem;
+  font-size: 12px;
   padding: 2px 6px;
   position: absolute;
   bottom: 11.5%;
@@ -80,7 +78,7 @@
   margin-top: 3px;
 }
 .name {
-  font-size: 1rem;
+  font-size: 16px;
   line-height: 1.45;
   min-height: 24px;
   font-weight: 700;
@@ -98,7 +96,7 @@
   color: var(--muted);
   line-height: 1.5;
   flex-wrap: wrap;
-  font-size: 0.8125rem;
+  font-size: 13px;
 }
 .artist {
   overflow-wrap: anywhere;
@@ -107,7 +105,7 @@
 }
 .tagIn,
 .facts {
-  font-size: 0.75rem;
+  font-size: 12px;
 }
 .tagIn {
   font-family: var(--mono);
@@ -129,6 +127,22 @@
   color: var(--muted);
   margin-top: -3px;
 }
+.empty {
+  margin: 90px auto;
+  text-align: center;
+}
+.empty :is(button, a) {
+  margin-top: 16px;
+}
+.miniId .name {
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  display: block;
+  font-size: 14px;
+}
+.miniId small {
+  color: var(--muted);
+}
 @container (width < 1170px) {
   .cards {
     grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -145,69 +159,23 @@
     gap: 22px;
   }
 }
-.song.compact {
-  display: grid;
-  grid-template-columns: 44% minmax(0, 1fr);
-  gap: 12px;
-}
-.compact .songInfo {
-  margin: 0;
-}
-.compact .name {
-  font-size: 0.875rem;
-}
-.compact .artist,
-.compact .facts {
-  font-size: 0.75rem;
-}
-.compact .duration {
-  right: 4px;
-  bottom: 5px;
-  font-size: 0.625rem;
-}
-.compact .facts span:nth-of-type(2) {
-  display: none;
-}
-.compact .facts {
-  white-space: normal;
-}
-@media (max-width: 759px) {
-  .compact .songInfo {
-    gap: 0;
-  }
-}
-@media (max-width: 640px) {
-  .compact {
-    max-width: 100%;
-  }
-}
-@media (any-pointer: coarse), (max-width: 959px) {
-  .coverPlay,
-  .more {
-    min-height: 44px;
-    min-width: 44px;
-  }
-  .coverPlay {
-    height: 44px;
-  }
-  .smallProgress {
-    height: 4px;
-  }
-}
-.tagIn {
-  min-height: 24px;
-}
-.tagIn:hover,
-.tagIn[aria-pressed="true"] {
-  color: var(--a);
-  text-decoration: underline;
-  text-underline-offset: 3px;
-}
 
 .pageControls {
-  margin-block: 24px;
   justify-content: center;
+  flex-wrap: wrap;
+  margin-block: 28px;
 }
-.smallProgress {
-  pointer-events: none;
+.tagIn,
+.credit .artist {
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+.songInfo .credit .tagIn {
+  max-width: 100%;
+}
+.facts {
+  overflow-wrap: anywhere;
+}
+.subpage:has(.cards) {
+  padding-bottom: 42px;
 }

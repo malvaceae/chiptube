@@ -1,21 +1,3 @@
-.user {
-  flex: none;
-}
-@media (any-pointer: coarse), (max-width: 959px) {
-  .user {
-    min-height: 44px;
-    min-width: 44px;
-  }
-}
-.user {
-  min-width: 36px;
-  min-height: 36px;
-  border-radius: 50%;
-}
-.user[aria-expanded="true"] {
-  outline: 2px solid var(--a);
-  outline-offset: 1px;
-}
 #accountPanel {
   position: fixed;
   inset: calc(var(--h) + 5px) max(var(--pad), calc((100vw - 1560px) / 2 + var(--pad))) auto auto;
@@ -46,9 +28,102 @@ body:has(.workTop) #accountPanel {
   overflow-wrap: anywhere;
 }
 .who b {
-  font-size: 0.9375rem;
+  font-size: 15px;
+}
+@media (max-width: 959px) {
+  .workTop {
+    gap: 7px;
+  }
+  .workTop .user,
+  .top .user {
+    min-width: 44px;
+    min-height: 44px;
+  }
+  .workTop .logo {
+    margin-right: 3px;
+  }
+  .filter {
+    margin-block: 13px 16px;
+  }
+  .tagsWrap .tagArrow {
+    height: 44px;
+    width: 44px;
+  }
+  .chosenFilter {
+    min-height: 40px;
+  }
+  .workTop .project {
+    flex: 1;
+    min-width: 0;
+  }
+  .workTop .saved {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .workTop .projname {
+    width: auto;
+    max-width: 100%;
+    justify-content: start;
+  }
+}
+@media (max-width: 759px) {
+  .tagsWrap .tagArrow {
+    display: none;
+  }
+  .tagsWrap.hasNext {
+    --padR: 20px;
+  }
+  .tagsWrap.hasPrev {
+    --padL: 20px;
+  }
+  .tagsWrap .tags {
+    scroll-padding-inline: 10px;
+  }
+  .filter {
+    margin-block: 11px;
+  }
+  .workTop {
+    gap: 5px;
+  }
+  .workTop .smProject {
+    margin-left: auto;
+  }
+  .result {
+    margin-top: 3px;
+    margin-bottom: 16px;
+  }
+  .workTop .user {
+    width: 44px;
+  }
+}
+@media (max-width: 369px) {
+  .workTop {
+    gap: 2px;
+    padding: 0 8px;
+  }
+  .top > .frame {
+    gap: 12px;
+  }
+  .workTop .logo {
+    margin-right: 6px;
+  }
 }
 
-#accountPanel .row {
-  text-align: start;
+#accountPanel .systemTheme {
+  display: flex;
+  width: 100%;
+  border-top: 1px solid var(--bd);
+  margin-top: 6px;
+  padding: 10px 8px 3px;
+  justify-content: flex-start;
+  font-size: 12px;
+  color: var(--muted);
+}
+#accountPanel .systemTheme[aria-pressed="true"] {
+  color: var(--a);
+}
+@media (pointer: coarse) {
+  #accountPanel .systemTheme {
+    min-height: 44px;
+  }
 }

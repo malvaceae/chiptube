@@ -1,0 +1,183 @@
+dialog {
+  padding: 0;
+  inline-size: min(456px, calc(100vw - 20px));
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  color: var(--fg);
+  background: var(--s);
+  margin: auto;
+  max-height: calc(100dvh - 32px);
+  box-shadow: 0 16px 72px #050c1873;
+  overscroll-behavior: contain;
+  overflow: auto;
+}
+dialog::backdrop {
+  background: #02050db3;
+}
+.dialogHead {
+  justify-content: space-between;
+  background: var(--s);
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  border-bottom: 1px solid var(--bd);
+  padding: 10px 13px 10px 21px;
+}
+.dialogHead h2 {
+  overflow-wrap: anywhere;
+}
+.dialogIn {
+  padding: 20px;
+}
+.dialogIn,
+.stack,
+.menu,
+.stack > label,
+.file > .grow {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
+  overflow-wrap: anywhere;
+}
+.stack > label,
+.file > .grow {
+  gap: 6px;
+  font-weight: 600;
+}
+.menu {
+  gap: 1px;
+}
+.row {
+  justify-content: start;
+  padding: 10px;
+  min-height: 44px;
+  gap: 12px;
+}
+.row:hover {
+  background: var(--e);
+}
+.row svg:last-child {
+  margin-left: auto;
+}
+.row svg {
+  color: var(--muted);
+}
+.dialogIn .vol input {
+  display: block;
+  width: auto;
+  flex: 1;
+}
+.dialogIn .vol input,
+.dialogIn .vol :is(button, a) {
+  min-height: 44px;
+}
+.info,
+.file {
+  padding: 14px 16px;
+  background: var(--bg);
+  border: 1px solid var(--bd);
+  border-radius: 6px;
+}
+.info p,
+.file p {
+  color: var(--muted);
+  font-weight: 400;
+  line-height: 1.6;
+}
+.info p {
+  margin-top: 4px;
+}
+.file {
+  padding: 12px;
+}
+.file p,
+small,
+.radio small {
+  font-size: 12px;
+  color: var(--muted);
+}
+.stack fieldset {
+  border: 0;
+  min-width: 0;
+  padding: 0;
+  margin: 0;
+}
+.stack legend {
+  font-weight: 600;
+  margin-bottom: 4px;
+}
+.stack input:not([type="radio"]):not([type="range"]),
+.stack textarea,
+select {
+  width: 100%;
+  font-weight: 400;
+  outline-offset: 0;
+}
+.radio {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  gap: 8px;
+  cursor: pointer;
+}
+.radio input {
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  margin: 0;
+  flex: none;
+}
+.radio small {
+  margin-left: auto;
+}
+.drop {
+  width: 100%;
+  border: 2px dashed var(--outline);
+  padding: 24px;
+  background: var(--bg);
+}
+.dialogTracks .strip:last-child {
+  border-bottom: 0;
+}
+.dialogTracks .strip {
+  padding-block: 9px;
+}
+.dialogTracks .ms {
+  min-width: 36px;
+  min-height: 36px;
+}
+#toast {
+  position: fixed;
+  inset: auto auto 110px 50%;
+  transform: translateX(-50%);
+  width: max-content;
+  max-width: calc(100% - 24px);
+  background: var(--fg);
+  color: var(--bg);
+  border-radius: 4px;
+  font-weight: 600;
+  padding: 9px 14px;
+  font-size: 13px;
+  opacity: 0;
+  pointer-events: none;
+  z-index: 12;
+}
+#toast.up {
+  opacity: 1;
+}
+
+.drop.dragging,
+.file.dragging {
+  outline: 2px solid var(--a);
+}
+.file b {
+  overflow-wrap: anywhere;
+}
+.dialogHead {
+  gap: 10px;
+}
+.actions {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+}

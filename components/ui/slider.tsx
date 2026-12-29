@@ -23,24 +23,23 @@ export function Slider({
   onChange,
   onCommit,
 }: SliderProps) {
-  const current = Math.min(max, Math.max(min, value));
+  const level = Math.max(min, Math.min(value, max));
+  const percent = max > min ? (100 * (level - min)) / (max - min) : 0;
   return (
     <input
       type="range"
       min={min}
       max={max}
+      value={level}
       step={step}
-      value={current}
-      disabled={disabled}
+      style={{ "--at": percent + "%" } as CSSProperties}
       aria-label={label}
       aria-valuetext={valueText}
+      disabled={disabled}
       onChange={(event) => onChange(event.currentTarget.valueAsNumber)}
       onPointerUp={onCommit}
       onPointerCancel={onCommit}
       onBlur={onCommit}
-      style={
-        { "--at": `${max > min ? ((current - min) * 100) / (max - min) : 0}%` } as CSSProperties
-      }
     />
   );
 }

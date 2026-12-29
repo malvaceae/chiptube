@@ -1,0 +1,98 @@
+.viewer.over:not(.view.full .viewer) {
+  position: relative;
+}
+.viewer.over .deck {
+  position: absolute;
+  inset: auto 0 0;
+  margin: auto;
+  background: color-mix(in srgb, var(--s) 94%, transparent);
+  z-index: 1;
+}
+.viewer.over .stage {
+  border-radius: inherit;
+}
+.viewer.over.asleep .deck {
+  pointer-events: none;
+  visibility: hidden;
+}
+.view.full .viewer.over .stage,
+.view.full .viewer.over .deck {
+  width: min(100%, calc(100dvh * 16 / 9));
+}
+.view.full .viewer.over .deck {
+  bottom: max(0px, calc((100dvh - 100vw * 9 / 16) / 2));
+}
+#ratePanel {
+  position: fixed;
+  margin: 0;
+  inset: auto;
+  max-width: calc(100vw - 16px);
+  padding: 12px 14px;
+  max-height: calc(100dvh - 16px);
+  overflow: auto;
+  border-radius: 6px;
+  border: 1px solid var(--line);
+  box-shadow: 0 6px 22px #02071366;
+  background: var(--s);
+  color: var(--fg);
+}
+#ratePanel .line {
+  margin-block: 8px;
+  gap: 4px;
+}
+#ratePanel .chip {
+  flex: 1;
+  min-height: 40px;
+  min-width: 60px;
+  padding-inline: 10px;
+}
+#ratePanel .chip[aria-pressed="true"] {
+  background: var(--fg);
+  color: var(--bg);
+}
+.frameBtn[aria-expanded="true"] {
+  background: var(--soft);
+  color: var(--a);
+}
+@container (width < 625px) {
+  .deck .vol input {
+    display: none;
+  }
+  .deck .vol {
+    padding-right: 0;
+  }
+  .deck > .line {
+    gap: 3px;
+  }
+}
+@container (width < 400px) {
+  .deck > .line {
+    gap: 1px;
+  }
+  .deck .clock {
+    font-size: 10px;
+  }
+  .deck .speed {
+    font-size: 12px;
+    padding: 0;
+  }
+  .deck {
+    padding-inline: 4px;
+  }
+}
+@container (width < 368px) {
+  .deck .clock span.dim {
+    display: none;
+  }
+  .deck > .line {
+    gap: 0;
+  }
+}
+@media (pointer: coarse) {
+  .deck > .seek {
+    top: -22px;
+  }
+  .deck > .line :is(button, input) {
+    position: relative;
+  }
+}
