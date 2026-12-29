@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useState, type RefObject } from "react";
 import { Logo } from "@/components/shell/logo";
 import { useLocale } from "@/hooks/use-preferences";
 import { t } from "@/lib/i18n";
+import { DEFAULT_LEAD_NAME, DEFAULT_PROJECT_TITLE } from "@/lib/studio/project";
 
 // 非表示の単位と操作名で、言語やフォントに応じた幅を実際の操作欄と揃える。
 function TransportSkeleton() {
@@ -104,10 +105,11 @@ export function StudioSkeleton({ focusTarget }: { focusTarget: RefObject<string 
         <Logo />
         <div className="project line grow" aria-hidden="true" inert>
           <span className="projname placeholder">
-            <b className="bone" />
+            <b className="bone">{DEFAULT_PROJECT_TITLE}</b>
+            <span style={{ width: 15 }} />
           </span>
           <span className="saved">
-            <span className="bone" />
+            <span className="bone">{t(locale, "studioUnsaved")}</span>
           </span>
         </div>
         <div className="outputs line" aria-hidden="true" inert>
@@ -124,7 +126,11 @@ export function StudioSkeleton({ focusTarget }: { focusTarget: RefObject<string 
           <TrackSkeleton />
           <div className="roll">
             <div className="pTools line" aria-hidden="true" inert>
-              <span className="pickPart placeholder" />
+              <span className="pickPart placeholder">
+                <i className="swatch" />
+                <strong>{DEFAULT_LEAD_NAME}</strong>
+                <span style={{ width: 14 }} />
+              </span>
               <div className="line octave">
                 <span className="ib small placeholder" />
                 <span className="mono bone" />

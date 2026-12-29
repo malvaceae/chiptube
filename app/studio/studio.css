@@ -94,11 +94,10 @@
   height: 12px;
   width: 5em;
 }
-.projname.placeholder {
-  max-width: 100%;
+.project .bone {
+  width: auto;
 }
 .projname .bone {
-  width: 8em;
   height: 14px;
 }
 .projname.placeholder::after,
@@ -107,7 +106,6 @@
 }
 .saved .bone {
   height: 1lh;
-  width: 7em;
 }
 .outputs .placeholder::before {
   content: "";
@@ -141,9 +139,6 @@
 }
 .rack[inert] .mixLevel .placeholder {
   margin-left: auto;
-}
-.pickPart.placeholder {
-  width: 7em;
 }
 .octave .bone {
   width: 5ch;

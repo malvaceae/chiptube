@@ -5,6 +5,7 @@ import { readFileSync } from "node:fs";
 import { setTimeout as sleep } from "node:timers/promises";
 import { ApiNamespaceClient } from "aws-cdk-blocks/client";
 import type { tunes as tunesType, users as usersType } from "../cdk-blocks/index.js";
+import { createDefaultStudioProject } from "../lib/studio/project";
 
 const isWin = process.platform === "win32";
 
@@ -110,6 +111,9 @@ test("direct navigation to Studio, upload and settings works alongside the uploa
       const frame = html.match(/<header class="workTop line">[\s\S]*?<\/main>/)?.[0];
       assert.ok(frame);
 
+      const initial = createDefaultStudioProject();
+      assert.ok(frame.includes(`<b class="bone">${initial.title}</b>`));
+      assert.ok(frame.includes(`<strong>${initial.tracks[0].name}</strong>`));
       assert.match(frame, /class="roll"/);
       assert.match(
         frame,

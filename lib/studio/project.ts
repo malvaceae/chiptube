@@ -63,8 +63,11 @@ export interface StudioPresetOption {
   isDrum?: boolean;
 }
 
+export const DEFAULT_PROJECT_TITLE = "Untitled Chip Sketch";
+export const DEFAULT_LEAD_NAME = "Square Lead";
+
 export const STUDIO_PRESET_OPTIONS: readonly StudioPresetOption[] = [
-  { label: "Square Lead", synthMode: "sf2", program: 80, psgWaveform: "pulse50" },
+  { label: DEFAULT_LEAD_NAME, synthMode: "sf2", program: 80, psgWaveform: "pulse50" },
   { label: "Sawtooth Lead", synthMode: "sf2", program: 81, psgWaveform: "pulse25" },
   { label: "Acoustic Grand Piano", synthMode: "sf2", program: 0, psgWaveform: "pulse50" },
   { label: "Electric Piano", synthMode: "sf2", program: 4, psgWaveform: "pulse50" },
@@ -227,7 +230,7 @@ export function createDefaultStudioProject(): StudioProject {
 
   return {
     id: createStudioId("proj"),
-    title: "Untitled Chip Sketch",
+    title: DEFAULT_PROJECT_TITLE,
     bpm: 128,
     beatsPerBar: 4,
     beatUnit: 4,
@@ -238,7 +241,7 @@ export function createDefaultStudioProject(): StudioProject {
     tracks: [
       {
         id: "trk_lead",
-        name: "Square Lead",
+        name: DEFAULT_LEAD_NAME,
         port: 0,
         channel: 0,
         isDrum: false,
