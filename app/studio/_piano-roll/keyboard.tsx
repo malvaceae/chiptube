@@ -13,12 +13,14 @@ export interface KeyRow {
   black: boolean;
 }
 
+export const MIN_OCTAVE = -5;
+export const MAX_OCTAVE = 4;
 const centerPitch = 72;
 
 export function initialOctave(pitch: number) {
   const distance = pitch - centerPitch;
   if (Math.abs(distance) <= 12) return 0;
-  return Math.max(-5, Math.min(4, Math.round(distance / 12)));
+  return Math.max(MIN_OCTAVE, Math.min(MAX_OCTAVE, Math.round(distance / 12)));
 }
 
 export function keyRows(track: StudioTrack, octave: number): KeyRow[] {

@@ -7,6 +7,7 @@ import { t, type MessageKey } from "@/lib/i18n";
 import type { DraftInfo } from "@/lib/studio/storage";
 import { MAX_TITLE_LENGTH } from "@/lib/validation/schemas";
 import { ToolItem } from "./tool-panel";
+import { projectTitle } from "./project-title";
 
 interface ProjectMenuProps {
   id: string;
@@ -48,7 +49,7 @@ export function ProjectMenu({
   async function save() {
     if (busy || !canSave) return;
     setBusy(true);
-    const stored = await onSave(name.trim() || t(locale, "studioUntitled"));
+    const stored = await onSave(projectTitle(name, locale));
     setBusy(false);
     if (stored) {
       onDismiss();

@@ -4,6 +4,7 @@ import { useLocale } from "@/hooks/use-preferences";
 import { t } from "@/lib/i18n";
 import { exportStudioMidi } from "@/lib/studio/export";
 import { audibleStudioTracks, type StudioProject } from "@/lib/studio/project";
+import { midiFilename } from "./project-title";
 
 export function ExportMidi({
   project,
@@ -15,7 +16,7 @@ export function ExportMidi({
   const locale = useLocale();
   const [all, setAll] = useState(false);
   const active = audibleStudioTracks(project.tracks).length;
-  const filename = (project.title.trim() || t(locale, "studioUntitled")) + ".mid";
+  const filename = midiFilename(project.title, locale);
   const output = useMemo(() => {
     try {
       return exportStudioMidi(project, all ? "all" : "mix");

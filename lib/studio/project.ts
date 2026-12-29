@@ -11,7 +11,7 @@ import { compileStudioSong } from "./document";
 import { tickAtBar } from "./meter";
 import { importSong, type StudioSource } from "./source";
 
-export type StudioSynthMode = "sf2" | "psg";
+type StudioSynthMode = "sf2" | "psg";
 export type StudioGridDivision = 4 | 8 | 16;
 
 export interface StudioNote {
@@ -106,7 +106,7 @@ export const STUDIO_DRUM_ROWS: readonly { pitch: number; label: string }[] = [
   { pitch: 36, label: "Kick" },
 ];
 
-export const DEFAULT_PPQ = 480;
+const DEFAULT_PPQ = 480;
 export function nextStudioChannel(project: StudioProject, drum = false, exceptId?: string) {
   if (!project.source && project.tracks.length >= DEFAULT_SMF_LIMITS.maxTracks - 1) return null;
   const { source } = project;

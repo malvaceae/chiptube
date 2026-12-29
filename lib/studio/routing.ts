@@ -17,7 +17,8 @@ import type { StudioTrack } from "./project";
 import type { StudioSource } from "./source";
 
 type NoteIds = Map<MidiChannelEvent, string>;
-function midiValue(value: number, minimum = 0) {
+
+export function midiValue(value: number, minimum = 0) {
   return Math.max(minimum, Math.min(127, Math.round(value)));
 }
 

@@ -178,12 +178,21 @@ describe("StudioProject conversion & quantization", () => {
     assert.ok(parsed.document.tracks[3].events.every((e) => e.type === "meta"));
   });
 
-  it("normalizes fractional note velocities from existing project inputs", () => {
+  it("rounds and clamps MIDI controls and velocities without changing the project", () => {
     const project = createDefaultStudioProject();
-    project.tracks[0].notes[0].velocity = 100.5;
+    const track = project.tracks[0];
+    track.volume = 127.5;
+    track.pan = -1;
+    track.notes[0].velocity = 100.5;
+    track.notes[1].velocity = 0;
     const song = studioProjectToMidiSong(project);
     assert.equal(song.tracks[1].notes[0].velocity, 101);
-    assert.equal(parseSmf(encodeSmf(song)).tracks[1].notes[0].velocity, 101);
+    const parsed = parseSmf(encodeSmf(song));
+    assert.equal(parsed.tracks[1].notes[0].velocity, 101);
+    assert.equal(parsed.tracks[1].notes[1].velocity, 1);
+    const events = parsed.document.tracks[1].events;
+    assert.ok(events.some((e) => e.type === "cc" && e.controller === 7 && e.value === 127));
+    assert.ok(events.some((e) => e.type === "cc" && e.controller === 10 && e.value === 0));
     assert.equal(project.tracks[0].notes[0].velocity, 100.5);
   });
 

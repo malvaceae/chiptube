@@ -16,15 +16,11 @@ import {
 import { MAX_VLQ } from "@/lib/midi/smf-format";
 import type { StudioNote, StudioProject, StudioTrack } from "./project";
 import { sourceNoteId, type SourcePart, type StudioSource } from "./source";
-import { portEvent, setup, applyChannelSettings } from "./routing";
+import { midiValue, portEvent, setup, applyChannelSettings } from "./routing";
 
 type KeyEvent = Extract<MidiChannelEvent, { type: "noteOn" | "noteOff" }>;
 type RoutedEvent = { event: MidiEvent; port: number };
 type NoteIds = Map<MidiChannelEvent, string>;
-
-function midiValue(value: number, minimum = 0) {
-  return Math.max(minimum, Math.min(127, Math.round(value)));
-}
 
 function noteEvents(note: StudioNote, channel: number, endTick: number, ids: NoteIds) {
   const tick = Math.round(note.startTick);

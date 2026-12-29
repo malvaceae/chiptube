@@ -15,7 +15,7 @@ import {
   type StudioProject,
 } from "./project";
 
-export type StudioMidiTarget = "all" | "mix" | "publish";
+type StudioMidiTarget = "all" | "mix" | "publish";
 
 type Notice =
   | "midiIncludeMuted"

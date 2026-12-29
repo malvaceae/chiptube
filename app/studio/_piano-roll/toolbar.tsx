@@ -3,8 +3,9 @@ import { useLocale } from "@/hooks/use-preferences";
 import { t } from "@/lib/i18n";
 import type { StudioGridDivision, StudioTrack } from "@/lib/studio/project";
 import { ToolItem, toolTrigger, type OpenTool } from "../tool-panel";
+import { MAX_OCTAVE, MIN_OCTAVE } from "./keyboard";
 
-export interface EditTools {
+interface EditTools {
   octave: number;
   ghost: boolean;
   canUndo: boolean;
@@ -51,7 +52,7 @@ export function Toolbar({
           className="ib small"
           aria-label={t(locale, "octaveDown")}
           title={t(locale, "octaveDown")}
-          disabled={octave <= -5 || track.isDrum}
+          disabled={octave <= MIN_OCTAVE || track.isDrum}
           onClick={() => tools.onOctave(octave - 1)}
         >
           <Icon name="minus" size={15} />
@@ -65,7 +66,7 @@ export function Toolbar({
           className="ib small"
           aria-label={t(locale, "octaveUp")}
           title={t(locale, "octaveUp")}
-          disabled={octave >= 4 || track.isDrum}
+          disabled={octave >= MAX_OCTAVE || track.isDrum}
           onClick={() => tools.onOctave(octave + 1)}
         >
           <Icon name="plus" size={15} />
@@ -179,13 +180,13 @@ export function EditOptions({
       <ToolItem
         icon="plus"
         label={t(locale, "octaveUp")}
-        disabled={drums || tools.octave >= 4}
+        disabled={drums || tools.octave >= MAX_OCTAVE}
         onClick={run(() => tools.onOctave(tools.octave + 1))}
       />
       <ToolItem
         icon="minus"
         label={t(locale, "octaveDown")}
-        disabled={drums || tools.octave <= -5}
+        disabled={drums || tools.octave <= MIN_OCTAVE}
         onClick={run(() => tools.onOctave(tools.octave - 1))}
       />
       <ToolItem

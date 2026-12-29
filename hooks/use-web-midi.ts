@@ -10,7 +10,7 @@ import {
 } from "react";
 import { MidiInputKeys, type MidiInputHandler } from "@/lib/studio/midi-input";
 
-export interface MidiDeviceSummary {
+interface MidiDeviceSummary {
   id: string;
   name: string;
 }

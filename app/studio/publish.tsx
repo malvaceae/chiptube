@@ -5,6 +5,7 @@ import { useLocale } from "@/hooks/use-preferences";
 import { t } from "@/lib/i18n";
 import { prepareStudioUpload } from "@/lib/studio/export";
 import { audibleStudioTracks, type StudioProject } from "@/lib/studio/project";
+import { midiFilename, projectTitle } from "./project-title";
 
 export function ResumePublish({
   project,
@@ -22,7 +23,7 @@ export function ResumePublish({
     <Dialog title={t(locale, "fromStudio")} onDismiss={onDismiss}>
       <div className="stack">
         <div className="info">
-          <strong>{project.title.trim() || t(locale, "studioUntitled")}</strong>
+          <strong>{projectTitle(project.title, locale)}</strong>
           <p>
             {t(locale, "postingAs")} @{username}
           </p>
@@ -50,7 +51,7 @@ export function Publish({
   onDismiss: () => void;
 }) {
   const locale = useLocale();
-  const filename = (project.title.trim() || t(locale, "studioUntitled")) + ".mid";
+  const filename = midiFilename(project.title, locale);
   const parts = audibleStudioTracks(project.tracks).length;
   const count = parts === project.tracks.length ? parts : parts + " / " + project.tracks.length;
   return (
