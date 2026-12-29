@@ -1,8 +1,7 @@
-import { type Ref } from "react";
+import type { Ref } from "react";
 import { useLocale } from "@/hooks/use-preferences";
 import { t } from "@/lib/i18n";
-import type { StudioTrack } from "@/lib/studio/project";
-import { STUDIO_DRUM_ROWS } from "@/lib/studio/project";
+import { STUDIO_DRUM_ROWS, type StudioTrack } from "@/lib/studio/project";
 
 const names = ["C", "C♯", "D", "D♯", "E", "F", "F♯", "G", "G♯", "A", "A♯", "B"];
 export function pitchLabel(pitch: number) {
@@ -13,9 +12,10 @@ export interface KeyRow {
   label: string;
   black: boolean;
 }
+
 export function keyRows(track: StudioTrack, octave: number): KeyRow[] {
   if (track.isDrum) {
-    const keys = new Map(STUDIO_DRUM_ROWS.map((row) => [row.pitch, row.label]));
+    const keys = new Map(STUDIO_DRUM_ROWS.map(({ pitch, label }) => [pitch, label]));
     for (const { pitch } of track.notes) if (!keys.has(pitch)) keys.set(pitch, pitchLabel(pitch));
     return [...keys]
       .sort(([a], [b]) => b - a)
@@ -23,8 +23,8 @@ export function keyRows(track: StudioTrack, octave: number): KeyRow[] {
   }
   const high = Math.min(127, 84 + octave * 12);
   return Array.from({ length: 25 }, (_, i) => {
-    const pitch = high - i,
-      label = pitchLabel(pitch);
+    const pitch = high - i;
+    const label = pitchLabel(pitch);
     return { pitch, label, black: label.includes("♯") };
   });
 }
@@ -41,7 +41,7 @@ export function Keyboard({
   rows: KeyRow[];
   current: number;
   drums: boolean;
-  onFocus: (i: number) => void;
+  onFocus: (index: number) => void;
   onPreview: (pitch: number) => void;
 }) {
   const locale = useLocale();
@@ -49,36 +49,34 @@ export function Keyboard({
     <fieldset
       className={drums ? "keys drums" : "keys"}
       ref={ref}
-
       aria-label={t(locale, "keyPreview")}
     >
       {rows.map(({ pitch, label, black }, index) => (
         <button
           type="button"
-          className={"keyrow" + (black ? " black" : !drums && pitch % 12 === 0 ? " anchorKey" : "")}
           key={pitch}
+          className={"keyrow" + (black ? " black" : !drums && pitch % 12 === 0 ? " anchorKey" : "")}
           aria-label={label}
           title={label}
           tabIndex={current === index ? 0 : -1}
           onFocus={() => onFocus(index)}
           onClick={() => onPreview(pitch)}
-          onKeyDown={(e) => {
-            if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey || e.nativeEvent.isComposing)
+          onKeyDown={(event) => {
+            if (
+              event.nativeEvent.isComposing ||
+              event.altKey ||
+              event.ctrlKey ||
+              event.metaKey ||
+              event.shiftKey
+            )
               return;
-            const next =
-              e.key === "ArrowUp"
-                ? index - 1
-                : e.key === "ArrowDown"
-                  ? index + 1
-                  : e.key === "Home"
-                    ? 0
-                    : e.key === "End"
-                      ? rows.length - 1
-                      : null;
-            if (next === null) return;
-            e.preventDefault();
-            const key = e.currentTarget.parentElement?.children[next];
-            if (key instanceof HTMLElement) key.focus();
+            if (event.key === "ArrowUp" || event.key === "ArrowDown") {
+              event.preventDefault();
+              const el = event.currentTarget;
+              const next =
+                event.key === "ArrowUp" ? el.previousElementSibling : el.nextElementSibling;
+              if (next instanceof HTMLElement) next.focus();
+            }
           }}
         >
           <span>{black ? "" : label}</span>

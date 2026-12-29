@@ -1,15 +1,15 @@
-import { useLocale } from "@/hooks/use-preferences";
 import { Icon } from "@/components/ui/icon";
+import { useLocale } from "@/hooks/use-preferences";
 import { t } from "@/lib/i18n";
 import type { StudioGridDivision, StudioTrack } from "@/lib/studio/project";
-import { ToolItem, type OpenTool } from "../tool-panel";
+import { ToolItem, toolTrigger, type OpenTool } from "../tool-panel";
 
 export interface EditTools {
   octave: number;
   ghost: boolean;
   canUndo: boolean;
   canRedo: boolean;
-  onOctave: (value: number) => void;
+  onOctave: (octave: number) => void;
   onGhost: () => void;
   onUndo: () => void;
   onRedo: () => void;
@@ -28,13 +28,15 @@ export function Toolbar({
 }) {
   const locale = useLocale();
   const { octave } = tools;
+  const snap = t(locale, "grid") + " 1/" + grid;
   return (
     <div className="pTools line">
       <button
         type="button"
         className="pickPart"
-        onClick={(e) => openTool("tracks", e.currentTarget)}
-        aria-label={t(locale, "switchTrack") + " " + track.name}
+        aria-label={t(locale, "switchTrack")}
+        title={t(locale, "switchTrack")}
+        {...toolTrigger("tracks", openTool)}
       >
         <i className="swatch" />
         <strong>{track.name}</strong>
@@ -45,8 +47,9 @@ export function Toolbar({
           type="button"
           className="ib small"
           aria-label={t(locale, "octaveDown")}
-          onClick={() => tools.onOctave(octave - 1)}
+          title={t(locale, "octaveDown")}
           disabled={octave <= -5 || track.isDrum}
+          onClick={() => tools.onOctave(octave - 1)}
         >
           <Icon name="minus" size={15} />
         </button>
@@ -58,8 +61,9 @@ export function Toolbar({
           type="button"
           className="ib small"
           aria-label={t(locale, "octaveUp")}
-          onClick={() => tools.onOctave(octave + 1)}
+          title={t(locale, "octaveUp")}
           disabled={octave >= 4 || track.isDrum}
+          onClick={() => tools.onOctave(octave + 1)}
         >
           <Icon name="plus" size={15} />
         </button>
@@ -68,6 +72,7 @@ export function Toolbar({
       <button
         type="button"
         className="chip desktop"
+        title={t(locale, tools.ghost ? "hideOtherTracks" : "showOtherTracks")}
         aria-pressed={tools.ghost}
         onClick={tools.onGhost}
       >
@@ -76,8 +81,9 @@ export function Toolbar({
       <button
         type="button"
         className="chip snapValue"
-        onClick={(e) => openTool("grid", e.currentTarget)}
-        aria-label={t(locale, "grid") + " 1/" + grid}
+        aria-label={snap}
+        title={snap}
+        {...toolTrigger("grid", openTool)}
       >
         <span className="desktop">{t(locale, "grid")}</span>
         <span className="mono">1/{grid}</span>
@@ -87,10 +93,10 @@ export function Toolbar({
         <button
           type="button"
           className="ib small"
-          aria-label={t(locale, "undo")}
           title={t(locale, "undo")}
-          onClick={tools.onUndo}
+          aria-label={t(locale, "undo")}
           disabled={!tools.canUndo}
+          onClick={tools.onUndo}
         >
           <Icon name="undo" size={17} />
         </button>
@@ -98,10 +104,10 @@ export function Toolbar({
           <button
             type="button"
             className="ib small"
-            aria-label={t(locale, "redo")}
             title={t(locale, "redo")}
-            onClick={tools.onRedo}
+            aria-label={t(locale, "redo")}
             disabled={!tools.canRedo}
+            onClick={tools.onRedo}
           >
             <Icon name="redo" size={17} />
           </button>
@@ -110,12 +116,13 @@ export function Toolbar({
     </div>
   );
 }
+
 export function GridOptions({
   grid,
   onChange,
 }: {
   grid: StudioGridDivision;
-  onChange: (value: StudioGridDivision) => void;
+  onChange: (grid: StudioGridDivision) => void;
 }) {
   return (
     <div className="menu">
@@ -130,6 +137,7 @@ export function GridOptions({
     </div>
   );
 }
+
 export function EditOptions({
   tools,
   drums,
@@ -138,7 +146,7 @@ export function EditOptions({
   onMidi,
   onRewind,
   onHelp,
-  onDone,
+  onClose,
 }: {
   tools: EditTools;
   drums: boolean;
@@ -147,9 +155,13 @@ export function EditOptions({
   onMidi: () => void;
   onRewind: () => void;
   onHelp: () => void;
-  onDone: () => void;
+  onClose: () => void;
 }) {
   const locale = useLocale();
+  const run = (action: () => void) => () => {
+    onClose();
+    action();
+  };
   return (
     <div className="menu">
       <ToolItem icon="folder" label={t(locale, "studioProjects")} onClick={onProjects} />
@@ -158,39 +170,27 @@ export function EditOptions({
       <ToolItem
         icon="track"
         label={t(locale, tools.ghost ? "hideOtherTracks" : "showOtherTracks")}
-        onClick={() => {
-          tools.onGhost();
-          onDone();
-        }}
+        onClick={run(tools.onGhost)}
       />
       <ToolItem
         icon="plus"
         label={t(locale, "octaveUp")}
-        disabled={tools.octave >= 4 || drums}
-        onClick={() => {
-          tools.onOctave(tools.octave + 1);
-          onDone();
-        }}
+        disabled={drums || tools.octave >= 4}
+        onClick={run(() => tools.onOctave(tools.octave + 1))}
       />
       <ToolItem
         icon="minus"
         label={t(locale, "octaveDown")}
-        disabled={tools.octave <= -5 || drums}
-        onClick={() => {
-          tools.onOctave(tools.octave - 1);
-          onDone();
-        }}
+        disabled={drums || tools.octave <= -5}
+        onClick={run(() => tools.onOctave(tools.octave - 1))}
       />
       <ToolItem
         icon="redo"
         label={t(locale, "redo")}
         disabled={!tools.canRedo}
-        onClick={() => {
-          tools.onRedo();
-          onDone();
-        }}
+        onClick={run(tools.onRedo)}
       />
-      <ToolItem icon="back" label={t(locale, "beginning")} onClick={onRewind} />
+      <ToolItem icon="back" label={t(locale, "beginning")} onClick={run(onRewind)} />
       <ToolItem icon="dot" label={t(locale, "howTo")} onClick={onHelp} />
     </div>
   );

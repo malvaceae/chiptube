@@ -3,33 +3,46 @@ import { AccountMenu } from "@/components/shell/account-menu";
 import { Icon } from "@/components/ui/icon";
 import { useLocale } from "@/hooks/use-preferences";
 import { t } from "@/lib/i18n";
-import type { OpenTool } from "./tool-panel";
+import { ToolItem, toolTrigger, type OpenTool } from "./tool-panel";
 
-interface HeaderProps {
-  title: string;
-  loading: boolean;
-  saved: boolean | null;
-  saving: boolean;
+interface ProjectActions {
   onProjects: () => void;
   onImport: () => void;
   onExport: () => void;
   onPublish: () => void;
-  beforeSignIn: () => Promise<boolean>;
-  openTool: OpenTool;
+  loading: boolean;
 }
+
 export function StudioHeader({
   title,
   saved,
-  loading,
   saving,
+  source,
+  loading,
   onProjects,
   onImport,
   onExport,
   onPublish,
   beforeSignIn,
   openTool,
-}: HeaderProps) {
+}: ProjectActions & {
+  title: string;
+  saved: boolean | null;
+  saving: boolean;
+  source: string | null;
+  beforeSignIn: () => Promise<boolean>;
+  openTool: OpenTool;
+}) {
   const locale = useLocale();
+  const state = loading
+    ? "studioOpening"
+    : saved
+      ? "studioSaved"
+      : saving
+        ? "studioSaving"
+        : source
+          ? "studioSource"
+          : "studioUnsaved";
   return (
     <header className="workTop line">
       <Logo />
@@ -37,27 +50,31 @@ export function StudioHeader({
         <button
           type="button"
           className="projname"
-          aria-label={t(locale, "studioProjects") + " " + title}
+          aria-label={t(locale, "studioProjects")}
+          title={t(locale, "studioProjects")}
           onClick={onProjects}
         >
           <b>{title || t(locale, "studioUntitled")}</b>
           <Icon name="down" size={15} />
         </button>
-        <output className={saved || saving ? "saved" : "saved warn"}>
-          {saved && <Icon name="check" size={13} />}
-          {t(locale, saving ? "studioSaving" : saved ? "studioSaved" : "studioUnsaved")}
+        <output
+          className={state === "studioUnsaved" ? "saved warn" : "saved"}
+          title={source ? t(locale, "loadedFrom") + " " + source : undefined}
+        >
+          {state === "studioSaved" && <Icon name="check" size={13} />}
+          {t(locale, state)}
         </output>
       </div>
       <div className="outputs line">
-        <button className="txtBtn" type="button" onClick={onImport}>
+        <button type="button" className="txtBtn" onClick={onImport}>
           <Icon name="folder" />
           {t(locale, "importMid")}
         </button>
-        <button className="minor" type="button" disabled={loading} onClick={onExport}>
+        <button type="button" className="minor" disabled={loading} onClick={onExport}>
           <Icon name="download" />
           {t(locale, "exportMid")}
         </button>
-        <button className="primary" type="button" disabled={loading} onClick={onPublish}>
+        <button type="button" className="primary" disabled={loading} onClick={onPublish}>
           <Icon name="up" />
           {t(locale, "navUpload")}
         </button>
@@ -65,12 +82,38 @@ export function StudioHeader({
       <button
         type="button"
         className="ib smProject"
+        title={t(locale, "projectActions")}
         aria-label={t(locale, "projectActions")}
-        onClick={(e) => openTool("actions", e.currentTarget)}
+        {...toolTrigger("actions", openTool)}
       >
         <Icon name="menu" />
       </button>
       <AccountMenu beforeSignIn={beforeSignIn} onImport={onImport} />
     </header>
+  );
+}
+
+export function ProjectActionsMenu({
+  onProjects,
+  onImport,
+  onExport,
+  onPublish,
+  onHelp,
+  loading,
+}: ProjectActions & { onHelp: () => void }) {
+  const locale = useLocale();
+  return (
+    <div className="menu">
+      <ToolItem icon="folder" label={t(locale, "studioProjects")} onClick={onProjects} />
+      <ToolItem icon="folder" label={t(locale, "importMid")} onClick={onImport} />
+      <ToolItem
+        icon="download"
+        label={t(locale, "writeMidi")}
+        onClick={onExport}
+        disabled={loading}
+      />
+      <ToolItem icon="up" label={t(locale, "navUpload")} onClick={onPublish} disabled={loading} />
+      <ToolItem icon="waves" label={t(locale, "howTo")} onClick={onHelp} />
+    </div>
   );
 }

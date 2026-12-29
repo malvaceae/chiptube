@@ -1,49 +1,54 @@
 import {
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
-  type KeyboardEvent,
   type CSSProperties,
   type PointerEvent,
 } from "react";
+import { getTrackColor } from "@/components/ui/track-color";
 import { useLocale } from "@/hooks/use-preferences";
 import { t } from "@/lib/i18n";
-import { getTrackColor } from "@/components/ui/track-color";
-import type { gridWindow } from "@/lib/studio/grid";
 import type { StudioNote, StudioTrack } from "@/lib/studio/project";
 import type { KeyRow } from "./keyboard";
-import { GridLines } from "./ruler";
+import { columnAt, moveByCells, type RollGrid } from "./ruler";
+
 interface Drag {
-  original: StudioNote;
-  note: StudioNote;
   pointer: number;
+  original: StudioNote;
+  preview: StudioNote;
+  row: number;
   x: number;
   y: number;
   resize: boolean;
-  row: number;
 }
+
 interface NotesProps {
   track: StudioTrack;
   tracks: StudioTrack[];
   ghost: boolean;
   rows: KeyRow[];
-  grid: ReturnType<typeof gridWindow>;
+  grid: RollGrid;
   row: number;
   column: number;
-  rowHeight: number;
   total: number;
-  head: number;
+  playhead: number;
   visible: StudioNote[];
   selected: string | null;
-  place: (row: number, column: number) => void;
+  place: (row: number, column: number, page?: number) => void;
   onSelect: (id: string | null) => void;
-  onAdd: (pitch: number, start: number) => void;
+  onAdd: (pitch: number, startTick: number) => void;
   onPreview: (pitch: number) => void;
   onChange: (
     id: string,
     patch: { pitch: number; startTick: number; durationTicks: number },
   ) => void;
 }
+
+function clamp(n: number, min: number, max: number) {
+  return Math.min(max, Math.max(min, n));
+}
+
 export function Notes({
   track,
   tracks,
@@ -52,9 +57,8 @@ export function Notes({
   grid,
   row,
   column,
-  rowHeight,
   total,
-  head,
+  playhead,
   visible,
   selected,
   place,
@@ -64,199 +68,240 @@ export function Notes({
   onChange,
 }: NotesProps) {
   const locale = useLocale();
-  const caret = useRef<HTMLButtonElement>(null);
+  const caret = useRef<HTMLSpanElement>(null);
+  const reveal = useRef(false);
   const [drag, setDrag] = useState<Drag | null>(null);
-  const byPitch = useMemo(() => new Map(rows.map((key, i) => [key.pitch, i])), [rows]);
-  const shades = useMemo(() => {
-    if (!ghost || track.isDrum) return [];
-    return tracks
-      .filter((part) => part !== track && !part.isDrum && !part.muted)
-      .flatMap((part) =>
-        part.notes
-          .filter(
-            (n) => n.startTick < grid.lastTick && n.startTick + n.durationTicks > grid.firstTick,
-          )
-          .map((note) => ({ note, color: part.colorIndex })),
-      );
-  }, [ghost, track, tracks, grid.firstTick, grid.lastTick]);
   const last = Math.round(grid.width / grid.pixels) - 1;
-  const tick = (col: number) => Math.round(grid.startTick + col * grid.step);
-  function activate(i: number, col: number) {
-    if (!rows[i] || col < 0 || col > last) return;
-    const pitch = rows[i].pitch,
-      start = tick(col);
-    if (start >= total) return;
-    place(i, col);
+  const byPitch = useMemo(() => new Map(rows.map(({ pitch }, i) => [pitch, i])), [rows]);
+  const shadows = useMemo(() => {
+    if (!ghost) return [];
+    return tracks.flatMap((part) => {
+      if (part === track || part.isDrum !== track.isDrum) return [];
+      return part.notes
+        .filter(
+          (note) =>
+            byPitch.has(note.pitch) &&
+            note.startTick < grid.lastTick &&
+            note.startTick + note.durationTicks > grid.firstTick,
+        )
+        .map((note) => ({ part, note }));
+    });
+  }, [ghost, tracks, track, byPitch, grid.firstTick, grid.lastTick]);
+
+  useLayoutEffect(() => {
+    if (!reveal.current) return;
+    reveal.current = false;
+    caret.current?.scrollIntoView({ block: "nearest", inline: "nearest" });
+  }, [column, row, grid.pageIndex]);
+
+  function activate(r: number, c: number) {
+    const start = Math.round(grid.startTick + c * grid.step);
+    if (!rows[r] || start >= Math.max(1, total) || c < 0 || c > last) return;
+    const pitch = rows[r].pitch;
+    const next = Math.round(grid.startTick + (c + 1) * grid.step);
     const hit = track.notes.find(
-      (n) =>
-        n.pitch === pitch && n.startTick < tick(col + 1) && n.startTick + n.durationTicks > start,
+      (note) =>
+        note.pitch === pitch &&
+        note.startTick < next &&
+        note.startTick + note.durationTicks > start,
     );
+    place(r, c);
     if (hit) onSelect(hit.id);
     else onAdd(pitch, start);
   }
-  function start(e: PointerEvent<HTMLButtonElement>, note: StudioNote, i: number) {
-    if (e.button !== 0 || !e.isPrimary) return;
-    const target = e.currentTarget;
-    const box = target.getBoundingClientRect();
-    const resize = e.clientX >= box.right - Math.min(9, box.width * 0.35);
-    const col = Math.floor((note.startTick - grid.startTick) / grid.step);
-    place(i, Math.max(0, col));
+
+  function begin(event: PointerEvent<HTMLDivElement>, note: StudioNote, r: number) {
+    if (event.button !== 0 || !event.isPrimary) return;
+    const el = event.currentTarget;
+    const rect = el.getBoundingClientRect();
+    const column = columnAt(grid, note.startTick);
+    el.setPointerCapture(event.pointerId);
+    el.parentElement?.focus({ preventScroll: true });
+    place(r, column);
     onSelect(note.id);
-    target.setPointerCapture(e.pointerId);
     setDrag({
-      pointer: e.pointerId,
+      pointer: event.pointerId,
       original: note,
-      note,
-      x: e.clientX,
-      y: e.clientY,
-      resize,
-      row: i,
+      preview: note,
+      row: r,
+      x: event.clientX,
+      y: event.clientY,
+      resize: event.clientX >= rect.right - Math.min(9, rect.width * 0.35),
     });
   }
-  function move(e: PointerEvent) {
-    if (!drag || drag.pointer !== e.pointerId) return;
-    const { original, resize } = drag;
-    const dx = Math.round((e.clientX - drag.x) / grid.pixels) * grid.step;
-    const dy = Math.round((e.clientY - drag.y) / rowHeight);
-    const next = rows[Math.max(0, Math.min(rows.length - 1, drag.row + dy))];
+
+  function move(event: PointerEvent<HTMLDivElement>) {
+    if (!drag || event.pointerId !== drag.pointer) return;
+    const { original, resize, preview } = drag;
+    const dy = Math.round(
+      ((event.clientY - drag.y) * rows.length) / event.currentTarget.getBoundingClientRect().height,
+    );
+    const dx = Math.round((event.clientX - drag.x) / grid.pixels);
     const note = resize
       ? {
           ...original,
-          durationTicks: Math.max(
+          durationTicks: clamp(
+            moveByCells(original.startTick + original.durationTicks, grid.step, dx) -
+              original.startTick,
             1,
-            Math.min(
-              Math.max(total - original.startTick, original.durationTicks),
-              original.durationTicks + Math.round(dx),
-            ),
+            Math.max(original.durationTicks, total - original.startTick),
           ),
         }
       : {
           ...original,
-          startTick: Math.max(
+          pitch: rows[clamp(drag.row + dy, 0, rows.length - 1)].pitch,
+          startTick: clamp(
+            moveByCells(original.startTick, grid.step, dx),
             0,
-            Math.min(
-              Math.max(total - original.durationTicks, original.startTick),
-              original.startTick + Math.round(dx),
-            ),
+            Math.max(original.startTick, total - original.durationTicks),
           ),
-          pitch: next.pitch,
         };
-    if (note.pitch !== drag.note.pitch) onPreview(note.pitch);
+    if (note.pitch !== preview.pitch) onPreview(note.pitch);
     if (
-      note.pitch !== drag.note.pitch ||
-      note.durationTicks !== drag.note.durationTicks ||
-      note.startTick !== drag.note.startTick
+      note.pitch !== preview.pitch ||
+      note.startTick !== preview.startTick ||
+      note.durationTicks !== preview.durationTicks
     )
-      setDrag({ ...drag, note });
+      setDrag({ ...drag, preview: note });
   }
-  function finish(e: PointerEvent) {
-    if (!drag || drag.pointer !== e.pointerId) return;
+
+  function finish(event: PointerEvent<HTMLDivElement>) {
+    if (!drag || event.pointerId !== drag.pointer) return;
     setDrag(null);
-    const { pitch, startTick, durationTicks } = drag.note;
-    const n = drag.original;
-    if (n.pitch !== pitch || n.startTick !== startTick || n.durationTicks !== durationTicks)
-      onChange(n.id, { pitch, startTick, durationTicks });
+    const {
+      original,
+      preview: { pitch, startTick, durationTicks },
+    } = drag;
+    if (
+      pitch !== original.pitch ||
+      startTick !== original.startTick ||
+      durationTicks !== original.durationTicks
+    )
+      onChange(original.id, { pitch, startTick, durationTicks });
   }
-  function onKeyDown(e: KeyboardEvent<HTMLButtonElement>) {
-    if (e.ctrlKey || e.altKey || e.metaKey || e.shiftKey || e.nativeEvent.isComposing) return;
-    const key = e.key;
-    if (key === "Escape") onSelect(null);
-    else if (["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(key)) {
-      place(
-        Math.max(
-          0,
-          Math.min(rows.length - 1, row + (key === "ArrowDown" ? 1 : key === "ArrowUp" ? -1 : 0)),
-        ),
-        Math.max(
-          0,
-          Math.min(last, column + (key === "ArrowRight" ? 1 : key === "ArrowLeft" ? -1 : 0)),
-        ),
-      );
-      caret.current?.focus({ preventScroll: true });
-      requestAnimationFrame(() =>
-        caret.current?.scrollIntoView({ block: "nearest", inline: "nearest" }),
-      );
-    } else return;
-    e.preventDefault();
-  }
-  function block(original: StudioNote, color: number, inactive: boolean) {
-    const note = !inactive && drag?.original.id === original.id ? drag.note : original;
-    const i = byPitch.get(note.pitch);
-    if (i === undefined) return null;
-    const from = Math.max(0, (note.startTick - grid.startTick) * grid.scale);
-    const to = Math.min(
-      grid.width,
-      (note.startTick + note.durationTicks - grid.startTick) * grid.scale,
-    );
-    const style = {
-      left: from,
-      top: "calc(" + i + " * var(--rh) + 2px)",
-      width: Math.max(5, to - from - 1),
-      "--velocity": note.velocity / 127,
-      "--tone": getTrackColor(color),
-    } as CSSProperties;
-    if (inactive) return <div key={note.id} className="ghost block" style={style} />;
+
+  function block(part: StudioTrack, source: StudioNote) {
+    const active = part === track;
+    const note = active && drag?.original === source ? drag.preview : source;
+    const r = byPitch.get(note.pitch);
+    if (r === undefined) return null;
+    const classes = !active ? "block ghost" : note.id === selected ? "block chosen" : "block";
     return (
-      <button
-        type="button"
-        tabIndex={-1}
-        key={note.id}
-        className={selected === note.id ? "chosen block" : "block"}
-        data-note={note.id}
-        style={style}
-        aria-label={rows[i].label + " · " + t(locale, "velocity") + " " + note.velocity}
-        aria-pressed={note.id === selected}
-        onPointerDown={(e) => start(e, note, i)}
-        onPointerMove={move}
-        onPointerUp={finish}
-        onPointerCancel={() => setDrag(null)}
-        onKeyDown={onKeyDown}
-        onClick={(e) => {
-          e.stopPropagation();
-          onSelect(note.id);
-        }}
+      <div
+        key={part.id + ":" + note.id}
+        className={classes}
+        data-note={active ? note.id : undefined}
+        aria-hidden={!active}
+        style={
+          {
+            left: (note.startTick - grid.startTick) * grid.scale,
+            top: "calc(" + r + " * var(--rh) + 2px)",
+            width: Math.max(1, note.durationTicks * grid.scale - 1),
+            "--op": active ? 0.54 + note.velocity / 280 : 0.25,
+            "--tone": getTrackColor(part.colorIndex),
+          } as CSSProperties
+        }
+        onPointerDown={active ? (event) => begin(event, note, r) : undefined}
       >
-        {rows[i].label}
-      </button>
+        {active ? rows[r].label : null}
+      </div>
     );
   }
   return (
-    <div className="notes">
-      {rows.map(({ pitch, label, black }, i) => (
-        <button
-          type="button"
+    <div
+      className="notes"
+      role="grid"
+      aria-rowcount={rows.length}
+      aria-colcount={last + 1}
+      aria-activedescendant={"cell-" + row + "-" + column}
+      tabIndex={0}
+      aria-label={t(locale, "editNotes")}
+      onPointerMove={move}
+      onPointerUp={finish}
+      onPointerCancel={() => setDrag(null)}
+      onLostPointerCapture={() => setDrag(null)}
+      onClick={(event) => {
+        const el = event.currentTarget;
+        el.focus({ preventScroll: true });
+        if ((event.target as Element).closest(".block")) return;
+        const rect = el.getBoundingClientRect();
+        const c = clamp(Math.floor((event.clientX - rect.left) / grid.pixels), 0, last);
+        const r = clamp(
+          Math.floor(((event.clientY - rect.top) * rows.length) / rect.height),
+          0,
+          rows.length - 1,
+        );
+        activate(r, c);
+      }}
+      onKeyDown={(event) => {
+        if (
+          event.ctrlKey ||
+          event.altKey ||
+          event.metaKey ||
+          event.shiftKey ||
+          event.nativeEvent.isComposing
+        )
+          return;
+        const { key } = event;
+        if (key === "Escape") {
+          event.preventDefault();
+          setDrag(null);
+          onSelect(null);
+        } else if (key === "Enter") {
+          event.preventDefault();
+          if (!event.repeat) {
+            caret.current?.scrollIntoView({ block: "nearest", inline: "nearest" });
+            activate(row, column);
+          }
+        } else if (
+          key === "ArrowUp" ||
+          key === "ArrowDown" ||
+          key === "ArrowLeft" ||
+          key === "ArrowRight"
+        ) {
+          event.preventDefault();
+          const r = row + Number(key === "ArrowDown") - Number(key === "ArrowUp");
+          const c = column + Number(key === "ArrowRight") - Number(key === "ArrowLeft");
+          reveal.current = true;
+          if (c > last && grid.pageIndex + 1 < grid.pages) place(row, 0, grid.pageIndex + 1);
+          else if (c < 0 && grid.pageIndex > 0)
+            place(row, Number.MAX_SAFE_INTEGER, grid.pageIndex - 1);
+          else place(clamp(r, 0, rows.length - 1), clamp(c, 0, last));
+        }
+      }}
+    >
+      {rows.map(({ pitch, black, label }, index) => (
+        <div
           key={pitch}
-          tabIndex={-1}
           className={black ? "lane half" : "lane"}
-          aria-label={label}
-          onClick={(e) => {
-            const x = e.clientX - e.currentTarget.getBoundingClientRect().left;
-            caret.current?.focus({ preventScroll: true });
-            activate(i, Math.floor(x / grid.pixels));
-          }}
-        />
+          // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- 時刻をまたぐ音符を編集するため、表組みを使わず鍵盤と同じ高さの行を並べる。
+          role="row"
+          aria-rowindex={index + 1}
+        >
+          <span
+            id={"cell-" + index + "-" + column}
+            className="sr"
+            // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- 仮想グリッドで現在の列の音名だけを読み上げる。
+            role="gridcell"
+            aria-colindex={column + 1}
+          >
+            {label}
+          </span>
+        </div>
       ))}
-      <GridLines grid={grid} />
-      <button
-        type="button"
+      <div className="lines" style={{ background: grid.background }} />
+      <span
         className="cellFocus"
         ref={caret}
-        aria-label={
-          t(locale, "editNotes") + " · " + rows[row].label + " · " + tick(column) + " tick"
-        }
-        onKeyDown={onKeyDown}
-        onClick={() => activate(row, column)}
         style={{
           left: column * grid.pixels,
           top: "calc(var(--rh) * " + row + ")",
           width: grid.pixels,
         }}
       />
-      {shades.map(({ note, color }) => block(note, color, true))}
-      {visible.map((note) => block(note, track.colorIndex, false))}
-      {head >= 0 && head <= grid.width && (
-        <div className="cursor" style={{ left: Math.min(grid.width - 2, head) }} />
-      )}
+      {shadows.map(({ part, note }) => block(part, note))}
+      {visible.map((note) => block(track, note))}
+      <div className="cursor" style={{ left: playhead }} />
     </div>
   );
 }

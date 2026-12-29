@@ -1,37 +1,36 @@
-import { ToolItem } from "./tool-panel";
+import { useState } from "react";
 import { useLocale } from "@/hooks/use-preferences";
 import { DeleteButton } from "@/components/ui/delete-button";
 import { Dialog } from "@/components/ui/dialog";
-import { t } from "@/lib/i18n";
+import { t, type MessageKey } from "@/lib/i18n";
 import type { DraftInfo } from "@/lib/studio/storage";
 import { MAX_TITLE_LENGTH } from "@/lib/validation/schemas";
+import { ToolItem } from "./tool-panel";
 
 interface ProjectMenuProps {
-  title: string;
   id: string;
+  title: string;
   entries: DraftInfo[];
   canSave: boolean;
   canDelete: boolean;
-  canDuplicate: boolean;
-  onTitle: (title: string) => void;
-  endGroup: () => void;
+  problem: MessageKey | null;
   onSelect: (id: string) => void;
   onNew: () => void;
   onImport: () => void;
   onTemplate: () => void;
   onDuplicate: () => void;
   onDelete: () => Promise<void>;
-  onSave: () => void;
+  onSave: (title: string) => Promise<boolean>;
   onDismiss: () => void;
 }
 
 export function ProjectMenu({
-  title,
   id,
+  title,
   entries,
   canSave,
   canDelete,
-  canDuplicate,
+  problem,
   onSelect,
   onNew,
   onImport,
@@ -40,70 +39,78 @@ export function ProjectMenu({
   onDelete,
   onSave,
   onDismiss,
-  onTitle,
-  endGroup,
 }: ProjectMenuProps) {
   const locale = useLocale();
-  const run = (action: () => void) => {
-    onDismiss();
-    action();
-  };
+  const [name, setName] = useState(title);
+  const [busy, setBusy] = useState(false);
+  async function save() {
+    if (busy || !canSave) return;
+    setBusy(true);
+    const stored = await onSave(name.trim() || t(locale, "studioUntitled"));
+    setBusy(false);
+    if (stored) onDismiss();
+  }
   return (
-    <Dialog title={t(locale, "studioProjects")} onDismiss={onDismiss}>
-      <div className="stack">
+    <Dialog locked={busy} title={t(locale, "studioProjects")} onDismiss={onDismiss}>
+      <form
+        className="stack"
+        onSubmit={(event) => {
+          event.preventDefault();
+          void save();
+        }}
+      >
         <label>
           {t(locale, "projectTitle")}
           <input
             id="draftName"
+            value={name}
+            disabled={busy}
+            onChange={(event) => setName(event.currentTarget.value)}
             maxLength={MAX_TITLE_LENGTH}
-            value={title}
-            onChange={(e) => onTitle(e.target.value)}
-            onBlur={endGroup}
           />
         </label>
-        <button type="button" className="primary" disabled={!canSave} onClick={() => run(onSave)}>
-          {t(locale, "saveLocal")}
+        <button type="submit" className="primary" disabled={!canSave || busy}>
+          {t(locale, busy ? "studioSaving" : "saveLocal")}
         </button>
-        <div className="menu">
-          <ToolItem icon="plus" label={t(locale, "studioNew")} onClick={() => run(onNew)} />
+        {problem && <p role="alert">{t(locale, problem)}</p>}
+        <ToolItem
+          icon="plus"
+          label={t(locale, "studioNewProject")}
+          onClick={onNew}
+          disabled={busy}
+        />
+        <ToolItem icon="folder" label={t(locale, "openMidi")} onClick={onImport} disabled={busy} />
+        {entries.map((entry) => (
           <ToolItem
+            key={entry.id}
             icon="studio"
-            label={t(locale, "studioTemplate")}
-            onClick={() => run(onTemplate)}
+            label={entry.title || t(locale, "studioUntitled")}
+            onClick={() => onSelect(entry.id)}
+            disabled={busy || entry.id === id}
           />
-          <ToolItem
-            icon="copy"
-            label={t(locale, "studioDuplicate")}
-            onClick={() => run(onDuplicate)}
-            disabled={!canDuplicate}
-          />
-          <ToolItem icon="folder" label={t(locale, "openMidi")} onClick={() => run(onImport)} />
-        </div>
-        {entries.length > 0 && (
-          <div className="menu">
-            {entries.map((entry) => (
-              <ToolItem
-                key={entry.id}
-                icon={entry.id === id ? "check" : "studio"}
-                label={entry.title || t(locale, "studioUntitled")}
-                disabled={entry.id === id}
-                onClick={() => run(() => onSelect(entry.id))}
-              />
-            ))}
-          </div>
-        )}
+        ))}
+        <ToolItem
+          icon="studio"
+          label={t(locale, "studioTemplate")}
+          onClick={onTemplate}
+          disabled={busy}
+        />
+        <ToolItem
+          icon="copy"
+          label={t(locale, "studioDuplicate")}
+          onClick={onDuplicate}
+          disabled={!canSave || busy}
+        />
         {canDelete && (
           <DeleteButton
-            locale={locale}
             subject={title}
+            locale={locale}
             prompt={t(locale, "studioConfirmDelete")}
-            onDelete={async () => {
-              await onDelete();
-              onDismiss();
-            }}
+            onDelete={onDelete}
+            disabled={busy}
           />
         )}
-      </div>
+      </form>
     </Dialog>
   );
 }

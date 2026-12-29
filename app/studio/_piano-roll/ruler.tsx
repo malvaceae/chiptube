@@ -1,110 +1,174 @@
-import { moveRuler, type gridWindow } from "@/lib/studio/grid";
-import type { StudioProject } from "@/lib/studio/project";
 import { useLocale } from "@/hooks/use-preferences";
+import { formatPosition } from "@/lib/format";
 import { t } from "@/lib/i18n";
-type RollGrid = ReturnType<typeof gridWindow>;
-export function GridLines({ grid }: { grid: RollGrid }) {
-  return (
-    <div className="lines" aria-hidden="true">
-      {grid.cells.map((cell) => (
-        <i
-          key={cell.column}
-          style={{ left: cell.left }}
-          className={cell.barBoundary ? "bar" : cell.beatBoundary ? "beat" : undefined}
-        />
-      ))}
-    </div>
-  );
+import { getTotalTicks, quantizeTick, type StudioProject } from "@/lib/studio/project";
+import { intervalCount } from "@/lib/studio/meter";
+import { gridWindow, measureAt, moveRuler } from "@/lib/studio/grid";
+
+export type RollGrid = ReturnType<typeof gridWindow> & { background?: string };
+
+export function columnAt(grid: RollGrid, tick: number) {
+  return intervalCount(Math.max(0, Math.round(tick - grid.startTick)) + 1, grid.step) - 1;
 }
+
+export function moveByCells(tick: number, step: number, cells: number) {
+  // 端数のあるPPQでも移動元と移動先の境界を個別に丸め、原本のグリッドからのずれを保つ。
+  const next = tick + cells * step;
+  return next <= 0 ? 0 : quantizeTick(next, step) + (tick - quantizeTick(tick, step));
+}
+
+export function rollGrid(
+  project: StudioProject,
+  page: number | { tick: number },
+  viewport: { left: number; width: number; unit: number },
+): RollGrid {
+  const grid = gridWindow(project, page, viewport.left, viewport.width, viewport.unit);
+  if (!project.source && grid.pages === 1) return grid;
+
+  // 曲の途中で拍子が変わる場合や長い曲を分割した場合は、表示範囲の実際の拍・小節位置に線を引く。
+  const lines = new Map<number, string>();
+  for (const cell of grid.cells) {
+    const x = (cell.tick - grid.startTick) * grid.scale;
+    if (cell.beatBoundary) lines.set(x, "--bd");
+    if (cell.barBoundary) lines.set(x, "--line");
+  }
+  for (const { bar, left } of grid.labels) {
+    const measure = measureAt(project, Math.round(grid.startTick + left / grid.scale));
+    if (measure.bar !== bar) continue;
+    lines.set(left, "--line");
+    for (let i = 1; i < measure.beats; i++) {
+      const tick = measure.tickAtBeat(i);
+      if (tick < grid.firstTick || tick >= grid.lastTick) continue;
+      const x = (tick - grid.startTick) * grid.scale;
+      if (!lines.has(x)) lines.set(x, "--bd");
+    }
+  }
+  const stops = [...lines]
+    .sort(([a], [b]) => a - b)
+    .map(
+      ([x, color]) => `transparent ${x}px, var(${color}) ${x}px ${x + 1}px, transparent ${x + 1}px`,
+    );
+  const spacing = (grid.pixels * project.gridDivision) / 16;
+  const fine = `repeating-linear-gradient(90deg,color-mix(in srgb,var(--bd) 53%,transparent) 0 1px,transparent 1px ${spacing}px)`;
+  return {
+    ...grid,
+    background: stops.length ? `linear-gradient(90deg,${stops.join(",")}),${fine}` : fine,
+  };
+}
+
 export function Ruler({
-  grid,
   project,
-  meter,
-  position,
-  head,
-  end,
+  grid,
+  playhead,
+  tick,
+  seconds,
   onSeek,
 }: {
-  grid: RollGrid;
   project: StudioProject;
-  meter: string;
-  position: number;
-  head: number;
-  end: number;
+  grid: RollGrid;
+  playhead: number;
+  tick: number;
+  seconds: number;
   onSeek: (tick: number) => void;
 }) {
   const locale = useLocale();
+  const total = getTotalTicks(project);
+  const position = measureAt(project, tick);
+  const value = [
+    position.bar + 1,
+    t(locale, "metricBar"),
+    position.beat + 1,
+    t(locale, "metricBeat"),
+    formatPosition(seconds),
+  ].join(" ");
   return (
     <div className="ruler">
       <div className="corner mono">
         <span className="measureName">{t(locale, "metricBar")}</span>
-        <span className="meter" title={t(locale, "meter")}>
-          <span className="sr">{t(locale, "meter")}</span>
-          {meter}
+        <span className="meter" title={t(locale, "studioMeter")}>
+          <span className="sr">{t(locale, "studioMeter")}</span>
+          {position.meter}
         </span>
       </div>
       <div
         className="rulerTrack"
-        // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- 小節の頭出しと拍・小節単位の移動を1つの目盛りで扱う。
+        // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- 小節名の選択と目盛り上の位置指定を1つのスライダーで扱う。
         role="slider"
+        tabIndex={0}
         aria-label={t(locale, "timeRuler")}
         aria-valuemin={0}
-        aria-valuemax={end}
-        tabIndex={0}
-        aria-valuenow={Math.max(0, Math.min(Math.round(position), end))}
-        onClick={(e) => {
-          const left = e.currentTarget.getBoundingClientRect().left;
-          const x =
-            e.target instanceof HTMLElement && e.target.tagName === "B"
-              ? e.target.parentElement!.getBoundingClientRect().left - left
-              : e.clientX - left;
-          onSeek(Math.round(grid.startTick + x / grid.scale));
-        }}
-        onKeyDown={(e) => {
-          if (e.ctrlKey || e.altKey || e.metaKey || e.shiftKey || e.nativeEvent.isComposing) return;
-          let tick;
-          switch (e.key) {
-            case "Home":
-              tick = 0;
-              break;
-            case "End":
-              tick = end;
-              break;
+        aria-valuemax={total}
+        aria-valuenow={Math.min(total, Math.round(tick))}
+        aria-valuetext={value}
+        onKeyDown={(event) => {
+          if (
+            event.nativeEvent.isComposing ||
+            event.ctrlKey ||
+            event.metaKey ||
+            event.altKey ||
+            event.shiftKey
+          )
+            return;
+          let next: number;
+          switch (event.key) {
             case "ArrowLeft":
             case "ArrowDown":
-            case "PageDown":
-              tick = moveRuler(project, position, -1, e.key === "PageDown");
+              next = moveRuler(project, tick, -1, false);
               break;
             case "ArrowRight":
             case "ArrowUp":
+              next = moveRuler(project, tick, 1, false);
+              break;
+            case "PageDown":
+              next = moveRuler(project, tick, -1, true);
+              break;
             case "PageUp":
-              tick = moveRuler(project, position, 1, e.key === "PageUp");
+              next = moveRuler(project, tick, 1, true);
+              break;
+            case "Home":
+              next = 0;
+              break;
+            case "End":
+              next = total;
               break;
             default:
               return;
           }
-          e.preventDefault();
-          onSeek(tick);
+          event.preventDefault();
+          onSeek(next);
+        }}
+        onClick={(event) => {
+          const rect = event.currentTarget.getBoundingClientRect();
+          const bar = (event.target as Element).closest(".rulerBar b")?.parentElement?.dataset.bar;
+          onSeek(
+            bar
+              ? position.tickAtBar(Number(bar) - 1)
+              : grid.startTick + (event.clientX - rect.left) / grid.scale,
+          );
         }}
       >
         <div className="measureLabels">
-          {grid.labels.map(({ bar, left }, i) => (
-            <div
-              key={bar}
-              className="rulerBar"
-              style={{
-                left,
-                width: (grid.labels[i + 1]?.left ?? grid.width) - left,
-                backgroundSize: grid.pixels * 16 + "px 5px",
-              }}
-            >
-              <b>{bar + 1}</b>
-            </div>
-          ))}
+          {grid.labels.map(({ bar, left }) => {
+            const length = (position.tickAtBar(bar + 1) - position.tickAtBar(bar)) * grid.scale;
+            return (
+              <span
+                key={bar}
+                className="rulerBar mono"
+                data-bar={bar + 1}
+                style={{
+                  left,
+                  width: length,
+                  backgroundImage: grid.background
+                    ? `repeating-linear-gradient(90deg,var(--track) 0 1px, transparent 1px ${(grid.pixels * project.gridDivision) / 16}px)`
+                    : undefined,
+                }}
+              >
+                <b>{bar + 1}</b>
+              </span>
+            );
+          })}
         </div>
-        {head >= 0 && head <= grid.width && (
-          <i className="cursor" style={{ left: Math.min(head, grid.width - 2) }} />
-        )}
+        <i className="cursor" style={{ left: playhead }} />
       </div>
     </div>
   );

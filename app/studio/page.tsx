@@ -7,13 +7,8 @@ export const metadata: Metadata = {
     "Compose chiptune and MIDI tracks in your browser with SoundFont, PSG waveforms, and Web MIDI API.",
 };
 
-export default async function StudioPage({
-  searchParams,
-}: {
-  searchParams: Promise<{ tune?: string }>;
-}) {
+export default async function StudioPage({ searchParams }: PageProps<"/studio">) {
   const { tune } = await searchParams;
-  const initialTuneId = typeof tune === "string" && tune.trim() ? tune.trim() : null;
-  const projectKey = initialTuneId ?? "local";
-  return <StudioWorkspace key={projectKey} initialTuneId={initialTuneId} />;
+  const initialTuneId = typeof tune === "string" ? tune.trim() || null : null;
+  return <StudioWorkspace key={initialTuneId} initialTuneId={initialTuneId} />;
 }

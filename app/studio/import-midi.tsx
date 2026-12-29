@@ -1,13 +1,13 @@
 import MidiPreview from "@/components/playback/midi-preview";
+import { midiReadError } from "@/components/playback/midi-read-error";
 import type { MidiImport } from "@/hooks/use-midi-import";
 import { midiSongToStudioProject, type StudioProject } from "@/lib/studio/project";
-import { midiReadError } from "@/components/playback/midi-read-error";
 import type { MessageKey } from "@/lib/i18n";
 
 export function importMidi(
   { song, title }: MidiImport,
   onProject: (project: StudioProject) => void,
-  onError: (error: MessageKey) => void,
+  onError: (key: MessageKey) => void,
 ) {
   try {
     onProject(midiSongToStudioProject(song, title));
@@ -15,6 +15,7 @@ export function importMidi(
     onError(midiReadError(error));
   }
 }
+
 export function ImportMidi({
   onDismiss,
   onProject,
@@ -22,14 +23,14 @@ export function ImportMidi({
 }: {
   onDismiss: () => void;
   onProject: (project: StudioProject) => void;
-  onError: (error: MessageKey) => void;
+  onError: (key: MessageKey) => void;
 }) {
   return (
     <MidiPreview
       onDismiss={onDismiss}
-      onEdit={(midi) => {
+      onEdit={(file) => {
         onDismiss();
-        importMidi(midi, onProject, onError);
+        importMidi(file, onProject, onError);
       }}
     />
   );

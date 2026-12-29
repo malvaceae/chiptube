@@ -1,85 +1,113 @@
-import { useLayoutEffect, useRef, type ReactNode } from "react";
-import { useLocale } from "@/hooks/use-preferences";
+import { useLayoutEffect, useRef, type MouseEvent, type ReactNode } from "react";
 import { Icon, type IconName } from "@/components/ui/icon";
+import { useLocale } from "@/hooks/use-preferences";
 import { t } from "@/lib/i18n";
 
-export type Tool = "actions" | "midi" | "tracks" | "grid" | "edit" | "help" | "note";
-export type OpenTool = (name: Tool, button: HTMLButtonElement) => void;
+const titles = {
+  actions: "projectMenu",
+  tracks: "selectTrack",
+  grid: "inputGrid",
+  midi: "webMidiInput",
+  edit: "editOptions",
+  note: "noteProperties",
+  help: "editHelp",
+} as const;
+
+export type Tool = keyof typeof titles;
+export interface OpenPanel {
+  name: Tool;
+  anchor: HTMLButtonElement;
+}
+export type OpenTool = (panel: OpenPanel) => void;
+
+export function toolTrigger(name: Tool, open: OpenTool) {
+  return {
+    popoverTarget: "toolPanel",
+    "aria-expanded": false,
+    onClick(event: MouseEvent<HTMLButtonElement>) {
+      event.preventDefault();
+      event.currentTarget.focus({ preventScroll: true });
+      open({ name, anchor: event.currentTarget });
+    },
+  };
+}
 
 export function ToolPanel({
-  anchor,
-  title,
-  onDismiss,
+  tool: { name, anchor },
+  onClose,
   children,
 }: {
-  anchor: HTMLButtonElement;
-  title: string;
-  onDismiss: () => void;
+  tool: OpenPanel;
+  onClose: () => void;
   children: ReactNode;
 }) {
-  const ref = useRef<HTMLElement>(null);
+  const panel = useRef<HTMLElement>(null);
   const locale = useLocale();
+
   useLayoutEffect(() => {
-    const el = ref.current!;
-    const clamp = (value: number, max: number) => Math.max(8, Math.min(value, max - 8));
-    function position() {
+    const el = panel.current!;
+    function place() {
       if (!el.matches(":popover-open")) return;
       if (!anchor.offsetWidth) {
         el.hidePopover();
         return;
       }
-      const rect = anchor.getBoundingClientRect(),
-        below = innerHeight - rect.bottom - 14,
-        above = rect.top - 14;
+      const rect = anchor.getBoundingClientRect();
+      const below = innerHeight - rect.bottom - 14;
+      const above = rect.top - 14;
       const down = below >= above || el.scrollHeight + 2 <= below;
       el.style.maxHeight = Math.min(innerHeight - 20, Math.max(160, down ? below : above)) + "px";
-      const w = el.offsetWidth,
-        h = el.offsetHeight;
-      el.style.left =
-        clamp(rect.left > innerWidth / 2 ? rect.right - w : rect.left, innerWidth - w) + "px";
-      el.style.top = clamp(down ? rect.bottom + 5 : rect.top - h - 5, innerHeight - h) + "px";
+      const w = el.offsetWidth;
+      const h = el.offsetHeight;
+      const x = rect.left > innerWidth / 2 ? rect.right - w : rect.left;
+      const y = down ? rect.bottom + 5 : rect.top - h - 5;
+      el.style.left = Math.max(8, Math.min(innerWidth - w - 8, x)) + "px";
+      el.style.top = Math.max(8, Math.min(innerHeight - h - 8, y)) + "px";
     }
-    el.showPopover({ source: anchor });
+    function leave(event: FocusEvent) {
+      if (event.target instanceof Node && !el.contains(event.target) && event.target !== anchor)
+        el.hidePopover();
+    }
     anchor.setAttribute("aria-expanded", "true");
-    anchor.setAttribute("aria-controls", "toolPanel");
-    position();
-    el.querySelector<HTMLElement>(".dialogIn button:not(:disabled),.dialogIn input")?.focus({
-      preventScroll: true,
-    });
-    const observer = new ResizeObserver(position);
-    observer.observe(anchor);
+    el.showPopover({ source: anchor });
+    place();
+    el.scrollTop = 0;
+    const first =
+      el.querySelector<HTMLButtonElement>(".dialogIn button:enabled") ??
+      el.querySelector<HTMLButtonElement>(".dialogHead button");
+    first?.focus({ preventScroll: true });
+    const observer = new ResizeObserver(place);
     observer.observe(el);
-    window.addEventListener("resize", position);
-    window.addEventListener("scroll", position, true);
+    observer.observe(anchor);
+    window.addEventListener("resize", place);
+    document.addEventListener("focusin", leave);
     return () => {
       observer.disconnect();
-      window.removeEventListener("resize", position);
-      window.removeEventListener("scroll", position, true);
-      anchor.removeAttribute("aria-expanded");
-      anchor.removeAttribute("aria-controls");
-      if (el.matches(":popover-open")) el.hidePopover();
+      document.removeEventListener("focusin", leave);
+      window.removeEventListener("resize", place);
+      anchor.setAttribute("aria-expanded", "false");
+      el.hidePopover();
     };
-  }, [anchor]);
+  }, [anchor, name]);
+
   return (
     <section
-      popover="auto"
       id="toolPanel"
+      ref={panel}
+      popover="auto"
       aria-labelledby="toolTitle"
-      ref={ref}
-      onToggle={(e) => {
-        if (!e.currentTarget.matches(":popover-open")) onDismiss();
+      onToggle={(event) => {
+        if (!event.currentTarget.matches(":popover-open")) onClose();
       }}
     >
       <div className="dialogHead line">
-        <h2 id="toolTitle">{title}</h2>
+        <h2 id="toolTitle">{t(locale, titles[name])}</h2>
         <button
           type="button"
           className="ib"
           aria-label={t(locale, "close")}
-          onClick={() => {
-            anchor.focus({ preventScroll: true });
-            onDismiss();
-          }}
+          title={t(locale, "close")}
+          onClick={onClose}
         >
           <Icon name="close" />
         </button>
@@ -88,6 +116,7 @@ export function ToolPanel({
     </section>
   );
 }
+
 export function ToolItem({
   icon,
   label,
@@ -105,5 +134,28 @@ export function ToolItem({
       {label}
       <Icon name="next" size={15} />
     </button>
+  );
+}
+
+export function Help() {
+  const locale = useLocale();
+  return (
+    <>
+      {(
+        [
+          ["studioTiming", "timeHelp"],
+          ["initialTempo", "studioTempoHelp"],
+          ["studioNotes", "studioNoteHelp"],
+          ["keyboardHelp", "gridHelp"],
+          ["trackList", "studioTrackHelp"],
+        ] as const
+      ).map(([title, details]) => (
+        <div className="info" key={title}>
+          <strong>{t(locale, title)}</strong>
+          <p>{t(locale, details)}</p>
+          {title === "studioNotes" && <p>{t(locale, "dragOrTap")}</p>}
+        </div>
+      ))}
+    </>
   );
 }

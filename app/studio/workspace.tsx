@@ -15,21 +15,20 @@ import { flushSync } from "react-dom";
 import { usePlaybackSession, usePlaybackStatus } from "@/hooks/use-playback";
 import { useMidiImport } from "@/hooks/use-midi-import";
 import { TimingFields } from "./timing-fields";
-import { StudioHeader } from "./header";
+import { StudioHeader, ProjectActionsMenu } from "./header";
 import { ProjectMenu } from "./project-menu";
-import { ToolItem, ToolPanel, type Tool, type OpenTool } from "./tool-panel";
+import { Help, ToolPanel, type Tool, type OpenPanel, type OpenTool } from "./tool-panel";
 import { ImportMidi, importMidi } from "./import-midi";
 import { ExportMidi } from "./export-midi";
 import { Publish } from "./publish";
 import { TrackRack } from "./track-rack";
-import { AddTrack, TrackSettings } from "./track-settings";
+import { TrackSettings } from "./track-settings";
 import { Transport } from "./transport";
 import { MidiInput } from "./midi-input";
 import { Toolbar, EditOptions, GridOptions } from "./_piano-roll/toolbar";
 import { StudioPianoRoll } from "./_piano-roll/piano-roll";
 import { NoteEditor, NoteTools, type NoteChange } from "./_piano-roll/note-editor";
 import { getTrackColor } from "@/components/ui/track-color";
-import { Dialog } from "@/components/ui/dialog";
 import { measureAt } from "@/lib/studio/grid";
 import { loadTuneSong } from "@/components/playback/tune-session";
 import { useCurrentUser } from "@/hooks/use-current-user";
@@ -59,15 +58,18 @@ interface StudioWorkspaceProps {
   initialTuneId?: string | null;
 }
 
-const toolTitles = {
-  actions: "projectMenu",
-  midi: "webMidiInput",
-  tracks: "selectTrack",
-  grid: "inputGrid",
-  edit: "editOptions",
-  note: "noteProperties",
-  help: "editHelp",
-} as const;
+const pendingPublish = "chiptube:studio-publish";
+
+function takePublishTarget() {
+  try {
+    const id = sessionStorage.getItem(pendingPublish);
+    if (id) sessionStorage.removeItem(pendingPublish);
+    return id;
+  } catch {
+    return null;
+  }
+}
+
 function clearTuneParameter() {
   const url = new URL(window.location.href);
   if (url.pathname !== "/studio" || !url.searchParams.has("tune")) return;
@@ -85,11 +87,14 @@ export function StudioWorkspace({ initialTuneId }: StudioWorkspaceProps) {
   }, [revoked]);
   const locale = useLocale();
   const [library, setLibrary] = useState<WorkspaceDrafts | null>();
+  const [publishTarget, setPublishTarget] = useState<string | null>(null);
   useEffect(() => {
     let active = true;
     void restoreWorkspace().then(
       (saved) => {
-        if (active) setLibrary(saved);
+        if (!active) return;
+        setPublishTarget(takePublishTarget());
+        setLibrary(saved);
       },
       () => {
         if (active) setLibrary(null);
@@ -102,7 +107,7 @@ export function StudioWorkspace({ initialTuneId }: StudioWorkspaceProps) {
 
   if (library === undefined)
     return (
-      <main id="body" className="workspace" tabIndex={-1}>
+      <main id="body" tabIndex={-1} className="workspace">
         <output>{t(locale, "loading")}</output>
       </main>
     );
@@ -111,6 +116,7 @@ export function StudioWorkspace({ initialTuneId }: StudioWorkspaceProps) {
       key={String(revoked)}
       initialTuneId={revoked ? null : initialTuneId}
       library={library}
+      publishTarget={revoked ? null : publishTarget}
       setPrivateOwner={setPrivateOwner}
     />
   );
@@ -119,9 +125,11 @@ export function StudioWorkspace({ initialTuneId }: StudioWorkspaceProps) {
 function StudioEditor({
   initialTuneId,
   library,
+  publishTarget,
   setPrivateOwner,
 }: StudioWorkspaceProps & {
   library: WorkspaceDrafts | null;
+  publishTarget: string | null;
   setPrivateOwner: (owner: string | null) => void;
 }) {
   const { user, loading: accountLoading, refresh } = useCurrentUser();
@@ -131,8 +139,13 @@ function StudioEditor({
     | { name: "export" | "publish"; project: StudioProject; editorKey: number }
     | null
   >(null);
-  const [tool, setTool] = useState<{ name: Tool; anchor: HTMLButtonElement } | null>(null);
-  const openTool: OpenTool = (name, anchor) => setTool({ name, anchor });
+
+  const [tool, setTool] = useState<OpenPanel | null>(null);
+  const openTool: OpenTool = (next) =>
+    setTool((current) =>
+      current?.anchor === next.anchor && current.name === next.name ? null : next,
+    );
+  const switchTool = (name: Tool) => setTool((current) => current && { ...current, name });
   const { incoming, setIncoming } = useMidiImport();
   const [soundId, setSoundId] = useState<string | null>(null);
   const [cursor, setCursor] = useState({ tick: 0 });
@@ -166,7 +179,7 @@ function StudioEditor({
   const status = usePlaybackStatus(player);
   const playing = status.playing || status.starting;
   const [loadingTune, setLoadingTune] = useState(Boolean(initialTuneId && !library?.recovery));
-  const [source, setSource] = useState<{ title: string; owner: string | null } | null>(null);
+  const [source, setSource] = useState<string | null>(null);
   const [tuneLoadError, setTuneLoadError] = useState<MessageKey | null>(null);
   const [previewError, setPreviewError] = useState<string | null>(null);
   const loadNoticeError = tuneLoadError ?? (previewError || status.error ? "playbackFailed" : null);
@@ -181,6 +194,11 @@ function StudioEditor({
   const activeTrack: StudioTrack = useMemo(
     () => project.tracks.find((tr) => tr.id === activeTrackId) ?? project.tracks[0],
     [activeTrackId, project.tracks],
+  );
+  const selectedNote = useMemo(
+    () =>
+      selectedNoteId ? (activeTrack.notes.find((n) => n.id === selectedNoteId) ?? null) : null,
+    [activeTrack.notes, selectedNoteId],
   );
 
   const tempoMap = useMemo(() => studioTempoMap(project), [project]);
@@ -266,11 +284,17 @@ function StudioEditor({
         stopRecording();
       beginEdit();
       dispatch({ type: "edit", edit, group });
+      if (
+        edit.type === "project" &&
+        edit.patch.bars !== undefined &&
+        selectedNote &&
+        selectedNote.startTick >= getTotalTicks({ ...project, bars: edit.patch.bars })
+      )
+        dispatch({ type: "selectNote", id: null });
     },
-    [beginEdit, stopRecording],
+    [beginEdit, stopRecording, project, selectedNote],
   );
   const endGroup = () => dispatch({ type: "endGroup" });
-  const updateTitle = (title: string) => commitEdit({ type: "project", patch: { title } }, "title");
   const handleUndo = useCallback(() => {
     stopRecording();
     if (!past.length) return;
@@ -299,6 +323,10 @@ function StudioEditor({
             if (!result && viewerId) refresh();
           });
           if (signal.aborted) return;
+          if (song.ppq === null) {
+            setTuneLoadError("smptePreview");
+            return;
+          }
           const imported = midiSongToStudioProject(song, `${detail.tune.title} (Remix)`);
           player.stop();
           setCursor({ tick: 0 });
@@ -308,7 +336,7 @@ function StudioEditor({
           setEdited(false);
           const owner = detail.tune.status === "draft" ? viewerId : null;
           setPrivateOwner(owner);
-          setSource({ title: detail.tune.title, owner });
+          setSource(detail.tune.title);
         } catch {
           if (!signal.aborted) setTuneLoadError("playbackLoadingFailed");
         } finally {
@@ -377,8 +405,8 @@ function StudioEditor({
   });
 
   useLayoutEffect(() => {
-    if (recording && !playing) stopRecording();
-  }, [playing, recording, stopRecording]);
+    if (recording && (!playing || webMidi.devices.length === 0)) stopRecording();
+  }, [playing, recording, stopRecording, webMidi.devices.length]);
 
   const seekTick = (tick: number) => {
     stopRecording();
@@ -463,15 +491,21 @@ function StudioEditor({
           id: createStudioId("n"),
           pitch,
           startTick,
-          durationTicks: Math.min(noteDurationTicks, totalTicks - startTick),
+          // 長さ0の原本は最初の音符を置くまで空のまま保つ。
+          durationTicks: Math.min(
+            noteDurationTicks,
+            (totalTicks || position.tickAtBar(1)) - startTick,
+          ),
           velocity: noteVelocity,
         },
       ],
     });
     auditionNote(activeTrack, pitch, noteVelocity);
   };
-  const handleRemoveNote = (id: string) =>
+  const handleRemoveNote = (id: string) => {
     commitEdit({ type: "deleteNote", trackId: activeTrack.id, id });
+    document.querySelector<HTMLElement>(".matrix .notes")?.focus({ preventScroll: true });
+  };
   const handleMoveOrResizeNote = useCallback(
     (id: string, patch: { pitch: number; startTick: number; durationTicks: number }) => {
       commitEdit({ type: "note", trackId: activeTrack.id, id, patch });
@@ -480,7 +514,6 @@ function StudioEditor({
   );
   const handleUpdateTrack = (trackId: string, patch: Partial<TrackFields>, group?: string) =>
     commitEdit({ type: "track", trackId, patch }, group);
-  const handleDeleteTrack = (trackId: string) => commitEdit({ type: "deleteTrack", trackId });
   const startReplacement = () => {
     if (recorder.current) flushSync(stopRecording);
     initialLoad.current?.abort();
@@ -496,6 +529,7 @@ function StudioEditor({
     player.stop();
     setLoop(false);
     setCursor({ tick: 0 });
+    setOctaveOffset(0);
     activate(next, revision, entries);
     dispatch({ type: "open", project: next });
     setEdited(save);
@@ -547,7 +581,6 @@ function StudioEditor({
     if (selectedNoteId)
       commitEdit({ type: "note", trackId: activeTrack.id, id: selectedNoteId, patch }, group);
   };
-  const selectedNote = activeTrack.notes.find((n) => n.id === selectedNoteId) ?? null;
   const editTools = {
     octave: octaveOffset,
     ghost: showGhostNotes,
@@ -595,11 +628,30 @@ function StudioEditor({
   }, [incoming]);
   async function beforeSignIn() {
     if (!canSave) return !edited && !recording && !source;
-    flushSync(() => {
-      stopRecording();
-      if (!saved) beginEdit();
-    });
-    return flush();
+    return saveProject(project.title);
+  }
+  async function beforePublishSignIn() {
+    if (!(await beforeSignIn())) return false;
+    try {
+      sessionStorage.setItem(pendingPublish, draft.id);
+    } catch {
+      // タブ内の保存が拒否されたら復帰先の曲を特定できないため、認証後は編集画面に戻る。
+    }
+    return true;
+  }
+  const [resume, setResume] = useState(publishTarget);
+  if (resume && !accountLoading) {
+    setResume(null);
+    if (
+      resume === draft.id &&
+      saved &&
+      !initialTuneId &&
+      !incoming &&
+      user &&
+      !user.deleting &&
+      !panel
+    )
+      setPanel({ name: "publish", project, editorKey });
   }
   const rack = {
     tracks: project.tracks,
@@ -613,43 +665,128 @@ function StudioEditor({
       dispatch({ type: "selectTrack", id });
       dismiss();
     },
-    onSettings: setSoundId,
+    onSettings: (id: string) => {
+      setTool(null);
+      setSoundId(id);
+    },
     onUpdate: handleUpdateTrack,
     endGroup,
   };
-  const notice =
-    loadNoticeError ??
-    (!canSave
-      ? "studioStorageUnavailable"
-      : saved === false
-        ? "studioSaveFailed"
-        : listFailed
-          ? "studioProjectFailed"
-          : null);
+  const storageNotice = !canSave
+    ? "studioStorageUnavailable"
+    : saved === false
+      ? "studioSaveFailed"
+      : listFailed || tuneLoadError === "studioProjectFailed"
+        ? "studioProjectFailed"
+        : null;
+  const notice = storageNotice ?? loadNoticeError;
+  async function saveProject(title: string) {
+    if (!canSave) return false;
+    flushSync(() => {
+      stopRecording();
+      if (title !== project.title) commitEdit({ type: "project", patch: { title } });
+      else if (!saved) beginEdit();
+    });
+    return flush();
+  }
+  function duplicate() {
+    const copy = finishForOutput();
+    void replaceProject({
+      ...copy,
+      id: createStudioId("proj"),
+      title: limitTitle(copy.title + " (" + t(locale, "studioCopy") + ")"),
+    });
+  }
+  const actions = {
+    loading: loadingTune,
+    onProjects: openProjectMenu,
+    onImport: openImport,
+    onExport: () => openOutput("export"),
+    onPublish: () => openOutput("publish"),
+  };
+  const rewind = () => seekTick(0);
+  const help = () => switchTool("help");
+  function toolContents(name: Tool) {
+    switch (name) {
+      case "actions":
+        return <ProjectActionsMenu {...actions} onHelp={help} />;
+      case "tracks":
+        return <TrackRack {...rack} mini />;
+      case "midi":
+        return (
+          <MidiInput
+            midi={webMidi}
+            recording={recording}
+            canRecord={canRecord}
+            quantize={quantize}
+            onQuantize={setQuantize}
+            onRecord={() => {
+              toggleRecord();
+              dismiss();
+            }}
+            onStop={stopRecording}
+            onClose={dismiss}
+          />
+        );
+      case "edit":
+        return (
+          <EditOptions
+            tools={editTools}
+            drums={activeTrack.isDrum}
+            onProjects={openProjectMenu}
+            onGrid={() => switchTool("grid")}
+            onMidi={() => switchTool("midi")}
+            onRewind={rewind}
+            onHelp={help}
+            onClose={dismiss}
+          />
+        );
+      case "help":
+        return <Help />;
+      case "grid":
+        return (
+          <GridOptions
+            grid={project.gridDivision}
+            onChange={(gridDivision) => {
+              if (gridDivision !== project.gridDivision)
+                commitEdit({ type: "project", patch: { gridDivision } });
+              dismiss();
+            }}
+          />
+        );
+      case "note":
+        return (
+          selectedNote && (
+            <NoteTools
+              note={selectedNote}
+              step={getStepTicks(project.ppq, project.gridDivision)}
+              end={totalTicks}
+              onEdit={handleUpdateSelectedNote}
+            />
+          )
+        );
+    }
+  }
   return (
     <>
       <StudioHeader
+        {...actions}
         title={project.title}
-        loading={loadingTune}
         saved={saved}
         saving={saving}
-        onProjects={openProjectMenu}
-        onImport={openImport}
-        onExport={() => openOutput("export")}
-        onPublish={() => openOutput("publish")}
+        source={edited ? null : source}
         beforeSignIn={beforeSignIn}
         openTool={openTool}
       />
-      <main id="body" className="workspace" tabIndex={-1}>
+      <main id="body" tabIndex={-1} className="workspace">
         <Transport
           status={status}
           recording={recording}
-          canRecord={canRecord}
           loop={loop}
           connected={webMidi.connected}
-          onRewind={() => seekTick(0)}
+          onRewind={rewind}
           onToggle={handleTogglePlay}
-          onRecord={toggleRecord}
+          onStopRecording={toggleRecord}
           onLoop={() => {
             stopRecording();
             player.setLoop(!loop);
@@ -658,40 +795,37 @@ function StudioEditor({
           openTool={openTool}
         >
           <TimingFields
-            key={editorKey}
             project={project}
             position={position}
             seconds={seconds}
             duration={durationSeconds}
             seekTick={seekTick}
-            seekSeconds={(time) => seekTick(tempoMap.secondsToTick(time))}
+            seekSeconds={(value) => seekTick(tempoMap.secondsToTick(value))}
             commitEdit={commitEdit}
             endGroup={endGroup}
           />
         </Transport>
         {notice && (
-          <p role="alert" className="notice">
+          <p role="alert" className="studioNotice warn">
             {t(locale, notice)}
+            {saved === false && (
+              <button type="button" className="minor" onClick={() => void flush()}>
+                {t(locale, "tryAgain")}
+              </button>
+            )}
           </p>
         )}
-        {draft.copied && <output className="notice warn">{t(locale, "studioCopied")}</output>}
-        {loadingTune && <output className="notice">{t(locale, "studioOpening")}</output>}
-        {source && (!source.owner || source.owner === viewerId) && (
-          <output className="notice">
-            {t(locale, "loadedFrom")} {source.title}
-          </output>
-        )}
-        {recording && <output className="notice rec">{t(locale, "recording")}</output>}
+        {draft.copied && <output className="studioNotice">{t(locale, "studioCopied")}</output>}
         <div className="area">
           <TrackRack {...rack} />
           <section
-            className="roll"
             aria-label={t(locale, "roll")}
+            className="roll"
             style={
               {
                 "--ink": getTrackColor(activeTrack.colorIndex),
                 "--bars": project.bars,
-                "--cells": project.bars * project.gridDivision,
+                "--cells": "calc(var(--bars) * 16)",
               } as CSSProperties
             }
           >
@@ -702,13 +836,13 @@ function StudioEditor({
               openTool={openTool}
             />
             <StudioPianoRoll
-              key={editorKey + ":" + activeTrack.id}
+              key={editorKey}
               project={project}
               activeTrack={activeTrack}
               selectedNoteId={selectedNoteId}
               playheadTick={playheadTick}
               seekTarget={cursor}
-              meter={position.meter}
+              seconds={seconds}
               onSeek={seekTick}
               octaveOffset={octaveOffset}
               showGhostNotes={showGhostNotes}
@@ -721,189 +855,56 @@ function StudioEditor({
               note={selectedNote}
               onEdit={handleUpdateSelectedNote}
               onRemove={handleRemoveNote}
-              onSettings={() => setSoundId(activeTrack.id)}
-              openTool={openTool}
               endGroup={endGroup}
+              openTool={openTool}
+              onSettings={() => setSoundId(activeTrack.id)}
             />
           </section>
         </div>
       </main>
-
-      {tool && (tool.name !== "note" || selectedNote) && (
-        <ToolPanel
-          key={tool.name}
-          title={t(locale, toolTitles[tool.name])}
-          anchor={tool.anchor}
-          onDismiss={dismiss}
-        >
-          {tool.name === "note" && selectedNote && (
-            <NoteTools
-              note={selectedNote}
-              step={Math.max(1, Math.round(getStepTicks(project.ppq, project.gridDivision)))}
-              end={totalTicks}
-              onEdit={handleUpdateSelectedNote}
-            />
-          )}
-          {tool.name === "actions" && (
-            <div className="menu">
-              <ToolItem
-                icon="folder"
-                label={t(locale, "studioProjects")}
-                onClick={openProjectMenu}
-              />
-              <ToolItem icon="folder" label={t(locale, "importMid")} onClick={openImport} />
-              <ToolItem
-                icon="download"
-                label={t(locale, "writeMidi")}
-                disabled={loadingTune}
-                onClick={() => openOutput("export")}
-              />
-              <ToolItem
-                icon="up"
-                label={t(locale, "navUpload")}
-                disabled={loadingTune}
-                onClick={() => openOutput("publish")}
-              />
-              <ToolItem
-                icon="waves"
-                label={t(locale, "howTo")}
-                onClick={() => openTool("help", tool.anchor)}
-              />
-            </div>
-          )}
-          {tool.name === "tracks" && <TrackRack {...rack} mini />}
-          {tool.name === "grid" && (
-            <GridOptions
-              grid={project.gridDivision}
-              onChange={(gridDivision) => {
-                commitEdit({ type: "project", patch: { gridDivision } });
-                dismiss();
-              }}
-            />
-          )}
-          {tool.name === "edit" && (
-            <EditOptions
-              onDone={dismiss}
-              tools={editTools}
-              drums={activeTrack.isDrum}
-              onProjects={openProjectMenu}
-              onGrid={() => openTool("grid", tool.anchor)}
-              onMidi={() => openTool("midi", tool.anchor)}
-              onRewind={() => {
-                seekTick(0);
-                dismiss();
-              }}
-              onHelp={() => openTool("help", tool.anchor)}
-            />
-          )}
-          {tool.name === "midi" && (
-            <MidiInput
-              midi={webMidi}
-              canRecord={canRecord}
-              recording={recording}
-              quantize={quantize}
-              onQuantize={setQuantize}
-              onRecord={() => {
-                toggleRecord();
-                dismiss();
-              }}
-              onStop={stopRecording}
-            />
-          )}
-          {tool.name === "help" && (
-            <>
-              <div className="info">
-                <strong>{t(locale, "seek")}</strong>
-                <p>{t(locale, "timeHelp")}</p>
-              </div>
-              <div className="info">
-                <strong>{t(locale, "initialTempo")}</strong>
-                <p>{t(locale, "tempoHint")}</p>
-              </div>
-              <div className="info">
-                <strong>{t(locale, "roll")}</strong>
-                <p>{t(locale, "dragOrTap")}</p>
-              </div>
-              <div className="info">
-                <strong>{t(locale, "keyboardHelp")}</strong>
-                <p>{t(locale, "gridHelp")}</p>
-              </div>
-              <div className="info">
-                <strong>{t(locale, "trackList")}</strong>
-                <p>{t(locale, "trackHelp")}</p>
-              </div>
-            </>
-          )}
+      {tool && (
+        <ToolPanel tool={tool} onClose={() => setTool(null)}>
+          {toolContents(tool.name)}
         </ToolPanel>
       )}
       {panel?.name === "projects" && (
         <ProjectMenu
+          key={editorKey}
           id={draft.id}
           title={project.title}
           entries={entries}
-          canSave={canSave && !saved && !saving}
-          canDelete={canSave && !!saved && !recording}
-          canDuplicate={canSave}
-          onTitle={updateTitle}
-          endGroup={endGroup}
-          onDismiss={dismiss}
-          onImport={openImport}
+          problem={storageNotice}
+          canSave={canSave}
+          canDelete={canSave && entries.some((entry) => entry.id === draft.id)}
+          onSelect={openLocalProject}
           onNew={() => void replaceProject(createEmptyStudioProject(t(locale, "studioUntitled")))}
           onTemplate={() => void replaceProject(createDefaultStudioProject())}
-          onSelect={(id) => void openLocalProject(id)}
-          onSave={() => (saved === false ? void flush() : beginEdit())}
-          onDuplicate={() =>
-            void replaceProject({
-              ...finishForOutput(),
-              id: createStudioId("proj"),
-              title: limitTitle(project.title + " (" + t(locale, "studioCopy") + ")"),
-            })
-          }
+          onImport={openImport}
+          onDuplicate={duplicate}
           onDelete={deleteProject}
+          onSave={saveProject}
+          onDismiss={dismiss}
         />
-      )}
-      {panel?.name === "add" && (
-        <Dialog title={t(locale, "addTrack")} onDismiss={dismiss}>
-          <AddTrack
-            project={project}
-            onAdd={(preset) => {
-              commitEdit({ type: "addTrack", id: createStudioId("trk"), preset });
-              dismiss();
-            }}
-          />
-        </Dialog>
-      )}
-      {trackSettings && (
-        <Dialog title={trackSettings.name} onDismiss={() => setSoundId(null)}>
-          <TrackSettings
-            track={trackSettings}
-            project={project}
-            onDone={() => setSoundId(null)}
-            commitEdit={commitEdit}
-            endGroup={endGroup}
-            onRemove={() => {
-              handleDeleteTrack(trackSettings.id);
-              setSoundId(null);
-            }}
-          />
-        </Dialog>
       )}
       {panel?.name === "import" && (
-        <ImportMidi
-          onDismiss={dismiss}
-          onProject={(next) => void replaceProject(next)}
-          onError={setTuneLoadError}
-        />
+        <ImportMidi onProject={replaceProject} onError={setTuneLoadError} onDismiss={dismiss} />
       )}
       {panel?.name === "export" && panel.editorKey === editorKey && (
         <ExportMidi project={panel.project} onDismiss={dismiss} />
       )}
       {panel?.name === "publish" && panel.editorKey === editorKey && (
-        <Publish
-          project={panel.project}
-          key={JSON.stringify([editorKey, viewerId])}
-          onDismiss={dismiss}
-          beforeSignIn={beforeSignIn}
+        <Publish project={panel.project} beforeSignIn={beforePublishSignIn} onDismiss={dismiss} />
+      )}
+      {(trackSettings || panel?.name === "add") && (
+        <TrackSettings
+          project={project}
+          track={trackSettings}
+          commitEdit={commitEdit}
+          endGroup={endGroup}
+          onDismiss={() => {
+            setSoundId(null);
+            dismiss();
+          }}
         />
       )}
     </>

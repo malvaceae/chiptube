@@ -1,15 +1,17 @@
 import { Icon } from "@/components/ui/icon";
 import { Slider } from "@/components/ui/slider";
 import { useLocale } from "@/hooks/use-preferences";
-import type { OpenTool } from "../tool-panel";
 import { t } from "@/lib/i18n";
 import type { StudioNote } from "@/lib/studio/project";
+import { toolTrigger, type OpenTool } from "../tool-panel";
 import { pitchLabel } from "./keyboard";
+import { moveByCells } from "./ruler";
 
 export type NoteChange = Partial<
   Pick<StudioNote, "pitch" | "startTick" | "durationTicks" | "velocity">
 >;
-interface NoteProps {
+
+interface EditorProps {
   note: StudioNote | null;
   onEdit: (patch: NoteChange, group?: string) => void;
   onRemove: (id: string) => void;
@@ -17,15 +19,15 @@ interface NoteProps {
   openTool: OpenTool;
   endGroup: () => void;
 }
+
 export function NoteEditor({
   note,
-
   onEdit,
   onRemove,
   onSettings,
   openTool,
   endGroup,
-}: NoteProps) {
+}: EditorProps) {
   const locale = useLocale();
   return (
     <div className="footline line">
@@ -33,19 +35,18 @@ export function NoteEditor({
         <>
           <button
             type="button"
-            className="mono editPitch"
+            className="mono"
             aria-label={t(locale, "noteProperties") + " " + pitchLabel(note.pitch)}
             title={t(locale, "noteProperties")}
-            onClick={(e) => openTool("note", e.currentTarget)}
+            {...toolTrigger("note", openTool)}
           >
             {pitchLabel(note.pitch)}
-            <Icon name="down" size={12} />
           </button>
           <Slider
-            label={t(locale, "velocity")}
-            value={note.velocity}
             min={1}
             max={127}
+            value={note.velocity}
+            label={t(locale, "velocity")}
             onChange={(velocity) => onEdit({ velocity }, "velocity")}
             onCommit={endGroup}
           />
@@ -61,7 +62,7 @@ export function NoteEditor({
           </button>
         </>
       )}
-      <button type="button" className="guideBtn" onClick={(e) => openTool("help", e.currentTarget)}>
+      <button type="button" className="guideBtn" {...toolTrigger("help", openTool)}>
         {t(locale, "howTo")}
       </button>
     </div>
@@ -77,39 +78,47 @@ export function NoteTools({
   note: StudioNote;
   step: number;
   end: number;
-  onEdit: NoteProps["onEdit"];
+  onEdit: EditorProps["onEdit"];
 }) {
   const locale = useLocale();
-  const rows = [
-    ["pitch", "notePitch", "lowerPitch", "raisePitch", 0, 127, 1],
-    ["startTick", "noteStart", "moveEarlier", "moveLater", 0, end - note.durationTicks, step],
-    ["durationTicks", "noteLength", "shorten", "lengthen", 1, end - note.startTick, step],
-  ] as const;
-  return rows.map(([field, label, minus, plus, min, max, unit]) => {
-    const value = note[field];
-    return (
-      <div className="line" key={field}>
-        <span className="grow">{t(locale, label)}</span>
-        <button
-          type="button"
-          className="ib"
-          aria-label={t(locale, minus)}
-          disabled={value <= min}
-          onClick={() => onEdit({ [field]: Math.max(min, value - unit) })}
-        >
-          <Icon name="minus" size={15} />
-        </button>
-        <output className="mono">{field === "pitch" ? pitchLabel(value) : value + " tick"}</output>
-        <button
-          type="button"
-          className="ib"
-          aria-label={t(locale, plus)}
-          disabled={value >= max}
-          onClick={() => onEdit({ [field]: Math.min(max, value + unit) })}
-        >
-          <Icon name="plus" size={15} />
-        </button>
-      </div>
-    );
-  });
+  return (
+    <>
+      {(
+        [
+          ["pitch", "notePitch", "lowerPitch", "raisePitch", 0, 127, 1],
+          ["startTick", "noteStart", "moveEarlier", "moveLater", 0, end - note.durationTicks, step],
+          ["durationTicks", "noteLength", "shorten", "lengthen", 1, end - note.startTick, step],
+        ] as const
+      ).map(([field, label, minus, plus, min, max, increment]) => {
+        const value = note[field];
+        const origin = field === "durationTicks" ? note.startTick : 0;
+        const move = (direction: number) =>
+          moveByCells(origin + value, increment, direction) - origin;
+        return (
+          <div className="line noteAdjustment" key={field}>
+            <span className="grow">{t(locale, label)}</span>
+            <button
+              type="button"
+              className="ib"
+              aria-label={t(locale, minus)}
+              disabled={value <= min}
+              onClick={() => onEdit({ [field]: Math.max(min, move(-1)) })}
+            >
+              <Icon name="minus" size={15} />
+            </button>
+            <output className="mono">{field === "pitch" ? pitchLabel(value) : value}</output>
+            <button
+              type="button"
+              className="ib"
+              aria-label={t(locale, plus)}
+              disabled={value >= max}
+              onClick={() => onEdit({ [field]: Math.min(max, move(1)) })}
+            >
+              <Icon name="plus" size={15} />
+            </button>
+          </div>
+        );
+      })}
+    </>
+  );
 }

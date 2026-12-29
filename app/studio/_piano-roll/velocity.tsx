@@ -1,26 +1,31 @@
 import type { StudioNote } from "@/lib/studio/project";
-import type { gridWindow } from "@/lib/studio/grid";
-import { GridLines } from "./ruler";
+import type { RollGrid } from "./ruler";
+
 export function Velocity({
   notes,
-  left,
   grid,
+  scrollLeft,
 }: {
   notes: StudioNote[];
-  left: number;
-  grid: ReturnType<typeof gridWindow>;
+  grid: RollGrid;
+  scrollLeft: number;
 }) {
   return (
-    <div className="velocity" aria-hidden="true">
+    <div className="velocity">
       <b className="mono">VEL</b>
-      <div style={{ width: grid.width, transform: "translateX(" + -left + "px)" }}>
-        <GridLines grid={grid} />
-        {notes.map((n) => (
+      <div
+        style={{
+          width: grid.width,
+          transform: "translateX(" + -scrollLeft + "px)",
+          background: grid.background,
+        }}
+      >
+        {notes.map((note) => (
           <i
-            key={n.id}
+            key={note.id}
             style={{
-              height: n.velocity / 1.38 + "%",
-              left: (n.startTick - grid.startTick) * grid.scale,
+              height: note.velocity / 1.38 + "%",
+              left: (note.startTick - grid.startTick) * grid.scale,
             }}
           />
         ))}

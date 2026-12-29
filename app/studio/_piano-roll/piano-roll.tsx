@@ -2,9 +2,8 @@ import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useLocale } from "@/hooks/use-preferences";
 import { t } from "@/lib/i18n";
 import { getTotalTicks, type StudioProject, type StudioTrack } from "@/lib/studio/project";
-import { gridWindow } from "@/lib/studio/grid";
 import { Keyboard, keyRows } from "./keyboard";
-import { Ruler } from "./ruler";
+import { Ruler, columnAt, rollGrid } from "./ruler";
 import { Notes } from "./notes";
 import { Velocity } from "./velocity";
 interface StudioPianoRollProps {
@@ -13,7 +12,7 @@ interface StudioPianoRollProps {
   selectedNoteId: string | null;
   playheadTick: number;
   seekTarget: { tick: number };
-  meter: string;
+  seconds: number;
   onSeek: (tick: number) => void;
   octaveOffset: number;
   showGhostNotes: boolean;
@@ -32,7 +31,7 @@ export function StudioPianoRoll({
   selectedNoteId,
   playheadTick,
   seekTarget,
-  meter,
+  seconds,
   onSeek,
   octaveOffset,
   showGhostNotes,
@@ -46,9 +45,9 @@ export function StudioPianoRoll({
   const totalTicks = getTotalTicks(project);
   const pane = useRef<HTMLDivElement>(null);
   const keys = useRef<HTMLFieldSetElement>(null);
-  const [viewport, setViewport] = useState({ left: 0, width: 1000, unit: 12, rowHeight: 24 });
+  const [viewport, setViewport] = useState({ left: 0, width: 1000, unit: 12 });
   const [cursor, setCursor] = useState({
-    row: 0,
+    row: 9,
     column: 0,
     page: 0,
     target: null as typeof seekTarget | null,
@@ -61,12 +60,10 @@ export function StudioPianoRoll({
     if (!element || !keyboard) return;
     const measure = () => {
       const unit = Number.parseFloat(getComputedStyle(element).getPropertyValue("--unit")) || 12;
-      const rowHeight = keyboard.firstElementChild?.getBoundingClientRect().height ?? 24;
       setViewport({
         left: element.scrollLeft,
         width: Math.max(1, element.clientWidth - keyboard.offsetWidth),
         unit,
-        rowHeight,
       });
     };
     const observer = new ResizeObserver(measure);
@@ -75,11 +72,8 @@ export function StudioPianoRoll({
     measure();
     return () => observer.disconnect();
   }, []);
-  const grid = useMemo(
-    () => gridWindow(project, page, viewport.left, viewport.width, viewport.unit),
-    [project, page, viewport],
-  );
-  const { step: stepTicks, pixels: stepWidthPx, width: gridWidthPx } = grid;
+  const grid = useMemo(() => rollGrid(project, page, viewport), [project, page, viewport]);
+  const { pixels: stepWidthPx, width: gridWidthPx } = grid;
   const rows = useMemo(() => keyRows(activeTrack, octaveOffset), [activeTrack, octaveOffset]);
   const placeCursor = (row: number, column: number, page = grid.pageIndex) =>
     setCursor({ row, column, page, target: seekTarget });
@@ -92,7 +86,7 @@ export function StudioPianoRoll({
     lastSeek.current = seekTarget;
     const x = (tick - grid.startTick) * grid.scale;
     if (x < element.scrollLeft || x >= element.scrollLeft + viewport.width - 2) {
-      element.scrollLeft = Math.max(0, x - viewport.width / 4);
+      element.scrollLeft = Math.max(0, x - viewport.width * 0.27);
     }
   }, [grid, seekTarget, totalTicks, viewport.width]);
   const visible = useMemo(
@@ -104,57 +98,63 @@ export function StudioPianoRoll({
   );
   const rowIndex = Math.min(cursor.row, rows.length - 1);
   const targetColumn =
-    cursor.target === seekTarget
-      ? cursor.column
-      : Math.floor((seekTarget.tick - grid.startTick) / stepTicks);
+    cursor.target === seekTarget ? cursor.column : columnAt(grid, seekTarget.tick);
   const column = Math.max(0, Math.min(targetColumn, Math.round(gridWidthPx / stepWidthPx) - 1));
   return (
     <>
       {grid.pages > 1 && (
-        <label className="line gridPage">
-          {t(locale, "rollPage")}{" "}
+        <label className="rollPage line">
+          {t(locale, "rollPage")}
           <input
             type="number"
             min={1}
             max={grid.pages}
-            value={grid.pageIndex + 1}
-            onChange={(e) => {
-              const index = e.currentTarget.valueAsNumber;
-              if (!Number.isSafeInteger(index)) return;
-              placeCursor(rowIndex, 0, Math.max(0, Math.min(grid.pages, index) - 1));
-              if (pane.current) pane.current.scrollLeft = 0;
+            key={grid.pageIndex}
+            defaultValue={grid.pageIndex + 1}
+            onKeyDown={(event) => {
+              if (event.key === "Enter") event.currentTarget.blur();
             }}
-          />{" "}
+            onBlur={(event) => {
+              const input = event.currentTarget;
+              const page = input.valueAsNumber - 1;
+              if (!input.validity.valid || Number.isNaN(page))
+                input.value = String(grid.pageIndex + 1);
+              else if (page !== grid.pageIndex) {
+                placeCursor(rowIndex, 0, page);
+                pane.current?.scrollTo({ left: 0 });
+              }
+            }}
+          />
           / {grid.pages}
         </label>
       )}
       <div
         className="matrix"
         ref={pane}
-        onScroll={(e) => {
-          const left = e.currentTarget.scrollLeft;
-          setViewport((v) => (left === v.left ? v : { ...v, left }));
+        onScroll={(event) => {
+          const left = event.currentTarget.scrollLeft;
+          setViewport((state) => (state.left === left ? state : { ...state, left }));
         }}
       >
         <div className="paper" style={{ width: "calc(var(--left) + " + grid.width + "px)" }}>
           <Ruler
-            grid={grid}
-            position={playheadTick}
             project={project}
-            end={totalTicks}
-            meter={meter}
-            head={playheadX}
+            grid={grid}
+            playhead={playheadX}
+            tick={playheadTick}
+            seconds={seconds}
             onSeek={onSeek}
           />
           <Keyboard
             ref={keys}
             rows={rows}
-            drums={isDrumTrack}
             current={rowIndex}
-            onFocus={(index) => placeCursor(index, column)}
+            drums={isDrumTrack}
+            onFocus={(r) => placeCursor(r, column)}
             onPreview={onPreviewPitch}
           />
           <Notes
+            key={activeTrack.id}
             track={activeTrack}
             tracks={project.tracks}
             ghost={showGhostNotes}
@@ -162,20 +162,19 @@ export function StudioPianoRoll({
             grid={grid}
             row={rowIndex}
             column={column}
-            rowHeight={viewport.rowHeight}
             total={totalTicks}
-            head={playheadX}
+            playhead={playheadX}
             visible={visible}
             selected={selectedNoteId}
             place={placeCursor}
             onSelect={onSelectNote}
             onAdd={onAddNote}
-            onChange={onMoveOrResizeNote}
             onPreview={onPreviewPitch}
+            onChange={onMoveOrResizeNote}
           />
         </div>
       </div>
-      <Velocity notes={visible} grid={grid} left={viewport.left} />
+      <Velocity notes={visible} grid={grid} scrollLeft={viewport.left} />
     </>
   );
 }
