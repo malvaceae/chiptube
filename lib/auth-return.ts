@@ -2,6 +2,7 @@ import { idSchema, profileLookupSchema } from "./validation/schemas";
 import { feedHref, tuneSearch } from "./tune-search";
 
 const feedKey = "chiptube:sign-in:feed";
+const publishKey = "chiptube:studio-publish";
 
 function feedPath(params: URLSearchParams) {
   const search = tuneSearch(params.get("q") ?? "", params.getAll("tag"));
@@ -20,7 +21,26 @@ export function takeFeedReturnPath() {
   }
 }
 
-export function signInReturnPath({ pathname, searchParams }: URL): string {
+export function takePublishTarget({ pathname, searchParams }: URL) {
+  try {
+    const id = sessionStorage.getItem(publishKey);
+    sessionStorage.removeItem(publishKey);
+    return pathname === "/studio" && searchParams.get("resume") === "publish" ? id : null;
+  } catch {
+    return null;
+  }
+}
+
+export function signInReturnPath({ pathname, searchParams }: URL, publishTarget?: string): string {
+  if (pathname === "/studio" && publishTarget) {
+    try {
+      sessionStorage.setItem(publishKey, publishTarget);
+      return "/studio?resume=publish";
+    } catch {
+      // タブ内に復帰先を保持できなければ、認証後は編集に戻す。
+      return "/studio";
+    }
+  }
   if (pathname === "/") {
     const home = feedPath(searchParams);
     if (home === "/") return "/";

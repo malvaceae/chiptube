@@ -15,7 +15,7 @@ interface PublicationProps {
   preview?: ReactNode;
   prepare?: () => Payload;
   onDismiss: () => void;
-  beforeSignIn?: () => Promise<boolean>;
+  beforeSignIn?: () => Promise<string | null>;
 }
 
 export function Publication(props: PublicationProps) {
@@ -48,8 +48,9 @@ export function Publication(props: PublicationProps) {
           type="button"
           className="primary"
           onClick={async () => {
-            if (props.beforeSignIn && !(await props.beforeSignIn())) setFailed(true);
-            else signIn();
+            const target = await props.beforeSignIn?.();
+            if (target === null) setFailed(true);
+            else signIn(target);
           }}
         >
           {t(locale, "resumeUpload")}

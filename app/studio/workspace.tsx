@@ -23,6 +23,7 @@ import { ImportMidi, importMidi } from "./import-midi";
 import { ExportMidi } from "./export-midi";
 import { Publish, ResumePublish } from "./publish";
 import { TrackRack, trackLabel } from "./track-rack";
+import { takePublishTarget } from "@/lib/auth-return";
 import { formatChannel } from "@/lib/format";
 import { TrackSettings } from "./track-settings";
 import { Transport } from "./transport";
@@ -60,22 +61,10 @@ interface StudioWorkspaceProps {
   initialTuneId?: string | null;
 }
 
-const pendingPublish = "chiptube:studio-publish";
-
-function takePublishTarget() {
-  try {
-    const id = sessionStorage.getItem(pendingPublish);
-    if (id) sessionStorage.removeItem(pendingPublish);
-    return id;
-  } catch {
-    return null;
-  }
-}
-
-function clearTuneParameter() {
+function clearStudioParameter(key: "tune" | "resume") {
   const url = new URL(window.location.href);
-  if (url.pathname !== "/studio" || !url.searchParams.has("tune")) return;
-  url.searchParams.delete("tune");
+  if (url.pathname !== "/studio" || !url.searchParams.has(key)) return;
+  url.searchParams.delete(key);
   window.history.replaceState(null, "", url);
 }
 
@@ -85,23 +74,21 @@ export function StudioWorkspace({ initialTuneId }: StudioWorkspaceProps) {
   const [revoked, setRevoked] = useState(false);
   if (!revoked && privateOwner && (user?.id !== privateOwner || user.deleting)) setRevoked(true);
   useLayoutEffect(() => {
-    if (revoked) clearTuneParameter();
+    if (revoked) clearStudioParameter("tune");
   }, [revoked]);
   const locale = useLocale();
   const [library, setLibrary] = useState<WorkspaceDrafts | null>();
   const [publishTarget, setPublishTarget] = useState<string | null>(null);
   useEffect(() => {
     let active = true;
-    void restoreWorkspace().then(
-      (saved) => {
-        if (!active) return;
-        setPublishTarget(takePublishTarget());
-        setLibrary(saved);
-      },
-      () => {
-        if (active) setLibrary(null);
-      },
-    );
+    const restored = (saved: WorkspaceDrafts | null) => {
+      if (!active) return;
+      const target = takePublishTarget(new URL(window.location.href));
+      clearStudioParameter("resume");
+      if (saved) setPublishTarget(target);
+      setLibrary(saved);
+    };
+    void restoreWorkspace().then(restored, () => restored(null));
     return () => {
       active = false;
     };
@@ -188,7 +175,7 @@ function StudioEditor({
   const [previewError, setPreviewError] = useState<Error | null>(null);
   const soundError = previewError ?? status.error;
   useEffect(() => {
-    if (initialTuneId && edited && saved) clearTuneParameter();
+    if (initialTuneId && edited && saved) clearStudioParameter("tune");
   }, [initialTuneId, edited, saved]);
   const noteVelocity = 92;
   const noteDurationTicks = Math.round(getStepTicks(project.ppq, project.gridDivision) * 1.8);
@@ -546,7 +533,7 @@ function StudioEditor({
     setTuneLoadError(null);
     setPreviewError(null);
     fileLoad.current = null;
-    if (!save) clearTuneParameter();
+    if (!save) clearStudioParameter("tune");
   };
   const canLeave = async (signal: AbortSignal) => {
     if (signal.aborted) return false;
@@ -636,13 +623,7 @@ function StudioEditor({
     return saveProject(project.title);
   }
   async function beforePublishSignIn() {
-    if (!(await beforeSignIn())) return false;
-    try {
-      sessionStorage.setItem(pendingPublish, draft.id);
-    } catch {
-      // タブ内の保存が拒否されたら復帰先の曲を特定できないため、認証後は編集画面に戻る。
-    }
-    return true;
+    return (await beforeSignIn()) ? draft.id : null;
   }
   const [resume, setResume] = useState(publishTarget);
   if (resume && !accountLoading) {

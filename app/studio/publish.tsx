@@ -46,7 +46,7 @@ export function Publish({
   onDismiss,
 }: {
   project: StudioProject;
-  beforeSignIn: () => Promise<boolean>;
+  beforeSignIn: () => Promise<string | null>;
   onDismiss: () => void;
 }) {
   const locale = useLocale();

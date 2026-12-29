@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { signInReturnPath, takeFeedReturnPath } from "./auth-return";
+import { signInReturnPath, takeFeedReturnPath, takePublishTarget } from "./auth-return";
 
 test("sign-in returns only to known application routes without repeating a Studio import", () => {
   const target = (path: string) => signInReturnPath(new URL("https://example.test" + path));
@@ -30,6 +30,18 @@ test("sign-in returns only to known application routes without repeating a Studi
     "#test",
   ])
     assert.equal(target(path), "/");
+});
+
+test("only a return from Studio upload resumes the saved project, once", () => {
+  const studio = new URL("https://example.test/studio");
+  const target = signInReturnPath(studio, "draft-id");
+  assert.equal(target, "/studio?resume=publish");
+  const returned = new URL(target, studio);
+  assert.equal(takePublishTarget(returned), "draft-id");
+  assert.equal(takePublishTarget(returned), null);
+  signInReturnPath(studio, "cancelled-id");
+  assert.equal(takePublishTarget(studio), null);
+  assert.equal(takePublishTarget(returned), null);
 });
 
 test("sign-in keeps only valid feed filters in the tab, without accepting a return URL", (t) => {

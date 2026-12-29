@@ -26,7 +26,7 @@ export const CurrentUser = createContext<
       refresh: () => void;
       recheckAccount: (error: unknown) => void;
       isCurrentAccount: () => boolean;
-      signIn: () => void;
+      signIn: (publishTarget?: string) => void;
       signOut: () => Promise<boolean>;
       profileSaved: (profile: UserProfile) => void;
     })
@@ -147,7 +147,7 @@ export function useAccountSession() {
     }
   };
 
-  const signIn = async () => {
+  const signIn = async (publishTarget?: string) => {
     if (session.user || session.loading || session.problem || changing.current) return;
     changing.current = true;
     pending.current = null;
@@ -169,7 +169,10 @@ export function useAccountSession() {
       )
         throw new Error("Sign in unavailable");
       const target = new URL(action.url, window.location.origin);
-      target.searchParams.set("redirectPath", signInReturnPath(new URL(window.location.href)));
+      target.searchParams.set(
+        "redirectPath",
+        signInReturnPath(new URL(window.location.href), publishTarget),
+      );
       window.location.assign(target);
     } catch {
       changing.current = false;

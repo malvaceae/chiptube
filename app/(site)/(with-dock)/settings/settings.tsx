@@ -36,7 +36,7 @@ export function SettingsPanel({ tab }: { tab: (typeof tabs)[number][0] }) {
       ) : !user ? (
         <div className="narrow stack">
           <p>{t(locale, "signInToSettings")}</p>
-          <button type="button" className="primary" onClick={signIn}>
+          <button type="button" className="primary" onClick={() => signIn()}>
             {t(locale, "signIn")}
           </button>
         </div>
