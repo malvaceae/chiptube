@@ -1,4 +1,5 @@
 "use client";
+import { formatSeconds } from "@/lib/format";
 import { useCallback, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
@@ -72,7 +73,7 @@ export function MiniPlayerProvider({ children }: { children: ReactNode }) {
 }
 export function MiniPlayer() {
   const { currentTune } = useMiniPlayer();
-  return currentTune ? <Dock tune={currentTune} /> : null;
+  return currentTune && <Dock tune={currentTune} />;
 }
 function Dock({ tune }: { tune: TuneListItem }) {
   const { volume, stop, player, playTune } = useMiniPlayer();
@@ -95,28 +96,45 @@ function Dock({ tune }: { tune: TuneListItem }) {
     };
   }, []);
 
-  const href = "/tunes/" + tune.id;
+  const url = "/tunes/" + tune.id;
   return (
     <aside className="dock" aria-label={t(locale, "miniPlayer")} ref={dock}>
       <div className="line frame">
         <PlayButton status={status} onClick={() => void playTune(tune)} />
         <div className="miniId grow">
-          <Link className="name" href={href}>
+          <Link className="name" href={url}>
             {tune.title}
           </Link>
           <small>{tune.author.displayName}</small>
         </div>
-        <SeekBar
-          current={status.currentTime}
-          duration={duration}
-          disabled={!status.ready}
-          onSeek={(time) => player.seek(time)}
-        />
+        <div className="dockSeek line">
+          <span className="mono clock">
+            <span>{formatSeconds(status.currentTime)}</span>
+          </span>
+          <SeekBar
+            current={status.currentTime}
+            duration={duration}
+            disabled={!status.ready}
+            onSeek={(time) => player.seek(time)}
+          />
+          <span className="mono">{formatSeconds(duration)}</span>
+        </div>
         <VolumeControl control={volume} />
-        <Link href={href} className="ib wideOnly" aria-label={t(locale, "openPlayer")}>
+        <Link
+          href={url}
+          className="ib wideOnly"
+          aria-label={t(locale, "openTune")}
+          title={t(locale, "openTune")}
+        >
           <Icon name="expand" />
         </Link>
-        <button type="button" className="ib" onClick={stop} aria-label={t(locale, "closePlayer")}>
+        <button
+          type="button"
+          className="ib"
+          onClick={stop}
+          aria-label={t(locale, "close")}
+          title={t(locale, "close")}
+        >
           <Icon name="close" />
         </button>
       </div>

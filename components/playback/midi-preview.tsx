@@ -1,3 +1,4 @@
+import { Icon } from "@/components/ui/icon";
 import { useLayoutEffect, useRef, useState } from "react";
 import { Dialog } from "@/components/ui/dialog";
 import { useLocale } from "@/hooks/use-preferences";
@@ -19,6 +20,7 @@ export default function MidiPreview({
   const locale = useLocale();
   const player = usePlaybackSession();
   const pending = useRef<AbortController | null>(null);
+  const [listen, setListen] = useState(false);
   const [file, setFile] = useState<File | null>(null);
   const [patterns, setPatterns] = useState<MidiDocument | null>(null);
   const [input, setInput] = useState<MidiImport | null>(null);
@@ -54,55 +56,84 @@ export default function MidiPreview({
       if (!controller.signal.aborted) setError(midiReadError(e));
     }
   }
+
   const summary = input && summarizeSong(input.song);
+  function exit() {
+    if (!listen) return onDismiss();
+    player.pause();
+    setListen(false);
+  }
+  const edit =
+    input &&
+    (summary?.ppq ? (
+      <button type="button" className="primary" onClick={() => onEdit(input)}>
+        {t(locale, "editSeparately")}
+      </button>
+    ) : (
+      <p>{t(locale, "smptePreview")}</p>
+    ));
   return (
-    <Dialog title={t(locale, "openMidi")} onDismiss={onDismiss}>
+    <Dialog title={t(locale, listen ? "previewOriginal" : "openMidi")} onDismiss={exit}>
       <div className="stack">
-        <p>{t(locale, "previewPrivate")}</p>
-        <MidiFile file={file} onFile={select} />
-        {patterns && file && (
-          <label>
-            {t(locale, "midiChoosePattern")}
-            <select
-              defaultValue=""
-              onChange={(e) => preview(patterns, file, Number(e.currentTarget.value))}
-            >
-              <option disabled value="">
-                {t(locale, "midiChoosePattern")}
-              </option>
-              {patterns.tracks.map((_, i) => (
-                <option key={i} value={i}>
-                  {t(locale, "midiPattern")} {i + 1}
-                </option>
-              ))}
-            </select>
-          </label>
-        )}
-        {error ? (
-          <p role="alert">{t(locale, error)}</p>
-        ) : file && !patterns && !input ? (
-          <output>{t(locale, "loading")}</output>
-        ) : null}
-        {input && summary && (
+        {listen ? (
           <>
             <div className="info">
-              <strong>
-                Format {summary.format} · {summary.ppq ? "PPQ " + summary.ppq : "SMPTE"} ·{" "}
-                {Math.round(summary.initialBpm)} BPM · {formatSeconds(summary.durationSeconds)}
-              </strong>
-              <p>
-                {t(locale, "statTracks")} {summary.trackCount} · {t(locale, "statNotes")}{" "}
-                {summary.noteCount}
-              </p>
+              <strong>{file?.name}</strong>
             </div>
             <FilePlayback player={player} />
-            {summary.ppq ? (
-              <button type="button" className="primary" onClick={() => onEdit(input)}>
-                {t(locale, "editSeparately")}
-              </button>
-            ) : (
-              <p>{t(locale, "smptePreview")}</p>
+            {edit}
+          </>
+        ) : (
+          <>
+            <p>{t(locale, "previewPrivate")}</p>
+            <MidiFile file={file} onFile={select}>
+              {summary && (
+                <p>
+                  Format {summary.format} · {summary.ppq ? "PPQ " + summary.ppq : "SMPTE"} ·{" "}
+                  {Math.round(summary.initialBpm)} BPM · {formatSeconds(summary.durationSeconds)}
+                  <br />
+                  {t(locale, "statTracks")} {summary.trackCount} · {t(locale, "statNotes")}{" "}
+                  {summary.noteCount}
+                </p>
+              )}
+            </MidiFile>
+            {patterns && file && (
+              <label>
+                {t(locale, "midiChoosePattern")}
+                <select
+                  value={input?.song.tracks[0]?.index ?? ""}
+                  onChange={(event) => preview(patterns, file, Number(event.currentTarget.value))}
+                >
+                  <option value="" disabled>
+                    {t(locale, "midiChoosePattern")}
+                  </option>
+                  {patterns.tracks.map((_, i) => (
+                    <option key={i} value={i}>
+                      {t(locale, "midiPattern")} {i + 1}
+                    </option>
+                  ))}
+                </select>
+              </label>
             )}
+            {error ? (
+              <p role="alert">{t(locale, error)}</p>
+            ) : file && !input && !patterns ? (
+              <output>{t(locale, "loading")}</output>
+            ) : null}
+            {input && (
+              <button
+                type="button"
+                className="minor"
+                onClick={() => {
+                  setListen(true);
+                  void player.play();
+                }}
+              >
+                <Icon name="play" />
+                {t(locale, "preview")}
+              </button>
+            )}
+            {edit}
           </>
         )}
       </div>

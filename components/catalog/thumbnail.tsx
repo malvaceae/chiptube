@@ -1,19 +1,9 @@
 import { memo } from "react";
-import { getTrackColor } from "@/components/ui/track-color";
 import type { PianoRollNotePreview } from "@/lib/midi";
+import { getTrackColor } from "@/components/ui/track-color";
 
-const grid = (
-  <>
-    {Array.from({ length: 21 }, (_, x) => (
-      <path key={x} d={"M" + x * 16 + " 0V169"} stroke="#bfcae9" opacity={x % 4 ? 0.045 : 0.12} />
-    ))}
-    {Array.from({ length: 14 }, (_, y) => (
-      <path key={y} d={"M0 " + y * 12 + "H320"} stroke="#a6beda" opacity=".05" />
-    ))}
-  </>
-);
 const unit = 320 / 38;
-const keyboard = (
+const keys = (
   <g transform="translate(0 166)" stroke="#101420" strokeWidth=".55">
     {Array.from({ length: 38 }, (_, i) => (
       <rect
@@ -21,8 +11,8 @@ const keyboard = (
         x={(i * unit).toFixed(2)}
         width={unit.toFixed(2)}
         height="14"
-        rx="1"
         fill="#dfe5f1"
+        rx="1"
       />
     ))}
     {Array.from(
@@ -41,6 +31,16 @@ const keyboard = (
     )}
   </g>
 );
+const grid = (
+  <>
+    {Array.from({ length: 21 }, (_, i) => (
+      <path key={i} d={`M${i * 16} 0V169`} stroke="#bfcae9" opacity={i % 4 ? 0.045 : 0.12} />
+    ))}
+    {Array.from({ length: 14 }, (_, i) => (
+      <path key={i} d={`M0 ${i * 12}H320`} stroke="#a6beda" opacity=".05" />
+    ))}
+  </>
+);
 export const Thumbnail = memo(function Thumbnail({ notes }: { notes: PianoRollNotePreview[] }) {
   return (
     <svg
@@ -52,19 +52,18 @@ export const Thumbnail = memo(function Thumbnail({ notes }: { notes: PianoRollNo
       <rect width="320" height="180" fill="#0c0f19" />
       <rect width="320" height="180" fill={getTrackColor(notes[0]?.c ?? 0)} opacity=".067" />
       {grid}
-      {notes.map(({ x, y, w, c }, i) => (
+      {notes.map(({ x, y, w, c }, index) => (
         <rect
-          key={i}
-          x={Math.round(x * 320)}
-          y={Math.round(142 - y * 128)}
+          key={index}
+          x={Math.round(320 * x)}
+          y={Math.round(142 - 128 * y)}
           width={Math.max(3, Math.round(w * 320) - 1)}
           height="4"
           rx=".95"
           fill={getTrackColor(c)}
-          opacity={y < 0.2 ? 0.82 : 1}
         />
       ))}
-      {keyboard}
+      {keys}
     </svg>
   );
 });

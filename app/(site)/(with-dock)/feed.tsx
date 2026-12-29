@@ -1,39 +1,64 @@
 "use client";
-import { useLayoutEffect } from "react";
-import Link from "next/link";
+import { startTransition, useLayoutEffect, useMemo, useOptimistic, useRef } from "react";
 import { useRouter } from "next/navigation";
 import { tunes, type Page, type PopularTagItem, type TuneListItem } from "cdk-blocks";
-import { PageControls } from "@/components/catalog/page-controls";
-import { TuneCard } from "@/components/catalog/tune-card";
-import { Icon } from "@/components/ui/icon";
-import { useLocale } from "@/hooks/use-preferences";
-import { usePages } from "@/hooks/use-pages";
 import { t } from "@/lib/i18n";
 import { feedHref, toggleTag, type TuneFilters } from "@/lib/tune-search";
+import { useLocale } from "@/hooks/use-preferences";
+import { usePages } from "@/hooks/use-pages";
+import { Icon } from "@/components/ui/icon";
+import { TuneCard } from "@/components/catalog/tune-card";
+import { PageControls } from "@/components/catalog/page-controls";
 import { TagFilter } from "./tag-filter";
 
-interface FeedProps {
-  initialPage: Page<TuneListItem>;
+interface ResultsProps {
   filters: TuneFilters;
+  initialPage: Page<TuneListItem>;
   invalidSearch: boolean;
-  popularTags: PopularTagItem[];
 }
-export function Feed({ popularTags, ...props }: FeedProps) {
-  const { filters } = props;
-  const { sort = "latest", tags, query } = filters;
-  const router = useRouter(),
-    locale = useLocale();
-  function apply(patch: Partial<TuneFilters>) {
-    router.push(feedHref({ ...filters, ...patch }));
+export function Feed({ popularTags, ...props }: ResultsProps & { popularTags: PopularTagItem[] }) {
+  const locale = useLocale();
+  const router = useRouter();
+  const [selected, select] = useOptimistic(props.filters);
+  const { tags, query, sort = "latest" } = selected;
+  const nextFocus = useRef<"search" | number | null>(null);
+  useLayoutEffect(() => {
+    const next = nextFocus.current;
+    if (next === null) return;
+    nextFocus.current = null;
+    if (next === "search") {
+      const trigger = document.querySelector<HTMLButtonElement>(".top .smSearch");
+      (trigger?.offsetWidth
+        ? trigger
+        : document.querySelector<HTMLElement>(".top .searchButton")
+      )?.focus();
+    } else {
+      const pills = document.querySelectorAll<HTMLElement>(".result [data-tag]");
+      (
+        pills[Math.min(next, pills.length - 1)] ??
+        document.querySelector<HTMLElement>("#topics .tag")
+      )?.focus();
+    }
+  }, [selected]);
+  function apply(values: Partial<TuneFilters>, focus?: "search" | number) {
+    const next = { ...selected, ...values };
+    nextFocus.current = focus ?? null;
+    startTransition(() => {
+      select(next);
+      router.push(feedHref(next));
+    });
   }
-  function pill(text: string, clear: Partial<TuneFilters>) {
+  function pill(id: string, text: string, remove: Partial<TuneFilters>, focus: "search" | number) {
+    const label = t(locale, "removeFilter") + " " + text;
     return (
       <button
+        key={id}
         type="button"
-        key={text}
         className="chosenFilter"
-        aria-label={t(locale, "removeFilter") + " " + text}
-        onClick={() => apply(clear)}
+        data-tag={typeof focus === "number" ? focus : undefined}
+        title={label}
+        aria-label={label}
+        onClick={() => apply(remove, focus)}
       >
         <span>{text}</span>
         <Icon name="close" size={14} />
@@ -46,51 +71,66 @@ export function Feed({ popularTags, ...props }: FeedProps) {
       <div className="line filter">
         <TagFilter items={popularTags} selected={tags} onSelect={(tags) => apply({ tags })} />
         <fieldset className="sort line" aria-label={t(locale, "sortOrder")}>
-          {(["latest", "popular"] as const).map((mode) => (
-            <button
-              type="button"
-              key={mode}
-              aria-pressed={sort === mode}
-              onClick={() => apply({ sort: mode })}
-            >
-              {t(locale, mode === "latest" ? "sortLatest" : "sortPopular")}
-            </button>
-          ))}
+          <button
+            type="button"
+            aria-pressed={sort === "latest"}
+            onClick={() => apply({ sort: "latest" })}
+          >
+            {t(locale, "sortLatest")}
+          </button>
+          <button
+            type="button"
+            aria-pressed={sort === "popular"}
+            onClick={() => apply({ sort: "popular" })}
+          >
+            {t(locale, "sortPopular")}
+          </button>
         </fieldset>
       </div>
       {(query || tags.length > 0) && (
-        <fieldset aria-label={t(locale, "filtering")} className="result line">
+        <fieldset aria-label={t(locale, "filterGroup")} className="result line">
           <span>{t(locale, "filtering")}</span>
-          {query && pill(query, { query: "" })}
-          {tags.map((tag) => pill("#" + tag, { tags: toggleTag(tags, tag) }))}
+          {query && pill("query", query, { query: "" }, "search")}
+          {tags.map((tag, i) => pill("tag:" + tag, "#" + tag, { tags: toggleTag(tags, tag) }, i))}
           {tags.length > 1 && (
-            <button className="clearGenres" type="button" onClick={() => apply({ tags: [] })}>
+            <button type="button" className="clearGenres" onClick={() => apply({ tags: [] }, 0)}>
               {t(locale, "clearTags")}
             </button>
           )}
         </fieldset>
       )}
-      <Results key={feedHref(filters)} {...props} onClear={() => apply({ query: "", tags: [] })} />
+      <Results
+        key={feedHref(props.filters)}
+        {...props}
+        selected={tags}
+        onTag={(tag) => apply({ tags: toggleTag(tags, tag) })}
+        onClear={() => apply({ tags: [], query: "" }, 0)}
+      />
     </main>
   );
 }
-// 戻る操作でNext.jsが同じ初期ページを再利用する間だけ、追加取得した公開作品も復元する。
+
+// 戻る操作で同じ初期ページが復元された場合にだけ、追加で読んだ公開作品も表示する。
 const expanded = new WeakMap<Page<TuneListItem>, Page<TuneListItem>>();
+
 function Results({
   initialPage,
   filters,
   invalidSearch,
   onClear,
-}: Omit<FeedProps, "popularTags"> & { onClear: () => void }) {
+  selected,
+  onTag,
+}: ResultsProps & { onClear: () => void; selected: string[]; onTag: (tag: string) => void }) {
   const locale = useLocale();
-  const { page, items, controls } = usePages(expanded.get(initialPage) ?? initialPage, (cursor) =>
+  const initial = useMemo(() => expanded.get(initialPage) ?? initialPage, [initialPage]);
+  const { items, page, controls } = usePages(initial, (cursor) =>
     tunes.list({ ...filters, cursor }),
   );
   useLayoutEffect(() => {
     if (page && page !== initialPage) expanded.set(initialPage, page);
   }, [initialPage, page]);
-  const filtered = filters.query !== "" || filters.tags.length > 0;
-  if (!items.length)
+  if (!items.length) {
+    const filtered = !!filters.query || filters.tags.length > 0;
     return (
       <div className="empty">
         <h2>
@@ -99,22 +139,19 @@ function Results({
             invalidSearch ? "invalidSearch" : filtered ? "noTunesFiltered" : "noTunesFound",
           )}
         </h2>
-        {filtered ? (
+        {filtered && (
           <button type="button" className="primary" onClick={onClear}>
             {t(locale, "clearFilters")}
           </button>
-        ) : (
-          <Link className="primary" href="/studio">
-            {t(locale, "openStudioCta")}
-          </Link>
         )}
       </div>
     );
+  }
   return (
     <>
       <div className="cards">
         {items.map((tune) => (
-          <TuneCard key={tune.id} tune={tune} filters={filters} />
+          <TuneCard key={tune.id} tune={tune} selected={selected} onTag={onTag} />
         ))}
       </div>
       <PageControls {...controls} />

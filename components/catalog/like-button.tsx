@@ -1,3 +1,4 @@
+import { openAccount } from "@/components/shell/account-menu";
 import { use, useEffect, useState } from "react";
 import { flushSync } from "react-dom";
 import { tunes } from "cdk-blocks";
@@ -12,13 +13,15 @@ export function LikeButton({
   initial,
   count,
   onDismiss,
+  onUnlike,
 }: {
   id: string;
   initial?: boolean;
   count?: number;
   onDismiss?: () => void;
+  onUnlike?: () => void;
 }) {
-  const { user, loading, problem, recheckAccount } = useCurrentUser();
+  const { user, loading, problem, recheckAccount, isCurrentAccount } = useCurrentUser();
   const locale = useLocale();
   const notify = use(Notify);
   const [liked, setLiked] = useState(initial);
@@ -55,8 +58,8 @@ export function LikeButton({
       if (onDismiss) {
         // ダイアログを閉じてからヘッダーの操作を有効にする。
         flushSync(onDismiss);
-        document.getElementById("accountPanel")?.showPopover();
       }
+      openAccount();
       return;
     }
     setFailed(false);
@@ -67,10 +70,12 @@ export function LikeButton({
     setPending(true);
     try {
       const result = await tunes.setLike(account, { tuneId: id, liked: !liked });
+      if (!isCurrentAccount()) return;
       setLiked(result.liked);
       setTotal(result.likeCount);
       notify(result.liked ? "likedNotice" : "unlikedNotice");
       onDismiss?.();
+      if (!result.liked) onUnlike?.();
     } catch (error) {
       recheckAccount(error);
       setFailed(true);
@@ -78,16 +83,16 @@ export function LikeButton({
       setPending(false);
     }
   }
+
   const label = t(locale, failed && liked === undefined ? "tryAgain" : liked ? "unlike" : "like");
   return (
     <>
       <button
         type="button"
-        className={count == null ? "row" : "minor heart"}
-        aria-pressed={!!liked}
-        popoverTarget={account || onDismiss ? undefined : "accountPanel"}
+        className={total === undefined ? "row" : "minor heart"}
         aria-label={label}
         title={label}
+        aria-pressed={!!liked}
         disabled={
           loading ||
           !!problem ||
@@ -95,10 +100,10 @@ export function LikeButton({
           pending ||
           (!!account && liked === undefined && !failed)
         }
-        onClick={() => void toggle()}
+        onClick={toggle}
       >
         <Icon name="heart" />
-        {total == null ? (
+        {total === undefined ? (
           <>
             {label}
             <Icon name="next" size={15} />

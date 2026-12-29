@@ -1,11 +1,12 @@
-import { useState } from "react";
-import { Dialog } from "@/components/ui/dialog";
-import type { useVolume } from "@/hooks/use-playback";
+import { createPortal } from "react-dom";
+import { useLayoutEffect, useRef, useState } from "react";
 import { useLocale } from "@/hooks/use-preferences";
-import { Icon } from "@/components/ui/icon";
-import { Slider } from "@/components/ui/slider";
+import type { useVolume } from "@/hooks/use-playback";
 import { formatSeconds } from "@/lib/format";
 import { t } from "@/lib/i18n";
+import { Dialog } from "@/components/ui/dialog";
+import { Icon } from "@/components/ui/icon";
+import { Slider } from "@/components/ui/slider";
 
 interface PlayButtonProps {
   status: { playing: boolean; starting: boolean };
@@ -17,7 +18,7 @@ interface PlayButtonProps {
   onClick: () => void;
 }
 export function PlayButton({
-  status,
+  status: { playing, starting },
   preview,
   subject,
   disabled,
@@ -25,119 +26,129 @@ export function PlayButton({
   size = 19,
   onClick,
 }: PlayButtonProps) {
-  const locale = useLocale();
-  const label = t(
-    locale,
-    status.starting ? "cancelStart" : status.playing ? "pause" : preview ? "preview" : "play",
+  const action = t(
+    useLocale(),
+    starting ? "cancelStart" : playing ? "pause" : preview ? "preview" : "play",
   );
+  const label = subject ? action + " " + subject : action;
   return (
     <button
       type="button"
-      onClick={onClick}
       className={className}
+      aria-label={label}
       title={label}
-      aria-label={subject ? label + " " + subject : label}
-      aria-busy={status.starting}
-      disabled={disabled && !status.starting}
+      aria-busy={starting}
+      disabled={!starting && disabled}
+      onClick={onClick}
     >
-      <Icon name={status.starting ? "close" : status.playing ? "pause" : "play"} size={size} />
+      <Icon name={starting ? "close" : playing ? "pause" : "play"} size={size} />
     </button>
   );
 }
 
-export function SeekBar({
-  current,
-  duration,
-  disabled,
-  onSeek,
-}: {
+interface SeekBarProps {
   current: number;
   duration: number;
   disabled: boolean;
   onSeek: (seconds: number) => void;
-}) {
-  const locale = useLocale();
-  const time = formatSeconds(current),
-    end = formatSeconds(duration);
+}
+export function SeekBar({ current, duration, disabled, onSeek }: SeekBarProps) {
+  const label = t(useLocale(), "seek");
   return (
-    <div className="dockSeek line">
-      <span className="mono clock">{time}</span>
-      <div className="seek">
-        <Slider
-          label={t(locale, "seek")}
-          max={duration}
-          step={0.05}
-          value={current}
-          valueText={time + " / " + end}
-          disabled={disabled || !duration}
-          onChange={onSeek}
-        />
-      </div>
-      <span className="mono">{end}</span>
+    <div className="seek">
+      <Slider
+        label={label}
+        value={current}
+        max={duration}
+        step={0.05}
+        valueText={formatSeconds(current) + " / " + formatSeconds(duration)}
+        disabled={disabled || !duration}
+        onChange={onSeek}
+      />
     </div>
   );
 }
 
 export function VolumeControl({ control }: { control: ReturnType<typeof useVolume> }) {
   const locale = useLocale();
-  const { value, toggle, change } = control;
   const [open, setOpen] = useState(false);
-  const label = t(locale, value ? "muteOutput" : "unmuteOutput");
-  const controls = (
-    <div className="vol line">
-      <button className="ib volBtn" type="button" aria-label={label} title={label} onClick={toggle}>
-        <Icon name={value ? "speaker" : "muted"} />
-      </button>
-      <Slider
-        label={t(locale, "volume")}
-        value={value}
-        max={100}
-        valueText={value + "%"}
-        onChange={change}
-      />
-    </div>
+  const [collapsed, setCollapsed] = useState(false);
+  const bar = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const input = bar.current!.querySelector("input")!;
+    const handle = () => setCollapsed(!input.getClientRects().length);
+    const observer = new ResizeObserver(handle);
+    observer.observe(input);
+    handle();
+    return () => observer.disconnect();
+  }, []);
+  const mute = t(locale, control.value ? "muteOutput" : "unmuteOutput");
+  const volume = t(locale, "volume");
+  const icon = <Icon name={control.value ? "speaker" : "muted"} />;
+  const slider = (
+    <Slider
+      label={volume}
+      value={control.value}
+      max={100}
+      valueText={control.value + "%"}
+      onChange={control.change}
+    />
   );
   return (
     <>
-      {controls}
-      <button
-        type="button"
-        className="ib openVolume"
-        aria-haspopup="dialog"
-        aria-label={t(locale, "volume")}
-        onClick={() => setOpen(true)}
-      >
-        <Icon name={value ? "speaker" : "muted"} />
-      </button>
-      {open && (
-        <Dialog title={t(locale, "volume")} onDismiss={() => setOpen(false)}>
-          {controls}
-        </Dialog>
-      )}
+      <div ref={bar} className="vol line">
+        <button
+          type="button"
+          className="ib volBtn"
+          title={collapsed ? volume : mute}
+          aria-label={collapsed ? volume : mute}
+          aria-haspopup={collapsed ? "dialog" : undefined}
+          onClick={collapsed ? () => setOpen(true) : control.toggle}
+        >
+          {icon}
+        </button>
+        {slider}
+      </div>
+      {open &&
+        createPortal(
+          <Dialog title={volume} onDismiss={() => setOpen(false)}>
+            <div className="vol line">
+              <button
+                type="button"
+                className="ib volBtn"
+                title={mute}
+                aria-label={mute}
+                onClick={control.toggle}
+              >
+                {icon}
+              </button>
+              {slider}
+            </div>
+          </Dialog>,
+          document.body,
+        )}
     </>
   );
 }
-export function ChannelButtons({
-  name,
-  muted,
-  solo,
-  onMute,
-  onSolo,
-}: {
+
+interface ChannelButtonsProps {
   name: string;
   muted: boolean;
   solo: boolean;
   onMute: () => void;
   onSolo: () => void;
-}) {
+}
+export function ChannelButtons({ name, muted, solo, onMute, onSolo }: ChannelButtonsProps) {
   const locale = useLocale();
+  const m = name + " " + t(locale, "mute");
+  const s = name + " " + t(locale, "solo");
   return (
     <>
       <button
         type="button"
         className="ms m"
-        aria-label={t(locale, "mute") + " " + name}
-        title={t(locale, "mute")}
+        aria-label={m}
+        title={m}
         aria-pressed={muted}
         onClick={onMute}
       >
@@ -146,8 +157,8 @@ export function ChannelButtons({
       <button
         type="button"
         className="ms s"
-        aria-label={t(locale, "solo") + " " + name}
-        title={t(locale, "solo")}
+        aria-label={s}
+        title={s}
         aria-pressed={solo}
         onClick={onSolo}
       >

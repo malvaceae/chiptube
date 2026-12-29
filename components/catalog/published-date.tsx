@@ -27,7 +27,7 @@ export function PublishedDate({ date, locale }: { date: string; locale: Locale }
         ? relative[locale].format(-elapsed, "day")
         : absolute;
   return (
-    <time dateTime={date} title={absolute}>
+    <time title={absolute} dateTime={date}>
       {label}
     </time>
   );

@@ -1,127 +1,118 @@
-import { useLayoutEffect, useRef, type KeyboardEvent } from "react";
+import { useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
 import type { PopularTagItem } from "cdk-blocks";
-import { Icon } from "@/components/ui/icon";
 import { useLocale } from "@/hooks/use-preferences";
+import { Icon } from "@/components/ui/icon";
 import { t } from "@/lib/i18n";
 import { toggleTag } from "@/lib/tune-search";
 
-function showTag(tag: HTMLElement) {
-  const list = tag.closest(".tags");
-  if (!list) return;
-  const r = tag.getBoundingClientRect(),
-    v = list.getBoundingClientRect();
+interface Props {
+  items: PopularTagItem[];
+  selected: string[];
+  onSelect: (tags: string[]) => void;
+}
+
+function reveal(list: HTMLElement, tag: Element) {
+  const r = tag.getBoundingClientRect();
+  const v = list.getBoundingClientRect();
   const gap = innerWidth >= 760 ? 40 : 8;
   if (r.left < v.left + gap) list.scrollLeft -= v.left + gap - r.left;
   else if (r.right > v.right - gap) list.scrollLeft += r.right - v.right + gap;
 }
-function moveFocus(event: KeyboardEvent<HTMLButtonElement>) {
-  if (
-    event.ctrlKey ||
-    event.altKey ||
-    event.shiftKey ||
-    event.metaKey ||
-    event.nativeEvent.isComposing
-  )
-    return;
-  if (!(event.target instanceof HTMLButtonElement)) return;
-  const dest = {
-    ArrowRight: event.target.nextElementSibling,
-    ArrowLeft: event.target.previousElementSibling,
-    Home: event.currentTarget.parentElement?.firstElementChild,
-    End: event.currentTarget.parentElement?.lastElementChild,
-  };
-  const next = dest[event.key as keyof typeof dest];
-  if (next instanceof HTMLElement) {
-    event.preventDefault();
-    next.focus({ preventScroll: true });
-    showTag(next);
-  }
-}
-export function TagFilter({
-  items,
-  selected,
-  onSelect,
-}: {
-  items: PopularTagItem[];
-  selected: string[];
-  onSelect: (tags: string[]) => void;
-}) {
-  const locale = useLocale();
+export function TagFilter({ items, selected, onSelect }: Props) {
   const ref = useRef<HTMLFieldSetElement>(null);
-  const previous = useRef<HTMLButtonElement>(null),
-    next = useRef<HTMLButtonElement>(null);
+  const locale = useLocale();
+  const [prev, setPrev] = useState(false);
+  const [next, setNext] = useState(false);
   useLayoutEffect(() => {
-    const list = ref.current!,
-      wrap = list.parentElement!;
-    const prevButton = previous.current!,
-      nextButton = next.current!;
-    const bounds = () => {
-      const start = list.scrollLeft > 1,
-        end = list.scrollLeft + list.clientWidth < list.scrollWidth - 1;
-      wrap.classList.toggle("hasPrev", start);
-      wrap.classList.toggle("hasNext", end);
-      prevButton.disabled = !start;
-      nextButton.disabled = !end;
+    const list = ref.current!;
+    const update = () => {
+      setPrev(list.scrollLeft > 1);
+      setNext(list.scrollLeft + list.clientWidth < list.scrollWidth - 1);
     };
-    const watch = new ResizeObserver(bounds);
+    const watch = new ResizeObserver(update);
     watch.observe(list);
-    for (const item of list.children) watch.observe(item);
-    list.addEventListener("scroll", bounds, { passive: true });
-    bounds();
+    for (const child of list.children) watch.observe(child);
+    list.addEventListener("scroll", update, { passive: true });
+    update();
     return () => {
       watch.disconnect();
-      list.removeEventListener("scroll", bounds);
+      list.removeEventListener("scroll", update);
     };
   }, [items]);
   function move(direction: number) {
-    const list = ref.current!,
-      w = list.clientWidth;
-    const dist = Math.max(60, w - 92);
-    const left = Math.min(list.scrollWidth - w, Math.max(0, list.scrollLeft + dist * direction));
-    list.scrollTo({
-      left,
+    const list = ref.current!;
+    const dist = Math.max(60, list.clientWidth - 92);
+    list.scrollBy({
+      left: dist * direction,
       behavior: matchMedia("(prefers-reduced-motion:reduce)").matches ? "instant" : "smooth",
     });
   }
+  function arrow(event: KeyboardEvent<HTMLButtonElement>) {
+    if (
+      event.nativeEvent.isComposing ||
+      event.altKey ||
+      event.metaKey ||
+      event.ctrlKey ||
+      event.shiftKey
+    )
+      return;
+    const list = ref.current!;
+    const current = event.currentTarget;
+    const target =
+      event.key === "ArrowRight"
+        ? current.nextElementSibling
+        : event.key === "ArrowLeft"
+          ? current.previousElementSibling
+          : event.key === "Home"
+            ? list.firstElementChild
+            : event.key === "End"
+              ? list.lastElementChild
+              : null;
+    if (target instanceof HTMLElement) {
+      event.preventDefault();
+      target.focus({ preventScroll: true });
+      reveal(list, target);
+    }
+  }
   return (
-    <div className="tagsWrap grow">
+    <div className={"tagsWrap grow" + (prev ? " hasPrev" : "") + (next ? " hasNext" : "")}>
       <button
         type="button"
-        ref={previous}
         className="ib tagArrow previous"
+        title={t(locale, "prevTags")}
         aria-label={t(locale, "prevTags")}
         aria-controls="topics"
+        disabled={!prev}
         onClick={() => move(-1)}
       >
         <Icon name="prev" size={17} />
       </button>
       <fieldset
         ref={ref}
-        className="tags line"
         id="topics"
+        className="tags line"
         aria-label={t(locale, "popularTags")}
-
-        onFocusCapture={(e) => {
-          if (e.target.matches(":focus-visible")) showTag(e.target);
+        onFocusCapture={(event) => {
+          if (event.target.matches(":focus-visible")) reveal(event.currentTarget, event.target);
         }}
       >
         <button
           type="button"
           className="tag"
-          onKeyDown={moveFocus}
           aria-pressed={!selected.length}
           onClick={() => onSelect([])}
+          onKeyDown={arrow}
         >
           {t(locale, "allTags")}
         </button>
         {items.map(({ slug, name }) => (
           <button
+            key={slug}
             type="button"
             className="tag"
-            onKeyDown={moveFocus}
-            key={slug}
             aria-pressed={selected.includes(slug)}
             onClick={() => onSelect(toggleTag(selected, slug))}
+            onKeyDown={arrow}
           >
             #{name}
           </button>
@@ -129,10 +120,11 @@ export function TagFilter({
       </fieldset>
       <button
         type="button"
-        ref={next}
         className="ib tagArrow next"
+        title={t(locale, "nextTags")}
         aria-label={t(locale, "nextTags")}
         aria-controls="topics"
+        disabled={!next}
         onClick={() => move(1)}
       >
         <Icon name="next" size={17} />

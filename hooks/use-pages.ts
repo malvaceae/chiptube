@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useEffectEvent, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
 import { appendPost, mergePage, type LoadedPage } from "@/lib/pages";
 import type { Page } from "cdk-blocks";
 import { useCurrentUser } from "./use-current-user";
@@ -23,6 +23,17 @@ export function usePages<T extends { id: string }>(
   };
   const [failed, setFailed] = useState(false);
   const [loading, setLoading] = useState(!initial);
+  const [source, setSource] = useState(initial);
+  if (source !== initial) {
+    setSource(initial);
+    setPage(initial);
+    setFailed(false);
+    setLoading(!initial);
+    setReset(0);
+  }
+  useLayoutEffect(() => {
+    revision.current++;
+  }, [initial]);
   const fetchFirst = useEffectEvent(() => fetchPage());
   useEffect(() => {
     if ((initial && !reset) || !enabled) return;

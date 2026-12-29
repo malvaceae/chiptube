@@ -1,94 +1,94 @@
 "use client";
+
 import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import type { TuneListItem } from "cdk-blocks";
+import { Icon } from "@/components/ui/icon";
+import { Avatar } from "@/components/ui/avatar";
+import { Dialog } from "@/components/ui/dialog";
 import { PlayButton } from "@/components/playback/controls";
+import { useCurrentUser } from "@/hooks/use-current-user";
 import { useMiniPlayer } from "@/hooks/use-mini-player";
 import { usePlaybackStatus } from "@/hooks/use-playback";
 import { useLocale } from "@/hooks/use-preferences";
-import { useCurrentUser } from "@/hooks/use-current-user";
-import { Avatar } from "@/components/ui/avatar";
-import { Dialog } from "@/components/ui/dialog";
-import { Icon } from "@/components/ui/icon";
-import { formatCount, formatDurationMs } from "@/lib/format";
 import { t } from "@/lib/i18n";
-import { feedHref, toggleTag, type TuneFilters } from "@/lib/tune-search";
-import { PublishedDate } from "./published-date";
+import { formatDurationMs, formatCount } from "@/lib/format";
+import { feedHref } from "@/lib/tune-search";
 import { LikeButton } from "./like-button";
+import { PublishedDate } from "./published-date";
 import { Thumbnail } from "./thumbnail";
 
-export function TuneCard({
-  tune,
-  filters,
-  compact = false,
-}: {
+interface TuneCardProps {
   tune: TuneListItem;
-  filters?: TuneFilters;
   compact?: boolean;
-}) {
+  selected?: string[];
+  onTag?: (tag: string) => void;
+  onUnlike?: () => void;
+}
+export function TuneCard({ tune, compact = false, selected, onTag, onUnlike }: TuneCardProps) {
   const locale = useLocale();
-  const { currentTune, player, playTune } = useMiniPlayer();
-  const current = currentTune?.id === tune.id;
-  const status = usePlaybackStatus(player, current);
-  const [open, setOpen] = useState(false);
   const router = useRouter();
   const { user } = useCurrentUser();
-  const detail = "/tunes/" + tune.id;
-  const profile = "/users/" + encodeURIComponent(tune.author.username);
+  const [menu, setMenu] = useState(false);
+  const { currentTune, player, playTune } = useMiniPlayer();
+  const status = usePlaybackStatus(player, currentTune?.id === tune.id && !compact);
+  const { id, title, author } = tune;
+  const url = "/tunes/" + id;
+  const profile = "/users/" + encodeURIComponent(author.username);
   const tag = tune.tags[0];
-  const { playing, starting, durationSeconds, currentTime } = status;
-  const progress = durationSeconds ? Math.min(100, (100 * currentTime) / durationSeconds) : 0;
-  function select(slug: string) {
-    setOpen(false);
-    const search = filters ?? { query: "", tags: [] };
-    router.push(feedHref({ ...search, tags: toggleTag(search.tags, slug) }));
-  }
+  const progress = status.durationSeconds
+    ? Math.min(100, (100 * status.currentTime) / status.durationSeconds)
+    : 0;
+  const dismiss = () => setMenu(false);
   return (
     <article className={compact ? "song compact" : "song"}>
-      <div className={playing || starting ? "cover live" : "cover"}>
-        <Link
-          className="artLink"
-          aria-label={t(locale, "openTune") + " " + tune.title}
-          href={detail}
-        >
+      <div className={status.playing ? "cover live" : "cover"}>
+        <Link className="artLink" href={url} aria-label={t(locale, "openTune") + " " + title}>
           <Thumbnail notes={tune.thumbnail} />
           <span className="duration">{formatDurationMs(tune.durationMs)}</span>
         </Link>
         {!compact && (
           <PlayButton
-            className="ib coverPlay"
-            preview
-            subject={tune.title}
             status={status}
+            className="ib coverPlay"
             size={17}
+            subject={title}
+            preview
             onClick={() => void playTune(tune)}
           />
         )}
-        {playing && <div className="smallProgress" style={{ width: progress + "%" }} />}
+        {status.playing && <div className="smallProgress" style={{ width: progress + "%" }} />}
       </div>
       <div className="songInfo">
         {!compact && (
-          <Link className="avatarBtn" href={profile} aria-label={tune.author.displayName}>
-            <Avatar username={tune.author.username} />
+          <Link
+            className="avatarBtn"
+            href={profile}
+            aria-label={author.displayName + " " + t(locale, "authorPage")}
+          >
+            <Avatar username={author.username} />
           </Link>
         )}
         <div className="grow">
-          <Link className="name" href={detail}>
-            {tune.title}
+          <Link className="name" href={url}>
+            {title}
           </Link>
           <div className="credit">
             <Link className="artist" href={profile}>
-              {tune.author.displayName}
+              {author.displayName}
             </Link>
             {!compact && tag && (
               <>
                 <span className="sep">·</span>
                 <button
-                  className="tagIn"
                   type="button"
-                  aria-pressed={filters?.tags.includes(tag.slug)}
-                  onClick={() => select(tag.slug)}
+                  className="tagIn"
+                  aria-pressed={selected?.includes(tag.slug)}
+                  onClick={() => {
+                    if (onTag) onTag(tag.slug);
+                    else router.push(feedHref({ query: "", tags: [tag.slug] }));
+                  }}
                 >
                   #{tag.name}
                 </button>
@@ -113,24 +113,24 @@ export function TuneCard({
           <button
             type="button"
             className="ib more"
-            aria-label={t(locale, "tuneActions") + " " + tune.title}
-            aria-haspopup="dialog"
-            onClick={() => setOpen(true)}
+            title={t(locale, "tuneActions")}
+            aria-label={t(locale, "tuneActions") + " " + title}
+            onClick={() => setMenu(true)}
           >
             <Icon name="dot" />
           </button>
         )}
       </div>
-      {open && (
-        <Dialog title={tune.title} onDismiss={() => setOpen(false)}>
+      {menu && (
+        <Dialog title={title} onDismiss={dismiss}>
           <div className="menu">
-            <Link className="row" href={detail} onClick={() => setOpen(false)}>
+            <Link href={url} className="row" onClick={dismiss}>
               <Icon name="play" />
               {t(locale, "tunePage")}
               <Icon name="next" size={15} />
             </Link>
-            <LikeButton id={tune.id} key={user?.id} onDismiss={() => setOpen(false)} />
-            <Link className="row" href={profile} onClick={() => setOpen(false)}>
+            <LikeButton key={user?.id} id={id} onDismiss={dismiss} onUnlike={onUnlike} />
+            <Link href={profile} className="row" onClick={dismiss}>
               <Icon name="person" />
               {t(locale, "authorPage")}
               <Icon name="next" size={15} />

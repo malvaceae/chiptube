@@ -1,14 +1,16 @@
 "use client";
+
 import { useLayoutEffect, useState, type ReactNode } from "react";
-import { PlaybackManager } from "@/lib/audio";
 import { PlaybackContext } from "@/hooks/use-playback";
+import { PlaybackManager } from "@/lib/audio";
+
 export function PlaybackProvider({ children }: { children: ReactNode }) {
-  const [manager] = useState(() => new PlaybackManager());
+  const [output] = useState(() => new PlaybackManager());
   useLayoutEffect(
     () => () => {
-      void manager.dispose().catch(() => console.error("Failed to close audio output."));
+      void output.dispose().catch(() => console.error("Failed to close audio output."));
     },
-    [manager],
+    [output],
   );
-  return <PlaybackContext.Provider value={manager}>{children}</PlaybackContext.Provider>;
+  return <PlaybackContext value={output}>{children}</PlaybackContext>;
 }

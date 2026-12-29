@@ -1,109 +1,108 @@
-import { useRef, useState } from "react";
+import { useRef, useState, type DragEvent, type ReactNode } from "react";
 import { useLocale } from "@/hooks/use-preferences";
 import { usePlaybackStatus } from "@/hooks/use-playback";
-import { Icon } from "@/components/ui/icon";
 import type { PlaybackSession } from "@/lib/audio";
-
+import { Icon } from "@/components/ui/icon";
 import { t } from "@/lib/i18n";
+import { formatSeconds } from "@/lib/format";
 import { PlayButton, SeekBar } from "./controls";
 
 export function MidiFile({
   file,
-  disabled,
   onFile,
+  disabled,
+  children,
 }: {
   file: File | null;
   disabled?: boolean;
   onFile: (file: File) => void;
+  children?: ReactNode;
 }) {
   const input = useRef<HTMLInputElement>(null);
   const locale = useLocale();
-  const [dragging, setDragging] = useState(false);
+  const [over, setOver] = useState(false);
+  const pick = () => input.current?.click();
+  const drop = {
+    className: (file ? "file line" : "drop") + (over ? " dragging" : ""),
+    onDragOver(event: DragEvent) {
+      event.preventDefault();
+      if (!disabled) setOver(true);
+    },
+    onDragLeave(event: DragEvent) {
+      const target = event.relatedTarget;
+      if (!(target instanceof Node && event.currentTarget.contains(target))) setOver(false);
+    },
+    onDrop(event: DragEvent) {
+      event.preventDefault();
+      setOver(false);
+      const dropped = event.dataTransfer.files[0];
+      if (!disabled && dropped) onFile(dropped);
+    },
+  };
   return (
     <>
       <input
         hidden
         type="file"
-        ref={input}
-        disabled={disabled}
         aria-label={t(locale, "midiFileLabel")}
         accept=".mid,.midi,audio/midi,audio/x-midi"
+        ref={input}
+        disabled={disabled}
         onChange={(e) => {
-          const next = e.currentTarget.files?.[0];
+          const picked = e.currentTarget.files?.[0];
           e.currentTarget.value = "";
-          if (next) onFile(next);
+          if (picked) onFile(picked);
         }}
       />
-      <div
-        className={(file ? "file line" : "filePicker") + (dragging ? " dragging" : "")}
-        onDragOver={(e) => {
-          e.preventDefault();
-          if (!disabled) setDragging(true);
-        }}
-        onDragLeave={(e) => {
-          if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDragging(false);
-        }}
-        onDrop={(e) => {
-          e.preventDefault();
-          setDragging(false);
-          const next = e.dataTransfer.files[0];
-          if (next && !disabled) onFile(next);
-        }}
-      >
-        {file ? (
-          <>
-            <Icon name="waves" size={24} />
-            <div className="grow">
-              <b>{file.name}</b>
-              <small>{Math.ceil(file.size / 1024)} KiB</small>
-            </div>
-            <button
-              className="chip"
-              type="button"
-              aria-label={t(locale, "changeMidiFile")}
-              disabled={disabled}
-              onClick={() => input.current?.click()}
-            >
-              {t(locale, "changeFile")}
-            </button>
-          </>
-        ) : (
-          <button
-            className="drop"
-            type="button"
-            disabled={disabled}
-            onClick={() => input.current?.click()}
-          >
-            <Icon name="folder" size={25} />
-            {t(locale, "chooseMidiFile")}
+      {file ? (
+        <div {...drop}>
+          <Icon name="waves" size={24} />
+          <div className="grow">
+            <b>{file.name}</b>
+            {children}
+          </div>
+          <button className="chip" type="button" disabled={disabled} onClick={pick}>
+            {t(locale, "changeFile")}
           </button>
-        )}
-      </div>
+        </div>
+      ) : (
+        <button type="button" {...drop} onClick={pick} disabled={disabled}>
+          <Icon name="folder" size={25} />
+          {t(locale, "chooseMidiFile")}
+        </button>
+      )}
     </>
   );
 }
+
 export function FilePlayback({ player }: { player: PlaybackSession }) {
   const status = usePlaybackStatus(player);
   const locale = useLocale();
-  if (!status.ready) return null;
+  if (!status.ready)
+    return (
+      <p role={status.error ? "alert" : "status"}>
+        {t(locale, status.error ? "playbackLoadingFailed" : "loading")}
+      </p>
+    );
   return (
     <>
-      <div className="line localPlayback">
+      <div className="line">
         <PlayButton
-          status={status}
           preview
-          className="ib minor"
+          status={status}
           onClick={() => {
-            if (status.playing || status.starting) player.pause();
+            if (status.starting || status.playing) player.pause();
             else void player.play();
           }}
         />
+        <span className="mono clock">{formatSeconds(status.currentTime)}</span>
         <SeekBar
           current={status.currentTime}
           duration={status.durationSeconds}
           disabled={!status.durationSeconds}
-          onSeek={(time) => player.seek(time)}
+          onSeek={(v) => player.seek(v)}
         />
+        <span className="mono dim">{formatSeconds(status.durationSeconds)}</span>
       </div>
       {status.error && <p role="alert">{t(locale, "playbackFailed")}</p>}
     </>
