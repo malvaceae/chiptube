@@ -71,6 +71,10 @@ function Field({ id, label, value, min = 1, max, onCommit, onFinish }: FieldProp
       spellCheck={clock ? false : undefined}
       style={id === "beat" && width === 1 ? undefined : { width: width + 0.25 + "ch" }}
       value={text}
+      // 選択中の数値をブラウザがドラッグし始めると、BPM調整がpointercancelで中断される。
+      onDragStart={(event) => {
+        if (tempo) event.preventDefault();
+      }}
       onChange={(event) => {
         dirty.current = true;
         setDraft(event.currentTarget.value);
