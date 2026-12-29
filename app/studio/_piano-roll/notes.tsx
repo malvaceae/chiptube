@@ -197,7 +197,7 @@ export function Notes({
             left: (note.startTick - grid.startTick) * grid.scale,
             top: "calc(" + r + " * var(--rh) + 2px)",
             width: Math.max(1, note.durationTicks * grid.scale - 1),
-            "--op": active ? 0.54 + note.velocity / 280 : 0.25,
+            "--velocity": note.velocity / 127,
             "--tone": getTrackColor(part.colorIndex),
           } as CSSProperties
         }

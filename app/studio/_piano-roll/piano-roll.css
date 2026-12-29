@@ -158,21 +158,27 @@
   padding-left: 4px;
   display: flex;
   align-items: center;
-  color: #031924;
+  color: var(--track-text);
   font: bold 10px var(--mono);
   position: absolute;
   overflow: hidden;
   border-radius: 3px;
   background: var(--tone);
   height: calc(var(--rh) - 4px);
-  opacity: var(--op);
   z-index: 1;
+}
+.block:not(.chosen, .ghost) {
+  background: color-mix(
+    in srgb,
+    var(--tone),
+    var(--track-text) calc((1 - var(--velocity)) * var(--note-fade) * 100%)
+  );
 }
 .block.chosen {
   outline: 2px solid var(--fg);
-  opacity: 1;
 }
 .ghost {
+  opacity: 0.25;
   z-index: 0;
   pointer-events: none;
 }

@@ -127,7 +127,7 @@
   flex: none;
   border-radius: 3px;
   background: var(--ink);
-  color: #0b0d12;
+  color: var(--track-text);
 }
 .mixLevel {
   padding-left: 32px;
