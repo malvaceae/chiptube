@@ -321,6 +321,9 @@ nav a {
   }
 }
 @media (max-width: 359px) {
+  .top > .frame {
+    gap: clamp(4px, calc(12.5vw - 35px), 10px);
+  }
   .top .logo {
     gap: 4px;
   }

@@ -124,15 +124,15 @@ export function TuneCard({
       {open && (
         <Dialog title={tune.title} onDismiss={() => setOpen(false)}>
           <div className="menu">
-            <Link className="row" href={detail}>
+            <Link className="row" href={detail} onClick={() => setOpen(false)}>
               <Icon name="play" />
-              {t(locale, "openTune")}
+              {t(locale, "tunePage")}
               <Icon name="next" size={15} />
             </Link>
             <LikeButton id={tune.id} key={user?.id} />
-            <Link className="row" href={profile}>
+            <Link className="row" href={profile} onClick={() => setOpen(false)}>
               <Icon name="person" />
-              {tune.author.displayName}
+              {t(locale, "authorPage")}
               <Icon name="next" size={15} />
             </Link>
           </div>

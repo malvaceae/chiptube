@@ -49,14 +49,6 @@ body:has(.workTop) #accountPanel {
   font-size: 0.9375rem;
 }
 
-#accountPanel select {
-  margin-left: auto;
-  min-height: 36px;
-  padding-block: 4px;
-}
 #accountPanel .row {
   text-align: start;
-}
-#accountPanel .row.line {
-  font-weight: 550;
 }

@@ -42,12 +42,10 @@ export function AccountMenu({
     <>
       <Popover className="user" id="accountPanel" label={t(locale, "accountMenu")} button={avatar}>
         <div className="who line">
-          {avatar}
+          {user ? avatar : <Icon name="person" size={22} />}
           <div className="grow">
             <b>{loading ? t(locale, "loading") : (user?.displayName ?? t(locale, "guest"))}</b>
-            <small>
-              {user ? t(locale, "postingAs") + " @" + user.username : t(locale, "guestStudio")}
-            </small>
+            <small>{t(locale, user ? "postingAs" : "guestStudio")}</small>
           </div>
           <button
             type="button"
@@ -83,7 +81,7 @@ export function AccountMenu({
               )}
               <MenuLink
                 icon="person"
-                label={t(locale, user.deleting ? "resumeRemoval" : "tabProfile")}
+                label={t(locale, user.deleting ? "resumeRemoval" : "editProfile")}
                 href="/settings?tab=profile"
               />
             </>
@@ -104,41 +102,36 @@ export function AccountMenu({
               </button>
             )
           )}
-          <label className="row line">
-            <Icon name={color === "light" ? "sun" : "moon"} />
-            {t(locale, "themeLabel")}
-            <select
-              value={theme}
-              onChange={(e) =>
-                setTheme(
-                  e.target.value === "system"
-                    ? "system"
-                    : e.target.value === "light"
-                      ? "light"
-                      : "dark",
-                )
-              }
+          <div className="line">
+            <button
+              type="button"
+              className="row grow"
+              onClick={() => setTheme(color === "light" ? "dark" : "light")}
             >
-              <option value="system">{t(locale, "themeSystem")}</option>
-              <option value="dark">{t(locale, "themeDark")}</option>
-              <option value="light">{t(locale, "themeLight")}</option>
-            </select>
-          </label>
-          <label className="row line">
+              <Icon name={color === "light" ? "moon" : "sun"} />
+              {t(locale, color === "light" ? "themeDark" : "themeLight")}
+              <Icon name="next" size={15} />
+            </button>
+            <button
+              type="button"
+              className="chip"
+              aria-label={t(locale, "followSystem")}
+              title={t(locale, "followSystem")}
+              aria-pressed={theme === "system"}
+              onClick={() => setTheme(theme === "system" ? color : "system")}
+            >
+              {t(locale, "themeSystem")}
+            </button>
+          </div>
+          <button
+            type="button"
+            className="row"
+            onClick={() => setLocale(locale === "ja" ? "en" : "ja")}
+          >
             <Icon name="globe" />
             {t(locale, "languageLabel")}
-            <select
-              value={locale}
-              onChange={(e) => setLocale(e.target.value === "ja" ? "ja" : "en")}
-            >
-              <option value="en" lang="en">
-                English
-              </option>
-              <option value="ja" lang="ja">
-                日本語
-              </option>
-            </select>
-          </label>
+            <Icon name="next" size={15} />
+          </button>
           <button
             type="button"
             className="row"
