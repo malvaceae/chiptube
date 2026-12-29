@@ -89,6 +89,9 @@
   height: 44px;
   gap: 12px;
 }
+.deck > .line :is(button, input) {
+  position: relative;
+}
 .transport {
   color: var(--a);
 }

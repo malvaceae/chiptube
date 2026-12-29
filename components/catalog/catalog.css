@@ -88,7 +88,8 @@
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
 }
-.songInfo .name {
+.songInfo .name,
+.miniId .name {
   width: fit-content;
 }
 .credit,
@@ -138,6 +139,7 @@
   margin-top: 16px;
 }
 .miniId .name {
+  max-width: 100%;
   text-overflow: ellipsis;
   white-space: nowrap;
   display: block;
@@ -178,7 +180,4 @@
 }
 .facts {
   overflow-wrap: anywhere;
-}
-.subpage:has(.cards) {
-  padding-bottom: 42px;
 }

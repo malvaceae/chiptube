@@ -14,7 +14,7 @@
 }
 .feed:has(+ .dock),
 .subpage:has(+ .dock) {
-  padding-bottom: max(150px, calc(var(--dock-height, 76px) + 32px));
+  padding-bottom: max(150px, var(--dock-height, 0px));
 }
 .miniId {
   flex: 0 1 220px;
