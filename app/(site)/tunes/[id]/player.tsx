@@ -22,10 +22,13 @@ import { useRecordPlay } from "@/hooks/use-record-play";
 import { t } from "@/lib/i18n";
 import { midiChannelIndex, type MidiSong } from "@/lib/midi";
 import { Comments } from "./comments";
+import type { DeckSettings } from "./deck";
 import { Details } from "./details";
 import { Mixer } from "./mixer";
 import { Related } from "./related";
 import { Stage } from "./stage";
+
+const defaultSettings: DeckSettings = { frameRate: 30, loop: false, rate: 1 };
 
 interface TunePageData {
   id: string;
@@ -75,7 +78,7 @@ function TuneView({
   const locale = useLocale();
   const router = useRouter();
   const { refresh, problem } = useCurrentUser();
-  const { volume } = useMiniPlayer();
+  const { volume, lastTune: lastTuneRef } = useMiniPlayer();
   const player = usePlaybackSession(volume.gain);
   const error = useSyncExternalStore(
     player.subscribe,
@@ -88,34 +91,68 @@ function TuneView({
   const [liked, setLiked] = useState<boolean>();
   const [owner, setOwner] = useState(false);
   const [full, setFull] = useState(false);
+  const [settings, setSettings] = useState<DeckSettings | null>(null);
   const [mutes, setMutes] = useState<ReadonlySet<number>>(() => new Set());
   const [solos, setSolos] = useState<ReadonlySet<number>>(() => new Set());
+  const start = useRef(0);
   const applied = useRef<ReadonlySet<number>>(new Set());
+
+  useLayoutEffect(() => {
+    const saved = lastTuneRef.current;
+    if (saved?.accountId !== accountId) return setSettings(defaultSettings);
+    const { frameRate, loop, rate } = saved;
+    setSettings({ frameRate, loop, rate });
+    if (saved.id !== id) return;
+    start.current = saved.seconds;
+    setMutes(saved.mutes);
+    setSolos(saved.solos);
+  }, [id, accountId, lastTuneRef]);
+
+  const { loop, rate } = settings ?? defaultSettings;
+  useLayoutEffect(() => player.setLoop(loop), [player, loop]);
+  useLayoutEffect(() => player.setTempoScale(rate), [player, rate]);
+  useLayoutEffect(() => {
+    if (!settings || unavailable || problem) return;
+    const saved = { id, accountId, ...settings, mutes, solos, seconds: start.current };
+    lastTuneRef.current = saved;
+    function remember() {
+      const status = player.getSnapshot();
+      if (status.ready) saved.seconds = status.currentTime;
+    }
+    remember();
+    return player.subscribe(remember);
+  }, [id, accountId, lastTuneRef, player, settings, mutes, solos, unavailable, problem]);
 
   const deny = useCallback(() => {
     player.stop();
+    if (lastTuneRef.current?.id === id && lastTuneRef.current.accountId === accountId)
+      lastTuneRef.current = null;
     setUnavailable(true);
     setTune(null);
     setSong(null);
     setFull(false);
     if (accountId) refresh();
-  }, [accountId, refresh, player]);
+  }, [accountId, refresh, player, lastTuneRef, id]);
 
   const load = useCallback(() => {
-    void player.load(
-      async (signal) => {
-        const result = await loadTuneSong(id, signal, accountId, (detail) => {
-          if (!detail) return deny();
-          setTune(detail.tune);
-          setLiked(detail.likedByMe);
-          setOwner(detail.isOwner);
-        });
-        signal.throwIfAborted();
-        setSong(result.song);
-        return result.song;
-      },
-      { reportKeys: true },
-    );
+    void player
+      .load(
+        async (signal) => {
+          const result = await loadTuneSong(id, signal, accountId, (detail) => {
+            if (!detail) return deny();
+            setTune(detail.tune);
+            setLiked(detail.likedByMe);
+            setOwner(detail.isOwner);
+          });
+          signal.throwIfAborted();
+          setSong(result.song);
+          return result.song;
+        },
+        { reportKeys: true },
+      )
+      .then((ready) => {
+        if (ready && start.current > 0) player.seek(start.current);
+      });
   }, [accountId, deny, id, player]);
 
   useEffect(load, [load]);
@@ -175,6 +212,8 @@ function TuneView({
               song={song}
               duration={tune.durationMs / 1000}
               muted={muted}
+              settings={settings ?? defaultSettings}
+              setSettings={setSettings}
               full={full}
               setFull={setFull}
               failure={full && failure}

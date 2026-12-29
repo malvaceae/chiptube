@@ -13,7 +13,7 @@ function setup(t: TestContext, options?: Parameters<typeof mockAudio>[1]) {
   const mini = new PlaybackSession(manager, 0.75);
   const preview = new PlaybackSession(manager);
   t.after(() => manager.dispose());
-  function report(playbackId: number, time: number, playing = true) {
+  function report(playbackId: number, time: number, playing = true, ended = false) {
     audio.port.onmessage?.(
       new MessageEvent("message", {
         data: {
@@ -22,7 +22,7 @@ function setup(t: TestContext, options?: Parameters<typeof mockAudio>[1]) {
           currentTime: time,
           durationSeconds: 2,
           playing,
-          ended: false,
+          ended,
           activeVoices: playing ? 1 : 0,
         } satisfies WorkletOutboundMessage,
       }),
@@ -43,6 +43,25 @@ const psg = { autoplay: true, psgByChannel: new Map([[0, "triangle" as const]]) 
 const turn = () => new Promise<void>((resolve) => setImmediate(resolve));
 
 describe("shared playback", { timeout: 5000 }, () => {
+  it("returns the cursor to the start on completion without seeking through the release", async (t) => {
+    const { mini, data, messages, report } = setup(t);
+    data.resolve();
+    await mini.load(oneNote(1920), autoplay);
+    const play = messages.at(-1);
+    assert.ok(play?.type === "play");
+    report(play.playbackId, 1.75, false);
+    assert.equal(mini.getSnapshot().currentTime, 1.75);
+    report(play.playbackId, 2, false, true);
+    assert.equal(mini.getSnapshot().ended, true);
+    assert.equal(mini.getSnapshot().currentTime, 0);
+    assert.equal(messages.at(-1), play);
+    mini.seek(2);
+    assert.equal(mini.getSnapshot().currentTime, 2);
+    assert.ok(await mini.play());
+    assertSeekAndPlay(messages, 0);
+    assert.equal(mini.getSnapshot().currentTime, 0);
+  });
+
   it("checks access on cached playback and cannot start after cancellation or denial", async (t) => {
     const { mini, messages, data, contexts } = setup(t);
     data.resolve();

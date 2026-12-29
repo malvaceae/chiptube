@@ -2,18 +2,19 @@ import { useLayoutEffect, useRef, useState } from "react";
 import { PlayButton, SeekBar, VolumeControl } from "@/components/playback/controls";
 import { Icon } from "@/components/ui/icon";
 import { useLocale } from "@/hooks/use-preferences";
-import { useMiniPlayer } from "@/hooks/use-mini-player";
+import { useMiniPlayer, type LastTune } from "@/hooks/use-mini-player";
 import { usePlaybackStatus } from "@/hooks/use-playback";
 import type { PlaybackSession } from "@/lib/audio";
 import { formatSeconds } from "@/lib/format";
 import { t } from "@/lib/i18n";
 
 const rates = [1, 1.25, 1.5, 0.5, 0.75];
+export type DeckSettings = Pick<LastTune, "frameRate" | "loop" | "rate">;
 interface DeckProps {
   player: PlaybackSession;
   duration: number;
-  frameRate: number;
-  setFrameRate: (fps: number) => void;
+  settings: DeckSettings;
+  setSettings: (settings: DeckSettings) => void;
   full: boolean;
   toggleFull: () => void;
   onToggle: () => void;
@@ -23,8 +24,8 @@ interface DeckProps {
 export function Deck({
   player,
   duration,
-  frameRate,
-  setFrameRate,
+  settings,
+  setSettings,
   full,
   toggleFull,
   onToggle,
@@ -33,8 +34,7 @@ export function Deck({
   const locale = useLocale();
   const status = usePlaybackStatus(player);
   const { volume } = useMiniPlayer();
-  const [loop, setLoop] = useState(false);
-  const [rate, setRate] = useState(1);
+  const { frameRate, loop, rate } = settings;
   const [panelOpen, setPanelOpen] = useState(false);
   const gear = useRef<HTMLButtonElement>(null);
   const panel = useRef<HTMLFieldSetElement>(null);
@@ -109,10 +109,7 @@ export function Deck({
             aria-label={t(locale, "loop")}
             title={t(locale, "loop")}
             aria-pressed={loop}
-            onClick={() => {
-              player.setLoop(!loop);
-              setLoop(!loop);
-            }}
+            onClick={() => setSettings({ ...settings, loop: !loop })}
           >
             <Icon name="loop" />
           </button>
@@ -123,8 +120,7 @@ export function Deck({
             title={t(locale, "speed")}
             onClick={() => {
               const next = rates[(rates.indexOf(rate) + 1) % rates.length];
-              player.setTempoScale(next);
-              setRate(next);
+              setSettings({ ...settings, rate: next });
             }}
           >
             {rate}×
@@ -169,9 +165,17 @@ export function Deck({
               key={fps}
               type="button"
               className="chip"
+              title={fps + " fps"}
+              aria-label={fps + " fps"}
               aria-pressed={fps === frameRate}
+              onKeyDown={(event) => {
+                if (event.key !== "Escape" || event.nativeEvent.isComposing) return;
+                event.preventDefault();
+                event.stopPropagation();
+                closeRates();
+              }}
               onClick={() => {
-                setFrameRate(fps);
+                setSettings({ ...settings, frameRate: fps });
                 closeRates();
               }}
             >

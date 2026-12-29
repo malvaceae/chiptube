@@ -6,7 +6,8 @@ import { usePathname } from "next/navigation";
 import type { TuneListItem } from "cdk-blocks";
 import { usePlaybackSession, usePlaybackStatus, useVolume } from "@/hooks/use-playback";
 import { useRecordPlay } from "@/hooks/use-record-play";
-import { MiniPlayerContext, useMiniPlayer } from "@/hooks/use-mini-player";
+import { MiniPlayerContext, useMiniPlayer, type LastTune } from "@/hooks/use-mini-player";
+import { useCurrentUser } from "@/hooks/use-current-user";
 import { useLocale } from "@/hooks/use-preferences";
 import { t } from "@/lib/i18n";
 import { Icon } from "@/components/ui/icon";
@@ -17,6 +18,14 @@ export function MiniPlayerProvider({ children }: { children: ReactNode }) {
   const volume = useVolume();
   const player = usePlaybackSession(volume.gain);
   const recordPlay = useRecordPlay();
+  const { user, loading, problem } = useCurrentUser();
+  const accountId = user && !user.deleting ? user.id : null;
+  const lastTune = useRef<LastTune | null>(null);
+  useLayoutEffect(() => {
+    if (loading || problem || user?.deleting || lastTune.current?.accountId !== accountId) {
+      lastTune.current = null;
+    }
+  }, [accountId, loading, problem, user?.deleting]);
   const selected = useRef<string | null>(null);
   const [currentTune, setCurrentTune] = useState<TuneListItem | null>(null);
 
@@ -35,17 +44,24 @@ export function MiniPlayerProvider({ children }: { children: ReactNode }) {
       }
       selected.current = tune.id;
       setCurrentTune(tune);
+      function unavailable() {
+        selected.current = null;
+        setCurrentTune(null);
+      }
       const started =
         same && ready
-          ? await player.play(
-              checkPlayback(tune.id, null, () => {
-                selected.current = null;
-                setCurrentTune(null);
-              }),
-            )
-          : await player.load(async (signal) => (await loadTuneSong(tune.id, signal, null)).song, {
-              autoplay: true,
-            });
+          ? await player.play(checkPlayback(tune.id, null, unavailable))
+          : await player.load(
+              async (signal) =>
+                (
+                  await loadTuneSong(tune.id, signal, null, (detail) => {
+                    if (!detail) unavailable();
+                  })
+                ).song,
+              {
+                autoplay: true,
+              },
+            );
       if (started && selected.current === tune.id) void recordPlay(tune);
     },
     [player, recordPlay],
@@ -60,6 +76,7 @@ export function MiniPlayerProvider({ children }: { children: ReactNode }) {
   return (
     <MiniPlayerContext
       value={{
+        lastTune,
         currentTune: isDedicatedAudioRoute ? null : currentTune,
         playTune,
         player,
@@ -131,7 +148,10 @@ function Dock({ tune }: { tune: TuneListItem }) {
         <button
           type="button"
           className="ib"
-          onClick={stop}
+          onClick={() => {
+            stop();
+            document.querySelector<HTMLElement>(".top .logo")?.focus({ preventScroll: true });
+          }}
           aria-label={t(locale, "close")}
           title={t(locale, "close")}
         >

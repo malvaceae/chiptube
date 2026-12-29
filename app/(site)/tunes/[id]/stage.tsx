@@ -2,7 +2,6 @@ import {
   useCallback,
   useLayoutEffect,
   useRef,
-  useState,
   useSyncExternalStore,
   type KeyboardEvent,
   type ReactNode,
@@ -13,7 +12,7 @@ import { useLocale } from "@/hooks/use-preferences";
 import type { PlaybackSession } from "@/lib/audio";
 import { t } from "@/lib/i18n";
 import type { MidiSong } from "@/lib/midi";
-import { Deck } from "./deck";
+import { Deck, type DeckSettings } from "./deck";
 import { Visualizer } from "./visualizer";
 
 interface StageProps {
@@ -21,6 +20,8 @@ interface StageProps {
   song: MidiSong | null;
   duration: number;
   muted: ReadonlySet<number>;
+  settings: DeckSettings;
+  setSettings: (settings: DeckSettings) => void;
   full: boolean;
   setFull: (full: boolean) => void;
   onToggle: () => void;
@@ -32,6 +33,8 @@ export function Stage({
   song,
   duration,
   muted,
+  settings,
+  setSettings,
   full,
   setFull,
   onToggle,
@@ -49,7 +52,6 @@ export function Stage({
   );
   const playing = state === "pause";
   const viewer = useRef<HTMLFieldSetElement>(null);
-  const [frameRate, setFrameRate] = useState(30);
 
   const reveal = useRef(false);
   const timer = useRef<number>(undefined);
@@ -110,6 +112,7 @@ export function Stage({
         return;
       event.preventDefault();
       setFull(false);
+      el.querySelector<HTMLButtonElement>(".expBtn")?.focus({ preventScroll: true });
     }
 
     document.addEventListener("keydown", escape);
@@ -119,9 +122,10 @@ export function Stage({
     };
   }, [full, setFull, song]);
 
-  function keydown(event: KeyboardEvent<HTMLButtonElement>) {
+  function keydown(event: KeyboardEvent<HTMLFieldSetElement>) {
     wake();
     if (
+      event.target !== event.currentTarget ||
       event.defaultPrevented ||
       event.nativeEvent.isComposing ||
       event.altKey ||
@@ -138,16 +142,22 @@ export function Stage({
     } else if (!event.repeat) {
       if (key === "m") volume.toggle();
       else if (key === "f") setFull(!full);
-      else onToggle();
+      else if (state !== "loading") onToggle();
+      event.currentTarget.focus({ preventScroll: true });
     }
   }
 
   const label = t(locale, state === "loading" ? "play" : state);
   return (
+    // oxlint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- プレイヤー本体にフォーカスがあるときだけ再生用のキーを処理する。
     <fieldset
       className="viewer"
       ref={viewer}
+      // oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- 各ボタンの標準操作と再生用のキー操作を別のTab位置にする。
+      tabIndex={0}
       aria-label={t(locale, "playControls")}
+      aria-keyshortcuts="Space ArrowLeft ArrowRight M F"
+      onKeyDown={keydown}
       onFocusCapture={wake}
       onPointerMove={(event) => {
         if (event.pointerType === "mouse") wake();
@@ -162,7 +172,7 @@ export function Stage({
       }}
       onClickCapture={(event) => {
         // 非表示中の最初のタップでは再生を切り替えず、操作欄だけを戻す。
-        if (event.detail > 0 && reveal.current) {
+        if (event.detail > 0 && reveal.current && (event.target as Element).closest(".stage")) {
           event.preventDefault();
           event.stopPropagation();
         }
@@ -175,7 +185,7 @@ export function Stage({
           player={player}
           song={song}
           muted={muted}
-          frameRate={frameRate}
+          frameRate={settings.frameRate}
           playing={playing}
           showHud={!failure}
         />
@@ -184,8 +194,6 @@ export function Stage({
           className={playing ? "centerplay on" : "centerplay"}
           title={label}
           aria-label={label}
-          aria-keyshortcuts="Space ArrowLeft ArrowRight M F"
-          onKeyDown={keydown}
           aria-busy={state === "cancelStart"}
           disabled={state === "loading"}
           onClick={onToggle}
@@ -197,11 +205,16 @@ export function Stage({
       <Deck
         player={player}
         duration={duration}
-        frameRate={frameRate}
-        setFrameRate={setFrameRate}
+        settings={settings}
+        setSettings={setSettings}
         full={full}
         toggleFull={() => setFull(!full)}
-        onToggle={onToggle}
+        onToggle={() => {
+          onToggle();
+          viewer.current
+            ?.querySelector<HTMLButtonElement>(".centerplay")
+            ?.focus({ preventScroll: true });
+        }}
         wake={wake}
       />
     </fieldset>

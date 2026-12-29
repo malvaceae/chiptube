@@ -9,8 +9,8 @@ import { measureLines, noteWindow } from "@/lib/midi/roll-window";
 const width = 880;
 const height = 495;
 const strike = 416;
-const horizon = 3.2;
-const scale = strike / horizon;
+const scale = 80;
+const horizon = strike / scale;
 const unit = width / 52;
 
 function pianoKeys() {
@@ -48,6 +48,9 @@ export function Visualizer({ song, player, muted, frameRate, playing, showHud }:
     if (!context) return;
     const ctx = context;
     const { tracks } = readPianoColors(surface);
+    const first = song?.initialChannels[0];
+    const lead =
+      first && !first.isDrum ? midiChannelIndex(first.channel, first.port) : first ? 2 : 0;
     const background = ctx.createLinearGradient(0, 0, 0, height);
     background.addColorStop(0, "#0b0e18");
     background.addColorStop(1, "#151a26");
@@ -116,7 +119,7 @@ export function Visualizer({ song, player, muted, frameRate, playing, showHud }:
       });
       ctx.restore();
       ctx.globalAlpha = 0.6;
-      ctx.fillStyle = tracks[0];
+      ctx.fillStyle = tracks[lead % tracks.length];
       ctx.fillRect(0, strike - 1, width, 2);
       ctx.globalAlpha = 1;
       ctx.lineWidth = 0.9;
@@ -181,7 +184,7 @@ export function Visualizer({ song, player, muted, frameRate, playing, showHud }:
       observer.disconnect();
       window.removeEventListener("resize", resize);
     };
-  }, [player, playing, frameRate, color, notes, beats, muted, showHud]);
+  }, [player, playing, frameRate, color, notes, beats, muted, showHud, song]);
 
   return (
     <>

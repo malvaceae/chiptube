@@ -58,6 +58,8 @@ export class PlaybackSession {
     receive: (status: PlaybackStatus) => {
       if (this.snapshot.starting) return;
       if (!this.installed) this.update({ activeVoices: status.activeVoices });
+      // 終端の余韻を切るシークは送らず、画面には次の再生開始位置を返す。
+      else if (status.ended) this.update({ ...status, currentTime: 0 });
       else this.update(status);
     },
     deactivate: (error?: Error) => {
@@ -150,13 +152,17 @@ export class PlaybackSession {
       signal.throwIfAborted();
       if (!player) return true;
       if (!this.song) return false;
+      if (this.snapshot.currentTime > 0 && this.snapshot.currentTime >= this.song.durationSeconds) {
+        if (this.installed) player.seek(0);
+        this.update({ currentTime: 0 });
+      }
       const started = this.installed
         ? await player.play()
         : await player.loadSong(this.song, {
             autoplay: true,
             reportKeys: this.reportKeys,
             psgByChannel: this.psgByChannel,
-            startTime: this.snapshot.ended ? 0 : this.snapshot.currentTime,
+            startTime: this.snapshot.currentTime,
           });
       if (!started || signal.aborted) return false;
       this.installed = true;
@@ -164,7 +170,6 @@ export class PlaybackSession {
         starting: false,
         playing: true,
         ended: false,
-        currentTime: this.snapshot.ended ? 0 : this.snapshot.currentTime,
       });
       return true;
     } catch (error) {

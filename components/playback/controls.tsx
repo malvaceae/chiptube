@@ -58,12 +58,11 @@ export function SeekBar({ current, duration, disabled, onSeek }: SeekBarProps) {
     <div className="seek">
       <Slider
         label={label}
-        value={current}
-        max={duration}
-        step={0.05}
+        value={duration > 0 ? (current * 100) / duration : 0}
+        max={100}
         valueText={formatSeconds(current) + " / " + formatSeconds(duration)}
         disabled={disabled || !duration}
-        onChange={onSeek}
+        onChange={(percent) => onSeek((percent * duration) / 100)}
       />
     </div>
   );

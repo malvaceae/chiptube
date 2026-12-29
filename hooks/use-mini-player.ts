@@ -1,8 +1,20 @@
-import { createContext, useContext } from "react";
+import { createContext, useContext, type RefObject } from "react";
 import type { TuneListItem } from "cdk-blocks";
 import type { PlaybackSession } from "@/lib/audio";
 import type { useVolume } from "./use-playback";
+export interface LastTune {
+  id: string;
+  accountId: string | null;
+  seconds: number;
+  loop: boolean;
+  rate: number;
+  frameRate: number;
+  mutes: ReadonlySet<number>;
+  solos: ReadonlySet<number>;
+}
+
 interface MiniPlayerContextValue {
+  lastTune: RefObject<LastTune | null>;
   currentTune: TuneListItem | null;
   player: PlaybackSession;
   volume: ReturnType<typeof useVolume>;
