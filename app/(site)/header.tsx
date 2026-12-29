@@ -1,7 +1,6 @@
 "use client";
 
 import Link from "next/link";
-import { usePathname } from "next/navigation";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Logo } from "@/components/shell/logo";
 import { AccountMenu } from "@/components/shell/account-menu";
@@ -38,14 +37,12 @@ function watchLogo(frame: HTMLDivElement) {
   return () => observer.disconnect();
 }
 
-export function Header() {
+export function Header({ home }: { home: boolean }) {
   const frame = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLInputElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   const [searching, setSearching] = useState(false);
   const locale = useLocale();
-  const path = usePathname();
-  const home = path === "/";
 
   useLayoutEffect(() => watchLogo(frame.current!), []);
   useLayoutEffect(() => {
@@ -74,7 +71,10 @@ export function Header() {
         return;
       e.preventDefault();
       if (trigger.current?.offsetWidth) setSearching(true);
-      else input.current?.focus();
+      else {
+        input.current?.focus({ preventScroll: true });
+        input.current?.select();
+      }
     };
     document.addEventListener("keydown", find);
     return () => document.removeEventListener("keydown", find);
@@ -82,7 +82,15 @@ export function Header() {
   return (
     <header className={searching ? "top searching" : "top"}>
       <div className="frame line" ref={frame}>
-        <Logo home={home} />
+        <Logo
+          home={home}
+          onNavigate={() => {
+            if (!home) return;
+            input.current?.form?.reset();
+            window.scrollTo(0, 0);
+            document.getElementById("body")?.focus({ preventScroll: true });
+          }}
+        />
         <nav aria-label={t(locale, "mainNav")}>
           <Link className="gotoStudio" href="/studio">
             <Icon name="studio" size={16} />
@@ -90,7 +98,6 @@ export function Header() {
           </Link>
         </nav>
         <Search
-          key={path}
           input={input}
           home={home}
           searching={searching}

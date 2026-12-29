@@ -1,4 +1,4 @@
-import { useSearchParams } from "next/navigation";
+import { usePathname, useSearchParams } from "next/navigation";
 import { useContext, useEffect, useEffectEvent, useRef, useState, type RefObject } from "react";
 import { FeedNavigation } from "@/hooks/use-feed-navigation";
 import { useLocale } from "@/hooks/use-preferences";
@@ -16,21 +16,24 @@ interface SearchProps {
 
 export function Search({ home, searching, input, onOpen, onClose }: SearchProps) {
   const params = useSearchParams();
+  const uploading = usePathname() === "/upload";
   const { pending, navigate } = useContext(FeedNavigation)!;
   const query = home ? (pending?.query ?? params.get("q") ?? "") : "";
   const composing = useRef(false);
   const [lastQuery, setLastQuery] = useState(query);
+  const [lastSelection, setLastSelection] = useState(pending);
   const [text, setText] = useState(query);
-  const [error, setError] = useState(false);
+  const [error, setError] = useState<"term" | "tag" | null>(null);
   const locale = useLocale();
-  if (query !== lastQuery) {
+  if (pending !== lastSelection) setLastSelection(pending);
+  if (!uploading && (query !== lastQuery || (pending && pending !== lastSelection))) {
     setLastQuery(query);
     setText(query);
-    setError(false);
+    setError(null);
   }
   function cancel() {
     setText(query);
-    setError(false);
+    setError(null);
     onClose(true);
   }
   const escape = useEffectEvent(cancel);
@@ -54,8 +57,15 @@ export function Search({ home, searching, input, onOpen, onClose }: SearchProps)
   }, [searching]);
   return (
     <form
+      // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- フォーム自体を検索ランドマークにし、狭幅ではヘッダー全体を占める。
+      role="search"
       aria-label={t(locale, "searchButton")}
       className="search"
+      onReset={() => {
+        setText("");
+        setError(null);
+        onClose(false);
+      }}
       onBlurCapture={(event) => {
         if (
           !event.currentTarget.contains(event.relatedTarget) &&
@@ -68,16 +78,19 @@ export function Search({ home, searching, input, onOpen, onClose }: SearchProps)
         if (composing.current) return;
         const field = input.current!;
         const filters = parseTuneSearch(text, home ? (pending?.tags ?? params.getAll("tag")) : []);
-        if (!filters) {
-          setError(true);
+        if (typeof filters === "string") {
+          setError(filters);
           field.focus();
           return;
         }
         const sort = home ? (pending?.sort ?? params.get("sort")) : null;
         setText(filters.query);
-        setError(false);
+        setError(null);
         onClose(false);
-        field.blur();
+        if (home) {
+          window.scrollTo(0, 0);
+          document.getElementById("body")?.focus({ preventScroll: true });
+        }
         navigate({
           ...filters,
           sort: sort === "latest" || sort === "popular" ? sort : undefined,
@@ -108,7 +121,7 @@ export function Search({ home, searching, input, onOpen, onClose }: SearchProps)
         placeholder={t(locale, "searchPlaceholder")}
         aria-label={t(locale, "searchLabel")}
         aria-describedby="searchProblem"
-        aria-invalid={error}
+        aria-invalid={!!error}
         value={text}
         enterKeyHint="search"
         autoComplete="off"
@@ -120,7 +133,7 @@ export function Search({ home, searching, input, onOpen, onClose }: SearchProps)
         }}
         onChange={(event) => {
           setText(event.currentTarget.value);
-          setError(false);
+          setError(null);
         }}
         onFocus={onOpen}
       />
@@ -131,7 +144,7 @@ export function Search({ home, searching, input, onOpen, onClose }: SearchProps)
         title={t(locale, "clearSearch")}
         onClick={() => {
           setText("");
-          setError(false);
+          setError(null);
           input.current!.focus();
         }}
       >
@@ -139,7 +152,7 @@ export function Search({ home, searching, input, onOpen, onClose }: SearchProps)
       </button>
       <kbd>/</kbd>
       <span id="searchProblem" className="searchProblem" role="alert">
-        {error && t(locale, "invalidSearch")}
+        {error && t(locale, error === "term" ? "invalidSearchTerm" : "invalidSearchTag")}
       </span>
     </form>
   );

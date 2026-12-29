@@ -8,9 +8,8 @@ export interface TuneFilters {
 
 export function tuneSearch(query: string, names: readonly string[]) {
   const term = searchQuerySchema.safeParse(query);
-  if (!term.success || names.some((name) => !tagInputSchema.safeParse(name).success)) {
-    return null;
-  }
+  if (!term.success) return "term" as const;
+  if (names.some((name) => !tagInputSchema.safeParse(name).success)) return "tag" as const;
   return { query: term.data, tags: tagSlugs(names) };
 }
 

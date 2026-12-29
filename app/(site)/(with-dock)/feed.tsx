@@ -16,17 +16,21 @@ interface ResultsProps {
   initialPage: Page<TuneListItem>;
   invalidSearch: boolean;
 }
+type FilterFocus = "search" | number | { card: string };
 export function Feed({ popularTags, ...props }: ResultsProps & { popularTags: PopularTagItem[] }) {
   const locale = useLocale();
   const { pending, navigate } = useContext(FeedNavigation)!;
   const selected = pending ?? props.filters;
   const { tags, query, sort = "latest" } = selected;
-  const nextFocus = useRef<"search" | number | null>(null);
+  const nextFocus = useRef<FilterFocus | null>(null);
   useLayoutEffect(() => {
     const next = nextFocus.current;
-    if (next === null) return;
+    if (next === null || (typeof next === "object" && pending)) return;
     nextFocus.current = null;
-    if (next === "search") {
+    if (typeof next === "object") {
+      if (document.activeElement === document.body)
+        document.getElementById("cardTag-" + next.card)?.focus({ preventScroll: true });
+    } else if (next === "search") {
       const trigger = document.querySelector<HTMLButtonElement>(".top .smSearch");
       (trigger?.offsetWidth
         ? trigger
@@ -39,13 +43,16 @@ export function Feed({ popularTags, ...props }: ResultsProps & { popularTags: Po
         document.querySelector<HTMLElement>("#topics .tag")
       )?.focus();
     }
-  }, [selected]);
-  function apply(values: Partial<TuneFilters>, focus?: "search" | number) {
+  }, [selected, pending]);
+  function apply(values: Partial<TuneFilters>, focus?: FilterFocus) {
     nextFocus.current = focus ?? null;
     navigate({ ...selected, ...values });
   }
   function pill(id: string, text: string, remove: Partial<TuneFilters>, focus: "search" | number) {
-    const label = t(locale, "removeFilter") + " " + text;
+    const label = t(locale, focus === "search" ? "removeQuery" : "removeSearchTag").replace(
+      "{value}",
+      () => text,
+    );
     return (
       <button
         key={id}
@@ -99,7 +106,7 @@ export function Feed({ popularTags, ...props }: ResultsProps & { popularTags: Po
         key={feedHref(props.filters)}
         {...props}
         selected={tags}
-        onTag={(tag) => apply({ tags: toggleTag(tags, tag) })}
+        onTag={(tag, card) => apply({ tags: toggleTag(tags, tag) }, { card })}
         onClear={() => apply({ tags: [], query: "" }, 0)}
       />
     </main>
@@ -116,7 +123,11 @@ function Results({
   onClear,
   selected,
   onTag,
-}: ResultsProps & { onClear: () => void; selected: string[]; onTag: (tag: string) => void }) {
+}: ResultsProps & {
+  onClear: () => void;
+  selected: string[];
+  onTag: (tag: string, card: string) => void;
+}) {
   const locale = useLocale();
   const initial = useMemo(() => expanded.get(initialPage) ?? initialPage, [initialPage]);
   const { items, page, controls } = usePages(initial, (cursor) =>
@@ -147,7 +158,12 @@ function Results({
     <>
       <div className="cards">
         {items.map((tune) => (
-          <TuneCard key={tune.id} tune={tune} selected={selected} onTag={onTag} />
+          <TuneCard
+            key={tune.id}
+            tune={tune}
+            selected={selected}
+            onTag={(tag) => onTag(tag, tune.id)}
+          />
         ))}
       </div>
       <PageControls {...controls} />

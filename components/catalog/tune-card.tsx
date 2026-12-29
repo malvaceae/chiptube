@@ -83,6 +83,7 @@ export function TuneCard({ tune, compact = false, selected, onTag, onUnlike }: T
                 <span className="sep">·</span>
                 <button
                   type="button"
+                  id={onTag ? "cardTag-" + id : undefined}
                   className="tagIn"
                   aria-pressed={selected?.includes(tag.slug)}
                   onClick={() => {

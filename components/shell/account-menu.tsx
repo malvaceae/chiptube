@@ -156,9 +156,9 @@ export function AccountMenu({
             <Row
               icon="person"
               label={t(locale, "signOut")}
-              onClick={() => {
+              onClick={async () => {
                 close();
-                void signOut();
+                if ((await signOut()) && window.location.pathname !== "/") router.replace("/");
               }}
             />
           )}

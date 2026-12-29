@@ -3,22 +3,26 @@ import { tuneSearch, type TuneFilters } from "@/lib/tune-search";
 import { Feed } from "./feed";
 
 export default async function HomePage({ searchParams }: PageProps<"/">) {
-  const { sort, q, tag } = await searchParams;
+  const params = await searchParams;
+  const { tag } = params;
+  const sort = Array.isArray(params.sort) ? params.sort[0] : params.sort;
+  const q = Array.isArray(params.q) ? params.q[0] : params.q;
   const tags = typeof tag === "string" ? [tag] : (tag ?? []);
-  const query = typeof q === "string" ? q.trim() : "";
+  const query = q?.trim() ?? "";
   const search = tuneSearch(query, tags);
+  const invalidSearch = typeof search === "string";
   const filters: TuneFilters = {
     sort: sort === "popular" || sort === "latest" ? sort : undefined,
-    ...(search ?? { query, tags: [...new Set(tags)] }),
+    ...(invalidSearch ? { query, tags: [...new Set(tags)] } : search),
   };
   const [initialPage, popularTags] = await Promise.all([
-    search ? tunes.list(filters) : { items: [], next: null, total: null },
+    invalidSearch ? { items: [], next: null, total: null } : tunes.list(filters),
     tunes.listPopularTags(12),
   ]);
   return (
     <Feed
       filters={filters}
-      invalidSearch={!search}
+      invalidSearch={invalidSearch}
       popularTags={popularTags}
       initialPage={initialPage}
     />

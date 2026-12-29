@@ -20,10 +20,12 @@ test("search keeps every distinct tag, even beyond the publication limit", () =>
   assert.deepEqual(toggleTag(tags, "extra"), [...tags, "extra"]);
 });
 
-test("search rejects invalid terms and tags", () => {
-  assert.equal(tuneSearch("bad\0query", []), null);
-  assert.equal(parseTuneSearch("#8bit #!!!", []), null);
-  assert.equal(parseTuneSearch("x".repeat(101), []), null);
+test("search reports the invalid field and checks the term before tags", () => {
+  assert.equal(tuneSearch("bad\0query", []), "term");
+  assert.equal(parseTuneSearch("#8bit #!!!", []), "tag");
+  assert.equal(parseTuneSearch("x".repeat(101), []), "term");
+  assert.equal(parseTuneSearch("x".repeat(101) + " #!!!", []), "term");
+  assert.equal(parseTuneSearch("x".repeat(100) + " #" + "x".repeat(33), []), "tag");
 });
 
 test("toggling a tag preserves the remaining filters, including an explicit default sort", () => {
