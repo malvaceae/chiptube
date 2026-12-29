@@ -326,6 +326,18 @@ export function studioProjectToMidiSong(
   );
 }
 
-export function midiSongToStudioProject(song: MidiSong, title = "Imported MIDI"): StudioProject {
-  return importSong(song, createStudioId("proj"), title);
+export function midiSongToStudioProject(
+  song: MidiSong,
+  title = "Imported MIDI",
+  mix?: { mutes: ReadonlySet<number>; solos: ReadonlySet<number> },
+): StudioProject {
+  const project = importSong(song, createStudioId("proj"), title);
+  if (mix) {
+    for (const track of project.tracks) {
+      const address = midiChannelIndex(track.channel, track.port);
+      track.muted = mix.mutes.has(address);
+      track.solo = mix.solos.has(address);
+    }
+  }
+  return project;
 }

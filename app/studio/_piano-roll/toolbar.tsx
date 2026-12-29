@@ -17,11 +17,13 @@ export interface EditTools {
 
 export function Toolbar({
   track,
+  label,
   tools,
   grid,
   openTool,
 }: {
   track: StudioTrack;
+  label: string;
   tools: EditTools;
   grid: StudioGridDivision;
   openTool: OpenTool;
@@ -34,12 +36,12 @@ export function Toolbar({
       <button
         type="button"
         className="pickPart"
-        aria-label={t(locale, "switchTrack")}
+        aria-label={t(locale, "switchTrack") + " " + label}
         title={t(locale, "switchTrack")}
         {...toolTrigger("tracks", openTool)}
       >
         <i className="swatch" />
-        <strong>{track.name}</strong>
+        <strong>{label}</strong>
         <Icon name="down" size={14} />
       </button>
       <div className="line octave">

@@ -5,11 +5,28 @@ import { Slider } from "@/components/ui/slider";
 import { getTrackColor } from "@/components/ui/track-color";
 import { useLocale } from "@/hooks/use-preferences";
 import { t } from "@/lib/i18n";
-import type { StudioTrack } from "@/lib/studio/project";
+import { formatChannel } from "@/lib/format";
+import { getGmInstrumentName } from "@/lib/midi";
+import type { StudioProject, StudioTrack } from "@/lib/studio/project";
 import type { TrackFields } from "@/lib/studio/editor";
+
+export function trackLabel(track: StudioTrack, source: StudioProject["source"]) {
+  const part = source?.parts.get(track.id);
+  if (
+    !part ||
+    track.synthMode !== "sf2" ||
+    part.program !== track.program ||
+    part.isDrum !== track.isDrum
+  )
+    return track.name;
+  const instrument = getGmInstrumentName(track.program, track.isDrum);
+  return track.name === instrument ? instrument : instrument + " · " + track.name;
+}
 
 interface TrackRackProps {
   tracks: StudioTrack[];
+  source: StudioProject["source"];
+  multiPort: boolean;
   activeId: string;
   mini?: boolean;
   canAdd: boolean;
@@ -22,6 +39,8 @@ interface TrackRackProps {
 
 export function TrackRack({
   tracks,
+  source,
+  multiPort,
   activeId,
   mini,
   canAdd,
@@ -36,10 +55,15 @@ export function TrackRack({
   const add = t(locale, "addTrack");
   const strips = tracks.map((track, i) => {
     const active = track.id === activeId;
-    const name = t(locale, "selectTrack") + " " + track.name;
+    const id = source
+      ? formatChannel(track.channel, track.port, multiPort)
+      : String(i + 1).padStart(2, "0");
+    const label = trackLabel(track, source);
+    const name = id + " " + label;
     return (
       <div
         key={track.id}
+        title={name}
         className={active ? "strip sel" : "strip"}
         style={{ "--ink": getTrackColor(track.colorIndex) } as CSSProperties}
       >
@@ -48,15 +72,14 @@ export function TrackRack({
             type="button"
             className="partBtn"
             aria-pressed={active}
-            aria-label={name}
-            title={name}
+            aria-label={t(locale, "selectTrack") + " " + name}
             onClick={() => onSelect(track.id)}
           >
-            <span className="id mono">{String(i + 1).padStart(2, "0")}</span>
-            <strong>{track.name}</strong>
+            <span className="id mono">{id}</span>
+            <strong>{label}</strong>
           </button>
           <ChannelButtons
-            name={track.name}
+            name={name}
             muted={track.muted}
             solo={track.solo}
             onMute={() => onUpdate(track.id, { muted: !track.muted })}
@@ -66,7 +89,7 @@ export function TrackRack({
             <button
               type="button"
               className="ib narrowSound"
-              aria-label={sound + " " + track.name}
+              aria-label={sound + " " + name}
               title={sound}
               onClick={() => onSettings(track.id)}
             >
@@ -79,14 +102,14 @@ export function TrackRack({
             <Slider
               max={127}
               value={track.volume}
-              label={track.name + " " + t(locale, "volume")}
+              label={name + " " + t(locale, "volume")}
               onChange={(volume) => onUpdate(track.id, { volume }, "volume:" + track.id)}
               onCommit={endGroup}
             />
             <button
               type="button"
               className="ib small"
-              aria-label={sound}
+              aria-label={sound + " " + name}
               title={sound}
               onClick={() => onSettings(track.id)}
             >

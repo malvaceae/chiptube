@@ -12,6 +12,7 @@ import {
   useEffectEvent,
 } from "react";
 import { flushSync } from "react-dom";
+import { useMiniPlayer } from "@/hooks/use-mini-player";
 import { usePlaybackSession, usePlaybackStatus } from "@/hooks/use-playback";
 import { useMidiImport } from "@/hooks/use-midi-import";
 import { TimingFields } from "./timing-fields";
@@ -21,7 +22,8 @@ import { Help, ToolPanel, type Tool, type OpenPanel, type OpenTool } from "./too
 import { ImportMidi, importMidi } from "./import-midi";
 import { ExportMidi } from "./export-midi";
 import { Publish, ResumePublish } from "./publish";
-import { TrackRack } from "./track-rack";
+import { TrackRack, trackLabel } from "./track-rack";
+import { formatChannel } from "@/lib/format";
 import { TrackSettings } from "./track-settings";
 import { Transport } from "./transport";
 import { MidiInput } from "./midi-input";
@@ -166,6 +168,7 @@ function StudioEditor({
   const [edited, setEdited] = useState(Boolean(library?.recovery));
   const { draft, editorKey, canSave, saving, saved, entries, activate, flush, listFailed } =
     useStudioDrafts(library, project, edited, closeRecording);
+  const { lastTune } = useMiniPlayer();
   const player = usePlaybackSession();
   function closeRecording() {
     const take = recorder.current;
@@ -323,10 +326,15 @@ function StudioEditor({
             setTuneLoadError("smptePreview");
             return;
           }
-          const imported = midiSongToStudioProject(song, `${detail.tune.title} (Remix)`);
+          const previous = lastTune.current;
+          const mix =
+            previous?.id === initialTuneId && previous.accountId === viewerId
+              ? previous
+              : undefined;
+          const imported = midiSongToStudioProject(song, `${detail.tune.title} (Remix)`, mix);
           player.stop();
           setCursor({ tick: 0 });
-          setLoop(false);
+          setLoop(mix?.loop ?? false);
           activate(imported);
           dispatch({ type: "open", project: imported });
           setEdited(false);
@@ -347,6 +355,7 @@ function StudioEditor({
     activate,
     setPrivateOwner,
     initialTuneId,
+    lastTune,
     player,
     library?.recovery,
     loadingTune,
@@ -651,8 +660,14 @@ function StudioEditor({
   }
   if (panel?.name === "resume" && (panel.accountId !== viewerId || panel.editorKey !== editorKey))
     setPanel(null);
+  const multiPort = useMemo(
+    () => project.tracks.some((track) => track.port !== 0),
+    [project.tracks],
+  );
   const rack = {
     tracks: project.tracks,
+    source: project.source,
+    multiPort,
     activeId: activeTrack.id,
     canAdd,
     onAdd: () => {
@@ -862,6 +877,13 @@ function StudioEditor({
           >
             <Toolbar
               track={activeTrack}
+              label={
+                project.source
+                  ? formatChannel(activeTrack.channel, activeTrack.port, multiPort) +
+                    " " +
+                    trackLabel(activeTrack, project.source)
+                  : activeTrack.name
+              }
               tools={editTools}
               grid={project.gridDivision}
               openTool={openTool}

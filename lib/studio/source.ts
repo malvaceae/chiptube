@@ -1,4 +1,6 @@
 import {
+  channelColorIndex,
+  getGmInstrumentName,
   midiChannelIndex,
   SmfParseError,
   type MidiDocument,
@@ -113,7 +115,7 @@ export function importSong(song: MidiSong, id: string, title: string): StudioPro
     const track = song.tracks[patternIndex === undefined ? part.trackIndex : 0];
     tracks.push({
       id: partId,
-      name: track.name || (isDrum ? "GM Drums" : `Channel ${channel + 1}`),
+      name: track.name || getGmInstrumentName(program, isDrum),
       port,
       channel,
       isDrum,
@@ -125,7 +127,7 @@ export function importSong(song: MidiSong, id: string, title: string): StudioPro
       psgWaveform: isDrum ? "noise" : "pulse50",
       muted: false,
       solo: false,
-      colorIndex: isDrum ? 2 : tracks.length % 8,
+      colorIndex: channelColorIndex(channel, isDrum),
       notes: part.notes.map((n) => ({
         id: sourceNoteId(n),
         pitch: n.pitch,

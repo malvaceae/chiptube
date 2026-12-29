@@ -1,3 +1,4 @@
+import { channelColorIndex } from "@/lib/midi";
 import {
   getTotalTicks,
   presetAddress,
@@ -84,6 +85,7 @@ function updateTrack(
         psgWaveform,
         isDrum,
         ...address,
+        colorIndex: channelColorIndex(address.channel, isDrum),
         bank: 0,
       });
     }
@@ -135,7 +137,7 @@ function editFrame(current: Frame, action: StudioEdit): Frame {
       pan: 64,
       muted: false,
       solo: false,
-      colorIndex: tracks.length % 8,
+      colorIndex: channelColorIndex(channel.channel, isDrum),
       notes: [],
     };
     return {

@@ -1,6 +1,12 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { createMidiSong, encodeSmf, parseSmf } from "@/lib/midi";
+import {
+  createMidiSong,
+  encodeSmf,
+  extractPianoRollThumbnail,
+  midiChannelIndex,
+  parseSmf,
+} from "@/lib/midi";
 import {
   availableMelodicChannel,
   channelForInstrument,
@@ -13,6 +19,34 @@ import {
 } from "./project";
 
 describe("StudioProject conversion & quantization", () => {
+  it("matches the thumbnail and mixer across sparse channels and separate MIDI ports", () => {
+    const input = createDefaultStudioProject();
+    const [lead, bass] = input.tracks;
+    lead.channel = 6;
+    bass.channel = 6;
+    bass.port = 1;
+    bass.name = "";
+    const song = parseSmf(encodeSmf(studioProjectToMidiSong(input)));
+    const mix = {
+      mutes: new Set([midiChannelIndex(6, 0)]),
+      solos: new Set([midiChannelIndex(6, 1)]),
+    };
+    const { tracks } = midiSongToStudioProject(song, "Mix", mix);
+    assert.deepEqual(
+      tracks.map((track) => [track.port, track.channel, track.colorIndex, track.muted, track.solo]),
+      [
+        [0, 6, 6, true, false],
+        [1, 6, 6, false, true],
+        [0, 9, 2, false, false],
+      ],
+    );
+    assert.equal(tracks[0].name, lead.name);
+    assert.equal(tracks[1].name, "Synth Bass 1");
+    assert.deepEqual(audibleStudioTracks(tracks), [tracks[1]]);
+    assert.deepEqual(new Set(extractPianoRollThumbnail(song).map((n) => n.c)), new Set([2, 6]));
+    assert.ok(midiSongToStudioProject(song).tracks.every((track) => !track.muted && !track.solo));
+  });
+
   it("keeps independent rhythm parts on distinct channels when changing instruments", () => {
     const tracks = createDefaultStudioProject().tracks;
     assert.equal(channelForInstrument(tracks, tracks[1], true), 1);

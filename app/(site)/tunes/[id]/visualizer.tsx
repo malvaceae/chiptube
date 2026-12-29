@@ -3,7 +3,7 @@ import { readTrackColors } from "@/components/ui/track-color";
 import { useLocale } from "@/hooks/use-preferences";
 import type { PlaybackSession } from "@/lib/audio";
 import { t } from "@/lib/i18n";
-import { midiChannelIndex, type MidiSong } from "@/lib/midi";
+import { channelColorIndex, midiChannelIndex, type MidiSong } from "@/lib/midi";
 import { measureLines, noteWindow } from "@/lib/midi/roll-window";
 
 const width = 880;
@@ -49,8 +49,7 @@ export function Visualizer({ song, player, muted, frameRate, playing, showHud }:
     const ctx = context;
     const tracks = readTrackColors(surface);
     const first = song?.initialChannels[0];
-    const lead =
-      first && !first.isDrum ? midiChannelIndex(first.channel, first.port) : first ? 2 : 0;
+    const lead = first ? channelColorIndex(first.channel, first.isDrum) : 0;
     const background = ctx.createLinearGradient(0, 0, 0, height);
     background.addColorStop(0, "#0b0e18");
     background.addColorStop(1, "#151a26");
@@ -106,7 +105,7 @@ export function Visualizer({ song, player, muted, frameRate, playing, showHud }:
         const silent = muted.has(address);
         const bottom = strike - (n.startTime - time) * scale;
         const length = Math.max(7, n.duration * scale);
-        ctx.fillStyle = tracks[(n.isDrum ? 2 : address) % tracks.length];
+        ctx.fillStyle = tracks[channelColorIndex(n.channel, n.isDrum)];
         ctx.globalAlpha = silent ? 0.14 : key.black ? 0.85 : 1;
         ctx.beginPath();
         ctx.roundRect(key.x + 1.15, bottom - length, key.width - 2.3, length - 2, 2.8);
@@ -119,7 +118,7 @@ export function Visualizer({ song, player, muted, frameRate, playing, showHud }:
       });
       ctx.restore();
       ctx.globalAlpha = 0.6;
-      ctx.fillStyle = tracks[lead % tracks.length];
+      ctx.fillStyle = tracks[lead];
       ctx.fillRect(0, strike - 1, width, 2);
       ctx.globalAlpha = 1;
       ctx.lineWidth = 0.9;
@@ -129,7 +128,7 @@ export function Visualizer({ song, player, muted, frameRate, playing, showHud }:
         const address = Math.abs(code) - 1;
         const sounding = code !== 0 && !muted.has(address);
         ctx.fillStyle = sounding
-          ? tracks[(code < 0 ? 2 : address) % tracks.length]
+          ? tracks[channelColorIndex(address % 16, code < 0)]
           : key.black
             ? "#131722"
             : "#dfe5f1";

@@ -12,7 +12,11 @@ export { createMidiSong, type MidiSongOptions } from "./song";
 export { gsPartModeEvent } from "./system-exclusive";
 export { summarizeSong } from "./summary";
 export { bpmToMicroseconds, microsecondsToBpm, TempoMap, type RawTempoChange } from "./tempo";
-export { extractPianoRollThumbnail, type PianoRollNotePreview } from "./thumbnail";
+export {
+  channelColorIndex,
+  extractPianoRollThumbnail,
+  type PianoRollNotePreview,
+} from "./thumbnail";
 export {
   DEFAULT_MICROSECONDS_PER_QUARTER,
   DEFAULT_SMF_LIMITS,

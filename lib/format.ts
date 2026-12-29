@@ -1,5 +1,10 @@
 import type { Locale } from "./i18n";
 
+export function formatChannel(channel: number, port: number, multiPort: boolean) {
+  const number = String(channel + 1).padStart(2, "0");
+  return multiPort ? `P${port + 1} · ${number}` : number;
+}
+
 export function formatDurationMs(durationMs: number): string {
   return formatSeconds(durationMs / 1000);
 }

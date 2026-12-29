@@ -5,8 +5,14 @@ import { Icon } from "@/components/ui/icon";
 import { getTrackColor } from "@/components/ui/track-color";
 import { useLocale } from "@/hooks/use-preferences";
 import type { PlaybackSession } from "@/lib/audio";
+import { formatChannel } from "@/lib/format";
 import { t } from "@/lib/i18n";
-import { getGmInstrumentName, midiChannelIndex, type MidiSong } from "@/lib/midi";
+import {
+  channelColorIndex,
+  getGmInstrumentName,
+  midiChannelIndex,
+  type MidiSong,
+} from "@/lib/midi";
 import { channelPrograms } from "@/lib/midi/roll-window";
 
 interface MixerProps {
@@ -29,15 +35,14 @@ export function Mixer({ song, player, mutes, solos, mute, solo }: MixerProps) {
   );
   const channels = song.initialChannels;
   if (!channels.length) return null;
-  const multiPort = channels[channels.length - 1].port !== 0;
+  const multiPort = channels.some(({ port }) => port !== 0);
   const strips = channels.map(({ channel, port }) => {
     const address = midiChannelIndex(channel, port);
     const { program, isDrum } = programs.at(address, time);
-    const number = String(channel + 1).padStart(2, "0");
-    const id = multiPort ? `P${port + 1} · ${number}` : number;
+    const id = formatChannel(channel, port, multiPort);
     const instrument = getGmInstrumentName(program, isDrum);
     const title = id + " " + instrument;
-    const style = { "--ink": getTrackColor(isDrum ? 2 : address) } as CSSProperties;
+    const style = { "--ink": getTrackColor(channelColorIndex(channel, isDrum)) } as CSSProperties;
     const controls = (
       <ChannelButtons
         name={title}

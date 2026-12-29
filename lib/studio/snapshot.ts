@@ -1,6 +1,7 @@
 import { z } from "zod";
 import {
   GM_DRUM_CHANNEL,
+  channelColorIndex,
   createMidiSong,
   encodeSmf,
   midiChannelIndex,
@@ -160,7 +161,11 @@ export function restoreProject(value: unknown): StudioProject {
   const project: StudioProject = {
     ...fields,
     ...(imported && { source: imported.source }),
-    tracks: tracks.map((t) => ({ ...t, notes: unpack(t.notes, byId.get(t.id)) })),
+    tracks: tracks.map((t) => ({
+      ...t,
+      colorIndex: channelColorIndex(t.channel, t.isDrum),
+      notes: unpack(t.notes, byId.get(t.id)),
+    })),
   };
   if (!Number.isSafeInteger(getTotalTicks(project))) throw new Error("Invalid Studio draft.");
   return project;

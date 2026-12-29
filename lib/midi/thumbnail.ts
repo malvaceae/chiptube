@@ -13,6 +13,10 @@ export interface PianoRollNotePreview {
 
 const DEFAULT_MAX_NOTES = 180;
 
+export function channelColorIndex(channel: number, isDrum: boolean) {
+  return isDrum ? 2 : channel % 8;
+}
+
 function round3(value: number): number {
   return Math.round(value * 1000) / 1000;
 }
@@ -72,7 +76,7 @@ export function extractPianoRollThumbnail(
     const y = isDrum
       ? 0.04 + ((note.pitch % 5) / 4) * 0.1
       : 0.22 + ((note.pitch - lowPitch) / pitchSpan) * 0.72;
-    const c = isDrum ? 2 : note.channel % 8;
+    const c = channelColorIndex(note.channel, isDrum);
 
     previews.push({
       x: round3(x),

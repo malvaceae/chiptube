@@ -30,6 +30,14 @@ function imported() {
   return midiSongToStudioProject(createMidiSong(parseSmfDocument(bytes), { patternIndex: 1 }));
 }
 
+it("derives the restored part color from the channel even for drafts colored by track order", () => {
+  const stored = snapshotProject(imported());
+  stored.tracks[0].colorIndex = 0;
+  const [track] = restoreProject(stored).tracks;
+  assert.equal(track.channel, 3);
+  assert.equal(track.colorIndex, 3);
+});
+
 it("saves the original patterns once and restores inserted, deleted, changed and hidden notes", () => {
   const project = imported();
   const track = project.tracks[0];
