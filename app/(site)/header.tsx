@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { usePathname, useSearchParams } from "next/navigation";
+import { usePathname } from "next/navigation";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Logo } from "@/components/shell/logo";
 import { AccountMenu } from "@/components/shell/account-menu";
@@ -45,7 +45,6 @@ export function Header() {
   const [searching, setSearching] = useState(false);
   const locale = useLocale();
   const path = usePathname();
-  const params = useSearchParams();
   const home = path === "/";
 
   useLayoutEffect(() => watchLogo(frame.current!), []);
@@ -91,7 +90,7 @@ export function Header() {
           </Link>
         </nav>
         <Search
-          key={path + "?" + params.toString()}
+          key={path}
           input={input}
           home={home}
           searching={searching}

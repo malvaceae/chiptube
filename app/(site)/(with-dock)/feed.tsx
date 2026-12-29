@@ -1,9 +1,9 @@
 "use client";
-import { startTransition, useLayoutEffect, useMemo, useOptimistic, useRef } from "react";
-import { useRouter } from "next/navigation";
+import { useContext, useLayoutEffect, useMemo, useRef } from "react";
 import { tunes, type Page, type PopularTagItem, type TuneListItem } from "cdk-blocks";
 import { t } from "@/lib/i18n";
 import { feedHref, toggleTag, type TuneFilters } from "@/lib/tune-search";
+import { FeedNavigation } from "@/hooks/use-feed-navigation";
 import { useLocale } from "@/hooks/use-preferences";
 import { usePages } from "@/hooks/use-pages";
 import { Icon } from "@/components/ui/icon";
@@ -18,8 +18,8 @@ interface ResultsProps {
 }
 export function Feed({ popularTags, ...props }: ResultsProps & { popularTags: PopularTagItem[] }) {
   const locale = useLocale();
-  const router = useRouter();
-  const [selected, select] = useOptimistic(props.filters);
+  const { pending, navigate } = useContext(FeedNavigation)!;
+  const selected = pending ?? props.filters;
   const { tags, query, sort = "latest" } = selected;
   const nextFocus = useRef<"search" | number | null>(null);
   useLayoutEffect(() => {
@@ -41,12 +41,8 @@ export function Feed({ popularTags, ...props }: ResultsProps & { popularTags: Po
     }
   }, [selected]);
   function apply(values: Partial<TuneFilters>, focus?: "search" | number) {
-    const next = { ...selected, ...values };
     nextFocus.current = focus ?? null;
-    startTransition(() => {
-      select(next);
-      router.push(feedHref(next));
-    });
+    navigate({ ...selected, ...values });
   }
   function pill(id: string, text: string, remove: Partial<TuneFilters>, focus: "search" | number) {
     const label = t(locale, "removeFilter") + " " + text;

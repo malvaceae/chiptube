@@ -1,8 +1,9 @@
-import { useRouter, useSearchParams } from "next/navigation";
-import { useEffect, useEffectEvent, useRef, useState, type RefObject } from "react";
+import { useSearchParams } from "next/navigation";
+import { useContext, useEffect, useEffectEvent, useRef, useState, type RefObject } from "react";
+import { FeedNavigation } from "@/hooks/use-feed-navigation";
 import { useLocale } from "@/hooks/use-preferences";
 import { t } from "@/lib/i18n";
-import { feedHref, parseTuneSearch } from "@/lib/tune-search";
+import { parseTuneSearch } from "@/lib/tune-search";
 import { Icon } from "@/components/ui/icon";
 
 interface SearchProps {
@@ -15,12 +16,18 @@ interface SearchProps {
 
 export function Search({ home, searching, input, onOpen, onClose }: SearchProps) {
   const params = useSearchParams();
-  const query = home ? (params.get("q") ?? "") : "";
+  const { pending, navigate } = useContext(FeedNavigation)!;
+  const query = home ? (pending?.query ?? params.get("q") ?? "") : "";
   const composing = useRef(false);
+  const [lastQuery, setLastQuery] = useState(query);
   const [text, setText] = useState(query);
   const [error, setError] = useState(false);
-  const router = useRouter();
   const locale = useLocale();
+  if (query !== lastQuery) {
+    setLastQuery(query);
+    setText(query);
+    setError(false);
+  }
   function cancel() {
     setText(query);
     setError(false);
@@ -60,23 +67,21 @@ export function Search({ home, searching, input, onOpen, onClose }: SearchProps)
         event.preventDefault();
         if (composing.current) return;
         const field = input.current!;
-        const filters = parseTuneSearch(text, home ? params.getAll("tag") : []);
+        const filters = parseTuneSearch(text, home ? (pending?.tags ?? params.getAll("tag")) : []);
         if (!filters) {
           setError(true);
           field.focus();
           return;
         }
-        const sort = home ? params.get("sort") : null;
+        const sort = home ? (pending?.sort ?? params.get("sort")) : null;
         setText(filters.query);
         setError(false);
         onClose(false);
         field.blur();
-        router.push(
-          feedHref({
-            ...filters,
-            sort: sort === "latest" || sort === "popular" ? sort : undefined,
-          }),
-        );
+        navigate({
+          ...filters,
+          sort: sort === "latest" || sort === "popular" ? sort : undefined,
+        });
       }}
     >
       <button
