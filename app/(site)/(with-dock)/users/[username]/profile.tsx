@@ -31,17 +31,19 @@ export function UserProfileView({
         <Avatar username={profile.username} />
         <h1>{profile.displayName}</h1>
       </div>
-      {owner && (
+      {(profile.bio || owner) && (
         <div className="stack profileActions">
           {profile.bio && <p>{profile.bio}</p>}
-          <div className="line">
-            <Link className="minor" href="/settings?tab=profile">
-              {t(locale, "profileEditLink")}
-            </Link>
-            <Link className="minor" href="/settings?tab=tunes">
-              {t(locale, "tabMyTunes")}
-            </Link>
-          </div>
+          {owner && (
+            <div className="line">
+              <Link className="minor" href="/settings?tab=profile">
+                {t(locale, "profileEditLink")}
+              </Link>
+              <Link className="minor" href="/settings?tab=tunes">
+                {t(locale, "tabMyTunes")}
+              </Link>
+            </div>
+          )}
         </div>
       )}
       <h2>{t(locale, "publishedTunesHeading")}</h2>
