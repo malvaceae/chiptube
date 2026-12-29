@@ -10,6 +10,9 @@ export function usePlaybackSession(gain?: number) {
   if (!manager) throw new Error("PlaybackProvider is required.");
   const [session] = useState(() => new PlaybackSession(manager, gain));
   useLayoutEffect(() => () => session.stop(), [session]);
+  useLayoutEffect(() => {
+    if (gain !== undefined) session.setMasterGain(gain);
+  }, [session, gain]);
   return session;
 }
 
@@ -24,13 +27,17 @@ export function usePlaybackStatus(session: PlaybackSession, active = true) {
   );
 }
 
-export function useVolume(player: PlaybackSession) {
-  const [volume, setVolume] = useState(0.75);
+export function useVolume() {
+  const [volume, setVolume] = useState(68);
   const [muted, setMuted] = useState(false);
   const change = (next: number) => {
     if (next > 0) setVolume(next);
     setMuted(next === 0);
-    player.setMasterGain(next);
   };
-  return { value: muted ? 0 : volume, change, toggle: () => change(muted ? volume : 0) };
+  return {
+    value: muted ? 0 : volume,
+    gain: muted ? 0 : volume / 100,
+    change,
+    toggle: () => setMuted((v) => !v),
+  };
 }

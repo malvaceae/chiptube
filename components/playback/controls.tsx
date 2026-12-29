@@ -78,34 +78,21 @@ export function SeekBar({
   );
 }
 
-export function VolumeControl({
-  control,
-  max = 1,
-}: {
-  control: ReturnType<typeof useVolume>;
-  max?: number;
-}) {
+export function VolumeControl({ control }: { control: ReturnType<typeof useVolume> }) {
   const locale = useLocale();
   const { value, toggle, change } = control;
   const [open, setOpen] = useState(false);
+  const label = t(locale, value ? "muteOutput" : "unmuteOutput");
   const controls = (
     <div className="vol line">
-      <button
-        className="ib volBtn"
-        type="button"
-        aria-label={t(locale, "muteOutput")}
-        title={t(locale, "muteOutput")}
-        aria-pressed={!value}
-        onClick={toggle}
-      >
+      <button className="ib volBtn" type="button" aria-label={label} title={label} onClick={toggle}>
         <Icon name={value ? "speaker" : "muted"} />
       </button>
       <Slider
         label={t(locale, "volume")}
         value={value}
-        max={max}
-        step={0.01}
-        valueText={Math.round(100 * value) + "%"}
+        max={100}
+        valueText={value + "%"}
         onChange={change}
       />
     </div>

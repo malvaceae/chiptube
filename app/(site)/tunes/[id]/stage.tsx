@@ -1,7 +1,8 @@
 import { useCallback, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
 import { Icon } from "@/components/ui/icon";
 import { useLocale } from "@/hooks/use-preferences";
-import { useVolume, usePlaybackStatus } from "@/hooks/use-playback";
+import { usePlaybackStatus } from "@/hooks/use-playback";
+import { useMiniPlayer } from "@/hooks/use-mini-player";
 import type { PlaybackSession } from "@/lib/audio";
 import type { MidiSong } from "@/lib/midi";
 import { t } from "@/lib/i18n";
@@ -23,7 +24,7 @@ export function PlayerStage({ player, duration, song, mutedChannels, onToggle }:
   const [fullscreenError, setFullscreenError] = useState(false);
   const [loop, setLoop] = useState(false);
 
-  const volume = useVolume(player);
+  const { volume } = useMiniPlayer();
   const [frameRate, setFrameRate] = useState(30);
   const locale = useLocale();
   const revealTap = useRef(false);
@@ -67,7 +68,7 @@ export function PlayerStage({ player, duration, song, mutedChannels, onToggle }:
             document.documentElement.clientWidth - panel.offsetWidth - 8,
           ),
         ) + "px";
-      panel.style.top = Math.max(8, pos.top - panel.offsetHeight - 6) + "px";
+      panel.style.top = Math.max(8, pos.top - panel.offsetHeight - 8) + "px";
     }
     function toggle() {
       if (panel.matches(":popover-open")) align();
@@ -113,6 +114,7 @@ export function PlayerStage({ player, duration, song, mutedChannels, onToggle }:
     )
       return;
     const key = event.key.toLowerCase();
+    wake();
     if (![" ", "arrowleft", "arrowright", "m", "f"].includes(key)) return;
     event.preventDefault();
     if (key === "arrowleft" || key === "arrowright") {
@@ -138,7 +140,6 @@ export function PlayerStage({ player, duration, song, mutedChannels, onToggle }:
           if (e.pointerType === "mouse" && !e.currentTarget.classList.contains("asleep")) wake();
         }}
         onFocusCapture={wake}
-
         onPointerDownCapture={(e) => {
           revealTap.current = e.currentTarget.classList.contains("asleep");
           if (!revealTap.current) wake();
@@ -171,10 +172,7 @@ export function PlayerStage({ player, duration, song, mutedChannels, onToggle }:
             className={status.playing ? "centerplay on" : "centerplay"}
             aria-label={label}
             aria-keyshortcuts="Space ArrowLeft ArrowRight M F"
-            onKeyDown={(e) => {
-              wake();
-              handleKey(e);
-            }}
+            onKeyDown={handleKey}
             aria-busy={status.starting}
             onClick={onToggle}
             disabled={!status.ready && !status.starting}

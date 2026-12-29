@@ -1,18 +1,19 @@
 "use client";
-import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import type { TuneListItem, Page, TuneCommentItem } from "cdk-blocks";
 import { useCurrentUser } from "@/hooks/use-current-user";
 import { useLocale } from "@/hooks/use-preferences";
 import { usePlaybackSession } from "@/hooks/use-playback";
+import { useMiniPlayer } from "@/hooks/use-mini-player";
 import { useRecordPlay } from "@/hooks/use-record-play";
 import { checkPlayback, loadTuneSong } from "@/components/playback/tune-session";
 import { AccountProblem } from "@/components/shell/current-user";
-import { GM_DRUM_CHANNEL, midiChannelIndex, getGmInstrumentName, type MidiSong } from "@/lib/midi";
+import { midiChannelIndex, type MidiSong } from "@/lib/midi";
 import { t } from "@/lib/i18n";
 import { PlayerStage } from "./stage";
-import { ChannelMixer, type ChannelMeta } from "./mixer";
+import { ChannelMixer } from "./mixer";
 import { Details } from "./details";
 import { TuneComments } from "./comments";
 
@@ -20,6 +21,12 @@ interface TunePlayerProps {
   tuneId: string;
   initialTune: TuneListItem | null;
   initialComments: Page<TuneCommentItem> | null;
+}
+
+function toggle(channels: ReadonlySet<number>, channel: number) {
+  const next = new Set(channels);
+  if (!next.delete(channel)) next.add(channel);
+  return next;
 }
 
 export function TunePlayer(props: TunePlayerProps) {
@@ -60,7 +67,8 @@ function TunePlayback({
   const { user, problem } = useCurrentUser();
   const locale = useLocale();
 
-  const player = usePlaybackSession(0.75);
+  const { volume } = useMiniPlayer();
+  const player = usePlaybackSession(volume.gain);
   const ready = useSyncExternalStore(
     player.subscribe,
     () => player.getSnapshot().ready,
@@ -79,29 +87,16 @@ function TunePlayback({
   const [likedByMe, setLikedByMe] = useState<boolean>();
   const [isOwner, setIsOwner] = useState(false);
   const [mutedChannels, setMutedChannels] = useState<Set<number>>(() => new Set());
-  const [soloChannel, setSoloChannel] = useState<number | null>(null);
-  const channelMetas = useMemo<ChannelMeta[]>(() => {
-    if (!song) return [];
-    return song.initialChannels.map(({ port, channel, program, isDrum }) => {
-      return {
-        channel: midiChannelIndex(channel, port),
-        label:
-          (port ? `P${port + 1} ` : "") +
-          (isDrum && channel === GM_DRUM_CHANNEL ? "DRUM" : `CH${channel + 1}`),
-        isDrum,
-        instrumentName: getGmInstrumentName(program, isDrum),
-      };
-    });
-  }, [song]);
-
+  const [solos, setSolos] = useState<Set<number>>(() => new Set());
   const effectiveMutedChannels = useMemo(() => {
-    if (soloChannel === null) return mutedChannels;
-    const set = new Set<number>();
-    for (const meta of channelMetas) {
-      if (meta.channel !== soloChannel) set.add(meta.channel);
+    if (!song || !solos.size) return mutedChannels;
+    const silent = new Set<number>();
+    for (const { channel, port } of song.initialChannels) {
+      const address = midiChannelIndex(channel, port);
+      if (!solos.has(address)) silent.add(address);
     }
-    return set;
-  }, [channelMetas, mutedChannels, soloChannel]);
+    return silent;
+  }, [song, mutedChannels, solos]);
 
   const load = useCallback(() => {
     void player.load(
@@ -125,12 +120,16 @@ function TunePlayback({
 
   useEffect(load, [load]);
 
+  const applied = useRef<ReadonlySet<number>>(new Set());
   useEffect(() => {
-    if (!ready) return;
-    for (const { channel: ch } of channelMetas) {
-      player.setChannelMuted(ch, effectiveMutedChannels.has(ch));
+    for (const address of applied.current) {
+      if (!effectiveMutedChannels.has(address)) player.setChannelMuted(address, false);
     }
-  }, [channelMetas, effectiveMutedChannels, player, ready]);
+    for (const address of effectiveMutedChannels) {
+      if (!applied.current.has(address)) player.setChannelMuted(address, true);
+    }
+    applied.current = effectiveMutedChannels;
+  }, [effectiveMutedChannels, player]);
 
   const handleTogglePlay = useCallback(async () => {
     const { playing, starting } = player.getSnapshot();
@@ -143,20 +142,6 @@ function TunePlayback({
       setTune((prev) => (prev ? { ...prev, playCount: prev.playCount + 1 } : prev));
     }
   }, [player, recordPlay, tune, tuneId, accountId, onUnavailable]);
-
-  const handleToggleMute = (ch: number) => {
-    setSoloChannel(null);
-    setMutedChannels((prev) => {
-      const next = new Set(prev);
-      if (next.has(ch)) next.delete(ch);
-      else next.add(ch);
-      return next;
-    });
-  };
-
-  const handleToggleSolo = (ch: number) => {
-    setSoloChannel((prev) => (prev === ch ? null : ch));
-  };
 
   const error = loadError && (
     <div className="line wrap" role="alert">
@@ -185,14 +170,16 @@ function TunePlayback({
         onToggle={() => void handleTogglePlay()}
       />
       {error}
-      <ChannelMixer
-        channels={channelMetas}
-        muted={mutedChannels}
-        solo={soloChannel}
-        onMute={handleToggleMute}
-        onSolo={handleToggleSolo}
-        clearSolo={() => setSoloChannel(null)}
-      />
+      {song && (
+        <ChannelMixer
+          song={song}
+          player={player}
+          muted={mutedChannels}
+          solos={solos}
+          onMute={(ch) => setMutedChannels((prev) => toggle(prev, ch))}
+          onSolo={(ch) => setSolos((prev) => toggle(prev, ch))}
+        />
+      )}
       <Details
         tune={tune}
         initialLike={likedByMe}

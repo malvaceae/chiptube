@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { PlayButton, VolumeControl } from "@/components/playback/controls";
 import { Icon } from "@/components/ui/icon";
 import { Slider } from "@/components/ui/slider";
@@ -40,6 +40,7 @@ export function Deck({
   const locale = useLocale();
   const [speed, setSpeed] = useState(1);
   const [expanded, setExpanded] = useState(false);
+  const rateButton = useRef<HTMLButtonElement>(null);
   const time = formatSeconds(status.currentTime),
     end = formatSeconds(duration);
   const expand = t(locale, fullscreen ? "exitFullscreen" : "fullscreen");
@@ -75,7 +76,7 @@ export function Deck({
             <span className="dim"> / {end}</span>
           </span>
           <div className="grow" />
-          <VolumeControl control={volume} max={1.2} />
+          <VolumeControl control={volume} />
           <button
             type="button"
             className="ib"
@@ -101,6 +102,7 @@ export function Deck({
           <button
             type="button"
             className="ib frameBtn"
+            ref={rateButton}
             aria-label={t(locale, "frameOptions")}
             title={t(locale, "frameOptions")}
             popoverTarget="ratePanel"
@@ -143,7 +145,11 @@ export function Deck({
               type="button"
               className="chip"
               aria-pressed={n === frameRate}
-              onClick={() => setFrameRate(n)}
+              onClick={(event) => {
+                setFrameRate(n);
+                event.currentTarget.closest<HTMLElement>("[popover]")?.hidePopover();
+                rateButton.current?.focus({ preventScroll: true });
+              }}
             >
               {n} fps
             </button>

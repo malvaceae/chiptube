@@ -466,15 +466,3 @@ body:has(.viewer:fullscreen) {
 .ownerActions {
   margin-top: 12px;
 }
-.silent {
-  color: var(--muted);
-  text-decoration: line-through;
-}
-.mixerList .channel {
-  justify-content: flex-start;
-  min-width: 0;
-}
-.mixerList .channel span {
-  flex: 1;
-  overflow-wrap: anywhere;
-}

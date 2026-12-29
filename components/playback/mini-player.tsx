@@ -13,11 +13,11 @@ import { loadTuneSong, checkPlayback } from "./tune-session";
 import { PlayButton, SeekBar, VolumeControl } from "./controls";
 export function MiniPlayerProvider({ children }: { children: ReactNode }) {
   const pathname = usePathname();
-  const player = usePlaybackSession(0.75);
+  const volume = useVolume();
+  const player = usePlaybackSession(volume.gain);
   const recordPlay = useRecordPlay();
   const selected = useRef<string | null>(null);
   const [currentTune, setCurrentTune] = useState<TuneListItem | null>(null);
-  const volume = useVolume(player);
 
   const isDedicatedAudioRoute = pathname.startsWith("/tunes/") || pathname === "/studio";
   useLayoutEffect(() => {
