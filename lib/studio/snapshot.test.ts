@@ -7,7 +7,7 @@ import {
   midiSongToStudioProject,
   studioProjectToMidiSong,
 } from "./project";
-import { migrateLegacyProject, restoreProject, snapshotProject } from "./snapshot";
+import { restoreProject, snapshotProject } from "./snapshot";
 
 function imported() {
   const bytes = encodeSmf({
@@ -30,12 +30,16 @@ function imported() {
   return midiSongToStudioProject(createMidiSong(parseSmfDocument(bytes), { patternIndex: 1 }));
 }
 
-it("derives the restored part color from the channel even for drafts colored by track order", () => {
-  const stored = snapshotProject(imported());
-  stored.tracks[0].colorIndex = 0;
-  const [track] = restoreProject(stored).tracks;
-  assert.equal(track.channel, 3);
-  assert.equal(track.colorIndex, 3);
+it("omits colors and derives them from the channel and drum mode on restore", () => {
+  for (const project of [imported(), createDefaultStudioProject()]) {
+    const snapshot = snapshotProject(project);
+    for (const track of snapshot.tracks) assert.equal("colorIndex" in track, false);
+    assert.deepEqual(restoreProject(snapshot), project);
+    snapshot.tracks[0].channel = 7;
+    assert.equal(restoreProject(snapshot).tracks[0].colorIndex, 7);
+    snapshot.tracks[0].isDrum = true;
+    assert.equal(restoreProject(snapshot).tracks[0].colorIndex, 2);
+  }
 });
 
 it("saves the original patterns once and restores inserted, deleted, changed and hidden notes", () => {
@@ -63,7 +67,7 @@ it("saves the original patterns once and restores inserted, deleted, changed and
   );
 });
 
-it("assigns independent ids to new songs and migrates old drafts with missing channel fields", () => {
+it("assigns independent ids to new songs", () => {
   const project = createDefaultStudioProject();
   assert.notEqual(project.id, createDefaultStudioProject().id);
   const blank = createEmptyStudioProject("Blank");
@@ -71,16 +75,6 @@ it("assigns independent ids to new songs and migrates old drafts with missing ch
   assert.equal(blank.tracks.length, 1);
   assert.equal(blank.tracks[0].notes.length, 0);
   assert.deepEqual(restoreProject(snapshotProject(blank)), blank);
-  const legacy = { ...project, id: "default" };
-  Reflect.deleteProperty(legacy, "beatUnit");
-  for (const track of legacy.tracks) {
-    for (const key of ["port", "bank", "isDrum"]) Reflect.deleteProperty(track, key);
-  }
-  assert.deepEqual(migrateLegacyProject(legacy), {
-    ...createDefaultStudioProject(),
-    id: "default",
-    updatedAt: project.updatedAt,
-  });
 });
 
 it("rejects corrupt metrical data, duplicate ids and references outside the original track", () => {
@@ -90,6 +84,10 @@ it("rejects corrupt metrical data, duplicate ids and references outside the orig
   for (const change of [
     { tracks: [] },
     { bpm: NaN },
+    { beatUnit: undefined },
+    { tracks: [{ ...track, port: undefined }] },
+    { tracks: [{ ...track, bank: undefined }] },
+    { tracks: [{ ...track, isDrum: undefined }] },
     { ppq: 480 },
     { bars: Number.MAX_SAFE_INTEGER },
     { tracks: [{ ...track, notes: [{ from: 0, count: 11 }] }] },
@@ -110,20 +108,6 @@ it("rejects corrupt metrical data, duplicate ids and references outside the orig
     { source: { ...snapshot.source, patternIndex: 8 } },
   ])
     assert.throws(() => restoreProject({ ...snapshot, ...change }));
-  assert.throws(() => migrateLegacyProject({ tracks: [] }));
-});
-
-it("rebuilds imported source indices from a version 1 document without losing subsequent edits", () => {
-  const project = imported();
-  project.tracks[0].notes.splice(1, 1);
-  project.tracks[0].notes[0].velocity = 48;
-  project.tracks[0].solo = true;
-  project.bars = 1;
-  const old = structuredClone(project);
-  old.source!.parts.clear();
-  old.source!.usedChannels.clear();
-  assert.deepEqual(migrateLegacyProject(old), project);
-  assert.throws(() => migrateLegacyProject({ ...old, source: { document: { tracks: [] } } }));
 });
 
 it("rejects duplicate track ids and outputs before expanding note ranges", () => {

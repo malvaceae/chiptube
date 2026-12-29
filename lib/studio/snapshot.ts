@@ -1,6 +1,5 @@
 import { z } from "zod";
 import {
-  GM_DRUM_CHANNEL,
   channelColorIndex,
   createMidiSong,
   encodeSmf,
@@ -40,7 +39,6 @@ const trackSchema = z.object({
   pan: byte,
   muted: z.boolean(),
   solo: z.boolean(),
-  colorIndex: z.int().nonnegative(),
   notes: z.array(z.union([noteSchema, runSchema])),
 });
 const snapshotSchema = z.object({
@@ -103,20 +101,22 @@ function pack(notes: StudioNote[], original: MidiNote[]): (StudioNote | Run)[] {
 
 export function snapshotProject(project: StudioProject): Snapshot {
   const { source, tracks, ...fields } = project;
-  if (!source) return { ...fields, tracks };
+  const snapshot: Snapshot = {
+    ...fields,
+    tracks: tracks.map((item) => {
+      const { colorIndex: _, notes, ...track } = item;
+      const part = source?.parts.get(track.id);
+      return { ...track, notes: part ? pack(notes, part.notes) : notes };
+    }),
+  };
+  if (!source) return snapshot;
   let bytes = encoded.get(source.document);
   if (!bytes) {
     bytes = encodeSmf(source.document);
     encoded.set(source.document, bytes);
   }
-  return {
-    ...fields,
-    source: { bytes, patternIndex: source.patternIndex },
-    tracks: tracks.map((track) => {
-      const part = source.parts.get(track.id);
-      return part ? { ...track, notes: pack(track.notes, part.notes) } : track;
-    }),
-  };
+  snapshot.source = { bytes, patternIndex: source.patternIndex };
+  return snapshot;
 }
 
 function unpack(entries: (StudioNote | Run)[], original: StudioNote[] | undefined) {
@@ -169,40 +169,4 @@ export function restoreProject(value: unknown): StudioProject {
   };
   if (!Number.isSafeInteger(getTotalTicks(project))) throw new Error("Invalid Studio draft.");
   return project;
-}
-
-export function migrateLegacyProject(value: unknown): StudioProject {
-  const legacy = z
-    .object({
-      beatUnit: z.number().optional(),
-      tracks: z.array(z.looseObject({ channel: z.number() })),
-      source: z
-        .object({
-          document: z.custom<MidiDocument>(
-            (value) =>
-              typeof value === "object" &&
-              value !== null &&
-              "tracks" in value &&
-              Array.isArray(value.tracks),
-          ),
-          patternIndex: tick.optional(),
-        })
-        .optional(),
-    })
-    .loose()
-    .parse(value);
-  const { source, ...fields } = legacy;
-  return restoreProject({
-    ...fields,
-    ...(source && {
-      source: { bytes: encodeSmf(source.document), patternIndex: source.patternIndex },
-    }),
-    beatUnit: legacy.beatUnit ?? 4,
-    tracks: legacy.tracks.map((track) => ({
-      port: 0,
-      bank: 0,
-      isDrum: track.channel === GM_DRUM_CHANNEL,
-      ...track,
-    })),
-  });
 }

@@ -1,9 +1,8 @@
 import { z } from "zod";
 import { createStudioId, type StudioProject } from "./project";
-import { migrateLegacyProject, restoreProject, snapshotProject } from "./snapshot";
+import { restoreProject, snapshotProject } from "./snapshot";
 
-const DB_NAME = "chiptube-studio-v1";
-const LEGACY_KEY = "active-project";
+const DB_NAME = "chiptube-studio";
 const PROJECTS = "projects";
 const CATALOG = "catalog";
 const STATE = "state";
@@ -26,32 +25,12 @@ export interface StudioLibrary {
 
 function openStudioDb(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
-    const request = indexedDB.open(DB_NAME, 2);
-    request.onupgradeneeded = ({ oldVersion }) => {
+    const request = indexedDB.open(DB_NAME, 1);
+    request.onupgradeneeded = () => {
       const db = request.result;
-      const catalog = db.createObjectStore(CATALOG);
-      const state = db.createObjectStore(STATE);
-      if (oldVersion === 0) {
-        db.createObjectStore(PROJECTS);
-        return;
-      }
-      const tx = request.transaction!;
-      const projects = tx.objectStore(PROJECTS);
-      const old = projects.get(LEGACY_KEY);
-      old.onsuccess = () => {
-        if (old.result === undefined) return;
-        try {
-          // 旧下書きの検証と移行を同じ更新トランザクションに含め、失敗時は旧版のまま残す。
-          const project = migrateLegacyProject(old.result);
-          const { id, title, updatedAt } = project;
-          projects.put(snapshotProject(project), id);
-          catalog.put({ id, title, updatedAt, revision: 1 }, id);
-          state.put(id, ACTIVE);
-          if (id !== LEGACY_KEY) projects.delete(LEGACY_KEY);
-        } catch {
-          tx.abort();
-        }
-      };
+      db.createObjectStore(PROJECTS);
+      db.createObjectStore(CATALOG);
+      db.createObjectStore(STATE);
     };
     request.onsuccess = () => resolve(request.result);
     request.onblocked = () => {

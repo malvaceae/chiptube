@@ -3,7 +3,7 @@ import { it } from "node:test";
 import { createDefaultStudioProject } from "./project";
 import { loadStudioLibrary, StudioDraft } from "./storage";
 
-it("restores only after earlier saves including an undo on navigation and distinguishes read failures", async (t) => {
+it("creates the Studio stores, orders saves before restore and handles failures and conflicts", async (t) => {
   const previous = Object.getOwnPropertyDescriptor(globalThis, "indexedDB");
   t.after(() => {
     if (previous) Object.defineProperty(globalThis, "indexedDB", previous);
@@ -11,10 +11,14 @@ it("restores only after earlier saves including an undo on navigation and distin
   });
 
   let stores = new Map<string, Map<string, unknown>>();
-  let opens = 0;
+  const opened: [string, number][] = [];
   let closed = 0;
   const pending: ((abort?: boolean) => void)[] = [];
   const db = {
+    createObjectStore(name: string) {
+      assert.ok(!stores.has(name));
+      stores.set(name, new Map());
+    },
     close() {
       closed++;
     },
@@ -27,8 +31,8 @@ it("restores only after earlier saves including an undo on navigation and distin
       };
       const tx = {
         objectStore: (name: string) => {
-          const data = next.get(name) ?? new Map<string, unknown>();
-          next.set(name, data);
+          const data = next.get(name);
+          assert.ok(data);
           const put = (value: unknown, id: string) => data.set(id, structuredClone(value));
           return {
             get: (id: string) => read(data.get(id)),
@@ -53,10 +57,13 @@ it("restores only after earlier saves including an undo on navigation and distin
   Object.defineProperty(globalThis, "indexedDB", {
     configurable: true,
     value: {
-      open() {
-        opens++;
-        const request = { result: db, onsuccess: () => {} };
-        queueMicrotask(() => request.onsuccess());
+      open(name: string, version: number) {
+        opened.push([name, version]);
+        const request = { result: db, onupgradeneeded: () => {}, onsuccess: () => {} };
+        queueMicrotask(() => {
+          if (opened.length === 1) request.onupgradeneeded();
+          request.onsuccess();
+        });
         return request;
       },
     },
@@ -69,11 +76,12 @@ it("restores only after earlier saves including an undo on navigation and distin
   const undo = session.save(draft);
   const restored = loadStudioLibrary();
   await turn();
-  assert.equal(opens, 1);
+  assert.deepEqual(opened, [["chiptube-studio", 1]]);
+  assert.deepEqual([...stores.keys()].sort(), ["catalog", "projects", "state"]);
   pending.shift()!();
   assert.equal((await edit).revision, 1);
   await turn();
-  assert.equal(opens, 2);
+  assert.equal(opened.length, 2);
   pending.shift()!();
   assert.equal((await undo).revision, 2);
   await turn();
