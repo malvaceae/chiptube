@@ -1,4 +1,5 @@
-import { useLocale } from "@/components/shell/preferences";
+import { ToolItem } from "./tool-panel";
+import { useLocale } from "@/hooks/use-preferences";
 import { DeleteButton } from "@/components/ui/delete-button";
 import { Dialog } from "@/components/ui/dialog";
 import { t } from "@/lib/i18n";
@@ -16,6 +17,7 @@ interface ProjectMenuProps {
   endGroup: () => void;
   onSelect: (id: string) => void;
   onNew: () => void;
+  onImport: () => void;
   onTemplate: () => void;
   onDuplicate: () => void;
   onDelete: () => Promise<void>;
@@ -32,6 +34,7 @@ export function ProjectMenu({
   canDuplicate,
   onSelect,
   onNew,
+  onImport,
   onTemplate,
   onDuplicate,
   onDelete,
@@ -46,71 +49,61 @@ export function ProjectMenu({
     action();
   };
   return (
-    <Dialog
-      title={t(locale, "studioProjects")}
-      closeLabel={t(locale, "close")}
-      onDismiss={onDismiss}
-    >
-      <label className="grid gap-2">
-        {t(locale, "projectTitle")}
-        <input
-          type="text"
-          value={title}
-          maxLength={MAX_TITLE_LENGTH}
-          className="field"
-          onChange={(event) => onTitle(event.currentTarget.value)}
-          onBlur={endGroup}
-        />
-      </label>
-      <div className="flex flex-wrap gap-2">
-        <button type="button" className="button" onClick={() => run(onNew)}>
-          {t(locale, "studioNew")}
+    <Dialog title={t(locale, "studioProjects")} onDismiss={onDismiss}>
+      <div className="stack">
+        <label>
+          {t(locale, "projectTitle")}
+          <input
+            id="draftName"
+            maxLength={MAX_TITLE_LENGTH}
+            value={title}
+            onChange={(e) => onTitle(e.target.value)}
+            onBlur={endGroup}
+          />
+        </label>
+        <button type="button" className="primary" disabled={!canSave} onClick={() => run(onSave)}>
+          {t(locale, "saveLocal")}
         </button>
-        <button type="button" className="button" onClick={() => run(onTemplate)}>
-          {t(locale, "studioTemplate")}
-        </button>
-        {canDuplicate && (
-          <button type="button" className="button" onClick={() => run(onDuplicate)}>
-            {t(locale, "studioDuplicate")}
-          </button>
-        )}
-        {canSave && (
-          <button type="button" className="button button-primary" onClick={() => run(onSave)}>
-            {t(locale, "save")}
-          </button>
-        )}
-      </div>
-      {entries.length > 0 && (
-        <div className="grid min-w-0 gap-1">
-          {entries.map((entry) => (
-            <button
-              type="button"
-              key={entry.id}
-              className="button button-quiet flex-col items-start text-left"
-              aria-pressed={entry.id === id}
-              onClick={() => run(() => onSelect(entry.id))}
-            >
-              {entry.title || t(locale, "studioUntitled")}
-              <span className="text-xs text-text-muted">
-                {new Date(entry.updatedAt).toLocaleString(locale)}
-              </span>
-            </button>
-          ))}
+        <div className="menu">
+          <ToolItem icon="plus" label={t(locale, "studioNew")} onClick={() => run(onNew)} />
+          <ToolItem
+            icon="studio"
+            label={t(locale, "studioTemplate")}
+            onClick={() => run(onTemplate)}
+          />
+          <ToolItem
+            icon="copy"
+            label={t(locale, "studioDuplicate")}
+            onClick={() => run(onDuplicate)}
+            disabled={!canDuplicate}
+          />
+          <ToolItem icon="folder" label={t(locale, "openMidi")} onClick={() => run(onImport)} />
         </div>
-      )}
-      {canDelete && (
-        <div>
+        {entries.length > 0 && (
+          <div className="menu">
+            {entries.map((entry) => (
+              <ToolItem
+                key={entry.id}
+                icon={entry.id === id ? "check" : "studio"}
+                label={entry.title || t(locale, "studioUntitled")}
+                disabled={entry.id === id}
+                onClick={() => run(() => onSelect(entry.id))}
+              />
+            ))}
+          </div>
+        )}
+        {canDelete && (
           <DeleteButton
             locale={locale}
-            subject={title || t(locale, "studioUntitled")}
+            subject={title}
             prompt={t(locale, "studioConfirmDelete")}
             onDelete={async () => {
               await onDelete();
               onDismiss();
             }}
           />
-        </div>
-      )}
+        )}
+      </div>
     </Dialog>
   );
 }

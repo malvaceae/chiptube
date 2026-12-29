@@ -1,706 +1,760 @@
-@layer components {
-  .studio-header,
-  .project-info,
-  .project-info button,
-  .project-info output,
-  .studio-outputs,
-  .transport-bar,
-  .transport-buttons,
-  .metrics,
-  .metrics label,
-  .where,
-  .meter,
-  .studio-area,
-  .track-heading,
-  .track-strip-top,
-  .track-pick,
-  .track-strip-level,
-  .piano-tools,
-  .active-track,
-  .octaves,
-  .edit-history,
-  .grid-choice,
-  .roll-footer {
-    display: flex;
-    align-items: center;
-    min-width: 0;
+.smProject {
+  display: none;
+}
+.pickPart {
+  font-size: 0.8125rem;
+  flex: 0 1 auto;
+  min-width: 0;
+}
+.pickPart strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.workTop,
+.workspace {
+  --work-height: 56px;
+}
+.workTop {
+  background: var(--bg);
+  height: max(var(--work-height), var(--project-height, 0px));
+  border-bottom: 1px solid var(--bd);
+  padding: 0 18px;
+  gap: 20px;
+}
+.workTop .logo {
+  padding-right: 18px;
+  border-right: 1px solid var(--bd);
+}
+.project {
+  gap: 16px;
+}
+.projname {
+  max-width: 40vw;
+  font-size: 0.9375rem;
+}
+.projname b {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.saved {
+  font-size: 0.75rem;
+  color: var(--muted);
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  white-space: nowrap;
+}
+.saved svg {
+  color: var(--a);
+}
+.outputs {
+  gap: 10px;
+}
+.workspace {
+  display: flex;
+  flex-direction: column;
+  height: calc(100dvh - max(var(--work-height), var(--project-height, 0px)));
+  min-height: 360px;
+  --rack: 254px;
+}
+.tools {
+  height: 58px;
+  flex: none;
+  background: var(--s);
+  border-bottom: 1px solid var(--bd);
+  gap: 15px;
+  padding: 0 18px;
+}
+.pack {
+  gap: 4px;
+}
+.rec {
+  color: var(--red);
+}
+.area {
+  display: flex;
+  flex: 1;
+  min-height: 180px;
+}
+.rack {
+  width: var(--rack);
+  display: flex;
+  flex-direction: column;
+  flex: none;
+  background: var(--s);
+  border-right: 1px solid var(--bd);
+}
+.rackTitle,
+.pTools {
+  height: 45px;
+  padding: 0 15px;
+  flex: none;
+  border-bottom: 1px solid var(--bd);
+  justify-content: space-between;
+}
+.rackTitle strong {
+  font-size: 0.8125rem;
+}
+.rackTitle span {
+  font-weight: 400;
+  margin-left: 6px;
+}
+.rackScroll {
+  flex: 1;
+  overflow: auto;
+  scrollbar-width: thin;
+}
+.pTools {
+  justify-content: flex-start;
+  background: var(--s);
+  gap: 12px;
+}
+.pTools .snapValue {
+  gap: 8px;
+  padding-inline: 12px;
+  font-size: 0.8125rem;
+}
+.pTools .pack {
+  flex-shrink: 0;
+  gap: 4px;
+}
+.pTools button {
+  min-height: 32px;
+}
+.pickPart {
+  gap: 9px;
+}
+.octave {
+  gap: 4px;
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+.octave .mono {
+  color: var(--muted);
+  font-size: 0.6875rem;
+}
+.footline {
+  min-height: 46px;
+  flex-wrap: wrap;
+  font-size: 0.75rem;
+  padding-inline: 14px;
+  flex: none;
+  gap: 12px;
+}
+.footline input {
+  max-width: 120px;
+}
+.editPitch {
+  gap: 4px;
+  min-width: 44px;
+  min-height: 36px;
+}
+.remove {
+  color: var(--red);
+}
+.guideBtn {
+  margin-left: auto;
+  color: var(--muted);
+}
+.saved.warn svg {
+  color: var(--red);
+}
+@media (max-width: 1099px) {
+  .workspace {
+    --rack: 220px;
   }
-  .studio-header {
-    container: studio-header / inline-size;
-    min-height: 56px;
-    gap: 20px;
-    padding-inline: 18px;
-    background: var(--canvas);
-    border-bottom: 1px solid var(--border);
+  .rack .strip .partBtn {
+    gap: 4px;
   }
-  .studio-header .brand {
-    padding-right: 18px;
-    border-right: 1px solid var(--border);
-    flex: none;
+  .outputs {
+    gap: 8px;
   }
-  .project-info {
-    flex: 1;
-    gap: 16px;
+  .workTop .logo span {
+    display: none;
   }
-  .project-info button {
-    min-height: var(--control-height);
-    max-width: 40vw;
-    font-size: 0.9375rem;
-    gap: 7px;
-    cursor: pointer;
+}
+@media (max-width: 959px) {
+  .rack {
+    display: none;
   }
-  .project-info strong,
-  .active-track strong,
-  .track-pick strong {
-    min-width: 0;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
-  .project-info output {
-    flex: none;
-    font-size: 0.75rem;
-    gap: 5px;
-  }
-  .project-info output svg {
-    color: var(--accent);
-  }
-  .studio-outputs {
+  .workTop {
     gap: 10px;
   }
-  .studio-outputs .button-quiet,
-  .studio-actions,
-  .transport-buttons .button-quiet:not(.button-record, [aria-pressed="true"]),
-  .edit-settings {
-    color: var(--text);
+  .outputs {
+    display: none;
   }
-  .studio-header .account-menu {
-    right: min(14px, var(--page-inset));
+  .smProject {
+    display: inline-flex;
   }
-  .studio-actions,
-  .edit-settings {
+  .tools {
+    gap: 10px;
+    padding: 0 12px;
+  }
+  .tools .midiIn {
+    display: none;
+  }
+  .workTop .logo {
+    padding-right: 10px;
+  }
+  .project {
+    gap: 10px;
+  }
+  .projname {
+    max-width: 50vw;
+  }
+}
+@media (max-width: 759px) {
+  .tools {
+    gap: 6px;
+    padding: 0 9px;
+  }
+  .tools .pack {
+    gap: 1px;
+  }
+  .tools .ib {
+    width: 36px;
+    height: 38px;
+  }
+  .workTop,
+  .workspace {
+    --project-height: 3.125rem;
+  }
+  .project {
+    display: block;
+  }
+  .saved {
+    white-space: normal;
+    line-height: 1.25;
+    font-size: 0.6875rem;
+  }
+  .projname {
+    max-width: 100%;
+    min-height: 24px;
+  }
+  .workTop {
+    padding-inline: 12px;
+  }
+  .pTools {
+    padding-inline: 12px;
+    gap: 8px;
+  }
+  .pTools .octave {
+    display: none;
+  }
+  .pickPart {
+    max-width: 52%;
+  }
+  .footline {
+    min-height: 43px;
+    padding: 2px 11px;
+    padding-bottom: max(2px, env(safe-area-inset-bottom));
+    gap: 7px;
+    font-size: 0.6875rem;
+  }
+  .footline input {
+    min-width: 48px;
+    width: 28vw;
+  }
+  .footline button {
+    font-size: 0.6875rem;
+    white-space: nowrap;
+  }
+  .footline .chip {
+    padding: 0 6px;
+  }
+}
+@media (any-pointer: coarse), (max-width: 959px) {
+  .tools button,
+  .pTools button,
+  .smProject,
+  .pickPart {
+    min-height: 44px;
+    min-width: 44px;
+  }
+  .tools .pack {
+    gap: 0;
+  }
+}
+@media (max-width: 369px) {
+  .footline .guideBtn {
+    display: none;
+  }
+  .tools {
+    padding: 0 5px;
+    gap: 4px;
+  }
+  .pTools {
+    padding-inline: 6px;
+  }
+}
+@media (max-height: 560px) {
+  .footline {
     display: none;
   }
   .workspace {
-    --rack-width: 254px;
+    min-height: 260px;
+  }
+  .workTop,
+  .workspace {
+    --work-height: 46px;
+  }
+}
+@media (any-pointer: coarse), (max-width: 959px) {
+  .rackTitle,
+  .pTools {
+    height: auto;
+    min-height: 57px;
+    padding-block: 6px;
+  }
+  .workTop .logo {
+    min-width: 44px;
+  }
+  .rackTitle button,
+  .pTools button:not(.pickPart) {
+    flex-shrink: 0;
+  }
+}
+@media (max-width: 759px) {
+  .pTools .pickPart {
+    max-width: 50%;
+  }
+}
+@media (max-height: 560px) {
+  .footline:has(.remove) {
     display: flex;
-    flex-direction: column;
-    container-type: inline-size;
-    flex: 1 0 0;
-    min-height: 360px;
+    min-height: 44px;
   }
-  .studio-notice {
-    padding: 4px 14px;
-    font-size: 0.8125rem;
-    max-height: 15dvh;
-    overflow: auto;
+}
+@media (max-width: 959px) {
+  .workTop {
+    gap: 7px;
   }
-  .transport-bar {
-    padding: 9px 18px;
-    gap: 16px;
-    min-height: 64px;
-    flex: none;
-    flex-wrap: wrap;
-    background: var(--surface);
-    border-bottom: 1px solid var(--border);
+  .workTop .user {
+    min-width: 44px;
+    min-height: 44px;
   }
-  .transport-buttons {
-    gap: 6px;
-    flex: none;
+  .workTop .logo {
+    margin-right: 3px;
   }
-  .transport-space {
+  .workTop .project {
     flex: 1;
+    min-width: 0;
   }
-  .transport-buttons .button[aria-pressed="true"],
-  .ghost-toggle[aria-pressed="true"] {
-    background: var(--soft);
-    border-color: transparent;
+  .workTop .saved {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .workTop .projname {
+    width: auto;
+    max-width: 100%;
+    justify-content: start;
+  }
+}
+@media (max-width: 759px) {
+  .workTop {
+    gap: 5px;
+  }
+  .workTop .smProject {
+    margin-left: auto;
+  }
+  .workTop .user {
+    width: 44px;
+  }
+}
+@media (max-width: 369px) {
+  .workTop {
+    gap: 2px;
+    padding: 0 8px;
+  }
+  .workTop .logo {
+    margin-right: 6px;
+  }
+}
+#toolPanel {
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  padding: 0;
+  inline-size: min(360px, calc(100vw - 16px));
+  max-height: calc(100dvh - 24px);
+  overflow: auto;
+  overscroll-behavior: contain;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--s);
+  color: var(--fg);
+  box-shadow: 0 8px 26px #0104114d;
+}
+#toolPanel .dialogHead {
+  padding: 6px 10px 6px 16px;
+}
+#toolPanel .dialogIn {
+  padding: 6px 10px 10px;
+}
+#toolPanel .dialogIn:has(.dialogTracks) {
+  padding-inline: 6px;
+}
+#toolPanel p {
+  margin: 0 8px 6px;
+  font-size: 0.8125rem;
+  color: var(--muted);
+}
+[aria-controls="toolPanel"][aria-expanded="true"] {
+  background: var(--soft);
+  color: var(--a);
+}
+.metrics,
+.metrics label,
+.where {
+  display: flex;
+  align-items: center;
+}
+.metrics {
+  gap: 12px;
+  min-width: 0;
+  flex-wrap: wrap;
+  font:
+    500 0.75rem/1.15 var(--font-inter),
+    var(--font-ibm-plex-sans-jp),
+    sans-serif;
+  white-space: nowrap;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  flex: 0 1 auto;
+}
+.metrics label,
+.where,
+.meter {
+  border: 1px solid var(--outline);
+  background: var(--bg);
+  border-radius: 4px;
+  min-height: 40px;
+  gap: 6px;
+  justify-content: center;
+}
+.metrics label {
+  cursor: text;
+  padding: 0 12px;
+}
+.metrics .numbers label {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: max-content;
+  align-items: baseline;
+  align-content: center;
+}
+.where {
+  gap: 0;
+  overflow: hidden;
+  align-self: stretch;
+}
+.where label {
+  border: none;
+  border-radius: 0;
+  min-height: 38px;
+  padding: 0 10px;
+}
+.where label + label {
+  border-left: 1px solid var(--line);
+}
+.metrics input {
+  background: transparent;
+  color: var(--fg);
+  outline: none;
+  border: 0;
+  text-align: center;
+  padding: 0 2px;
+  min-width: 0;
+  width: 4ch;
+  font-size: 1rem;
+  line-height: 1.1;
+  font-weight: 600;
+  height: 34px;
+  appearance: textfield;
+  box-sizing: content-box;
+}
+.metrics input::-webkit-inner-spin-button,
+.metrics input::-webkit-outer-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+.metrics .clockField {
+  padding: 0 10px;
+}
+.metrics #stamp {
+  font-size: 1.0625rem;
+  color: var(--a);
+  width: 9.25ch;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+}
+.metrics #beat {
+  width: 1.15ch;
+}
+.metrics #measure,
+.metrics #bars {
+  width: 2.9ch;
+}
+.metrics #bpm {
+  min-width: 3ch;
+  width: 3.25ch;
+  cursor: ns-resize;
+  max-width: 9ch;
+}
+.metrics .tempoField {
+  touch-action: none;
+  cursor: ns-resize;
+  user-select: none;
+}
+.metrics .tempoField.adjusting input {
+  color: var(--a);
+  caret-color: transparent;
+}
+.adjusting input::selection {
+  background: transparent;
+}
+.metrics .tempoField input:focus {
+  cursor: text;
+}
+.metrics label:focus-within,
+.metrics label:hover,
+.metrics .tempoField.adjusting {
+  background: var(--soft);
+  box-shadow: inset 0 0 0 1.5px var(--a);
+}
+.meter {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 36px;
+  color: var(--fg);
+  font-size: 0.875rem;
+  padding-inline: 2px;
+  border: 0;
+  background: transparent;
+}
+.tools {
+  height: auto;
+  min-height: 64px;
+  padding-block: 9px;
+  gap: 16px;
+}
+.tools .pack {
+  gap: 6px;
+}
+.metrics .long,
+.metrics #stamp.long {
+  font-size: 0.875rem;
+}
+.metrics #bars,
+.metrics #measure {
+  max-width: 4.3ch;
+}
+.metrics #stamp {
+  max-width: 12.5ch;
+}
+.tools > .pack {
+  flex: none;
+}
+.tools .midiIn {
+  flex: none;
+}
+@media (max-width: 1250px) {
+  .tools {
+    padding-inline: 12px;
+    gap: 12px;
+  }
+  .tools .pack {
+    gap: 4px;
   }
   .metrics {
-    gap: 12px;
-    flex-wrap: wrap;
-    font-size: 0.75rem;
-    font-weight: 500;
-    line-height: 1.15;
-    white-space: nowrap;
-    color: var(--text-muted);
-    font-variant-numeric: tabular-nums;
-  }
-  .metrics label,
-  .where {
-    min-height: 40px;
-    gap: 6px;
-    justify-content: center;
-    border: 1px solid var(--outline);
-    background: var(--canvas);
-    border-radius: var(--radius-control);
+    gap: 10px;
   }
   .metrics label {
-    cursor: text;
-    padding-inline: 12px;
-  }
-  .measure-fields {
-    display: contents;
-  }
-  .measure-fields label {
-    display: grid;
-    grid-auto-flow: column;
-    grid-auto-columns: max-content;
-    align-items: baseline;
-    align-content: center;
-  }
-  .where:lang(en) span {
-    order: -1;
-  }
-  .where {
-    gap: 0;
-    overflow: hidden;
-    align-self: stretch;
-  }
-  .where label {
-    border: none;
-    border-radius: 0;
-    min-height: 38px;
-    padding-inline: 10px;
-  }
-  .where label + label {
-    border-left: 1px solid var(--outline);
-  }
-  .metric-input {
-    appearance: textfield;
-    color: var(--text);
-    background: transparent;
-    border: none;
-    min-width: 0;
-    max-width: 5ch;
-    height: 34px;
-    box-sizing: content-box;
-    padding-inline: 2px;
-    font: 600 1rem/1.1 var(--font-mono);
-    font-variant-numeric: tabular-nums;
-    text-align: center;
-  }
-  .metric-input::-webkit-inner-spin-button,
-  .metric-input::-webkit-outer-spin-button {
-    appearance: none;
-    margin: 0;
-  }
-  .metric-input:focus {
-    outline: none;
-  }
-  .metrics .time-field {
-    padding-inline: 10px;
-  }
-  .metric-time {
-    font-size: 1.0625rem;
-    letter-spacing: 0.01em;
-    color: var(--accent);
-    font-weight: 700;
-    max-width: min(100%, 12.5ch);
-  }
-  .metric-tempo {
-    cursor: ns-resize;
-    touch-action: none;
-    min-width: 3ch;
-    max-width: 9ch;
-  }
-  .metric-input[data-long="true"] {
-    font-size: 0.875rem;
-  }
-  .metrics label:focus-within,
-  .metrics label:hover {
-    background: var(--soft);
-    outline: 2px solid var(--accent);
-    outline-offset: -2px;
+    padding-inline: 9px;
   }
   .meter {
-    justify-content: center;
-    min-width: 36px;
-    white-space: nowrap;
-    color: var(--text);
-    font: 600 0.875rem var(--font-mono);
-    padding-inline: 2px;
+    min-width: 34px;
+    padding: 0;
   }
-  .studio-area {
-    flex: 1;
-    align-items: stretch;
-    min-height: 180px;
-  }
-  .track-rack {
-    display: flex;
-    flex-direction: column;
-    width: var(--rack-width);
-    flex: none;
-    background: var(--surface);
-    border-right: 1px solid var(--border);
-  }
-  .track-heading,
-  .piano-tools {
-    min-height: 45px;
-    padding: 6px 15px;
-    flex: none;
-    border-bottom: 1px solid var(--border);
-    font-size: 0.8125rem;
-  }
-  .track-heading {
-    justify-content: space-between;
-  }
-  .track-heading strong span {
-    font-weight: 400;
-    margin-left: 6px;
-  }
-  .track-scroll {
-    flex: 1;
-    overflow: auto;
-    scrollbar-width: thin;
-  }
-  .track-heading .button-icon,
-  .track-strip-level .button-icon,
-  .piano-tools .button-icon {
-    min-height: var(--compact-height);
-    min-width: var(--compact-height);
-    padding: 3px;
-  }
-  .track-strip {
-    padding: 10px 12px 7px 13px;
-    border-bottom: 1px solid var(--border);
-    border-left: 3px solid transparent;
-  }
-  .track-strip[data-active="true"] {
-    border-left-color: var(--ink);
-    background: color-mix(in srgb, var(--ink) 9%, var(--surface));
-  }
-  .track-strip-top {
-    gap: 6px;
-  }
-  .track-pick {
-    flex: 1;
-    justify-content: flex-start;
-    font-size: 0.8125rem;
+}
+@media (max-width: 1099px) {
+  .tools {
+    padding-inline: 10px;
     gap: 10px;
-    min-height: var(--compact-height);
-    cursor: pointer;
   }
-  .track-pick strong {
-    font-weight: 600;
-  }
-  .track-pick span {
-    font: 600 0.75rem var(--font-mono);
-    min-width: 22px;
-    height: 22px;
-    display: inline-grid;
-    place-items: center;
-    flex: none;
-    border-radius: 3px;
-    background: var(--ink);
-    color: var(--on-color);
-  }
-  .track-strip-level {
-    padding-left: 32px;
-    margin-top: 2px;
-    gap: 15px;
-  }
-  .track-strip-level input {
-    flex: 1;
-    max-width: 135px;
-    --accent: var(--ink);
-  }
-  .track-strip-level .button {
-    margin-left: auto;
-  }
-  .piano-editor {
-    container-type: inline-size;
-    display: flex;
-    flex: 1;
-    min-width: 0;
-    flex-direction: column;
-    overflow: hidden;
-  }
-  .piano-tools {
-    gap: 12px;
-    background: var(--surface);
-  }
-  .active-track {
-    gap: 9px;
-    min-height: var(--compact-height);
-    font-weight: 600;
-    cursor: pointer;
-  }
-  .active-track i {
-    width: 7px;
-    height: 7px;
-    border-radius: 2px;
-    flex: none;
-  }
-  .octaves,
-  .edit-history {
+  .tools .pack {
     gap: 4px;
-    flex: none;
   }
-  .octaves span {
-    color: var(--text-muted);
-    font: 500 0.75rem var(--font-mono);
+  .metrics label {
+    padding-inline: 8px;
   }
-  .grid-choice {
-    position: relative;
-    min-height: var(--compact-height);
-    font-weight: 600;
-    gap: 8px;
-    background: var(--elevated);
-    border: 1px solid var(--border);
-    padding-inline: 12px;
-    border-radius: var(--radius-control);
-    flex: none;
+  .metrics {
+    gap: 10px;
+    font-size: 0.6875rem;
   }
-  .grid-choice select {
-    position: absolute;
-    inset: 0;
-    width: 100%;
-    height: 100%;
-    opacity: 0;
-    cursor: pointer;
-    background: var(--surface);
-    color: var(--text);
+}
+@media (any-pointer: coarse), (max-width: 959px) {
+  .metrics label,
+  .where {
+    min-height: 44px;
   }
-  .grid-choice:focus-within {
-    outline: 2px solid var(--accent);
-    outline-offset: 2px;
+  .metrics input {
+    height: 40px;
   }
-  .project-info button:hover,
-  .track-pick:hover,
-  .active-track:hover,
-  .grid-choice:hover {
-    color: var(--accent);
+  .where label {
+    min-height: 42px;
+    min-width: 44px;
   }
-  .roll-footer {
-    min-height: 46px;
-    padding: 5px 14px;
-    gap: 12px;
-    flex: none;
+}
+@media (max-width: 959px) {
+  .tools > .grow {
+    min-width: 0;
+  }
+  .tools {
+    padding-block: 8px;
+    min-height: 61px;
+  }
+}
+@media (max-width: 879px) {
+  .tools .pack .desktop,
+  .metrics .meter {
+    display: none;
+  }
+  .metrics {
+    gap: 10px;
+  }
+}
+@media (min-width: 760px) {
+  .numbers {
+    display: contents;
+  }
+}
+@media (max-width: 759px) {
+  .workspace {
+    --edge: 12px;
+    --tool-gap: 8px;
+    --action: 44px;
+  }
+  .tools {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) var(--action);
+    gap: 0 var(--tool-gap);
+    padding: 8px var(--edge);
+  }
+  .pTools {
+    padding-inline: var(--edge);
+    gap: var(--tool-gap);
+  }
+  .pTools .history {
+    flex: 0 0 var(--action);
+  }
+  .tools > .grow {
+    display: none;
+  }
+  .tools > .pack:first-child {
+    grid-column: 1;
+    grid-row: 1;
+  }
+  .tools > .smProject {
+    grid-column: 3;
+    grid-row: 1;
+    justify-self: end;
+  }
+  .metrics {
+    display: contents;
     font-size: 0.75rem;
+  }
+  .metrics .clockField {
+    grid-column: 2;
+    grid-row: 1;
+    width: 100%;
+    max-width: 240px;
+    justify-self: end;
+    container-type: inline-size;
+  }
+  .tools .numbers {
+    display: flex;
+    grid-column: 1/-1;
+    grid-row: 2;
+    align-items: center;
+    column-gap: var(--tool-gap);
+    min-width: 0;
     flex-wrap: wrap;
   }
-  .roll-footer .slider {
-    max-width: 120px;
-    min-width: 48px;
-    flex: 1;
+  .tools .numbers > * {
+    flex: 1 0 auto;
+    margin-top: 8px;
   }
-  .help-button {
-    margin-left: auto;
+  .tools .numbers::after {
+    content: "";
+    flex: 0 0 var(--action);
   }
-  @media (width <= 1250px) {
-    .transport-bar {
-      padding-inline: 12px;
-      gap: 12px;
-    }
-    .transport-buttons {
-      gap: 4px;
-    }
-    .metrics {
-      gap: 10px;
-    }
-    .metrics label {
-      padding-inline: 9px;
-    }
-    .meter {
-      min-width: 34px;
-      padding: 0;
-    }
+  .where label {
+    flex: 1 0 auto;
   }
-  @media (width < 1100px) {
-    .studio-header .brand-label {
-      display: none;
-    }
-    .studio-outputs {
-      gap: 8px;
-    }
-    .workspace {
-      --rack-width: 220px;
-    }
-    .track-rack .track-pick {
-      gap: 4px;
-    }
-    .transport-bar {
-      padding-inline: 10px;
-      gap: 10px;
-    }
-    .metrics label {
-      padding-inline: 8px;
-    }
+  .metrics label {
+    padding-inline: 10px;
   }
-  @media (any-pointer: coarse), (width < 960px) {
-    .metrics label,
-    .where {
-      min-height: 44px;
-    }
-    .metric-input {
-      height: 40px;
-    }
-    .where label {
-      min-height: 42px;
-      min-width: 44px;
-    }
-    .track-strip {
-      padding-inline: 8px;
-    }
-    .track-strip-top {
-      gap: 4px;
-    }
-    .track-strip-level {
-      padding-left: 0;
-    }
-    .track-heading,
-    .piano-tools {
-      min-height: 57px;
-    }
+  .metrics input {
+    padding: 0 1px;
   }
-  @media (width < 960px) {
-    .studio-header {
-      gap: 7px;
-    }
-    .studio-header .brand {
-      padding-right: 10px;
-      margin-right: 3px;
-    }
-    .studio-outputs,
-    .track-rack,
-    .midi-input {
-      display: none;
-    }
-    .studio-actions,
-    .edit-settings {
-      display: inline-flex;
-    }
-    .project-info {
-      gap: 10px;
-    }
-    .project-info button {
-      max-width: 100%;
-    }
-    .transport-bar {
-      padding: 8px 10px;
-      min-height: 61px;
-    }
-    .metric-time {
-      font-size: 1rem;
-    }
+  .metrics #stamp.long {
+    font-size: min(0.875rem, 13cqi);
   }
-  @container studio-header (width < 50rem) {
-    .studio-outputs {
-      display: none;
-    }
-    .studio-actions {
-      display: inline-flex;
-    }
-    .studio-header .brand-label {
-      display: none;
-    }
+  .metrics #stamp {
+    font-size: min(1rem, 17cqi);
   }
-  @container studio-header (width < 46rem) {
-    .project-info {
-      display: grid;
-      grid-template-columns: minmax(0, 1fr);
-      grid-template-rows: minmax(24px, auto) minmax(20px, auto);
-      gap: 0;
-    }
-    .project-info button {
-      display: grid;
-      grid-area: 1 / 1 / 3 / 2;
-      grid-template-rows: subgrid;
-      grid-template-columns: minmax(0, max-content) auto;
-      justify-content: start;
-      max-width: none;
-      row-gap: 0;
-    }
-    .project-info output {
-      grid-area: 2 / 1;
-      line-height: 1.25;
-      pointer-events: none;
-    }
+  .footline {
+    flex: none;
   }
-  @media (width < 880px) {
-    .transport-buttons .rewind,
-    .metrics .meter {
-      display: none;
-    }
+}
+@media (max-width: 419px) {
+  .metrics {
+    font-size: 0.6875rem;
   }
-  @media (width < 760px) {
-    .workspace {
-      --edge: 12px;
-      --tool-gap: 8px;
-      --action: 44px;
-    }
-    .studio-header {
-      padding-inline: 12px;
-      gap: 5px;
-    }
-    .transport-bar {
-      display: grid;
-      grid-template-columns: auto minmax(0, 1fr) var(--action);
-      gap: 0 var(--tool-gap);
-      padding: 8px var(--edge);
-    }
-    .transport-buttons {
-      grid-column: 1;
-      grid-row: 1;
-    }
-    .edit-settings {
-      grid-column: 3;
-      grid-row: 1;
-      justify-self: end;
-    }
-    .transport-space {
-      display: none;
-    }
-    .bar-prefix:lang(en) {
-      display: none;
-    }
-    .metrics {
-      display: contents;
-    }
-    .metrics .time-field {
-      grid-column: 2;
-      grid-row: 1;
-      width: 100%;
-      max-width: 240px;
-      justify-self: end;
-    }
-    .measure-fields {
-      display: flex;
-      grid-column: 1/-1;
-      grid-row: 2;
-      align-items: center;
-      column-gap: var(--tool-gap);
-      min-width: 0;
-      flex-wrap: wrap;
-    }
-    .measure-fields > * {
-      flex: 1 0 auto;
-      margin-top: 8px;
-    }
-    .measure-fields::after {
-      content: "";
-      flex: 0 0 var(--action);
-    }
-    .where label {
-      flex: 1 0 auto;
-    }
-    .metrics label {
-      padding-inline: 10px;
-    }
-    .metric-input {
-      padding-inline: 1px;
-    }
-    .piano-tools {
-      padding-inline: var(--edge);
-      gap: var(--tool-gap);
-    }
-    .piano-tools .octaves,
-    .piano-tools .ghost-toggle,
-    .grid-choice span:first-child,
-    .piano-tools .edit-history button:last-child {
-      display: none;
-    }
-    .piano-tools .edit-history {
-      flex: 0 0 var(--action);
-    }
-    .piano-tools .active-track {
-      max-width: 50%;
-    }
-    .roll-footer {
-      padding: 6px 11px max(6px, env(safe-area-inset-bottom));
-      gap: 7px;
-    }
-    .roll-footer .button {
-      padding-inline: 6px;
-      font-size: 0.75rem;
-    }
-    .roll-footer .slider {
-      width: 28vw;
-    }
+  .metrics label {
+    padding-inline: 8px;
+    gap: 5px;
   }
-  @container (width < 44em) {
-    .piano-tools .ghost-toggle,
-    .grid-choice span:first-child {
-      display: none;
-    }
+}
+@media (max-width: 379px) {
+  .metrics #stamp.long {
+    font-size: clamp(12px, 3.8vw, 13px);
+    letter-spacing: 0;
   }
-  @container (width < 33em) {
-    .piano-tools .octaves {
-      display: none;
-    }
+  .metrics .clockField:has(#stamp.long) {
+    padding-inline: 4px;
   }
-  @container (760px <= width < 44em) {
-    .transport-bar .metrics {
-      order: 1;
-      flex-basis: 100%;
-    }
+}
+@media (max-width: 374px) {
+  .workspace {
+    --edge: 8px;
   }
-  @container (width < 22em) {
-    .metrics .time-field {
-      grid-column: 1/-1;
-      grid-row: 2;
-      max-width: none;
-      margin-top: 8px;
-    }
-    .measure-fields {
-      grid-row: 3;
-    }
-    .measure-fields::after {
-      display: none;
-    }
+  .tools .pack {
+    gap: 2px;
   }
-  @media (width < 420px) {
-    .metrics {
-      font-size: 0.6875rem;
-    }
-    .metrics label {
-      padding-inline: 8px;
-      gap: 5px;
-    }
+  .metrics label {
+    padding-inline: 7px;
+    gap: 4px;
   }
-  @media (width < 380px) {
-    .metric-time[data-long="true"] {
-      font-size: 0.8125rem;
-      letter-spacing: 0;
-    }
-    .metrics .time-field:has([data-long="true"]) {
-      padding-inline: 4px;
-    }
+  .metrics input {
+    font-size: 0.9375rem;
   }
-  @media (width < 375px) {
-    .workspace {
-      --edge: 8px;
-    }
-    .transport-buttons {
-      gap: 2px;
-    }
-    .metrics label {
-      padding-inline: 7px;
-      gap: 4px;
-    }
-    .metric-input {
-      font-size: 0.9375rem;
-    }
-    .help-button {
-      display: none;
-    }
+  .metrics #stamp {
+    font-size: min(0.9375rem, 17cqi);
   }
-  @media (width < 370px) {
-    .studio-header {
-      gap: 2px;
-      padding: 0 8px;
-    }
-    .studio-header .brand {
-      margin-right: 6px;
-    }
-  }
-  @media (height <= 560px) {
-    .workspace {
-      min-height: 300px;
-    }
-    .roll-footer:not(:has(.slider)) {
-      display: none;
-    }
-  }
+}
+
+.workspace .notice {
+  display: block;
+  padding: 3px 14px;
+  font-size: 0.8125rem;
+  flex: none;
+}
+.tools .rec[aria-pressed="true"] {
+  background: var(--red);
+  color: var(--bg);
 }

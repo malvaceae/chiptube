@@ -8,7 +8,6 @@ interface SliderProps {
   step?: number;
   valueText?: string;
   disabled?: boolean;
-  className?: string;
   onChange: (value: number) => void;
   onCommit?: () => void;
 }
@@ -21,7 +20,6 @@ export function Slider({
   step = 1,
   valueText,
   disabled,
-  className = "",
   onChange,
   onCommit,
 }: SliderProps) {
@@ -41,9 +39,8 @@ export function Slider({
       onPointerCancel={onCommit}
       onBlur={onCommit}
       style={
-        { "--fill": `${max > min ? ((current - min) * 100) / (max - min) : 0}%` } as CSSProperties
+        { "--at": `${max > min ? ((current - min) * 100) / (max - min) : 0}%` } as CSSProperties
       }
-      className={`slider ${className}`}
     />
   );
 }

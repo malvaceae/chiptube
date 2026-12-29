@@ -1,180 +1,182 @@
-import { useId, useRef } from "react";
+"use client";
+import { lazy, Suspense, useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { Icon, type IconName } from "@/components/ui/icon";
 import { Avatar } from "@/components/ui/avatar";
-import { Icon } from "@/components/ui/icon";
+import { Popover } from "@/components/ui/popover";
+import { useCurrentUser } from "@/hooks/use-current-user";
+import { usePreferences } from "@/hooks/use-preferences";
+import { useMidiImport } from "@/hooks/use-midi-import";
 import { t } from "@/lib/i18n";
-import { useCurrentUser } from "./current-user";
-import { setLocalePreference, setThemePreference, useLocale, useTheme } from "./preferences";
+import { AccountProblem } from "./current-user";
 
-const themes = [
-  ["dark", "themeDark"],
-  ["light", "themeLight"],
-  ["system", "themeSystem"],
-] as const;
-const languages = [
-  ["en", "English"],
-  ["ja", "日本語"],
-] as const;
-
-export function AccountMenu() {
-  const { problem, retry, user, loading, signIn, signOut } = useCurrentUser();
-  const locale = useLocale();
-  const theme = useTheme();
-  const menuId = useId();
-  const trigger = useRef<HTMLButtonElement>(null);
-  const menu = useRef<HTMLDivElement>(null);
-  const label = t(locale, "accountMenu");
-  const close = () => menu.current?.hidePopover();
-  const needsSignOut = problem === "sessionExpired" || problem === "signOutFailed";
-
+const MidiPreview = lazy(() => import("@/components/playback/midi-preview"));
+function MenuLink({ icon, label, href }: { icon: IconName; label: string; href: string }) {
+  return (
+    <Link
+      className="row"
+      href={href}
+      onClick={(e) => e.currentTarget.closest<HTMLElement>("[popover]")?.hidePopover()}
+    >
+      <Icon name={icon} />
+      {label}
+      <Icon name="next" size={15} />
+    </Link>
+  );
+}
+export function AccountMenu({
+  beforeSignIn,
+  onImport,
+}: {
+  beforeSignIn?: () => Promise<boolean>;
+  onImport?: () => void;
+}) {
+  const { user, loading, signIn, signOut, problem } = useCurrentUser();
+  const { locale, theme, color, setTheme, setLocale } = usePreferences();
+  const [local, setLocal] = useState(false);
+  const router = useRouter();
+  const { setIncoming } = useMidiImport();
+  const avatar = user ? <Avatar username={user.username} /> : <Icon name="person" size={20} />;
   return (
     <>
-      <button
-        type="button"
-        ref={trigger}
-        popoverTarget={menuId}
-        aria-label={problem ? `${label} · ${t(locale, problem)}` : label}
-        title={label}
-        className="account-trigger"
-      >
-        {problem ? (
-          <Icon name="alert" />
-        ) : user ? (
-          <Avatar username={user.username} />
-        ) : (
-          <Icon name="user" size={20} />
-        )}
-      </button>
-      <div
-        ref={menu}
-        id={menuId}
-        popover="auto"
-        className="account-menu"
-        onBlur={(event) => {
-          const next = event.relatedTarget;
-          if (next && !event.currentTarget.contains(next) && next !== trigger.current) close();
-        }}
-      >
-        <div className="mb-2 flex items-center gap-3 border-b border-border pb-3">
-          {user ? <Avatar username={user.username} /> : <Icon name="user" size={22} />}
-          <div className="min-w-0 flex-1">
-            <strong>{user?.displayName ?? t(locale, loading ? "loading" : "guest")}</strong>
-            {!loading && (
-              <p className="text-xs text-text-muted">
-                {t(locale, user ? "postingAs" : "guestStudio")}
-                {user && ` @${user.username}`}
-              </p>
-            )}
+      <Popover className="user" id="accountPanel" label={t(locale, "accountMenu")} button={avatar}>
+        <div className="who line">
+          {avatar}
+          <div className="grow">
+            <b>{loading ? t(locale, "loading") : (user?.displayName ?? t(locale, "guest"))}</b>
+            <small>
+              {user ? t(locale, "postingAs") + " @" + user.username : t(locale, "guestStudio")}
+            </small>
           </div>
           <button
             type="button"
-            className="button button-quiet button-icon"
+            className="ib"
             aria-label={t(locale, "close")}
-            onClick={() => {
-              close();
-              trigger.current?.focus();
-            }}
+            popoverTarget="accountPanel"
+            popoverTargetAction="hide"
           >
             <Icon name="close" />
           </button>
         </div>
-        <div className="mb-3 border-b border-border pb-3">
-          {loading ? (
-            <output>{t(locale, "loading")}</output>
-          ) : problem ? (
-            <div className="space-y-2">
-              <p role="alert" className="text-danger">
-                {t(locale, problem)}
-              </p>
-              <button
-                type="button"
-                className="button w-full"
-                onClick={needsSignOut ? signOut : retry}
-              >
-                {t(locale, needsSignOut ? "signOut" : "tryAgain")}
-              </button>
-            </div>
+        <div className="menu">
+          {problem ? (
+            <AccountProblem />
           ) : user ? (
             <>
-              <div className="grid">
-                {user.username && (
-                  <Link
-                    href={`/users/${encodeURIComponent(user.username)}`}
-                    onClick={close}
-                    className="button button-quiet justify-start"
-                  >
-                    {t(locale, "navMyChannel")}
-                  </Link>
-                )}
-                <Link
-                  href="/settings?tab=likes"
-                  onClick={close}
-                  className="button button-quiet justify-start"
-                >
-                  {t(locale, "navLikedTunes")}
-                </Link>
-                <Link
-                  href="/settings"
-                  onClick={close}
-                  className="button button-quiet justify-start"
-                >
-                  {t(locale, "navSettings")}
-                </Link>
-              </div>
+              {!user.deleting && (
+                <>
+                  {user.username && (
+                    <MenuLink
+                      icon="person"
+                      label={t(locale, "navMyChannel")}
+                      href={"/users/" + encodeURIComponent(user.username)}
+                    />
+                  )}
+                  <MenuLink
+                    icon="folder"
+                    label={t(locale, "tabMyTunes")}
+                    href="/settings?tab=tunes"
+                  />
+                  <MenuLink icon="heart" label={t(locale, "tabLikes")} href="/settings?tab=likes" />
+                </>
+              )}
+              <MenuLink
+                icon="person"
+                label={t(locale, user.deleting ? "resumeRemoval" : "tabProfile")}
+                href="/settings?tab=profile"
+              />
             </>
           ) : (
+            !loading && (
+              <button
+                type="button"
+                className="row"
+                popoverTarget="accountPanel"
+                popoverTargetAction="hide"
+                onClick={async () => {
+                  if (!beforeSignIn || (await beforeSignIn())) signIn();
+                }}
+              >
+                <Icon name="person" />
+                {t(locale, "signIn")}
+                <Icon name="next" size={15} />
+              </button>
+            )
+          )}
+          <label className="row line">
+            <Icon name={color === "light" ? "sun" : "moon"} />
+            {t(locale, "themeLabel")}
+            <select
+              value={theme}
+              onChange={(e) =>
+                setTheme(
+                  e.target.value === "system"
+                    ? "system"
+                    : e.target.value === "light"
+                      ? "light"
+                      : "dark",
+                )
+              }
+            >
+              <option value="system">{t(locale, "themeSystem")}</option>
+              <option value="dark">{t(locale, "themeDark")}</option>
+              <option value="light">{t(locale, "themeLight")}</option>
+            </select>
+          </label>
+          <label className="row line">
+            <Icon name="globe" />
+            {t(locale, "languageLabel")}
+            <select
+              value={locale}
+              onChange={(e) => setLocale(e.target.value === "ja" ? "ja" : "en")}
+            >
+              <option value="en" lang="en">
+                English
+              </option>
+              <option value="ja" lang="ja">
+                日本語
+              </option>
+            </select>
+          </label>
+          <button
+            type="button"
+            className="row"
+            popoverTarget="accountPanel"
+            popoverTargetAction="hide"
+            onClick={onImport ?? (() => setLocal(true))}
+          >
+            <Icon name="folder" />
+            {t(locale, "previewLocal")}
+            <Icon name="next" size={15} />
+          </button>
+          {user && (
             <button
               type="button"
-              onClick={signIn}
-              className="button button-quiet w-full justify-start"
+              className="row"
+              popoverTarget="accountPanel"
+              popoverTargetAction="hide"
+              onClick={() => void signOut()}
             >
-              {t(locale, "signIn")}
+              <Icon name="person" />
+              {t(locale, "signOut")}
+              <Icon name="next" size={15} />
             </button>
           )}
         </div>
-        <fieldset className="grid grid-cols-3 gap-1">
-          <legend className="mb-2 text-xs font-semibold text-text-muted">
-            {t(locale, "themeLabel")}
-          </legend>
-          {themes.map(([id, key]) => (
-            <button
-              key={id}
-              type="button"
-              className="button button-compact"
-              aria-pressed={theme === id}
-              onClick={() => setThemePreference(id)}
-            >
-              {t(locale, key)}
-            </button>
-          ))}
-        </fieldset>
-        <fieldset className="mt-3 grid grid-cols-2 gap-1">
-          <legend className="mb-2 text-xs font-semibold text-text-muted">
-            {t(locale, "languageLabel")}
-          </legend>
-          {languages.map(([code, name]) => (
-            <button
-              type="button"
-              key={code}
-              lang={code}
-              className="button button-compact"
-              aria-pressed={locale === code}
-              onClick={() => setLocalePreference(code)}
-            >
-              {name}
-            </button>
-          ))}
-        </fieldset>
-        {user && !problem && (
-          <button
-            type="button"
-            onClick={() => void signOut()}
-            className="button button-quiet mt-3 w-full"
-          >
-            {t(locale, "signOut")}
-          </button>
-        )}
-      </div>
+      </Popover>
+      {local && (
+        <Suspense fallback={<output>{t(locale, "loading")}</output>}>
+          <MidiPreview
+            onDismiss={() => setLocal(false)}
+            onEdit={(input) => {
+              setLocal(false);
+              setIncoming(input);
+              router.push("/studio");
+            }}
+          />
+        </Suspense>
+      )}
     </>
   );
 }

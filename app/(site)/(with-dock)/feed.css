@@ -1,0 +1,251 @@
+.filter {
+  margin: 24px 0 22px;
+  gap: 24px;
+}
+.tags {
+  gap: 8px;
+  overflow: auto;
+  scrollbar-width: thin;
+  padding: 3px;
+  margin: -3px;
+  min-width: 0;
+}
+.tags button,
+.sort button {
+  flex: none;
+  line-height: 1;
+  font-size: 0.8125rem;
+}
+.tag {
+  height: 32px;
+  padding: 0 14px;
+  background: var(--s);
+  border: 1px solid var(--bd);
+  color: var(--muted);
+  font-family: var(--mono);
+}
+.tag:first-child {
+  font-family: inherit;
+}
+.tag[aria-pressed="true"] {
+  background: var(--fg);
+  color: var(--bg);
+  border-color: var(--fg);
+}
+.tag[aria-pressed="true"]:hover {
+  color: var(--bg);
+}
+.sort {
+  margin-left: auto;
+  gap: 3px;
+  border: 1px solid var(--bd);
+  background: var(--s);
+  padding: 2px;
+  flex: none;
+  border-radius: 5px;
+}
+.sort button {
+  padding: 0 15px;
+  min-height: 28px;
+  font-size: 0.75rem;
+  color: var(--muted);
+  font-weight: 600;
+}
+.sort button[aria-pressed="true"] {
+  background: var(--e);
+  color: var(--a);
+}
+.result {
+  margin-bottom: 20px;
+  overflow-wrap: anywhere;
+}
+.feed {
+  padding-bottom: 42px;
+  container-type: inline-size;
+}
+.empty {
+  margin: 90px auto;
+  text-align: center;
+}
+.empty button {
+  margin-top: 16px;
+}
+@media (max-width: 759px) {
+  .filter {
+    margin: 15px 0;
+    gap: 12px;
+  }
+  .tag {
+    height: 33px;
+    padding-inline: 12px;
+  }
+  .sort button {
+    font-size: 0.75rem;
+    padding-inline: 10px;
+  }
+  .sort {
+    gap: 1px;
+  }
+}
+@media (any-pointer: coarse), (max-width: 959px) {
+  .sort button,
+  .tags button {
+    min-height: 44px;
+    min-width: 44px;
+  }
+  .sort {
+    padding: 0;
+  }
+  .tag {
+    padding-inline: 12px;
+  }
+  .feed .tags {
+    padding: 1px;
+  }
+}
+@media (max-width: 369px) {
+  .filter {
+    gap: 8px;
+  }
+}
+@media (any-pointer: coarse), (max-width: 959px) {
+  .tags {
+    padding-block: 3px;
+  }
+  .filter button:focus-visible {
+    outline-offset: -2px;
+  }
+}
+@container (width < 15rem) {
+  .filter {
+    flex-wrap: wrap;
+  }
+  .filter .tagsWrap {
+    flex-basis: 100%;
+  }
+}
+.tagsWrap {
+  position: relative;
+}
+.filter .tags {
+  padding: 4px 0;
+  margin: 0;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
+  scroll-padding-inline: 44px;
+  overscroll-behavior-x: contain;
+}
+.tags::-webkit-scrollbar {
+  display: none;
+}
+.tag:focus-visible {
+  outline-offset: -3px;
+}
+.tags .tag {
+  max-width: none;
+  white-space: nowrap;
+}
+.tagsWrap.hasNext {
+  --padR: 54px;
+}
+.tagsWrap.hasPrev {
+  --padL: 54px;
+}
+.tagsWrap .tags {
+  mask-image: linear-gradient(
+    to right,
+    transparent 0,
+    #000 var(--padL, 0px),
+    #000 calc(100% - var(--padR, 0px)),
+    transparent
+  );
+}
+.tagsWrap .tagArrow {
+  z-index: 1;
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  margin-block: auto;
+  height: 34px;
+  width: 34px;
+  border: 1px solid var(--line);
+  color: var(--fg);
+  background: var(--s);
+}
+.tagsWrap .tagArrow:disabled {
+  visibility: hidden;
+}
+.tagArrow.previous {
+  left: 0;
+}
+.tagArrow.next {
+  right: 0;
+}
+.result {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: -4px;
+  color: var(--muted);
+  font-size: 0.8125rem;
+}
+.chosenFilter {
+  max-width: 100%;
+  gap: 8px;
+  color: var(--a);
+  font-size: 0.8125rem;
+  padding: 7px 10px;
+  border: 1px solid currentColor;
+  background: var(--soft);
+}
+.chosenFilter span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  line-height: 1.4;
+}
+.chosenFilter:hover,
+.clearGenres:hover {
+  background: var(--e);
+}
+.clearGenres {
+  min-height: 40px;
+  color: var(--a);
+  font-size: 0.8125rem;
+  padding: 7px 10px;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+@media (max-width: 959px) {
+  .filter {
+    margin-block: 13px 16px;
+  }
+  .tagsWrap .tagArrow {
+    height: 44px;
+    width: 44px;
+  }
+  .chosenFilter {
+    min-height: 40px;
+  }
+}
+@media (max-width: 759px) {
+  .tagsWrap .tagArrow {
+    display: none;
+  }
+  .tagsWrap.hasNext {
+    --padR: 20px;
+  }
+  .tagsWrap.hasPrev {
+    --padL: 20px;
+  }
+  .tagsWrap .tags {
+    scroll-padding-inline: 10px;
+  }
+  .filter {
+    margin-block: 11px;
+  }
+  .result {
+    margin-top: 3px;
+    margin-bottom: 16px;
+  }
+}

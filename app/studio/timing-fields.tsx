@@ -1,5 +1,5 @@
 import { useRef, useState } from "react";
-import { useLocale } from "@/components/shell/preferences";
+import { useLocale } from "@/hooks/use-preferences";
 import { formatPosition, parsePosition } from "@/lib/format";
 import { t } from "@/lib/i18n";
 import type { StudioEdit } from "@/lib/studio/editor";
@@ -29,18 +29,19 @@ function MetricInput({
 }: MetricInputProps) {
   const locale = useLocale();
   const [draft, setDraft] = useState<string | null>(null);
-  const drag = useRef<{ pointer: number; y: number; initial: number; adjusting: boolean } | null>(
-    null,
-  );
+  const drag = useRef<{ pointer: number; y: number; initial: number } | null>(null);
+  const [preview, setPreview] = useState<number | null>(null);
   const clock = kind === "time";
   const tempo = kind === "tempo";
   const text =
-    draft ?? (clock ? formatPosition(value) : String(tempo ? Number(value.toFixed(3)) : value));
+    draft ??
+    (clock ? formatPosition(value) : String(preview ?? (tempo ? Number(value.toFixed(3)) : value)));
   const digits = Math.max(clock ? 9 : tempo ? 3 : kind === "bar" ? 2 : 1, text.length);
   const clamp = (n: number) => Math.min(max, Math.max(min, n));
   const commit = (field: HTMLInputElement) => {
-    if (draft === null) return;
+    if (draft === null) return value;
     const next = clock ? parsePosition(draft) : field.valueAsNumber;
+    setDraft(null);
     if (
       next === null ||
       !Number.isFinite(next) ||
@@ -51,36 +52,37 @@ function MetricInput({
       if (clock) field.setCustomValidity(t(locale, "invalidPosition"));
       field.reportValidity();
       field.setCustomValidity("");
-    } else {
-      onCommit(clamp(next));
+      return value;
     }
-    setDraft(null);
+    const valid = clamp(next);
+    onCommit(valid);
+    return valid;
   };
-  const finish = () => {
+  const cancelDrag = () => {
     drag.current = null;
-    endGroup?.();
+    setPreview(null);
   };
-  return (
+  const input = (
     <input
-      id={id}
+      className={(clock && digits > 10) || (tempo && digits > 6) ? "mono long" : "mono"}
       type={clock ? "text" : "number"}
-      inputMode={clock || tempo ? "decimal" : "numeric"}
+      id={id}
       autoComplete="off"
-      spellCheck={false}
+      inputMode={clock || tempo ? "decimal" : "numeric"}
       aria-label={label}
-      required
+      spellCheck={false}
       min={clock ? undefined : min}
       max={clock ? undefined : max}
       step={clock ? undefined : tempo ? "any" : 1}
-      className={`metric-input metric-${kind}`}
-      data-long={digits > (clock ? 10 : 6)}
+      required
       value={text}
-      style={{ width: `${digits + 0.25}ch` }}
+      style={kind === "beat" && digits === 1 ? undefined : { width: digits + 0.25 + "ch" }}
       onChange={(event) => setDraft(event.currentTarget.value)}
       onFocus={(event) => event.currentTarget.select()}
       onBlur={(event) => {
+        cancelDrag();
         commit(event.currentTarget);
-        finish();
+        endGroup?.();
       }}
       onKeyDown={(event) => {
         if (event.nativeEvent.isComposing || event.altKey || event.ctrlKey || event.metaKey) return;
@@ -91,6 +93,7 @@ function MetricInput({
           field.blur();
         } else if (event.key === "Escape") {
           event.preventDefault();
+          cancelDrag();
           setDraft(null);
           field.select();
         } else if (event.key === "ArrowUp" || event.key === "ArrowDown") {
@@ -105,30 +108,49 @@ function MetricInput({
           onCommit(clock || tempo ? next : Math.round(next));
         }
       }}
+    />
+  );
+  if (!tempo) return input;
+  return (
+    <label
+      htmlFor={id}
+      className={preview === null ? "tempoField" : "tempoField adjusting"}
+      title={t(locale, "tempoHint")}
       onPointerDown={(event) => {
-        if (!tempo || event.button !== 0) return;
-        drag.current = {
-          pointer: event.pointerId,
-          y: event.clientY,
-          initial: value,
-          adjusting: false,
-        };
+        if (event.button !== 0 || !event.isPrimary) return;
+        const field = event.currentTarget.control;
+        if (!(field instanceof HTMLInputElement)) return;
+        if (event.target !== field) {
+          event.preventDefault();
+          field.focus({ preventScroll: true });
+        }
+        drag.current = { pointer: event.pointerId, y: event.clientY, initial: commit(field) };
         event.currentTarget.setPointerCapture(event.pointerId);
       }}
       onPointerMove={(event) => {
         const state = drag.current;
-        if (!state || state.pointer !== event.pointerId) return;
-        const delta = Math.round((state.y - event.clientY) / 3);
-        if (!state.adjusting && Math.abs(delta) < 1) return;
-        state.adjusting = true;
-        setDraft(null);
-        onCommit(clamp(state.initial + delta));
+        if (state?.pointer !== event.pointerId) return;
+        const delta = Math.trunc((state.y - event.clientY) / 4);
+        if (!delta && preview === null) return;
+        event.preventDefault();
+        setPreview(clamp(Number((state.initial + delta).toFixed(6))));
       }}
-      onLostPointerCapture={finish}
-    />
+      onPointerUp={(event) => {
+        const state = drag.current;
+        if (state?.pointer !== event.pointerId) return;
+        if (preview !== null && preview !== state.initial) {
+          onCommit(preview);
+          endGroup?.();
+        }
+        cancelDrag();
+      }}
+      onLostPointerCapture={cancelDrag}
+    >
+      {input}
+      <span>BPM</span>
+    </label>
   );
 }
-
 export function TimingFields({
   project,
   position,
@@ -151,9 +173,9 @@ export function TimingFields({
   const locale = useLocale();
   return (
     <div className="metrics">
-      <label className="time-field" htmlFor="position">
+      <label htmlFor="stamp" className="clockField" title={t(locale, "positionLabel")}>
         <MetricInput
-          id="position"
+          id="stamp"
           label={t(locale, "positionLabel")}
           kind="time"
           value={seconds}
@@ -162,7 +184,7 @@ export function TimingFields({
           onCommit={seekSeconds}
         />
       </label>
-      <div className="measure-fields">
+      <div className="numbers">
         <div className="where">
           <label htmlFor="measure">
             <MetricInput
@@ -173,7 +195,7 @@ export function TimingFields({
               value={position.bar + 1}
               onCommit={(bar) => seekTick(position.tickAtBar(bar - 1))}
             />
-            <span>{t(locale, "metricBar")}</span>
+            {t(locale, "metricBar")}
           </label>
           <label htmlFor="beat">
             <MetricInput
@@ -184,30 +206,27 @@ export function TimingFields({
               value={position.beat + 1}
               onCommit={(beat) => seekTick(position.tickAtBeat(beat - 1))}
             />
-            <span>{t(locale, "metricBeat")}</span>
+            {t(locale, "metricBeat")}
           </label>
         </div>
-        <label htmlFor="tempo" title={t(locale, "tempoHint")}>
-          <MetricInput
-            id="tempo"
-            kind="tempo"
-            label={t(locale, "initialTempo")}
-            min={60000000 / 0xffffff}
-            max={60000000}
-            value={project.bpm}
-            onCommit={(bpm) => commitEdit({ type: "project", patch: { bpm } }, "bpm")}
-            endGroup={endGroup}
-          />
-          <span>BPM</span>
-        </label>
-        <span className="meter">
-          <span className="sr-only">{t(locale, "meter")}</span>
+        <MetricInput
+          id="bpm"
+          kind="tempo"
+          min={60000000 / 0xffffff}
+          max={60000000}
+          label={t(locale, "initialTempo")}
+          value={project.bpm}
+          onCommit={(bpm) => commitEdit({ type: "project", patch: { bpm } }, "bpm")}
+          endGroup={endGroup}
+        />
+        <span className="meter mono" title={t(locale, "meter")}>
+          <span className="sr">{t(locale, "meter")}</span>
           {position.meter}
         </span>
-        <label htmlFor="total-bars">
-          <span className="bar-prefix">{t(locale, "totalPrefix")}</span>
+        <label htmlFor="bars" className="totalField" title={t(locale, "totalBars")}>
+          {t(locale, "totalPrefix")}
           <MetricInput
-            id="total-bars"
+            id="bars"
             kind="bar"
             label={t(locale, "totalBars")}
             value={project.bars}
@@ -218,7 +237,7 @@ export function TimingFields({
             }}
             endGroup={endGroup}
           />
-          <span>{t(locale, "barUnit")}</span>
+          {t(locale, "barUnit")}
         </label>
       </div>
     </div>

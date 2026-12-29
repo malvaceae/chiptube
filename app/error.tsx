@@ -1,18 +1,14 @@
 "use client";
-
-import { useLocale } from "@/components/shell/preferences";
+import { useLocale } from "@/hooks/use-preferences";
 import { t } from "@/lib/i18n";
-
 export default function ErrorPage({ retry }: { retry: () => void }) {
   const locale = useLocale();
   return (
-    <div className="mx-auto max-w-lg py-12 text-center">
-      <h1 role="alert" className="mb-4 text-lg font-semibold text-danger">
-        {t(locale, "errorHeading")}
-      </h1>
-      <button type="button" onClick={retry} className="button button-primary">
+    <main className="frame empty" id="body" tabIndex={-1}>
+      <h1 role="alert">{t(locale, "errorHeading")}</h1>
+      <button type="button" className="primary" onClick={retry}>
         {t(locale, "tryAgain")}
       </button>
-    </div>
+    </main>
   );
 }

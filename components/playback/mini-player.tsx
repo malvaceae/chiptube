@@ -1,42 +1,16 @@
 "use client";
-
-import {
-  createContext,
-  useCallback,
-  useContext,
-  useLayoutEffect,
-  useMemo,
-  useRef,
-  useState,
-  type ReactNode,
-} from "react";
+import { useCallback, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import type { TuneListItem } from "cdk-blocks";
-import { usePlaybackSession, usePlaybackStatus } from "./provider";
-import { loadTuneSong, useRecordPlay, checkPlayback } from "./tune-session";
-import { useLocale } from "@/components/shell/preferences";
-import type { PlaybackSession } from "@/lib/audio";
-import { Icon } from "@/components/ui/icon";
-import { PlayButton, SeekBar, VolumeControl, useVolume } from "./controls";
+import { usePlaybackSession, usePlaybackStatus, useVolume } from "@/hooks/use-playback";
+import { useRecordPlay } from "@/hooks/use-record-play";
+import { MiniPlayerContext, useMiniPlayer } from "@/hooks/use-mini-player";
+import { useLocale } from "@/hooks/use-preferences";
 import { t } from "@/lib/i18n";
-
-interface MiniPlayerContextValue {
-  currentTune: TuneListItem | null;
-  player: PlaybackSession;
-  playTune: (tune: TuneListItem) => Promise<void>;
-}
-
-const MiniPlayerContext = createContext<MiniPlayerContextValue | null>(null);
-
-export function useMiniPlayer(): MiniPlayerContextValue {
-  const ctx = useContext(MiniPlayerContext);
-  if (!ctx) {
-    throw new Error("useMiniPlayer must be used within MiniPlayerProvider");
-  }
-  return ctx;
-}
-
+import { Icon } from "@/components/ui/icon";
+import { loadTuneSong, checkPlayback } from "./tune-session";
+import { PlayButton, SeekBar, VolumeControl } from "./controls";
 export function MiniPlayerProvider({ children }: { children: ReactNode }) {
   const pathname = usePathname();
   const player = usePlaybackSession(0.75);
@@ -82,29 +56,26 @@ export function MiniPlayerProvider({ children }: { children: ReactNode }) {
     setCurrentTune(null);
   };
 
-  const value = useMemo<MiniPlayerContextValue>(
-    () => ({ currentTune: isDedicatedAudioRoute ? null : currentTune, player, playTune }),
-    [currentTune, isDedicatedAudioRoute, player, playTune],
-  );
-
   return (
-    <MiniPlayerContext.Provider value={value}>
+    <MiniPlayerContext
+      value={{
+        currentTune: isDedicatedAudioRoute ? null : currentTune,
+        playTune,
+        player,
+        volume,
+        stop,
+      }}
+    >
       {children}
-      {!isDedicatedAudioRoute && currentTune && (
-        <MiniPlayerDock tune={currentTune} volume={volume} onClose={stop} />
-      )}
-    </MiniPlayerContext.Provider>
+    </MiniPlayerContext>
   );
 }
-
-interface MiniPlayerDockProps {
-  tune: TuneListItem;
-  volume: ReturnType<typeof useVolume>;
-  onClose: () => void;
+export function MiniPlayer() {
+  const { currentTune } = useMiniPlayer();
+  return currentTune ? <Dock tune={currentTune} /> : null;
 }
-
-function MiniPlayerDock({ tune, volume, onClose }: MiniPlayerDockProps) {
-  const { player, playTune } = useMiniPlayer();
+function Dock({ tune }: { tune: TuneListItem }) {
+  const { volume, stop, player, playTune } = useMiniPlayer();
   const status = usePlaybackStatus(player);
   const locale = useLocale();
   const duration = status.durationSeconds || tune.durationMs / 1000;
@@ -124,58 +95,36 @@ function MiniPlayerDock({ tune, volume, onClose }: MiniPlayerDockProps) {
     };
   }, []);
 
+  const href = "/tunes/" + tune.id;
   return (
-    <section ref={dock} aria-label={t(locale, "miniPlayer")} className="player-dock">
-      <div className="page-frame dock-row">
-        <PlayButton locale={locale} status={status} onClick={() => void playTune(tune)} />
-        <div className="dock-title">
-          <Link
-            href={`/tunes/${tune.id}`}
-            className="block truncate font-bold hover:text-accent"
-            title={tune.title}
-          >
+    <aside className="dock" aria-label={t(locale, "miniPlayer")} ref={dock}>
+      <div className="line frame">
+        <PlayButton status={status} onClick={() => void playTune(tune)} />
+        <div className="miniId grow">
+          <Link className="name" href={href}>
             {tune.title}
           </Link>
-          <Link
-            href={`/users/${encodeURIComponent(tune.author.username)}`}
-            className="block truncate text-xs text-text-muted hover:underline"
-          >
-            {tune.author.displayName}
-          </Link>
+          <small>{tune.author.displayName}</small>
         </div>
-        <div className="dock-seek">
-          <SeekBar
-            locale={locale}
-            current={status.currentTime}
-            duration={duration}
-            disabled={!status.ready}
-            onSeek={(seconds) => player.seek(seconds)}
-          />
-        </div>
-        <VolumeControl locale={locale} control={volume} max={1} />
-        <Link
-          href={`/tunes/${tune.id}`}
-          className="button button-icon button-quiet dock-detail"
-          aria-label={t(locale, "openPlayer")}
-          title={t(locale, "openPlayer")}
-        >
+        <SeekBar
+          current={status.currentTime}
+          duration={duration}
+          disabled={!status.ready}
+          onSeek={(time) => player.seek(time)}
+        />
+        <VolumeControl control={volume} />
+        <Link href={href} className="ib wideOnly" aria-label={t(locale, "openPlayer")}>
           <Icon name="expand" />
         </Link>
-        <button
-          type="button"
-          onClick={onClose}
-          aria-label={t(locale, "closePlayer")}
-          title={t(locale, "closePlayer")}
-          className="button button-quiet button-icon"
-        >
+        <button type="button" className="ib" onClick={stop} aria-label={t(locale, "closePlayer")}>
           <Icon name="close" />
         </button>
       </div>
       {status.error && (
-        <p role="alert" className="page-frame pb-2 text-danger">
+        <p role="alert" className="frame">
           {t(locale, status.ready ? "playbackFailed" : "playbackLoadingFailed")}
         </p>
       )}
-    </section>
+    </aside>
   );
 }

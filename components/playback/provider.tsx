@@ -1,17 +1,7 @@
 "use client";
-
-import {
-  createContext,
-  useContext,
-  useLayoutEffect,
-  useState,
-  useSyncExternalStore,
-  type ReactNode,
-} from "react";
-import { EMPTY_PLAYBACK, PlaybackManager, PlaybackSession } from "@/lib/audio";
-
-const PlaybackContext = createContext<PlaybackManager | null>(null);
-
+import { useLayoutEffect, useState, type ReactNode } from "react";
+import { PlaybackManager } from "@/lib/audio";
+import { PlaybackContext } from "@/hooks/use-playback";
 export function PlaybackProvider({ children }: { children: ReactNode }) {
   const [manager] = useState(() => new PlaybackManager());
   useLayoutEffect(
@@ -21,23 +11,4 @@ export function PlaybackProvider({ children }: { children: ReactNode }) {
     [manager],
   );
   return <PlaybackContext.Provider value={manager}>{children}</PlaybackContext.Provider>;
-}
-
-export function usePlaybackSession(gain?: number) {
-  const manager = useContext(PlaybackContext);
-  if (!manager) throw new Error("PlaybackProvider is required.");
-  const [session] = useState(() => new PlaybackSession(manager, gain));
-  useLayoutEffect(() => () => session.stop(), [session]);
-  return session;
-}
-
-const subscribeNone = () => () => {};
-const idle = () => EMPTY_PLAYBACK;
-
-export function usePlaybackStatus(session: PlaybackSession, active = true) {
-  return useSyncExternalStore(
-    active ? session.subscribe : subscribeNone,
-    active ? session.getSnapshot : idle,
-    idle,
-  );
 }

@@ -1,0 +1,62 @@
+.user {
+  flex: none;
+}
+@media (any-pointer: coarse), (max-width: 959px) {
+  .user {
+    min-height: 44px;
+    min-width: 44px;
+  }
+}
+.user {
+  min-width: 36px;
+  min-height: 36px;
+  border-radius: 50%;
+}
+.user[aria-expanded="true"] {
+  outline: 2px solid var(--a);
+  outline-offset: 1px;
+}
+#accountPanel {
+  position: fixed;
+  inset: calc(var(--h) + 5px) max(var(--pad), calc((100vw - 1560px) / 2 + var(--pad))) auto auto;
+  margin: 0;
+  padding: 8px 12px 12px;
+  inline-size: min(318px, calc(100vw - 20px));
+  max-height: calc(100dvh - var(--h) - 18px);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--s);
+  color: var(--fg);
+  box-shadow: 0 12px 40px #0004;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+body:has(.workTop) #accountPanel {
+  top: 60px;
+  right: 14px;
+}
+.who {
+  padding: 6px 2px 12px 9px;
+  border-bottom: 1px solid var(--bd);
+  margin-bottom: 6px;
+}
+.who b,
+.who small {
+  display: block;
+  overflow-wrap: anywhere;
+}
+.who b {
+  font-size: 0.9375rem;
+}
+
+#accountPanel select {
+  margin-left: auto;
+  min-height: 36px;
+  padding-block: 4px;
+}
+#accountPanel .row {
+  text-align: start;
+}
+#accountPanel .row.line {
+  font-weight: 550;
+}

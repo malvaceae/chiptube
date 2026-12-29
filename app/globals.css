@@ -1,29 +1,35 @@
-@import "tailwindcss";
+@import "tailwindcss/theme.css" layer(theme);
+@import "tailwindcss/utilities.css" layer(utilities);
 @import "../components/ui/controls.css";
-@import "../components/shell/header.css";
-@import "../components/tunes/catalog.css";
-@import "./tunes/[id]/player.css";
+@import "./(site)/header.css";
+@import "../components/shell/account-menu.css";
+@import "../components/catalog/catalog.css";
+@import "./(site)/(with-dock)/feed.css";
+@import "../components/playback/mini-player.css";
+@import "./(site)/tunes/[id]/player.css";
 @import "./studio/studio.css";
-@import "./studio/piano-roll.css";
-
+@import "./studio/_piano-roll/piano-roll.css";
+@import "../components/publication/publication.css";
+* {
+  box-sizing: border-box;
+}
 :root {
   color-scheme: dark;
-  --canvas: #0b0d12;
-  --surface: #131620;
-  --elevated: #1b202e;
-  --border: #262c3d;
-  --outline: #75839b;
-  --text: #f1f5f9;
-  --text-muted: #9caac0;
-  --accent: #22d3ee;
-  --danger: #ff7187;
-  --success: #5fdfaf;
-  --warning: #f9b75c;
-  --on-color: #071821;
+  --bg: #0b0d12;
+  --s: #131620;
+  --e: #1b202e;
+  --bd: #262c3d;
+  --fg: #f1f5f9;
+  --muted: #9caac0;
+  --a: #22d3ee;
+  --aText: #071821;
+  --red: #ff7187;
+  --pad: clamp(18px, 4vw, 72px);
+  --key: #0f121b;
   --line: #32394b;
-  --page-width: 1560px;
-  --soft: color-mix(in srgb, var(--accent) 12%, var(--surface));
-
+  --track: #9aa9be;
+  --soft: color-mix(in srgb, var(--a) 12%, var(--s));
+  --h: 62px;
   --white-key: #f1f5f9;
   --black-key: #0b0d12;
   --track-1: #22d3ee;
@@ -34,24 +40,32 @@
   --track-6: #60a5fa;
   --track-7: #fb923c;
   --track-8: #a3e635;
+  --track-text: #0b0d12;
+  --note-fade: 0.2;
+  --outline: #75839b;
+  --success: #5fdfaf;
+  --warning: #f9b75c;
+  --mono: var(--font-jetbrains-mono), "Cascadia Mono", Consolas, monospace;
 }
-
-[data-theme="light"] {
+:root[data-theme="light"] {
   color-scheme: light;
-  --canvas: #f5f5f0;
-  --surface: #ffffff;
-  --elevated: #ecece6;
-  --border: #d9d9d2;
+  --bg: #f5f5f0;
+  --s: white;
+  --e: #ecece6;
+  --bd: #d9d9d2;
+  --fg: #18181b;
+  --muted: #52525b;
+  --a: #086c83;
+  --aText: white;
+  --red: #b51e39;
+  --key: #f0f1ec;
+  --line: #bbbdb9;
+  --track: #596174;
+  --track-text: #fff;
+  --note-fade: 0.04;
   --outline: #777776;
-  --text: #18181b;
-  --text-muted: #52525b;
-  --accent: #086c83;
-  --danger: #b51e39;
   --success: #06704c;
   --warning: #854c05;
-  --on-color: #ffffff;
-  --line: #bbbdb9;
-
   --white-key: #ffffff;
   --black-key: #27272a;
   --track-1: #067992;
@@ -63,116 +77,66 @@
   --track-7: #b35008;
   --track-8: #527810;
 }
-
-@theme inline {
-  --color-canvas: var(--canvas);
-  --color-surface: var(--surface);
-  --color-elevated: var(--elevated);
-  --color-border: var(--border);
-  --color-outline: var(--outline);
-  --color-text: var(--text);
-  --color-text-muted: var(--text-muted);
-  --color-accent: var(--accent);
-  --color-danger: var(--danger);
-  --color-success: var(--success);
-  --color-warning: var(--warning);
-  --color-on-color: var(--on-color);
-
-  --radius-control: 4px;
-  --radius-panel: 6px;
-
-  --font-sans: var(--font-inter), var(--font-ibm-plex-sans-jp), system-ui, sans-serif;
-  --font-mono: var(--font-jetbrains-mono), ui-monospace, Consolas, monospace;
+body,
+:where(h1, h2),
+p {
+  margin: 0;
 }
-
-@layer base {
-  html {
-    scroll-padding-top: calc(var(--header-height) + 0.5rem);
-    scroll-padding-bottom: calc(var(--dock-height, 0px) + 0.5rem);
-    background-color: var(--canvas);
-    color: var(--text);
-  }
-
-  body {
-    font-family: var(--font-sans);
-    font-size: 0.875rem;
-    line-height: 1.55;
-    overflow-wrap: anywhere;
-    -webkit-font-smoothing: antialiased;
-  }
-
-  :where(input, select, textarea, fieldset) {
-    min-inline-size: 0;
-    max-inline-size: 100%;
-    accent-color: var(--accent);
-  }
-
-  :focus-visible {
-    outline: 2px solid var(--accent);
-    outline-offset: 2px;
-  }
-
-  @media (forced-colors: active) {
-    :focus-visible {
-      outline-color: Highlight;
-    }
-  }
+body {
+  overflow-wrap: anywhere;
+  font:
+    0.875rem/1.55 var(--font-inter),
+    var(--font-ibm-plex-sans-jp),
+    "Segoe UI",
+    "Yu Gothic UI",
+    Meiryo,
+    system-ui,
+    sans-serif;
+  background: var(--bg);
+  color: var(--fg);
+  -webkit-font-smoothing: antialiased;
 }
-
-@layer components {
-  .skip-content {
-    position: fixed;
-    top: 5px;
-    left: 6px;
-    z-index: 80;
-    padding: 8px;
-    background: var(--surface);
-    color: var(--accent);
-  }
-  .skip-content:not(:focus) {
-    clip-path: inset(50%);
-    overflow: hidden;
-    width: 1px;
-    height: 1px;
-    padding: 0;
-  }
-
+body:has(dialog[open]) {
+  overflow: hidden;
+}
+.frame {
+  margin: auto;
+  max-width: 1560px;
+  padding-inline: var(--pad);
+}
+html {
+  scroll-padding-top: calc(var(--h) + 14px);
+  scroll-padding-bottom: calc(var(--dock-height, 0px) + 14px);
+}
+@media (max-width: 759px) {
   :root {
-    --page-inset: clamp(18px, 4vw, 72px);
-  }
-
-  .page-frame {
-    margin-inline: auto;
-    max-inline-size: var(--page-width);
-    inline-size: 100%;
-    padding-inline: var(--page-inset);
-  }
-
-  @media (width < 760px) {
-    :root {
-      --page-inset: 16px;
-    }
-  }
-
-  @media (width < 370px) {
-    :root {
-      --page-inset: 10px;
-    }
-  }
-
-  .wordmark {
-    font-family: var(--font-mono);
-    font-size: 1.3125rem;
-    font-weight: 800;
-    letter-spacing: -0.055em;
-    line-height: 1;
-    text-box: trim-both cap alphabetic;
-    white-space: nowrap;
+    --h: 55px;
+    --pad: 16px;
   }
 }
-
-@layer utilities {
-  .font-mono {
-    font-variant-numeric: tabular-nums;
+@media (max-width: 369px) {
+  :root {
+    --pad: 10px;
   }
+}
+main[tabindex="-1"]:focus {
+  outline: none;
+}
+
+a {
+  text-decoration: none;
+}
+:where(button, a, input, select, textarea) {
+  max-width: 100%;
+}
+
+[hidden] {
+  display: none !important;
+}
+
+:where(fieldset) {
+  margin: 0;
+  min-inline-size: 0;
+  padding: 0;
+  border: 0;
 }

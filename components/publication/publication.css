@@ -1,0 +1,213 @@
+.radio small {
+  font-size: 0.75rem;
+  color: var(--muted);
+}
+.radio {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  gap: 8px;
+  cursor: pointer;
+}
+.radio input {
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  margin: 0;
+  flex: none;
+}
+.radio small {
+  margin-left: auto;
+}
+.drop {
+  border: 2px dashed var(--outline);
+  padding: 24px;
+  background: var(--bg);
+}
+.tagEditor {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+}
+.tagEditor label {
+  font-weight: 600;
+}
+.tagEditor .tagCount {
+  font-variant-numeric: tabular-nums;
+}
+.tagAnchor {
+  position: relative;
+  min-width: 0;
+}
+.tagBox {
+  display: flex;
+  align-items: center;
+  border: 1px solid var(--outline);
+  border-radius: 4px;
+  background: var(--bg);
+  cursor: text;
+}
+.tagBox:focus-within {
+  border-color: var(--a);
+}
+.tagEntry {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px;
+  flex: 1;
+  min-width: 0;
+  padding: 5px 0 5px 7px;
+}
+.tokens {
+  display: contents;
+}
+.tokens .token {
+  display: inline-flex;
+  min-width: 0;
+  max-width: 100%;
+  background: var(--e);
+  color: var(--fg);
+  padding: 5px 7px;
+  gap: 8px;
+  font-size: 0.8125rem;
+  border: 1px solid var(--line);
+}
+.tokens .token span {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+.tokens .token svg {
+  color: var(--muted);
+}
+.tokens .token:hover {
+  color: var(--a);
+  border-color: var(--a);
+}
+.tagBox .tagToggle {
+  width: 38px;
+  align-self: flex-end;
+  height: 40px;
+  min-width: 38px;
+  color: var(--muted);
+  outline-offset: -3px;
+}
+.tagToggle[aria-expanded="true"] svg {
+  transform: rotate(180deg);
+}
+.stack .tagBox input.tagField {
+  flex: 1 1 128px;
+  width: 0;
+  min-width: 70px;
+  padding: 4px 5px;
+  height: 30px;
+  font-weight: 400;
+  border: 0;
+  background: none;
+  outline: none;
+  font-size: 0.875rem;
+}
+.tagBox:has([aria-invalid="true"]) {
+  border-color: var(--red);
+}
+.tagNotice {
+  font-size: 0.8125rem;
+  color: var(--red);
+}
+.tagNotice:empty {
+  display: none;
+}
+.tagHint {
+  line-height: 1.5;
+}
+.tagChoices {
+  position: absolute;
+  z-index: 2;
+  inset: calc(100% + 4px) 0 auto;
+  max-height: 195px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 4px;
+  background: var(--s);
+  box-shadow: 0 8px 26px #0104114d;
+}
+.tagChoices.above {
+  inset: auto 0 calc(100% + 4px);
+}
+.tagChoices [role="option"] {
+  display: flex;
+  width: 100%;
+  text-align: start;
+  align-items: center;
+  gap: 8px;
+  min-height: 36px;
+  padding: 6px 9px;
+  cursor: pointer;
+  border-radius: 4px;
+  font-weight: 500;
+}
+.tagChoices i {
+  font: 500 0.875rem var(--mono);
+  width: 16px;
+  color: var(--muted);
+  text-align: center;
+}
+.tagChoices [role="option"] span {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.tagChoices [role="option"][aria-selected="true"] {
+  color: var(--a);
+}
+.tagChoices [aria-disabled="true"] {
+  opacity: 0.52;
+  cursor: not-allowed;
+}
+.tagChoices [role="option"]:hover {
+  background: var(--e);
+}
+.tagChoices .current {
+  background: var(--soft);
+  outline: 1px solid var(--a);
+  outline-offset: -1px;
+}
+.tagEmpty {
+  padding: 12px;
+  color: var(--muted);
+}
+@media (any-pointer: coarse), (max-width: 759px) {
+  .stack .tagBox input.tagField {
+    font-size: 1rem;
+    height: 34px;
+  }
+  .tokens .token {
+    min-height: 34px;
+  }
+  .tagChoices [role="option"] {
+    min-height: 44px;
+  }
+  .tagBox .tagToggle {
+    width: 44px;
+    min-width: 44px;
+    height: 44px;
+  }
+}
+
+.filePicker .drop {
+  width: 100%;
+}
+.filePicker.dragging .drop,
+.file.dragging {
+  border-color: var(--a);
+  background: var(--soft);
+}
+.localPlayback .dockSeek {
+  min-width: 0;
+}
+.localPlayback .seek {
+  min-width: 36px;
+}

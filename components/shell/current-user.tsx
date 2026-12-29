@@ -1,152 +1,49 @@
 "use client";
-
-import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
-import { authApi, users, type UserProfile } from "cdk-blocks";
-import { signInReturnPath } from "@/lib/auth-return";
-
-type Problem = "sessionFailed" | "sessionExpired" | "signInFailed" | "signOutFailed";
-
-interface Session {
-  user: UserProfile | null;
-  loading: boolean;
-  problem: Problem | null;
+import { useState, type ReactNode } from "react";
+import { CurrentUser, useAccountSession, useCurrentUser } from "@/hooks/use-current-user";
+import {
+  DisplayContext,
+  useDisplaySettings,
+  useLocale,
+  type InitialDisplay,
+} from "@/hooks/use-preferences";
+import { t } from "@/lib/i18n";
+import { MidiImportContext, type MidiImport } from "@/hooks/use-midi-import";
+export function AppProviders({
+  initial,
+  children,
+}: {
+  initial: InitialDisplay;
+  children: ReactNode;
+}) {
+  const account = useAccountSession(),
+    display = useDisplaySettings(initial);
+  const [incoming, setIncoming] = useState<MidiImport | null>(null);
+  return (
+    <DisplayContext value={display}>
+      <CurrentUser value={account}>
+        <MidiImportContext value={{ incoming, setIncoming }}>
+          <a href="#body" className="skip">
+            {t(display.locale, "skipContent")}
+          </a>
+          {children}
+        </MidiImportContext>
+      </CurrentUser>
+    </DisplayContext>
+  );
 }
 
-const CurrentUser = createContext<
-  | (Session & {
-      retry: () => void;
-      signIn: () => void;
-      signOut: () => Promise<boolean>;
-      profileSaved: (profile: UserProfile) => void;
-    })
-  | null
->(null);
-
-const waiting: Session = { user: null, loading: true, problem: null };
-const signedOut: Session = { ...waiting, loading: false };
-
-async function readSession(): Promise<Session> {
-  try {
-    return { ...signedOut, user: await users.me() };
-  } catch (error) {
-    const expired = error && typeof error === "object" && "status" in error && error.status === 401;
-    return { ...signedOut, problem: expired ? "sessionExpired" : "sessionFailed" };
-  }
-}
-
-export function CurrentUserProvider({ children }: { children: ReactNode }) {
-  const [session, setSession] = useState(waiting);
-  const pending = useRef<symbol | null>(null);
-  const channel = useRef<BroadcastChannel | null>(null);
-  const changing = useRef(false);
-
-  const refresh = () => {
-    if (changing.current) return;
-    const request = Symbol();
-    pending.current = request;
-    void readSession().then((result) => {
-      if (pending.current !== request) return;
-      pending.current = null;
-      setSession(result);
-    });
-  };
-
-  const retry = () => {
-    if (changing.current) return;
-    setSession(waiting);
-    refresh();
-  };
-
-  useEffect(() => {
-    const updates =
-      typeof BroadcastChannel === "function" ? new BroadcastChannel("chiptube-account") : null;
-    channel.current = updates;
-    if (updates) updates.onmessage = (event) => (event.data === "signOut" ? retry() : refresh());
-    const visible = () => {
-      if (!document.hidden) refresh();
-    };
-    const restored = (event: PageTransitionEvent) => {
-      if (event.persisted) {
-        changing.current = false;
-        retry();
-      }
-    };
-    window.addEventListener("pageshow", restored);
-    document.addEventListener("visibilitychange", visible);
-    refresh();
-    return () => {
-      pending.current = null;
-      updates?.close();
-      channel.current = null;
-      window.removeEventListener("pageshow", restored);
-      document.removeEventListener("visibilitychange", visible);
-    };
-  }, []);
-
-  const signOut = async () => {
-    if (changing.current) return false;
-    changing.current = true;
-    pending.current = null;
-    setSession(waiting);
-    try {
-      const state = await authApi.setAuthState({ action: "signOut" });
-      if (state.state !== "signedOut" || state.error) throw new Error("Sign out failed");
-      setSession(signedOut);
-      channel.current?.postMessage("signOut");
-      return true;
-    } catch {
-      setSession({ ...signedOut, problem: "signOutFailed" });
-      return false;
-    } finally {
-      changing.current = false;
-    }
-  };
-
-  const signIn = async () => {
-    if (session.user || session.loading || session.problem || changing.current) return;
-    changing.current = true;
-    pending.current = null;
-    try {
-      const state = await authApi.getAuthState();
-      if (state.state === "signedIn") {
-        changing.current = false;
-        retry();
-        return;
-      }
-      const action = state.actions.find((item) => item.name === "signIn:google");
-      if (
-        state.state !== "signedOut" ||
-        state.error ||
-        !action?.url ||
-        action.unavailable ||
-        action.method !== "GET" ||
-        action.fields.length
-      )
-        throw new Error("Sign in unavailable");
-      const target = new URL(action.url, window.location.origin);
-      target.searchParams.set("redirectPath", signInReturnPath(new URL(window.location.href)));
-      window.location.assign(target);
-    } catch {
-      changing.current = false;
-      setSession({ ...signedOut, problem: "signInFailed" });
-    }
-  };
-
-  const profileSaved = (profile: UserProfile) => {
-    if (changing.current) return;
-    if (session.user?.id === profile.id) pending.current = null;
-    setSession((previous) =>
-      previous.user?.id === profile.id ? { ...previous, user: profile } : previous,
-    );
-    channel.current?.postMessage("update");
-  };
-
-  const value = { ...session, profileSaved, signIn, signOut, retry };
-  return <CurrentUser value={value}>{children}</CurrentUser>;
-}
-
-export function useCurrentUser() {
-  const value = useContext(CurrentUser);
-  if (!value) throw new Error("CurrentUserProvider is missing");
-  return value;
+export function AccountProblem() {
+  const { problem, retry, signOut } = useCurrentUser();
+  const locale = useLocale();
+  if (!problem) return null;
+  const reset = problem === "sessionExpired" || problem === "signOutFailed";
+  return (
+    <div className="stack">
+      <p role="alert">{t(locale, problem)}</p>
+      <button type="button" className="minor" onClick={reset ? signOut : retry}>
+        {t(locale, reset ? "signOut" : "tryAgain")}
+      </button>
+    </div>
+  );
 }

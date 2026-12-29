@@ -14,5 +14,6 @@ export default async function StudioPage({
 }) {
   const { tune } = await searchParams;
   const initialTuneId = typeof tune === "string" && tune.trim() ? tune.trim() : null;
-  return <StudioWorkspace key={initialTuneId ?? "local"} initialTuneId={initialTuneId} />;
+  const projectKey = initialTuneId ?? "local";
+  return <StudioWorkspace key={projectKey} initialTuneId={initialTuneId} />;
 }

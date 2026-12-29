@@ -7,6 +7,7 @@ interface DeleteButtonProps {
   subject: string;
   prompt: string;
   label?: string;
+  disabled?: boolean;
   onDelete: () => Promise<void>;
 }
 
@@ -16,6 +17,7 @@ export function DeleteButton({
   prompt,
   label = t(locale, "delete"),
   onDelete,
+  disabled,
 }: DeleteButtonProps) {
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -29,28 +31,29 @@ export function DeleteButton({
       setOpen(false);
     }
   };
+
   return (
     <>
-      <button type="button" className="button button-danger" onClick={() => setOpen(true)}>
+      <button
+        type="button"
+        className="minor danger"
+        disabled={disabled}
+        onClick={() => setOpen(true)}
+      >
         {label}
       </button>
       {open && (
-        <Dialog
-          title={label}
-          closeLabel={t(locale, "close")}
-          onDismiss={() => setOpen(false)}
-          locked={busy}
-        >
-          <p className="font-semibold">{subject}</p>
+        <Dialog title={label} locked={busy} onDismiss={() => setOpen(false)}>
+          <strong>{subject}</strong>
           <p>{prompt}</p>
-          <div className="flex flex-wrap justify-end gap-2">
-            <button type="button" disabled={busy} className="button" onClick={() => setOpen(false)}>
+          <div className="line actions">
+            <button type="button" className="minor" disabled={busy} onClick={() => setOpen(false)}>
               {t(locale, "cancel")}
             </button>
             <button
               type="button"
+              className="minor danger"
               disabled={busy}
-              className="button button-danger"
               onClick={() => void confirm()}
             >
               {busy ? t(locale, "removalPending") : label}

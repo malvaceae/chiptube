@@ -1,115 +1,76 @@
-import { useId, useState } from "react";
+import { Logo } from "@/components/shell/logo";
 import { AccountMenu } from "@/components/shell/account-menu";
-import { Brand } from "@/components/shell/brand";
-import { useLocale } from "@/components/shell/preferences";
-import { Dialog } from "@/components/ui/dialog";
 import { Icon } from "@/components/ui/icon";
+import { useLocale } from "@/hooks/use-preferences";
 import { t } from "@/lib/i18n";
-import { PublishDialog, type StudioPublication } from "./publish-dialog";
+import type { OpenTool } from "./tool-panel";
 
-interface StudioHeaderProps {
+interface HeaderProps {
   title: string;
+  loading: boolean;
   saved: boolean | null;
   saving: boolean;
   onProjects: () => void;
   onImport: () => void;
   onExport: () => void;
   onPublish: () => void;
-  publication: StudioPublication;
+  beforeSignIn: () => Promise<boolean>;
+  openTool: OpenTool;
 }
-
 export function StudioHeader({
   title,
   saved,
+  loading,
   saving,
   onProjects,
   onImport,
   onExport,
   onPublish,
-  publication,
-}: StudioHeaderProps) {
+  beforeSignIn,
+  openTool,
+}: HeaderProps) {
   const locale = useLocale();
-  const savedState = useId();
-  const [panel, setPanel] = useState<"actions" | "publish" | null>(null);
-  const close = () => setPanel(null);
-  const actions = (
-    <>
-      <button
-        type="button"
-        className="button button-quiet"
-        onClick={() => {
-          close();
-          onImport();
-        }}
-      >
-        <Icon name="folder" />
-        {t(locale, "importMid")}
-      </button>
-      <button
-        type="button"
-        className="button"
-        onClick={() => {
-          close();
-          onExport();
-        }}
-      >
-        <Icon name="download" />
-        {t(locale, "exportMid")}
-      </button>
-      <button
-        type="button"
-        className="button button-primary"
-        onClick={() => {
-          onPublish();
-          setPanel("publish");
-        }}
-      >
-        <Icon name="upload" />
-        {t(locale, "navUpload")}
-      </button>
-    </>
-  );
-
   return (
-    <header className="studio-header">
-      <Brand />
-      <div className="project-info">
+    <header className="workTop line">
+      <Logo />
+      <div className="project line grow">
         <button
           type="button"
+          className="projname"
+          aria-label={t(locale, "studioProjects") + " " + title}
           onClick={onProjects}
-          aria-describedby={savedState}
-          aria-haspopup="dialog"
-          title={t(locale, "studioProjects")}
         >
-          <strong>{title || t(locale, "studioUntitled")}</strong>
+          <b>{title || t(locale, "studioUntitled")}</b>
           <Icon name="down" size={15} />
         </button>
-        <output id={savedState} className={saved === false ? "text-warning" : "text-text-muted"}>
+        <output className={saved || saving ? "saved" : "saved warn"}>
           {saved && <Icon name="check" size={13} />}
           {t(locale, saving ? "studioSaving" : saved ? "studioSaved" : "studioUnsaved")}
         </output>
       </div>
-      <div className="studio-outputs">{actions}</div>
+      <div className="outputs line">
+        <button className="txtBtn" type="button" onClick={onImport}>
+          <Icon name="folder" />
+          {t(locale, "importMid")}
+        </button>
+        <button className="minor" type="button" disabled={loading} onClick={onExport}>
+          <Icon name="download" />
+          {t(locale, "exportMid")}
+        </button>
+        <button className="primary" type="button" disabled={loading} onClick={onPublish}>
+          <Icon name="up" />
+          {t(locale, "navUpload")}
+        </button>
+      </div>
       <button
         type="button"
-        className="button button-icon button-quiet studio-actions"
+        className="ib smProject"
         aria-label={t(locale, "projectActions")}
-        aria-haspopup="dialog"
-        onClick={() => setPanel("actions")}
+        onClick={(e) => openTool("actions", e.currentTarget)}
       >
         <Icon name="menu" />
       </button>
-      <AccountMenu />
-      {panel === "actions" && (
-        <Dialog
-          title={t(locale, "projectActions")}
-          closeLabel={t(locale, "close")}
-          onDismiss={close}
-        >
-          <div className="action-list">{actions}</div>
-        </Dialog>
-      )}
-      <PublishDialog open={panel === "publish"} title={title} onDismiss={close} {...publication} />
+      <AccountMenu beforeSignIn={beforeSignIn} onImport={onImport} />
     </header>
   );
 }

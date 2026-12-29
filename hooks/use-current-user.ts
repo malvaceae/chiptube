@@ -1,0 +1,177 @@
+"use client";
+
+import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
+import { authApi, users, type UserProfile } from "cdk-blocks";
+import { signInReturnPath } from "@/lib/auth-return";
+
+type Problem = "sessionFailed" | "sessionExpired" | "signInFailed" | "signOutFailed";
+
+interface Session {
+  user: UserProfile | null;
+  loading: boolean;
+  problem: Problem | null;
+}
+
+export const CurrentUser = createContext<
+  | (Session & {
+      retry: () => void;
+      refresh: () => void;
+      recheckAccount: (error: unknown) => void;
+      signIn: () => void;
+      signOut: () => Promise<boolean>;
+      profileSaved: (profile: UserProfile) => void;
+    })
+  | null
+>(null);
+
+const waiting: Session = { user: null, loading: true, problem: null };
+const signedOut: Session = { ...waiting, loading: false };
+
+async function readSession(): Promise<Session> {
+  try {
+    return { ...signedOut, user: await users.me() };
+  } catch (error) {
+    const expired = error && typeof error === "object" && "status" in error && error.status === 401;
+    return { ...signedOut, problem: expired ? "sessionExpired" : "sessionFailed" };
+  }
+}
+
+export function useAccountSession() {
+  const [session, setSession] = useState(waiting);
+  const pending = useRef<symbol | null>(null);
+  const channel = useRef<BroadcastChannel | null>(null);
+  const changing = useRef(false);
+
+  const refresh = useCallback(() => {
+    if (changing.current) return;
+    const request = Symbol();
+    pending.current = request;
+    void readSession().then((result) => {
+      if (pending.current !== request) return;
+      pending.current = null;
+      setSession(result);
+    });
+  }, []);
+
+  const retry = useCallback(() => {
+    if (changing.current) return;
+    setSession(waiting);
+    refresh();
+  }, [refresh]);
+
+  const recheckAccount = useCallback(
+    (error: unknown) => {
+      if (!error || typeof error !== "object" || !("status" in error)) return;
+      if (changing.current) return;
+      if (error.status === 401) {
+        pending.current = null;
+        setSession({ ...signedOut, problem: "sessionExpired" });
+      }
+      // 所有者の変更と、ユーザー名の重複などの業務上の競合を区別する。
+      else if (error.status === 403 || error.status === 404 || error.status === 409) refresh();
+    },
+    [refresh],
+  );
+
+  useEffect(() => {
+    let updates: BroadcastChannel | null = null;
+    try {
+      if (typeof BroadcastChannel === "function")
+        updates = new BroadcastChannel("chiptube-account");
+    } catch {
+      // 保存領域が使えない場合はタブの再表示時に再取得する。
+      updates = null;
+    }
+    channel.current = updates;
+    if (updates) updates.onmessage = (event) => (event.data === "signOut" ? retry() : refresh());
+    const visible = () => {
+      if (!document.hidden) refresh();
+    };
+    const restored = (event: PageTransitionEvent) => {
+      if (event.persisted) {
+        changing.current = false;
+        retry();
+      }
+    };
+    window.addEventListener("pageshow", restored);
+    document.addEventListener("visibilitychange", visible);
+    let live = true;
+    queueMicrotask(() => {
+      if (live) refresh();
+    });
+    return () => {
+      live = false;
+      pending.current = null;
+      updates?.close();
+      channel.current = null;
+      window.removeEventListener("pageshow", restored);
+      document.removeEventListener("visibilitychange", visible);
+    };
+  }, [retry, refresh]);
+
+  const signOut = async () => {
+    if (changing.current) return false;
+    changing.current = true;
+    pending.current = null;
+    setSession(waiting);
+    try {
+      const state = await authApi.setAuthState({ action: "signOut" });
+      if (state.state !== "signedOut" || state.error) throw new Error("Sign out failed");
+      setSession(signedOut);
+      channel.current?.postMessage("signOut");
+      return true;
+    } catch {
+      setSession({ ...signedOut, problem: "signOutFailed" });
+      return false;
+    } finally {
+      changing.current = false;
+    }
+  };
+
+  const signIn = async () => {
+    if (session.user || session.loading || session.problem || changing.current) return;
+    changing.current = true;
+    pending.current = null;
+    try {
+      const state = await authApi.getAuthState();
+      if (state.state === "signedIn") {
+        changing.current = false;
+        retry();
+        return;
+      }
+      const action = state.actions.find((item) => item.name === "signIn:google");
+      if (
+        state.state !== "signedOut" ||
+        state.error ||
+        !action?.url ||
+        action.unavailable ||
+        action.method !== "GET" ||
+        action.fields.length
+      )
+        throw new Error("Sign in unavailable");
+      const target = new URL(action.url, window.location.origin);
+      target.searchParams.set("redirectPath", signInReturnPath(new URL(window.location.href)));
+      window.location.assign(target);
+    } catch {
+      changing.current = false;
+      setSession({ ...signedOut, problem: "signInFailed" });
+    }
+  };
+
+  const profileSaved = (profile: UserProfile) => {
+    if (changing.current) return;
+    if (pending.current) refresh();
+    setSession((previous) =>
+      previous.user?.id === profile.id ? { ...previous, user: profile } : previous,
+    );
+    channel.current?.postMessage("update");
+  };
+
+  return { ...session, profileSaved, signIn, signOut, retry, refresh, recheckAccount };
+}
+
+export function useCurrentUser() {
+  const value = useContext(CurrentUser);
+  if (!value) throw new Error("CurrentUserProvider is missing");
+  return value;
+}

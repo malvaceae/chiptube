@@ -10,18 +10,12 @@ export function Avatar({ username }: { username: string }) {
         pixels += `M${x + 1} ${y + 2}h1v1h-1zM${7 - x} ${y + 2}h1v1h-1z`;
     }
   }
+
   return (
-    <svg
-      aria-hidden="true"
-      viewBox="0 0 9 9"
-      width="32"
-      height="32"
-      className="shrink-0 rounded-full bg-surface"
-      fill={getTrackColor(seed)}
-    >
+    <svg className="avatar" viewBox="0 0 9 9" aria-hidden="true" fill={getTrackColor(seed)}>
       <rect width="9" height="9" opacity=".19" />
       <path d={pixels} />
-      <path d="M3 5h1v1H3zm2 0h1v1H5z" fill="var(--surface)" />
+      <path d="M3 5h1v1H3zm2 0h1v1H5z" fill="#131620" />
     </svg>
   );
 }
