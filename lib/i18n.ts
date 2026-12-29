@@ -258,6 +258,8 @@ export const MESSAGES = {
     sortPopular: "Popular",
     noTunesFound: "No published tunes yet.",
     noTunesFiltered: "No tunes match the current filter.",
+    invalidSearchTerm: "Enter a search term of up to 100 characters.",
+    invalidSearchTag: "Use valid characters and up to 32 characters per tag.",
     clearFilters: "Clear filters",
     uploadMidiCta: "Upload MIDI",
     openStudioCta: "Open Studio",
@@ -273,8 +275,6 @@ export const MESSAGES = {
     delete: "Delete",
 
     // Upload
-    invalidSearchTerm: "Enter a search term of up to 100 characters.",
-    invalidSearchTag: "Use valid characters and up to 32 characters per tag.",
     signInToUpload: "Sign in to upload and publish MIDI tunes.",
     midiFileLabel: "MIDI File (.mid / .midi)",
     midiFileHelp:
@@ -451,6 +451,9 @@ export const MESSAGES = {
     studioNoteHelp: "マスを選ぶと追加します。音符を選ぶと強さの変更と削除ができます。",
     studioTrackHelp: "色付きのトラック名から一覧を開きます。Mはミュート、Sはソロです。",
     studioSoundHint: "音色・パンを設定",
+    studioTrackList: "トラック一覧",
+    panLabel: "左右のバランス",
+    ghostLabel: "他トラックの表示",
     studioSource: "取り込み元を表示中",
     studioNewProject: "新規プロジェクト",
     studioTimeHint: "分:秒または秒数で指定",
@@ -458,9 +461,6 @@ export const MESSAGES = {
     studioMeter: "現在の拍子",
     chooseInstrument: "音色を選ぶ",
     confirmRemoveTrack: "トラックと含まれるノートを削除しますか？",
-    studioTrackList: "トラック一覧",
-    panLabel: "左右のバランス",
-    ghostLabel: "他トラックの表示",
     writeMidi: "MIDIを書き出す",
     projectMenu: "プロジェクト",
     editHelp: "編集操作",
