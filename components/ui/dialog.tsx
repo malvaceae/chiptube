@@ -31,6 +31,7 @@ export function Dialog({ title, children, onDismiss, locked = false, initialFocu
       ref={modal}
       aria-labelledby={titleId}
       onCancel={(event) => {
+        event.stopPropagation();
         event.preventDefault();
         if (!locked) onDismiss();
       }}
