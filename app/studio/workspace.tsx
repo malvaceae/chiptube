@@ -773,7 +773,7 @@ function StudioEditor({
         title={project.title}
         saved={saved}
         saving={saving}
-        source={edited ? null : source}
+        source={edited || !canSave ? null : source}
         beforeSignIn={beforeSignIn}
         openTool={openTool}
       />
