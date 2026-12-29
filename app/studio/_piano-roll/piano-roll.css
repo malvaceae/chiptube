@@ -21,7 +21,7 @@
 .pTools .pack {
   gap: 4px;
 }
-.pTools :is(button, a) {
+.pTools :is(button, a, span:where(.placeholder)) {
   min-height: 32px;
 }
 .pTools .pickPart {

@@ -109,11 +109,21 @@ test("direct navigation to Studio, upload and settings works alongside the uploa
       const html = await response.text();
       const frame = html.match(/<header class="workTop line">[\s\S]*?<\/main>/)?.[0];
       assert.ok(frame);
-      assert.match(frame, /class="tools line"/);
+
       assert.match(frame, /class="roll"/);
+      assert.match(
+        frame,
+        /class="tools line" aria-hidden="true" inert=""[^>]*><div class="line pack">/,
+      );
+      assert.match(frame, /class="metrics"/);
+      assert.match(frame, /class="keys"/);
+      assert.doesNotMatch(frame, /<main[^>]*>[\s\S]*?<svg/);
       assert.match(frame, /aria-busy="true"/);
       assert.match(frame, /<output><\/output>/);
-      assert.doesNotMatch(frame, /class="saved\b|<button\b|<input\b/);
+      assert.doesNotMatch(
+        frame,
+        /class="saved success|<button\b|<input\b|id="(?:stamp|bpm|measure|beat|bars)"/,
+      );
     } else {
       await response.body?.cancel();
     }

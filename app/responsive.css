@@ -323,7 +323,7 @@ body:has(.view.full) {
     min-width: 48px;
     width: 28vw;
   }
-  .footline :is(button, a) {
+  .footline :is(button, a, span:where(.placeholder)) {
     font-size: 11px;
     white-space: nowrap;
   }
@@ -364,8 +364,8 @@ body:has(.view.full) {
   .coverPlay,
   .sort :is(button, a),
   .tags :is(button, a),
-  .tools :is(button, a),
-  .pTools :is(button, a),
+  .tools :is(button, a, span:where(.placeholder)),
+  .pTools :is(button, a, span:where(.placeholder)),
   .smProject,
   .mixOpen,
   .pickPart,
@@ -513,7 +513,7 @@ body:has(.view.full) {
     min-width: 44px;
   }
   .rackTitle :is(button, a),
-  .pTools :is(button, a) {
+  .pTools :is(button, a, span:where(.placeholder)) {
     flex-shrink: 0;
   }
   .filter :is(button, a):focus-visible,
@@ -537,7 +537,7 @@ body:has(.view.full) {
   .pTools .pickPart {
     max-width: 50%;
   }
-  .roll .footline :is(button, a) {
+  .roll .footline :is(button, a, span:where(.placeholder)) {
     min-height: 36px;
   }
   .top .end {

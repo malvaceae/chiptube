@@ -94,7 +94,7 @@ textarea {
   font: inherit;
   color: inherit;
 }
-:is(button, a) {
+:is(button, a, span:where(.placeholder)) {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -128,7 +128,7 @@ button:disabled {
 :is(button, a):hover:not(:disabled) {
   color: var(--a);
 }
-:is(button, a).primary,
+:is(button, a, span:where(.placeholder)).primary,
 .minor,
 .txtBtn,
 .chip {

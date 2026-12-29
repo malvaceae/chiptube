@@ -33,7 +33,7 @@
 }
 
 .metrics,
-.metrics label,
+.metrics :is(label, span:where(.metricSpace)),
 .where {
   display: flex;
   align-items: center;
@@ -46,7 +46,7 @@
   font-variant-numeric: tabular-nums;
   flex: none;
 }
-.metrics label,
+.metrics :is(label, span:where(.metricSpace)),
 .where,
 .meter {
   border: 1px solid var(--outline);
@@ -56,11 +56,11 @@
   gap: 6px;
   justify-content: center;
 }
-.metrics label {
+.metrics :is(label, span:where(.metricSpace)) {
   cursor: text;
   padding: 0 12px;
 }
-.metrics .numbers label {
+.metrics .numbers :is(label, span:where(.metricSpace)) {
   display: grid;
   grid-auto-flow: column;
   grid-auto-columns: max-content;
@@ -72,16 +72,16 @@
   overflow: hidden;
   align-self: stretch;
 }
-.where label {
+.where :is(label, span:where(.metricSpace)) {
   border: none;
   border-radius: 0;
   min-height: 38px;
   padding: 0 10px;
 }
-.where label + label {
+.where :is(label, span:where(.metricSpace)) + :is(label, span:where(.metricSpace)) {
   border-left: 1px solid var(--line);
 }
-.metrics input {
+.metrics :is(input, span:where(.fieldSpace)) {
   background: transparent;
   color: var(--fg);
   outline: none;
@@ -97,6 +97,10 @@
   appearance: textfield;
   box-sizing: content-box;
 }
+.metrics .fieldSpace {
+  align-self: center;
+  width: 2.25ch;
+}
 .metrics input::-webkit-inner-spin-button,
 .metrics input::-webkit-outer-spin-button {
   -webkit-appearance: none;
@@ -105,21 +109,24 @@
 .metrics .clockField {
   padding: 0 10px;
 }
-.metrics #stamp {
+.metrics #stamp,
+.metrics .fieldSpace.stamp {
   font-size: 17px;
   color: var(--a);
   width: 9.25ch;
   font-weight: 700;
   letter-spacing: 0.01em;
 }
-.metrics #beat {
+.metrics #beat,
+.metrics .fieldSpace.beat {
   width: 1.15ch;
 }
 .metrics #measure,
 .metrics #bars {
   width: 2.9ch;
 }
-.metrics #bpm {
+.metrics #bpm,
+.metrics .fieldSpace.bpm {
   min-width: 3ch;
   width: 3.25ch;
   cursor: ns-resize;
@@ -140,8 +147,8 @@
 .metrics .tempoField input:focus {
   cursor: text;
 }
-.metrics label:focus-within,
-.metrics label:hover,
+.metrics :is(label, span:where(.metricSpace)):focus-within,
+.metrics :is(label, span:where(.metricSpace)):hover,
 .metrics .tempoField.adjusting {
   background: var(--soft);
   box-shadow: inset 0 0 0 1.5px var(--a);
@@ -225,7 +232,8 @@
 .metrics #measure {
   max-width: 9ch;
 }
-.metrics #stamp {
+.metrics #stamp,
+.metrics .fieldSpace.stamp {
   max-width: 12.5ch;
 }
 .tools > .pack {
@@ -245,7 +253,7 @@
   .metrics {
     gap: 10px;
   }
-  .metrics label {
+  .metrics :is(label, span:where(.metricSpace)) {
     padding-inline: 9px;
   }
   .meter {
@@ -261,7 +269,7 @@
   .tools .pack {
     gap: 4px;
   }
-  .metrics label {
+  .metrics :is(label, span:where(.metricSpace)) {
     padding-inline: 8px;
   }
   .metrics {
@@ -270,14 +278,14 @@
   }
 }
 @media (pointer: coarse), (max-width: 959px) {
-  .metrics label,
+  .metrics :is(label, span:where(.metricSpace)),
   .where {
     min-height: 44px;
   }
-  .metrics input {
+  .metrics :is(input, span:where(.fieldSpace)) {
     height: 40px;
   }
-  .where label {
+  .where :is(label, span:where(.metricSpace)) {
     min-height: 42px;
     min-width: 44px;
   }
@@ -290,7 +298,8 @@
   .tools > .grow {
     min-width: 0;
   }
-  .metrics #stamp {
+  .metrics #stamp,
+  .metrics .fieldSpace.stamp {
     font-size: 16px;
   }
   .tools {
@@ -337,10 +346,6 @@
     grid-template-columns: auto minmax(0, 1fr) var(--action);
     gap: 0 var(--tool-gap);
     padding: 8px var(--edge);
-  }
-  .tools:has(.pendingTransport) {
-    grid-template-rows: repeat(2, var(--action));
-    row-gap: var(--tool-gap);
   }
   .pTools {
     padding-inline: var(--edge);
@@ -389,13 +394,13 @@
     content: "";
     flex: 0 0 var(--action);
   }
-  .where label {
+  .where :is(label, span:where(.metricSpace)) {
     flex: 1 0 auto;
   }
-  .metrics label {
+  .metrics :is(label, span:where(.metricSpace)) {
     padding-inline: 10px;
   }
-  .metrics input {
+  .metrics :is(input, span:where(.fieldSpace)) {
     padding: 0 1px;
   }
   .roll {
@@ -404,15 +409,12 @@
   .footline {
     flex: none;
   }
-  .pendingRoll ~ .footline {
-    min-height: 48px;
-  }
 }
 @media (max-width: 419px) {
   .metrics {
     font-size: 11px;
   }
-  .metrics label {
+  .metrics :is(label, span:where(.metricSpace)) {
     padding-inline: 8px;
     gap: 5px;
   }
@@ -433,14 +435,15 @@
   .tools .pack {
     gap: 2px;
   }
-  .metrics label {
+  .metrics :is(label, span:where(.metricSpace)) {
     padding-inline: 7px;
     gap: 4px;
   }
-  .metrics input {
+  .metrics :is(input, span:where(.fieldSpace)) {
     font-size: 15px;
   }
-  .metrics #stamp {
+  .metrics #stamp,
+  .metrics .fieldSpace.stamp {
     font-size: 15px;
   }
 }

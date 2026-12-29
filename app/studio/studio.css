@@ -53,33 +53,143 @@
   gap: 15px;
   padding: 0 18px;
 }
-.pendingTransport {
-  padding-inline: 10px;
-  gap: 22px;
-  color: var(--outline);
+.placeholder {
+  vertical-align: middle;
+  pointer-events: none;
+}
+.placeholder,
+.bone,
+.tools[inert] .metrics :is(.metricSpace, .meter),
+.footline[inert] .dim {
+  position: relative;
+  visibility: hidden;
+}
+.placeholder::after,
+.bone::after,
+.tools[inert] .metrics :is(.metricSpace, .meter)::after,
+.footline[inert] .dim::after {
+  content: "";
+  position: absolute;
+  inset: 18% 0;
+  border-radius: var(--r);
+  background: color-mix(in srgb, var(--muted) 16%, transparent);
+  visibility: visible;
+}
+.placeholder.ib::after,
+.placeholder.user::after,
+.placeholder.ms::after {
+  inset: 20%;
+}
+.placeholder.primary::after,
+.projname .bone::after,
+.strip:first-child .bone::after {
+  inset: 0;
+  background: color-mix(in srgb, var(--muted) 27%, transparent);
+}
+.placeholder.user::after {
+  border-radius: 50%;
+}
+.bone {
+  display: block;
+  height: 12px;
+  width: 5em;
+}
+.projname.placeholder {
+  max-width: 100%;
+}
+.projname .bone {
+  width: 8em;
+  height: 14px;
+}
+.projname.placeholder::after,
+.partBtn.placeholder::after {
+  content: none;
+}
+.saved .bone {
+  height: 1lh;
+  width: 7em;
+}
+.outputs .placeholder::before {
+  content: "";
+  width: 18px;
+}
+.tools[inert] .metrics {
+  visibility: hidden;
+}
+.tools[inert] .metrics .metricSpace::after {
+  inset: 6% 2px;
+}
+.rack[inert] .rackScroll {
+  overflow: hidden;
+}
+.rack[inert] .strip {
+  border-bottom-color: transparent;
+}
+.rack[inert] .strip:nth-child(2) strong {
+  width: 7em;
+}
+.rack[inert] .strip:last-child strong {
+  width: 4em;
+}
+.rack[inert] .id {
+  visibility: visible;
+  background: var(--bd);
+}
+.rack[inert] .mixLevel .bone {
+  height: 7px;
+  max-width: 135px;
+}
+.rack[inert] .mixLevel .placeholder {
+  margin-left: auto;
+}
+.pickPart.placeholder {
+  width: 7em;
+}
+.octave .bone {
+  width: 5ch;
+}
+.snapValue.placeholder .mono {
+  width: 4ch;
+}
+.snapValue.placeholder::before {
+  content: "";
+  width: 14px;
 }
 .pendingRoll {
-  flex: 1;
   display: grid;
-  min-height: 0;
-  background: var(--s);
+  overflow: hidden;
 }
-.pendingRoll section {
-  grid-area: 1 / 1;
-  border-top: var(--bar) solid var(--e);
-  margin-left: var(--left);
-  background:
-    linear-gradient(var(--bd) 1px, transparent 1px) 0 0 / 100% var(--rh),
-    linear-gradient(90deg, var(--bd) 1px, transparent 1px) 0 0 / 48px 100% var(--bg);
+.pendingRoll .paper,
+.pendingRoll output {
+  grid-area: 1/1;
+}
+.pendingRoll .paper {
+  width: 100%;
+  pointer-events: none;
+}
+.pendingRoll .ruler {
+  box-shadow: none;
+  border: 0;
+  background: var(--e);
+  z-index: auto;
+}
+.pendingRoll .keys {
+  box-shadow: none;
+  background: color-mix(in srgb, var(--muted) 18%, var(--s));
+  z-index: auto;
 }
 .pendingRoll output {
-  grid-area: 1 / 1;
   place-self: center;
-  background: var(--bg);
+  position: relative;
 }
-.pendingRoll output:not(:empty) {
-  padding: 6px 12px;
+.velocity[aria-hidden] .bone {
+  margin: auto 14px;
+  width: 12%;
 }
+.footline[inert] .dim::after {
+  inset: 24% 0;
+}
+
 .pack {
   gap: 4px;
 }
