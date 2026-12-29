@@ -131,7 +131,6 @@ select {
   margin-left: auto;
 }
 .drop {
-  width: 100%;
   border: 2px dashed var(--outline);
   padding: 24px;
   background: var(--bg);
@@ -173,9 +172,6 @@ select {
 }
 .file b {
   overflow-wrap: anywhere;
-}
-.dialogHead {
-  gap: 10px;
 }
 .actions {
   display: flex;

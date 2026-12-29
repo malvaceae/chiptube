@@ -2,8 +2,9 @@
   padding-top: 16px;
   container-type: inline-size;
 }
-.subpage h1,
-.subpage h2,
+.subpage > h1,
+.subpage > h2,
+.subpage > .narrow > h2,
 .stabs,
 .subpage .byline {
   margin-bottom: 22px;
@@ -22,10 +23,10 @@
 .narrow {
   width: min(100%, 560px);
 }
-.subpage .file {
+.subpage > .narrow > .file {
   flex-wrap: wrap;
 }
-.subpage .file .grow {
+.subpage > .narrow > .file > .grow {
   flex-basis: 120px;
 }
 .subpage .byline,
