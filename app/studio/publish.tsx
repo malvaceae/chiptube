@@ -1,9 +1,44 @@
+import { Dialog } from "@/components/ui/dialog";
 import { Icon } from "@/components/ui/icon";
 import { Publication } from "@/components/publication/publication";
 import { useLocale } from "@/hooks/use-preferences";
 import { t } from "@/lib/i18n";
 import { prepareStudioUpload } from "@/lib/studio/export";
 import { audibleStudioTracks, type StudioProject } from "@/lib/studio/project";
+
+export function ResumePublish({
+  project,
+  username,
+  onContinue,
+  onDismiss,
+}: {
+  project: StudioProject;
+  username: string;
+  onContinue: () => void;
+  onDismiss: () => void;
+}) {
+  const locale = useLocale();
+  return (
+    <Dialog title={t(locale, "fromStudio")} onDismiss={onDismiss}>
+      <div className="stack">
+        <div className="info">
+          <strong>{project.title.trim() || t(locale, "studioUntitled")}</strong>
+          <p>
+            {t(locale, "postingAs")} @{username}
+          </p>
+        </div>
+        <div className="actions">
+          <button type="button" className="minor" onClick={onDismiss}>
+            {t(locale, "studioBackToEdit")}
+          </button>
+          <button type="button" className="primary" onClick={onContinue}>
+            {t(locale, "continueUpload")}
+          </button>
+        </div>
+      </div>
+    </Dialog>
+  );
+}
 
 export function Publish({
   project,

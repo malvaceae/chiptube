@@ -20,7 +20,7 @@ import { ProjectMenu } from "./project-menu";
 import { Help, ToolPanel, type Tool, type OpenPanel, type OpenTool } from "./tool-panel";
 import { ImportMidi, importMidi } from "./import-midi";
 import { ExportMidi } from "./export-midi";
-import { Publish } from "./publish";
+import { Publish, ResumePublish } from "./publish";
 import { TrackRack } from "./track-rack";
 import { TrackSettings } from "./track-settings";
 import { Transport } from "./transport";
@@ -136,6 +136,7 @@ function StudioEditor({
   const locale = useLocale();
   const [panel, setPanel] = useState<
     | { name: "projects" | "import" | "add" }
+    | { name: "resume"; accountId: string; editorKey: number }
     | { name: "export" | "publish"; project: StudioProject; editorKey: number }
     | null
   >(null);
@@ -647,8 +648,10 @@ function StudioEditor({
       !user.deleting &&
       !panel
     )
-      setPanel({ name: "publish", project, editorKey });
+      setPanel({ name: "resume", accountId: user.id, editorKey });
   }
+  if (panel?.name === "resume" && (panel.accountId !== viewerId || panel.editorKey !== editorKey))
+    setPanel(null);
   const rack = {
     tracks: project.tracks,
     activeId: activeTrack.id,
@@ -910,6 +913,14 @@ function StudioEditor({
       )}
       {panel?.name === "export" && panel.editorKey === editorKey && (
         <ExportMidi project={panel.project} onDismiss={dismiss} />
+      )}
+      {panel?.name === "resume" && user && (
+        <ResumePublish
+          project={project}
+          username={user.username}
+          onContinue={() => openOutput("publish")}
+          onDismiss={dismiss}
+        />
       )}
       {panel?.name === "publish" && panel.editorKey === editorKey && (
         <Publish project={panel.project} beforeSignIn={beforePublishSignIn} onDismiss={dismiss} />
