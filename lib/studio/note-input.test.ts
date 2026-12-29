@@ -1,0 +1,116 @@
+import assert from "node:assert/strict";
+import { it } from "node:test";
+import { createMidiSong, timeSignatureEvent } from "@/lib/midi";
+import { editorReducer, openProject } from "./editor";
+import { noteInput, resolveNoteInput } from "./note-input";
+import { midiSongToStudioProject, type StudioNote } from "./project";
+
+function example() {
+  return midiSongToStudioProject(
+    createMidiSong({
+      format: 0,
+      division: 97,
+      tracks: [
+        {
+          events: [
+            timeSignatureEvent(0, 3, 4),
+            { type: "noteOn", tick: 113, channel: 0, pitch: 60, velocity: 80 },
+            { type: "noteOff", tick: 139, channel: 0, pitch: 60, velocity: 48 },
+            timeSignatureEvent(230, 6, 8),
+          ],
+          endTick: 340,
+        },
+      ],
+    }),
+  );
+}
+
+it("round-trips each tick through a partial bar, a meter change and fractional beats", () => {
+  const project = example();
+  const original = project.tracks[0].notes[0];
+  for (let startTick = 0; startTick < 340; startTick++) {
+    const note: StudioNote = { ...original, startTick, durationTicks: 1 };
+    const values = noteInput(project, note);
+    assert.deepEqual(resolveNoteInput(project, note, values), {
+      pitch: original.pitch,
+      startTick,
+      durationTicks: 1,
+      velocity: original.velocity,
+    });
+  }
+});
+
+it("rejects invalid MIDI values, non-integers, unavailable beats and offsets beyond a cut", () => {
+  const project = example();
+  const note = project.tracks[0].notes[0];
+  const initial = noteInput(project, note);
+  const resolve = (edit: Partial<typeof initial>) =>
+    resolveNoteInput(project, note, { ...initial, ...edit });
+  for (const edit of [
+    { pitch: -1 },
+    { pitch: 128 },
+    { pitch: 60.5 },
+    { bar: NaN },
+    { bar: 0 },
+    { bar: 3 },
+    { beat: 4 },
+    { offset: -1 },
+    { durationTicks: 0 },
+    { durationTicks: 228 },
+    { velocity: 0 },
+    { velocity: 128 },
+    { velocity: Infinity },
+  ])
+    assert.ok("field" in resolve(edit));
+  assert.deepEqual(resolve({ beat: 3, offset: 36 }), { field: "offset", min: 0, max: 35 });
+  assert.deepEqual(resolve({ bar: 2, beat: 4 }), { field: "beat", min: 1, max: 3 });
+  assert.deepEqual(resolve({ bar: 2, beat: 3, offset: 13 }), { field: "offset", min: 0, max: 12 });
+  assert.deepEqual(resolve({ bar: 2, beat: 3, offset: 12, durationTicks: 2 }), {
+    field: "durationTicks",
+    min: 1,
+    max: 1,
+  });
+});
+
+it("applies numeric fields as one undoable edit and preserves the original release velocity", () => {
+  const project = example();
+  const track = project.tracks[0];
+  const note = { ...track.notes[0], releaseVelocity: 48 };
+  track.notes[0] = note;
+  const start = editorReducer(openProject(project), { type: "selectNote", id: note.id });
+  const patch = resolveNoteInput(project, note, {
+    pitch: 127,
+    bar: 2,
+    beat: 2,
+    offset: 11,
+    durationTicks: 50,
+    velocity: 1,
+  });
+  assert.ok("startTick" in patch);
+  assert.equal(patch.startTick, 290);
+  const updated = editorReducer(start, {
+    type: "edit",
+    edit: { type: "note", trackId: track.id, id: note.id, patch },
+  });
+  assert.deepEqual(updated.project.tracks[0].notes[0], { ...note, ...patch });
+  const undone = editorReducer(updated, { type: "undo" });
+  assert.equal(undone.project, project);
+  assert.equal(undone.selectedNoteId, note.id);
+  assert.equal(editorReducer(undone, { type: "redo" }).project, updated.project);
+});
+
+it("keeps an imported zero-length or trimmed note intact when only velocity changes", () => {
+  const project = example();
+  for (const durationTicks of [0, 300]) {
+    const note = { ...project.tracks[0].notes[0], durationTicks };
+    assert.deepEqual(
+      resolveNoteInput(project, note, { ...noteInput(project, note), velocity: 100 }),
+      {
+        startTick: note.startTick,
+        durationTicks,
+        pitch: note.pitch,
+        velocity: 100,
+      },
+    );
+  }
+});

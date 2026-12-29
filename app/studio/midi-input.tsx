@@ -97,6 +97,7 @@ export function MidiInput({
         <Icon name={recording ? "stop" : "record"} />
         {t(locale, recording ? "studioStopRecording" : "studioRecord")}
       </button>
+      <p>{t(locale, "studioRecordingHelp")}</p>
       {back}
     </>
   );

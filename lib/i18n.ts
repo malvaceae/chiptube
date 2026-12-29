@@ -34,6 +34,12 @@ export const MESSAGES = {
     studioNotes: "Notes",
     studioNoteHelp:
       "Select a cell to add a note. Select a note to change its velocity or delete it.",
+    studioNoteInputHelp:
+      "Choose the note name below the roll to enter a MIDI pitch, bar, beat, tick within the beat, length and velocity. Press Enter to apply all fields. Esc discards unconfirmed input.",
+    studioKeysHelp:
+      "Use ↑ and ↓ on the piano keys and press Enter to audition. Space toggles playback on the roll. Ctrl or ⌘ + Z undoes an edit. Add Shift to redo.",
+    studioRecordingHelp:
+      "Finish recording with the square button to keep playing. Pausing also ends the take. Held notes are recorded up to the stop time. Disconnecting a device releases its notes. Recording ends when the last input disconnects.",
     studioTrackHelp:
       "Select the colored track name to open the list. M mutes a track and S solos it.",
     studioSoundHint: "Set sound and pan",
@@ -172,6 +178,12 @@ export const MESSAGES = {
     noteProperties: "Edit note",
     notePitch: "Pitch",
     noteStart: "Start",
+    noteOffset: "Tick in beat",
+    noteDuration: "Length (ticks)",
+    noteApply: "Apply changes",
+    noteRange: "Enter a whole number from {min} to {max} for {field}.",
+    noteWeaker: "Decrease velocity",
+    noteStronger: "Increase velocity",
     moveEarlier: "Move earlier",
     moveLater: "Move later",
     lowerPitch: "Lower pitch",
@@ -217,7 +229,6 @@ export const MESSAGES = {
     totalBars: "Total measures",
     barUnit: "bars",
     grid: "Grid",
-    noteLength: "Note length",
     removeTrack: "Remove track",
     instrument: "Instrument",
     shorten: "Shorten note",
@@ -477,6 +488,12 @@ export const MESSAGES = {
       "数値の入力、上下キー、上下ドラッグで変更します。Enterで確定、Escで入力を取り消します。",
     studioNotes: "ノート",
     studioNoteHelp: "マスを選ぶと追加します。音符を選ぶと強さの変更と削除ができます。",
+    studioNoteInputHelp:
+      "下の音名を押すとMIDI音高、小節、拍、拍内tick、長さ、ベロシティを入力できます。Enterでまとめて反映し、Escで未確定の入力を取り消します。",
+    studioKeysHelp:
+      "鍵盤では上下キーで音を選び、Enterで試奏します。編集面ではSpaceで再生・一時停止、Ctrlまたは⌘とZで取り消し、Shiftも押すとやり直しができます。",
+    studioRecordingHelp:
+      "四角のボタンで再生を続けたまま録音を終了できます。再生の一時停止でも録音が終わり、押したままの音は停止位置まで記録されます。機器を外すとその機器の音が止まり、最後の1台を外すと録音も終了します。",
     studioTrackHelp: "色付きのトラック名から一覧を開きます。Mはミュート、Sはソロです。",
     studioSoundHint: "音色・パンを設定",
     studioTrackList: "トラック一覧",
@@ -613,6 +630,12 @@ export const MESSAGES = {
     noteProperties: "ノートを編集",
     notePitch: "音高",
     noteStart: "開始位置",
+    noteOffset: "拍内tick",
+    noteDuration: "長さ (tick)",
+    noteApply: "変更を反映",
+    noteRange: "{field}は{min} ~ {max}の整数で入力してください。",
+    noteWeaker: "ベロシティを下げる",
+    noteStronger: "ベロシティを上げる",
     moveEarlier: "前に移動",
     moveLater: "後ろに移動",
     lowerPitch: "音高を下げる",
@@ -656,7 +679,6 @@ export const MESSAGES = {
     totalBars: "総小節数",
     barUnit: "小節",
     grid: "グリッド",
-    noteLength: "音価",
     removeTrack: "トラックを削除",
     instrument: "音色",
     shorten: "短くする",

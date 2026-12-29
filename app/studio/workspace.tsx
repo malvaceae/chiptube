@@ -758,6 +758,7 @@ function StudioEditor({
         return (
           selectedNote && (
             <NoteTools
+              project={project}
               note={selectedNote}
               step={getStepTicks(project.ppq, project.gridDivision)}
               end={totalTicks}

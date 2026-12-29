@@ -288,3 +288,37 @@ fieldset.keys {
   min-width: 4ch;
   text-align: center;
 }
+.noteFields,
+.notePosition {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+}
+.notePosition {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  align-items: end;
+}
+.notePosition label {
+  font-size: 13px;
+}
+.noteFields input {
+  width: 100%;
+  padding-inline: 4px;
+  text-align: center;
+}
+.noteAdjustment input {
+  width: min(30%, 11ch);
+}
+.noteAdjustment .ib + output {
+  max-width: 45%;
+}
+.noteFields .ib {
+  min-width: 44px;
+  min-height: 44px;
+}
+.noteFields input[aria-invalid="true"] {
+  border-color: var(--red);
+}
+#toolPanel .noteFields [role="alert"] {
+  color: var(--red);
+}

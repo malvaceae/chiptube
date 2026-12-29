@@ -150,13 +150,17 @@ export function Help() {
           ["studioTiming", "timeHelp"],
           ["initialTempo", "studioTempoHelp"],
           ["studioNotes", "studioNoteHelp"],
+          ["noteProperties", "studioNoteInputHelp"],
           ["keyboardHelp", "gridHelp"],
           ["trackList", "studioTrackHelp"],
+          ["webMidiInput", "studioRecordingHelp"],
         ] as const
       ).map(([title, details]) => (
         <div className="info" key={title}>
           <strong>{t(locale, title)}</strong>
           <p>{t(locale, details)}</p>
+          {title === "studioNotes" && <p>{t(locale, "dragOrTap")}</p>}
+          {title === "keyboardHelp" && <p>{t(locale, "studioKeysHelp")}</p>}
         </div>
       ))}
     </>
