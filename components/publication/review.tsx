@@ -1,16 +1,23 @@
 import type { usePublication } from "@/hooks/use-publication";
 import { useLocale } from "@/hooks/use-preferences";
+import { formatDurationMs } from "@/lib/format";
 import { t, type MessageKey } from "@/lib/i18n";
+import type { MidiSongSummary } from "@/lib/midi";
 import type { TuneFieldsValue } from "./tune-fields";
 
 export interface Payload {
   filename: string;
   file: Blob;
+  summary: MidiSongSummary;
   notices: readonly MessageKey[];
 }
 
 export interface Submission extends Payload {
   fields: TuneFieldsValue;
+}
+
+export function formatMidiTiming(summary: MidiSongSummary) {
+  return Math.round(summary.initialBpm) + " BPM · " + formatDurationMs(summary.durationMs);
 }
 
 export function Review({
@@ -27,7 +34,7 @@ export function Review({
   onBack: () => void;
 }) {
   const locale = useLocale();
-  const { filename, file, fields, notices } = submission;
+  const { filename, file, fields, notices, summary } = submission;
   const draft = fields.status === "draft";
   const { phase, busy, send, cancel, error, memoryOnly } = publication;
   const confirm = draft ? "saveDraft" : "publishTune";
@@ -40,7 +47,14 @@ export function Review({
         <p>
           {t(locale, draft ? "reviewDraft" : "reviewPublic")}
           <br />
-          {filename}
+          <bdi>{filename}</bdi>
+          <br />
+          Format {summary.format} · {summary.trackCount}
+          {t(locale, summary.trackCount === 1 ? "previewTrack" : "previewTracks")} ·{" "}
+          {summary.noteCount}
+          {t(locale, summary.noteCount === 1 ? "previewNote" : "previewNotes")}
+          <br />
+          <span className="mono">{formatMidiTiming(summary)}</span>
         </p>
       </div>
       <div className="info">
@@ -57,6 +71,7 @@ export function Review({
       <div className="info">
         <strong>{t(locale, "reviewContents")}</strong>
         <p>{t(locale, studio ? "studioUpload" : "originalUpload")}</p>
+        {draft && <p>{t(locale, "draftUpload")}</p>}
       </div>
       {notices.map((notice) => (
         <p key={notice}>{t(locale, notice)}</p>

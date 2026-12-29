@@ -5,12 +5,13 @@ import {
   encodeSmf,
   parseSmf,
   parseSmfDocument,
+  summarizeSong,
   tempoEvent,
   trackNameEvent,
   type MidiDocument,
   type MidiEventTrack,
 } from "@/lib/midi";
-import { exportStudioMidi } from "./export";
+import { exportStudioMidi, prepareStudioUpload } from "./export";
 import {
   createDefaultStudioProject,
   createEmptyStudioProject,
@@ -132,6 +133,31 @@ it("keeps other patterns locally and uploads only the edited pattern as Format 0
     division: 240,
     tracks: [doc.tracks[1]],
   });
+});
+
+it("summarizes the exact MIDI upload after pattern selection and conversion", async () => {
+  const project = midiSongToStudioProject(
+    createMidiSong(
+      {
+        format: 2,
+        division: 240,
+        tracks: [
+          { endTick: 240, events: [trackNameEvent("Other")] },
+          { endTick: 480, events: [tempoEvent(0, 600000), on, off] },
+        ],
+      },
+      { patternIndex: 1 },
+    ),
+  );
+  const { file, summary, notices } = prepareStudioUpload(project);
+  assert.equal(file.type, "audio/midi");
+  assert.deepEqual(notices, ["midiOnePattern"]);
+  assert.deepEqual(summary, summarizeSong(parseSmf(new Uint8Array(await file.arrayBuffer()))));
+  assert.equal(summary.format, 0);
+  assert.equal(summary.trackCount, 1);
+  assert.equal(summary.noteCount, 1);
+  assert.equal(summary.initialBpm, 100);
+  assert.equal(summary.durationMs, 1200);
 });
 
 it("detects a reassigned unmatched release and ignores an unchanged implicit end", () => {

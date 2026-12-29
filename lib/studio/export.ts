@@ -2,6 +2,7 @@ import {
   createMidiSong,
   encodeSmf,
   midiChannelIndex,
+  parseSmf,
   type MidiDocument,
   type MidiSong,
 } from "@/lib/midi";
@@ -108,4 +109,10 @@ export function exportStudioMidi(project: StudioProject, target: StudioMidiTarge
   }
   if (target === "publish" && containsExtraData(document)) notices.push("midiEmbeddedData");
   return { bytes: encodeSmf(document), notices };
+}
+
+export function prepareStudioUpload(project: StudioProject) {
+  const { bytes, notices } = exportStudioMidi(project, "publish");
+  const summary = summarizeMidiUpload(parseSmf(bytes));
+  return { file: new Blob([bytes], { type: "audio/midi" }), summary, notices };
 }

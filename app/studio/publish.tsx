@@ -2,10 +2,8 @@ import { Icon } from "@/components/ui/icon";
 import { Publication } from "@/components/publication/publication";
 import { useLocale } from "@/hooks/use-preferences";
 import { t } from "@/lib/i18n";
-import { exportStudioMidi } from "@/lib/studio/export";
+import { prepareStudioUpload } from "@/lib/studio/export";
 import { audibleStudioTracks, type StudioProject } from "@/lib/studio/project";
-import { parseSmf } from "@/lib/midi";
-import { summarizeMidiUpload } from "@/lib/validation/schemas";
 
 export function Publish({
   project,
@@ -17,18 +15,13 @@ export function Publish({
   onDismiss: () => void;
 }) {
   const locale = useLocale();
-  const filename = (project.title || t(locale, "studioUntitled")) + ".mid";
+  const filename = (project.title.trim() || t(locale, "studioUntitled")) + ".mid";
   const parts = audibleStudioTracks(project.tracks).length;
   const count = parts === project.tracks.length ? parts : parts + " / " + project.tracks.length;
-  function prepare() {
-    const { bytes, notices } = exportStudioMidi(project, "publish");
-    summarizeMidiUpload(parseSmf(bytes));
-    return { filename, file: new Blob([bytes], { type: "audio/midi" }), notices };
-  }
   return (
     <Publication
       filename={filename}
-      prepare={prepare}
+      prepare={() => ({ filename, ...prepareStudioUpload(project) })}
       beforeSignIn={beforeSignIn}
       onDismiss={onDismiss}
     >

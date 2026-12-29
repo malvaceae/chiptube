@@ -36,26 +36,28 @@ function UploadEditor({ onDismiss }: { onDismiss: () => void }) {
     });
   }
 
+  const summary = selected?.summary;
   return (
     <Publication
       filename={selected?.file.name}
       onDismiss={onDismiss}
       prepare={
-        selected?.summary
+        summary
           ? () => ({
               file: selected.file,
               filename: selected.file.name,
+              summary,
               notices: ["fileContentsNotice"],
             })
           : undefined
       }
       preview={
         previewing &&
-        selected?.summary && (
+        summary && (
           <OriginalPreview
             player={player}
             name={selected.file.name}
-            summary={selected.summary}
+            summary={summary}
             onBack={() => {
               player.pause();
               setPreviewing(false);

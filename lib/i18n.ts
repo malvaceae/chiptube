@@ -25,6 +25,7 @@ export const MESSAGES = {
     restoreDraft: "Revert to draft",
     restoreDraftHint:
       "Only you will be able to view this draft. Copies that others have already downloaded cannot be removed.",
+    draftUpload: "Saving a draft also sends the MIDI file and post details to ChipTube’s servers.",
     publishHint: "Anyone will be able to play and save this tune.",
     addTagSuffix: " (add)",
     studioTiming: "Position and length",
@@ -445,6 +446,7 @@ export const MESSAGES = {
     restoreDraft: "下書きに戻す",
     restoreDraftHint:
       "下書きに戻すと本人のみ閲覧できます。すでにダウンロードされたコピーは削除できません。",
+    draftUpload: "下書きでもMIDIファイルと投稿情報をChipTubeのサーバーに送信します。",
     publishHint: "公開すると誰でも再生・保存できます。",
     addTagSuffix: " を追加",
     studioTiming: "再生位置と曲の長さ",

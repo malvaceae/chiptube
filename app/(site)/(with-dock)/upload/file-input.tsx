@@ -1,20 +1,16 @@
 import { MidiFile, FilePlayback } from "@/components/playback/midi-file";
 import { midiReadError } from "@/components/playback/midi-read-error";
+import { formatMidiTiming } from "@/components/publication/review";
 import { Icon } from "@/components/ui/icon";
 import { usePlaybackStatus } from "@/hooks/use-playback";
 import { useLocale } from "@/hooks/use-preferences";
 import type { PlaybackSession } from "@/lib/audio";
-import { formatDurationMs } from "@/lib/format";
 import { t } from "@/lib/i18n";
 import type { MidiSongSummary } from "@/lib/midi";
 
 export interface SelectedMidi {
   file: File;
   summary?: MidiSongSummary & { parts: number };
-}
-
-function timing(summary: MidiSongSummary) {
-  return Math.round(summary.initialBpm) + " BPM · " + formatDurationMs(summary.durationMs);
 }
 
 export function FileInput({
@@ -49,7 +45,7 @@ export function FileInput({
             <Icon name="play" size={14} />
             {t(locale, "preview")}
           </button>
-          <span className="mono dim">{timing(summary)}</span>
+          <span className="mono dim">{formatMidiTiming(summary)}</span>
         </div>
       ) : loading ? (
         <output>{t(locale, "loading")}</output>
@@ -78,7 +74,7 @@ export function OriginalPreview({
     <>
       <div className="info">
         <strong>{name}</strong>
-        <p>{timing(summary)}</p>
+        <p className="mono">{formatMidiTiming(summary)}</p>
       </div>
       <FilePlayback player={player} />
       <button type="button" className="primary" onClick={onBack}>
