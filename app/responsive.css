@@ -18,9 +18,6 @@
   height: var(--rh);
   z-index: 3;
 }
-.saved.warn svg {
-  color: var(--red);
-}
 .view.full .viewer {
   position: fixed;
   inset: 0;
@@ -137,7 +134,6 @@ body:has(.view.full) {
     gap: 10px;
     padding: 0 12px;
   }
-  .tools .pack.desktop,
   .tools .midiIn {
     display: none;
   }
@@ -448,9 +444,6 @@ body:has(.view.full) {
   .interact :is(button, a) {
     padding-inline: 6px !important;
   }
-  .deck > .line {
-    gap: 0;
-  }
   .top .gotoStudio {
     gap: 4px;
   }
@@ -552,17 +545,6 @@ body:has(.view.full) {
   }
   .mixbar {
     padding-block: 6px;
-  }
-}
-@media (max-width: 369px) {
-  .deck > .line {
-    gap: 0;
-  }
-  .deck {
-    padding-inline: 2px;
-  }
-  .deck .vol {
-    padding: 0;
   }
 }
 @media (max-height: 560px) {

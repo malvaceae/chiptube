@@ -249,15 +249,6 @@ h2 {
   white-space: normal;
 }
 @container (width < 570px) {
-  .deck .vol input {
-    display: none;
-  }
-  .deck .vol {
-    padding: 0;
-  }
-  .deck > .line {
-    gap: 3px;
-  }
   .deck {
     padding-inline: 6px;
   }
@@ -269,14 +260,6 @@ h2 {
     left: 8px;
     font-size: 10px;
     padding: 3px 7px;
-  }
-  .deck .speed {
-    min-width: 32px;
-  }
-}
-@container (width < 335px) {
-  .deck .clock span.dim {
-    display: none;
   }
 }
 :where(.viewer) {
