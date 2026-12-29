@@ -239,9 +239,6 @@ h2 {
   bottom: 5px;
   font-size: 10px;
 }
-.compact .facts span:nth-of-type(2) {
-  display: none;
-}
 .compact .facts {
   white-space: normal;
 }

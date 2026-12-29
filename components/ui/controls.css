@@ -11,7 +11,6 @@
   --muted: #9caac0;
   --a: #22d3ee;
   --aText: #071821;
-  --red: #ff7187;
   --r: 4px;
   --pad: clamp(18px, 4vw, 72px);
   --key: #0f121b;
@@ -20,16 +19,6 @@
   --soft: color-mix(in srgb, var(--a) 12%, var(--s));
   --h: 62px;
   --mono: var(--font-jetbrains-mono), "Cascadia Mono", Consolas, monospace;
-  --white-key: #f1f5f9;
-  --black-key: #0b0d12;
-  --track-1: #22d3ee;
-  --track-2: #f59e0b;
-  --track-3: #fb7185;
-  --track-4: #a78bfa;
-  --track-5: #34d399;
-  --track-6: #60a5fa;
-  --track-7: #fb923c;
-  --track-8: #a3e635;
   --track-text: #0b0d12;
   --note-fade: 0.2;
   --outline: #75839b;
@@ -38,6 +27,22 @@
     sans-serif;
   --success: #5fdfaf;
   --warning: #f9b75c;
+}
+:root,
+.hud {
+  --red: #ff7187;
+}
+:root,
+.rollArt,
+.stageArt {
+  --track-1: #22d3ee;
+  --track-2: #f59e0b;
+  --track-3: #fb7185;
+  --track-4: #a78bfa;
+  --track-5: #34d399;
+  --track-6: #60a5fa;
+  --track-7: #fb923c;
+  --track-8: #a3e635;
 }
 :root[data-theme="light"] {
   color-scheme: light;

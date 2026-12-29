@@ -1,6 +1,6 @@
 import { useLayoutEffect, useMemo, useRef } from "react";
-import { readPianoColors } from "@/components/ui/track-color";
-import { usePreferences } from "@/hooks/use-preferences";
+import { readTrackColors } from "@/components/ui/track-color";
+import { useLocale } from "@/hooks/use-preferences";
 import type { PlaybackSession } from "@/lib/audio";
 import { t } from "@/lib/i18n";
 import { midiChannelIndex, type MidiSong } from "@/lib/midi";
@@ -35,7 +35,7 @@ interface RollProps {
 }
 
 export function Visualizer({ song, player, muted, frameRate, playing, showHud }: RollProps) {
-  const { color, locale } = usePreferences();
+  const locale = useLocale();
   const canvas = useRef<HTMLCanvasElement>(null);
   const tempo = useRef<HTMLElement>(null);
   const meter = useRef<HTMLSpanElement>(null);
@@ -47,7 +47,7 @@ export function Visualizer({ song, player, muted, frameRate, playing, showHud }:
     const context = surface.getContext("2d");
     if (!context) return;
     const ctx = context;
-    const { tracks } = readPianoColors(surface);
+    const tracks = readTrackColors(surface);
     const first = song?.initialChannels[0];
     const lead =
       first && !first.isDrum ? midiChannelIndex(first.channel, first.port) : first ? 2 : 0;
@@ -184,7 +184,7 @@ export function Visualizer({ song, player, muted, frameRate, playing, showHud }:
       observer.disconnect();
       window.removeEventListener("resize", resize);
     };
-  }, [player, playing, frameRate, color, notes, beats, muted, showHud, song]);
+  }, [player, playing, frameRate, notes, beats, muted, showHud, song]);
 
   return (
     <>

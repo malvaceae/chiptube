@@ -5,15 +5,7 @@ export function getTrackColor(index: number): string {
   return `var(${trackProperties[((index % count) + count) % count]})`;
 }
 
-export function readPianoColors(canvas: HTMLCanvasElement) {
+export function readTrackColors(canvas: HTMLCanvasElement) {
   const style = getComputedStyle(canvas);
-  const color = (property: string) => style.getPropertyValue(property).trim();
-  return {
-    background: color("--bg"),
-    line: color("--bd"),
-    whiteKey: color("--white-key"),
-    blackKey: color("--black-key"),
-    keyEdge: color("--outline"),
-    tracks: trackProperties.map(color),
-  };
+  return trackProperties.map((property) => style.getPropertyValue(property).trim());
 }
