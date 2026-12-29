@@ -26,6 +26,29 @@
     padding-inline: 6px;
   }
 }
+@media (pointer: coarse) {
+  :where(
+    .ib,
+    .chip,
+    .txtBtn,
+    .avatarBtn,
+    .tuneName,
+    .chosenFilter,
+    .clearGenres,
+    .projname,
+    .footline button
+  ) {
+    position: relative;
+
+    &::after {
+      content: "";
+      position: absolute;
+      inset: 50% 0 auto;
+      height: 44px;
+      transform: translateY(-50%);
+    }
+  }
+}
 @media (pointer: coarse), (max-width: 959px) {
   .dialogTracks .ms,
   .dialogTracks .partBtn,
