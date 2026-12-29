@@ -428,7 +428,8 @@ export const MESSAGES = {
     studioStorageUnavailable:
       "Could not read the local draft. Autosave is off. Export your work as a MIDI file before leaving.",
     studioSaveFailed: "Autosave failed. Export your work as a MIDI file before leaving.",
-    studioSignInToPublish: "Sign in to publish your Studio project to ChipTube.",
+    studioSignInToPublish:
+      "Sign in to publish your Studio project on ChipTube or save it there as a draft.",
     addTrack: "Add track",
 
     // Settings
@@ -879,7 +880,8 @@ export const MESSAGES = {
     studioStorageUnavailable:
       "下書きを読み込めないため、自動保存を停止しています。画面を離れる前にMIDIファイルに書き出してください。",
     studioSaveFailed: "自動保存に失敗しました。画面を離れる前にMIDIファイルに書き出してください。",
-    studioSignInToPublish: "StudioのプロジェクトをChipTubeへ公開するにはログインしてください。",
+    studioSignInToPublish:
+      "ChipTubeへの投稿には、公開する場合も下書きとして保存する場合もログインが必要です。",
     addTrack: "トラックを追加",
 
     // Settings
