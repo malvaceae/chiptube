@@ -105,28 +105,28 @@ export function Profile({ user }: { user: UserProfile }) {
           onChange={(event) => change("bio", event.target.value)}
         />
       </label>
+      <label>
+        {t(locale, "fieldUsername")}
+        <input
+          required
+          autoCapitalize="none"
+          spellCheck={false}
+          disabled={busy}
+          maxLength={MAX_USERNAME_LENGTH}
+          value={changes.username ?? user.username}
+          onChange={(event) => change("username", event.target.value)}
+        />
+        <small>{t(locale, "usernameHelp")}</small>
+      </label>
       <button type="submit" className="primary" disabled={busy || !Object.keys(changes).length}>
         {t(locale, busy ? "saving" : "saveChanges")}
       </button>
       {error && <p role="alert">{t(locale, error)}</p>}
       <details>
-        <summary>@{user.username}</summary>
+        <summary>{t(locale, "deleteAccount")}</summary>
         <div className="stack">
-          <label>
-            {t(locale, "fieldUsername")}
-            <input
-              required
-              autoCapitalize="none"
-              spellCheck={false}
-              disabled={busy}
-              maxLength={MAX_USERNAME_LENGTH}
-              value={changes.username ?? user.username}
-              onChange={(event) => change("username", event.target.value)}
-            />
-            <small>{t(locale, "usernameHelp")}</small>
-          </label>
           <div className="info">
-            <strong>{t(locale, "deleteAccount")}</strong>
+            <strong>@{user.username}</strong>
             <p>{t(locale, "dangerZoneDesc")}</p>
           </div>
           <DeleteButton

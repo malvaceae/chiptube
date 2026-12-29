@@ -97,12 +97,15 @@ export function Uploads({ id }: { id: string }) {
         <div className="file line" key={tune.id}>
           <Icon name="waves" size={24} />
           <div className="grow">
-            <EditTune tune={tune} onSaved={updated} onDelete={() => remove(tune.id)} />
+            <b>{tune.title}</b>
             <small>
               {t(locale, tune.status === "published" ? "visibilityPublic" : "visibilityDraft")}
             </small>
           </div>
-          <ChangeVisibility tune={tune} onSaved={updated} />
+          <div className="actions">
+            <EditTune tune={tune} onSaved={updated} onDelete={() => remove(tune.id)} />
+            <ChangeVisibility tune={tune} onSaved={updated} />
+          </div>
         </div>
       ))}
       {!items.length && !loading && !failed && <p>{t(locale, "noUploadedTunes")}</p>}

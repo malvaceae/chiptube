@@ -91,18 +91,13 @@ export function EditTune({ tune, onSaved, onDelete }: Props) {
       <button
         type="button"
         aria-haspopup="dialog"
-        className={onDelete ? "tuneName" : "minor"}
+        className="minor"
+        aria-label={onDelete ? t(locale, "edit") + " " + tune.title : undefined}
         title={t(locale, "editTuneHeading")}
         onClick={edit.show}
       >
-        {onDelete ? (
-          <b>{tune.title}</b>
-        ) : (
-          <>
-            <Icon name="pencil" size={16} />
-            {t(locale, "edit")}
-          </>
-        )}
+        <Icon name="pencil" size={16} />
+        {t(locale, "edit")}
       </button>
       {edit.initial && (
         <Dialog
@@ -154,7 +149,13 @@ export function ChangeVisibility({ tune, onSaved }: Props) {
   const status = edit.initial?.status === "published" ? "draft" : "published";
   return (
     <>
-      <button type="button" className="minor" aria-haspopup="dialog" onClick={edit.show}>
+      <button
+        type="button"
+        className="minor"
+        aria-haspopup="dialog"
+        aria-label={t(locale, "changeVisibility") + " " + tune.title}
+        onClick={edit.show}
+      >
         {t(locale, "changeVisibility")}
       </button>
       {edit.initial && (

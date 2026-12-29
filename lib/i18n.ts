@@ -23,7 +23,8 @@ export const MESSAGES = {
     goToUploads: "Go to My uploads",
     changeVisibility: "Change visibility",
     restoreDraft: "Revert to draft",
-    restoreDraftHint: "Only you will be able to view this draft.",
+    restoreDraftHint:
+      "Only you will be able to view this draft. Copies that others have already downloaded cannot be removed.",
     publishHint: "Anyone will be able to play and save this tune.",
     addTagSuffix: " (add)",
     studioTiming: "Position and length",
@@ -400,7 +401,8 @@ export const MESSAGES = {
     saveChanges: "Save Changes",
     tuneUpdated: "Tune updated.",
     fieldUsername: "Username",
-    usernameHelp: "Lowercase letters, numbers, underscores, and hyphens (3 ~ 30 characters).",
+    usernameHelp:
+      "Use 3 to 30 lowercase letters, digits, underscores or hyphens. Start and end with a letter or digit.",
     fieldDisplayName: "Display Name",
     fieldBio: "Bio",
     profileSaved: "Profile saved.",
@@ -441,7 +443,8 @@ export const MESSAGES = {
     goToUploads: "投稿管理へ",
     changeVisibility: "公開範囲を変更",
     restoreDraft: "下書きに戻す",
-    restoreDraftHint: "下書きに戻すと本人のみ閲覧できます。",
+    restoreDraftHint:
+      "下書きに戻すと本人のみ閲覧できます。すでにダウンロードされたコピーは削除できません。",
     publishHint: "公開すると誰でも再生・保存できます。",
     addTagSuffix: " を追加",
     studioTiming: "再生位置と曲の長さ",
@@ -808,7 +811,8 @@ export const MESSAGES = {
     saveChanges: "変更を保存",
     tuneUpdated: "作品を更新しました。",
     fieldUsername: "ユーザー名",
-    usernameHelp: "半角小文字・数字・アンダースコア・ハイフン (3 ~ 30文字)。",
+    usernameHelp:
+      "半角の英小文字・数字・アンダースコア・ハイフンで3 ~ 30文字。先頭と末尾には英小文字か数字を使ってください。",
     fieldDisplayName: "表示名",
     fieldBio: "自己紹介",
     profileSaved: "プロフィールを保存しました。",

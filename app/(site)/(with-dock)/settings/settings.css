@@ -28,13 +28,6 @@
 .subpage .file .grow {
   flex-basis: 120px;
 }
-.subpage .tuneName {
-  display: block;
-  min-width: 0;
-  min-height: 0;
-  line-height: inherit;
-  overflow-wrap: anywhere;
-}
 .subpage .byline,
 .subpage .narrow > .line {
   flex-wrap: wrap;
@@ -51,6 +44,7 @@
 .subpage .narrow > details > summary {
   cursor: pointer;
   color: var(--muted);
+  min-height: 44px;
   padding-block: 10px;
 }
 .subpage .narrow > details[open] > summary {
