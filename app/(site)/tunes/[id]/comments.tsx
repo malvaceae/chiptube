@@ -1,5 +1,7 @@
 import { PageControls } from "@/components/catalog/page-controls";
 import { useRef, useState, type FormEvent } from "react";
+import { Dialog } from "@/components/ui/dialog";
+import { DeleteButton } from "@/components/ui/delete-button";
 import Link from "next/link";
 import { usePages } from "@/hooks/use-pages";
 import { tunes, type Page, type TuneCommentItem } from "cdk-blocks";
@@ -16,16 +18,13 @@ interface TuneCommentsProps {
   published: boolean;
 }
 
-function focusComment(element: HTMLTextAreaElement | null) {
-  element?.focus();
-}
 export function TuneComments({
   tuneId,
   tuneOwnerId,
   initialComments,
   published,
 }: TuneCommentsProps) {
-  const { problem, loading, user, signIn, recheckAccount } = useCurrentUser();
+  const { problem, loading, user, recheckAccount } = useCurrentUser();
   const locale = useLocale();
   const {
     items: comments,
@@ -42,11 +41,13 @@ export function TuneComments({
   const [body, setBody] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<MessageKey | null>(null);
+  const input = useRef<HTMLTextAreaElement>(null);
+  const [writing, setWriting] = useState(false);
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
     const trimmed = body.trim();
-    if (!trimmed || !user || submitting) return;
+    if (!trimmed || !user || user.deleting || !published || submitting) return;
 
     setSubmitting(true);
     setError(null);
@@ -61,7 +62,8 @@ export function TuneComments({
       });
       pending.current = null;
       append(created);
-      setBody((current) => (current.trim() === trimmed ? "" : current));
+      setBody("");
+      setWriting(false);
     } catch (error) {
       recheckAccount(error);
       setError("commentFailed");
@@ -82,53 +84,62 @@ export function TuneComments({
     }
   };
 
-  const [writing, setWriting] = useState(false);
   return (
     <section className="comments">
       <h2>
         {t(locale, "comments")} <span className="mono dim">{total}</span>
       </h2>
-      {published &&
-        !commentsLoading &&
-        !failed &&
-        !loading &&
-        !problem &&
-        !user?.deleting &&
-        (writing && user ? (
-          <form className="stack" onSubmit={handleSubmit}>
-            <textarea
-              ref={focusComment}
-              rows={2}
-              maxLength={MAX_COMMENT_LENGTH}
-              aria-label={t(locale, "writeComment")}
-              placeholder={t(locale, "writeComment")}
-              value={body}
-              onChange={(e) => setBody(e.currentTarget.value)}
-            />
-            <div className="line actions">
-              <button
-                className="minor"
-                type="button"
-                onClick={() => setWriting(false)}
-                disabled={submitting}
-              >
-                {t(locale, "cancel")}
-              </button>
-              <button className="primary" type="submit" disabled={submitting || !body.trim()}>
-                {t(locale, submitting ? "loading" : "postComment")}
-              </button>
-            </div>
-          </form>
-        ) : (
+      {published && !commentsLoading && !failed && !loading && !problem && !user?.deleting && (
+        <>
           <button
             type="button"
             className="commentBox"
-            onClick={user ? () => setWriting(true) : signIn}
+            aria-haspopup={user ? "dialog" : undefined}
+            popoverTarget={user ? undefined : "accountPanel"}
+            onClick={
+              user
+                ? () => {
+                    setError(null);
+                    setWriting(true);
+                  }
+                : undefined
+            }
           >
-            {t(locale, user ? "writeComment" : "signInToComment")}
+            {t(locale, "writeComment")}
           </button>
-        ))}
-      {error && <p role="alert">{t(locale, error)}</p>}
+          {writing && user && (
+            <Dialog
+              title={t(locale, "comments")}
+              initialFocus={input}
+              locked={submitting}
+              onDismiss={() => {
+                setError(null);
+                setWriting(false);
+              }}
+            >
+              <form className="stack" onSubmit={handleSubmit}>
+                <label>
+                  {t(locale, "commentBody")}
+                  <textarea
+                    ref={input}
+                    rows={3}
+                    maxLength={MAX_COMMENT_LENGTH}
+                    placeholder={t(locale, "writeComment")}
+                    value={body}
+                    disabled={submitting}
+                    onChange={(e) => setBody(e.currentTarget.value)}
+                  />
+                </label>
+                {error && <p role="alert">{t(locale, error)}</p>}
+                <button className="primary" type="submit" disabled={submitting || !body.trim()}>
+                  {t(locale, submitting ? "saving" : "postComment")}
+                </button>
+              </form>
+            </Dialog>
+          )}
+        </>
+      )}
+      {!writing && error && <p role="alert">{t(locale, error)}</p>}
       {!commentsLoading && !failed && !comments.length && (
         <p className="dim">{t(locale, "noComments")}</p>
       )}
@@ -144,13 +155,12 @@ export function TuneComments({
             {user &&
               !user.deleting &&
               (user.id === comment.author.id || user.id === tuneOwnerId) && (
-                <button
-                  className="txtBtn danger"
-                  type="button"
-                  onClick={() => void handleDelete(comment.id)}
-                >
-                  {t(locale, "delete")}
-                </button>
+                <DeleteButton
+                  locale={locale}
+                  subject={comment.body}
+                  prompt={t(locale, "deleteCommentPrompt")}
+                  onDelete={() => handleDelete(comment.id)}
+                />
               )}
           </div>
           <p>{comment.body}</p>

@@ -1,4 +1,4 @@
-import { useId, useLayoutEffect, useRef, type ReactNode } from "react";
+import { useId, useLayoutEffect, useRef, type ReactNode, type RefObject } from "react";
 import { useLocale } from "@/hooks/use-preferences";
 import { t } from "@/lib/i18n";
 import { Icon } from "./icon";
@@ -8,11 +8,13 @@ export function Dialog({
   children,
   onDismiss,
   locked = false,
+  initialFocus,
 }: {
   title: string;
   children: ReactNode;
   onDismiss: () => void;
   locked?: boolean;
+  initialFocus?: RefObject<HTMLElement | null>;
 }) {
   const dialog = useRef<HTMLDialogElement>(null),
     id = useId(),
@@ -20,8 +22,9 @@ export function Dialog({
   useLayoutEffect(() => {
     const el = dialog.current!;
     el.showModal();
+    initialFocus?.current?.focus();
     return () => el.close();
-  }, []);
+  }, [initialFocus]);
   return (
     <dialog
       ref={dialog}

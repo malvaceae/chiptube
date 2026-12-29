@@ -436,6 +436,25 @@ select {
   min-width: 36px;
   min-height: 36px;
 }
+#toast {
+  position: fixed;
+  inset: auto auto 110px 50%;
+  transform: translateX(-50%);
+  width: max-content;
+  max-width: calc(100% - 24px);
+  background: var(--fg);
+  color: var(--bg);
+  border-radius: 4px;
+  font-weight: 600;
+  padding: 9px 14px;
+  font-size: 0.8125rem;
+  opacity: 0;
+  pointer-events: none;
+  z-index: 12;
+}
+#toast.up {
+  opacity: 1;
+}
 .subpage {
   padding-top: 16px;
   container-type: inline-size;

@@ -1,7 +1,9 @@
-import { useEffect, useState } from "react";
+import { use, useEffect, useState } from "react";
+import { flushSync } from "react-dom";
 import { tunes } from "cdk-blocks";
 import { useCurrentUser } from "@/hooks/use-current-user";
 import { useLocale } from "@/hooks/use-preferences";
+import { Notify } from "@/components/ui/notifications";
 import { Icon } from "@/components/ui/icon";
 import { t } from "@/lib/i18n";
 
@@ -9,13 +11,16 @@ export function LikeButton({
   id,
   initial,
   count,
+  onDismiss,
 }: {
   id: string;
   initial?: boolean;
   count?: number;
+  onDismiss?: () => void;
 }) {
-  const { user, loading, problem, signIn, recheckAccount } = useCurrentUser();
+  const { user, loading, problem, recheckAccount } = useCurrentUser();
   const locale = useLocale();
+  const notify = use(Notify);
   const [liked, setLiked] = useState(initial);
   const [total, setTotal] = useState(count);
   const [pending, setPending] = useState(false);
@@ -47,7 +52,11 @@ export function LikeButton({
   }, [account, id, count, attempt, recheckAccount]);
   async function toggle() {
     if (!account) {
-      signIn();
+      if (onDismiss) {
+        // ダイアログを閉じてからヘッダーの操作を有効にする。
+        flushSync(onDismiss);
+        document.getElementById("accountPanel")?.showPopover();
+      }
       return;
     }
     setFailed(false);
@@ -60,6 +69,8 @@ export function LikeButton({
       const result = await tunes.setLike(account, { tuneId: id, liked: !liked });
       setLiked(result.liked);
       setTotal(result.likeCount);
+      notify(result.liked ? "likedNotice" : "unlikedNotice");
+      onDismiss?.();
     } catch (error) {
       recheckAccount(error);
       setFailed(true);
@@ -74,6 +85,7 @@ export function LikeButton({
         type="button"
         className={count == null ? "row" : "minor heart"}
         aria-pressed={!!liked}
+        popoverTarget={account || onDismiss ? undefined : "accountPanel"}
         aria-label={label}
         title={label}
         disabled={

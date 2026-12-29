@@ -129,7 +129,7 @@ export function TuneCard({
               {t(locale, "tunePage")}
               <Icon name="next" size={15} />
             </Link>
-            <LikeButton id={tune.id} key={user?.id} />
+            <LikeButton id={tune.id} key={user?.id} onDismiss={() => setOpen(false)} />
             <Link className="row" href={profile} onClick={() => setOpen(false)}>
               <Icon name="person" />
               {t(locale, "authorPage")}

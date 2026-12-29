@@ -8,6 +8,7 @@ import {
   type InitialDisplay,
 } from "@/hooks/use-preferences";
 import { t } from "@/lib/i18n";
+import { Notifications } from "@/components/ui/notifications";
 import { MidiImportContext, type MidiImport } from "@/hooks/use-midi-import";
 export function AppProviders({
   initial,
@@ -26,7 +27,7 @@ export function AppProviders({
           <a href="#body" className="skip">
             {t(display.locale, "skipContent")}
           </a>
-          {children}
+          <Notifications>{children}</Notifications>
         </MidiImportContext>
       </CurrentUser>
     </DisplayContext>
