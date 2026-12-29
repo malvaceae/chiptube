@@ -24,8 +24,19 @@
 .pTools :is(button, a) {
   min-height: 32px;
 }
-.pickPart {
+.pTools .pickPart {
+  min-width: 0;
+  flex-shrink: 1;
   gap: 9px;
+}
+.pickPart strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.pTools .octave,
+.pTools .history {
+  flex-shrink: 0;
 }
 .octave {
   gap: 4px;

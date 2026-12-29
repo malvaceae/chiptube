@@ -30,14 +30,15 @@ export function Toolbar({
 }) {
   const locale = useLocale();
   const { octave } = tools;
+  const switchTrack = t(locale, "switchTrack") + " " + label;
   const snap = t(locale, "grid") + " 1/" + grid;
   return (
     <div className="pTools line">
       <button
         type="button"
         className="pickPart"
-        aria-label={t(locale, "switchTrack") + " " + label}
-        title={t(locale, "switchTrack")}
+        aria-label={switchTrack}
+        title={switchTrack}
         {...toolTrigger("tracks", openTool)}
       >
         <i className="swatch" />

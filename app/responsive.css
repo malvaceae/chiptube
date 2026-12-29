@@ -370,14 +370,6 @@ body:has(.view.full) {
   .pTools .octave {
     display: none;
   }
-  .pickPart {
-    max-width: 52%;
-  }
-  .pickPart strong {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
   .roll {
     --left: 42px;
     --rh: 26px;
