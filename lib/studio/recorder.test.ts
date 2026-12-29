@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { it } from "node:test";
 import { createMidiSong, encodeSmf, parseSmf, tempoEvent } from "@/lib/midi";
-import { midiSongToStudioProject, studioProjectToMidiSong } from "./project";
+import { STUDIO_PRESET_OPTIONS, midiSongToStudioProject, studioProjectToMidiSong } from "./project";
 import { StudioRecorder } from "./recorder";
 import { editorReducer, openProject } from "./editor";
 import { snapshotProject, restoreProject } from "./snapshot";
@@ -92,7 +92,10 @@ it("splits a held key at the seam and bounds multi-loop holds to one cycle", () 
 
 it("closes remaining keys on their original tracks once and undoes a take in one operation", () => {
   let state = openProject(sheet());
-  state = editorReducer(state, { type: "edit", edit: { type: "addTrack", id: "other" } });
+  state = editorReducer(state, {
+    type: "edit",
+    edit: { type: "addTrack", id: "other", preset: STUDIO_PRESET_OPTIONS[0] },
+  });
   state = editorReducer(state, { type: "selectTrack", id: state.project.tracks[0].id });
   const before = state;
   const input = new StudioRecorder(state.project, false, false);

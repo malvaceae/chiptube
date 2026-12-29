@@ -4,6 +4,9 @@ export type ResolvedTheme = "dark" | "light";
 
 export const MESSAGES = {
   en: {
+    chooseInstrument: "Choose an instrument",
+    confirmRemoveTrack: "Remove this track and its notes?",
+    writeMidi: "Export MIDI",
     projectMenu: "Project",
     editHelp: "Editing controls",
     webMidiInput: "Web MIDI input",
@@ -354,6 +357,9 @@ export const MESSAGES = {
     tryAgain: "Try again",
   },
   ja: {
+    chooseInstrument: "音色を選ぶ",
+    confirmRemoveTrack: "トラックと含まれるノートを削除しますか？",
+    writeMidi: "MIDIを書き出す",
     projectMenu: "プロジェクト",
     editHelp: "編集操作",
     webMidiInput: "Web MIDI入力",

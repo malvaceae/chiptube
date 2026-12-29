@@ -28,7 +28,7 @@ type NoteFields = Omit<StudioNote, "id">;
 
 export type StudioEdit =
   | { type: "project"; patch: Partial<ProjectFields> }
-  | { type: "addTrack"; id: string }
+  | { type: "addTrack"; id: string; preset: StudioPresetOption }
   | { type: "deleteTrack"; trackId: string }
   | { type: "track"; trackId: string; patch: Partial<TrackFields> }
   | { type: "instrument"; trackId: string; preset: StudioPresetOption }
@@ -76,7 +76,15 @@ function updateTrack(
       const { synthMode, program, psgWaveform, isDrum = false } = action.preset;
       const address = presetAddress(project, track, isDrum);
       if (!address) return track;
-      return patch(track, { synthMode, program, psgWaveform, isDrum, ...address, bank: 0 });
+      return patch(track, {
+        name: action.preset.label,
+        synthMode,
+        program,
+        psgWaveform,
+        isDrum,
+        ...address,
+        bank: 0,
+      });
     }
     case "insert": {
       if (!action.notes.length) return track;
@@ -102,17 +110,18 @@ function editFrame(current: Frame, action: StudioEdit): Frame {
   const { tracks } = project;
   if (action.type === "project") return { ...current, project: patch(project, action.patch) };
   if (action.type === "addTrack") {
-    const channel = nextStudioChannel(project);
+    const { label, isDrum = false, synthMode, program, psgWaveform } = action.preset;
+    const channel = nextStudioChannel(project, isDrum);
     if (!channel || tracks.some((t) => t.id === action.id)) return current;
     const added: StudioTrack = {
       ...channel,
       id: action.id,
-      name: `Track ${tracks.length + 1}`,
-      isDrum: false,
-      synthMode: "psg",
+      name: label,
+      isDrum,
+      synthMode,
       bank: 0,
-      program: 80,
-      psgWaveform: "pulse25",
+      program,
+      psgWaveform,
       volume: 100,
       pan: 64,
       muted: false,

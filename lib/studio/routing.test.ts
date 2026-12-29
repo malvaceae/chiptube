@@ -60,6 +60,28 @@ it("routes GM1 rhythm changes without losing controllers or altering the source"
   }
 });
 
+it("adds the selected instrument on a free channel and undoes the whole addition", () => {
+  const original = sheet(9, gm);
+  for (const isDrum of [true, false]) {
+    const sound = preset(isDrum);
+    const next = editorReducer(original, {
+      type: "edit",
+      edit: { type: "addTrack", id: "new", preset: sound },
+    });
+    const track = next.project.tracks.at(-1)!;
+    assert.equal(track.name, sound.label);
+    assert.equal(track.synthMode, sound.synthMode);
+    assert.equal(track.program, sound.program);
+    assert.equal(track.isDrum, isDrum);
+    assert.equal(track.channel === 9, isDrum);
+    assert.ok(track.port !== 0 || track.channel !== 9);
+    assert.equal(next.activeTrackId, track.id);
+    const previous = editorReducer(next, { type: "undo" });
+    assert.equal(previous.project, original.project);
+    assert.equal(editorReducer(previous, { type: "redo" }).project, next.project);
+  }
+});
+
 it("isolates new parts from channel modes, rhythm assignments, GM2 and XG", () => {
   for (const setup of [
     gsPartModeEvent(1, true),
@@ -68,7 +90,10 @@ it("isolates new parts from channel modes, rhythm assignments, GM2 and XG", () =
     { ...gm, data: Uint8Array.of(0x43, 0x10, 0x4c, 0, 0, 0x7e, 0, 0xf7) },
   ]) {
     let state = sheet(0, setup);
-    state = editorReducer(state, { type: "edit", edit: { type: "addTrack", id: "new" } });
+    state = editorReducer(state, {
+      type: "edit",
+      edit: { type: "addTrack", id: "new", preset: preset(false) },
+    });
     state = editorReducer(state, {
       type: "edit",
       edit: {

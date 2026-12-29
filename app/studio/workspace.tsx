@@ -22,7 +22,7 @@ import { ImportMidi, importMidi } from "./import-midi";
 import { ExportMidi } from "./export-midi";
 import { Publish } from "./publish";
 import { TrackRack } from "./track-rack";
-import { TrackSettings } from "./track-settings";
+import { AddTrack, TrackSettings } from "./track-settings";
 import { Transport } from "./transport";
 import { MidiInput } from "./midi-input";
 import { Toolbar, EditOptions, GridOptions } from "./_piano-roll/toolbar";
@@ -127,7 +127,7 @@ function StudioEditor({
   const { user, loading: accountLoading, refresh } = useCurrentUser();
   const locale = useLocale();
   const [panel, setPanel] = useState<
-    | { name: "projects" | "import" }
+    | { name: "projects" | "import" | "add" }
     | { name: "export" | "publish"; project: StudioProject; editorKey: number }
     | null
   >(null);
@@ -191,7 +191,10 @@ function StudioEditor({
     : Math.min(cursor.tick, totalTicks);
   const position = measureAt(project, playheadTick);
   const seconds = playing ? status.currentTime : tempoMap.tickToSeconds(playheadTick);
-  const nextChannel = useMemo(() => nextStudioChannel(project), [project]);
+  const canAdd = useMemo(
+    () => !!(nextStudioChannel(project) ?? nextStudioChannel(project, true)),
+    [project],
+  );
 
   const { play: playProject, startRecording } = useStudioPlayback(
     player,
@@ -475,7 +478,6 @@ function StudioEditor({
     },
     [activeTrack.id, commitEdit],
   );
-  const handleAddTrack = () => commitEdit({ type: "addTrack", id: createStudioId("trk") });
   const handleUpdateTrack = (trackId: string, patch: Partial<TrackFields>, group?: string) =>
     commitEdit({ type: "track", trackId, patch }, group);
   const handleDeleteTrack = (trackId: string) => commitEdit({ type: "deleteTrack", trackId });
@@ -602,10 +604,10 @@ function StudioEditor({
   const rack = {
     tracks: project.tracks,
     activeId: activeTrack.id,
-    canAdd: !!nextChannel,
+    canAdd,
     onAdd: () => {
-      handleAddTrack();
-      dismiss();
+      setTool(null);
+      setPanel({ name: "add" });
     },
     onSelect: (id: string) => {
       dispatch({ type: "selectTrack", id });
@@ -752,7 +754,7 @@ function StudioEditor({
               <ToolItem icon="folder" label={t(locale, "importMid")} onClick={openImport} />
               <ToolItem
                 icon="download"
-                label={t(locale, "exportMid")}
+                label={t(locale, "writeMidi")}
                 disabled={loadingTune}
                 onClick={() => openOutput("export")}
               />
@@ -860,11 +862,22 @@ function StudioEditor({
           onDelete={deleteProject}
         />
       )}
+      {panel?.name === "add" && (
+        <Dialog title={t(locale, "addTrack")} onDismiss={dismiss}>
+          <AddTrack
+            project={project}
+            onAdd={(preset) => {
+              commitEdit({ type: "addTrack", id: createStudioId("trk"), preset });
+              dismiss();
+            }}
+          />
+        </Dialog>
+      )}
       {trackSettings && (
-        <Dialog title={t(locale, "soundLevels")} onDismiss={() => setSoundId(null)}>
+        <Dialog title={trackSettings.name} onDismiss={() => setSoundId(null)}>
           <TrackSettings
             track={trackSettings}
-            canDelete={project.tracks.length > 1}
+            project={project}
             onDone={() => setSoundId(null)}
             commitEdit={commitEdit}
             endGroup={endGroup}
