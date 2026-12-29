@@ -1,9 +1,10 @@
 import { tunes } from "cdk-blocks";
 import { tuneSearch, type TuneFilters } from "@/lib/tune-search";
-import { Feed } from "./feed";
+import { Feed, ResumeFeed } from "./feed";
 
 export default async function HomePage({ searchParams }: PageProps<"/">) {
   const params = await searchParams;
+  if (params.resume === "feed") return <ResumeFeed />;
   const { tag } = params;
   const sort = Array.isArray(params.sort) ? params.sort[0] : params.sort;
   const q = Array.isArray(params.q) ? params.q[0] : params.q;

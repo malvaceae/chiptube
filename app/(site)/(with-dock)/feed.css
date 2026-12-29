@@ -71,3 +71,6 @@
   padding-bottom: 42px;
   container-type: inline-size;
 }
+.empty .actions {
+  justify-content: center;
+}

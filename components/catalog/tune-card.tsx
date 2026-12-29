@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import type { TuneListItem } from "cdk-blocks";
@@ -19,6 +19,9 @@ import { LikeButton } from "./like-button";
 import { PublishedDate } from "./published-date";
 import { Thumbnail } from "./thumbnail";
 
+// 履歴で同じ一覧が復元されたときだけ、作品を開いた操作にフォーカスを戻す。
+const returnFocus = new WeakMap<TuneListItem, { entry: string; selector: string }>();
+
 interface TuneCardProps {
   tune: TuneListItem;
   compact?: boolean;
@@ -29,6 +32,18 @@ interface TuneCardProps {
 export function TuneCard({ tune, compact = false, selected, onTag, onUnlike }: TuneCardProps) {
   const locale = useLocale();
   const router = useRouter();
+  const card = useRef<HTMLElement>(null);
+  const entry = router.bfcacheId;
+  const remember = (selector: string) => () => {
+    returnFocus.set(tune, { entry, selector });
+  };
+  useEffect(() => {
+    const saved = returnFocus.get(tune);
+    if (saved?.entry !== entry) return;
+    returnFocus.delete(tune);
+    if (document.activeElement === document.body || document.activeElement?.id === "body")
+      card.current?.querySelector<HTMLElement>(saved.selector)?.focus({ preventScroll: true });
+  }, [tune, entry]);
   const { user } = useCurrentUser();
   const [menu, setMenu] = useState(false);
   const { currentTune, player, playTune } = useMiniPlayer();
@@ -42,9 +57,14 @@ export function TuneCard({ tune, compact = false, selected, onTag, onUnlike }: T
     : 0;
   const dismiss = () => setMenu(false);
   return (
-    <article className={compact ? "song compact" : "song"}>
+    <article className={compact ? "song compact" : "song"} ref={card}>
       <div className={status.playing ? "cover live" : "cover"}>
-        <Link className="artLink" href={url} aria-label={t(locale, "openTune") + " " + title}>
+        <Link
+          className="artLink"
+          href={url}
+          onNavigate={remember(".artLink")}
+          aria-label={t(locale, "openTune") + " " + title}
+        >
           <Thumbnail notes={tune.thumbnail} />
           <span className="duration">{formatDurationMs(tune.durationMs)}</span>
         </Link>
@@ -65,17 +85,18 @@ export function TuneCard({ tune, compact = false, selected, onTag, onUnlike }: T
           <Link
             className="avatarBtn"
             href={profile}
+            onNavigate={remember(".avatarBtn")}
             aria-label={author.displayName + " " + t(locale, "authorPage")}
           >
             <Avatar username={author.username} />
           </Link>
         )}
         <div className="grow">
-          <Link className="name" href={url}>
+          <Link className="name" href={url} onNavigate={remember(".name")}>
             {title}
           </Link>
           <div className="credit">
-            <Link className="artist" href={profile}>
+            <Link className="artist" href={profile} onNavigate={remember(".artist")}>
               {author.displayName}
             </Link>
             {!compact && tag && (
@@ -125,13 +146,13 @@ export function TuneCard({ tune, compact = false, selected, onTag, onUnlike }: T
       {menu && (
         <Dialog title={title} onDismiss={dismiss}>
           <div className="menu">
-            <Link href={url} className="row" onClick={dismiss}>
+            <Link href={url} className="row" onClick={dismiss} onNavigate={remember(".more")}>
               <Icon name="play" />
               {t(locale, "tunePage")}
               <Icon name="next" size={15} />
             </Link>
             <LikeButton key={user?.id} id={id} onDismiss={dismiss} onUnlike={onUnlike} />
-            <Link href={profile} className="row" onClick={dismiss}>
+            <Link href={profile} className="row" onClick={dismiss} onNavigate={remember(".more")}>
               <Icon name="person" />
               {t(locale, "authorPage")}
               <Icon name="next" size={15} />

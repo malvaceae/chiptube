@@ -1,7 +1,10 @@
 "use client";
-import { useContext, useLayoutEffect, useMemo, useRef } from "react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { useContext, useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import { tunes, type Page, type PopularTagItem, type TuneListItem } from "cdk-blocks";
 import { t } from "@/lib/i18n";
+import { takeFeedReturnPath } from "@/lib/auth-return";
 import { feedHref, toggleTag, type TuneFilters } from "@/lib/tune-search";
 import { FeedNavigation } from "@/hooks/use-feed-navigation";
 import { useLocale } from "@/hooks/use-preferences";
@@ -10,6 +13,22 @@ import { Icon } from "@/components/ui/icon";
 import { TuneCard } from "@/components/catalog/tune-card";
 import { PageControls } from "@/components/catalog/page-controls";
 import { TagFilter } from "./tag-filter";
+
+export function ResumeFeed() {
+  const router = useRouter();
+  const target = useRef<string | null>(null);
+  useEffect(() => {
+    if (target.current) return;
+    target.current = takeFeedReturnPath();
+    router.replace(target.current);
+  }, [router]);
+  const locale = useLocale();
+  return (
+    <main id="body" className="frame feed" tabIndex={-1}>
+      <output>{t(locale, "loading")}</output>
+    </main>
+  );
+}
 
 interface ResultsProps {
   filters: TuneFilters;
@@ -146,10 +165,21 @@ function Results({
             invalidSearch ? "invalidSearch" : filtered ? "noTunesFiltered" : "noTunesFound",
           )}
         </h2>
-        {filtered && (
+        {filtered ? (
           <button type="button" className="primary" onClick={onClear}>
             {t(locale, "clearFilters")}
           </button>
+        ) : (
+          <div className="actions">
+            <Link className="primary" href="/studio">
+              <Icon name="studio" />
+              {t(locale, "openStudioCta")}
+            </Link>
+            <Link className="minor" href="/upload" scroll={false}>
+              <Icon name="up" />
+              {t(locale, "uploadMidiCta")}
+            </Link>
+          </div>
         )}
       </div>
     );
