@@ -130,23 +130,21 @@
   .top.searching .search input:placeholder-shown ~ .erase {
     display: none;
   }
-}
-@media (max-width: 359px) {
-  .top .logo {
+  .top [data-compact] .logo {
     gap: 4px;
   }
-  .top .logo span {
+  .top [data-compact] .logo span {
     font-size: 16px;
     letter-spacing: -0.9px;
   }
-  .top .logo svg {
+  .top [data-compact] .logo svg {
     width: 24px;
     height: 24px;
   }
-  .top .end {
+  .top [data-compact] .end {
     gap: 0;
   }
-  .top .gotoStudio {
+  .top [data-compact] .gotoStudio {
     gap: 4px;
   }
 }

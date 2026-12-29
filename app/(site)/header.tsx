@@ -11,7 +11,6 @@ import { Search } from "./search";
 
 function watchLogo(frame: HTMLDivElement) {
   const logo = frame.querySelector<HTMLElement>(".logo")!;
-  const mark = logo.querySelector("svg")!;
   const text = logo.querySelector("span")!;
   const nav = frame.querySelector("nav")!;
   const end = frame.querySelector<HTMLElement>(".end")!;
@@ -19,20 +18,23 @@ function watchLogo(frame: HTMLDivElement) {
     if (!logo.offsetWidth) return;
     const style = getComputedStyle(frame);
     const room =
-      frame.clientWidth -
+      frame.getBoundingClientRect().width -
       parseFloat(style.paddingLeft) -
       parseFloat(style.paddingRight) -
-      2 * parseFloat(style.columnGap) -
-      nav.getBoundingClientRect().width -
-      end.getBoundingClientRect().width;
-    const width =
-      mark.getBoundingClientRect().width +
-      parseFloat(getComputedStyle(logo).columnGap) +
-      text.getBoundingClientRect().width;
-    logo.classList.toggle("mark", room < width);
+      2 * parseFloat(style.columnGap);
+    const fits = () =>
+      logo.getBoundingClientRect().width +
+        nav.getBoundingClientRect().width +
+        end.getBoundingClientRect().width <=
+      room;
+    logo.classList.remove("mark");
+    frame.removeAttribute("data-compact");
+    if (fits()) return;
+    frame.setAttribute("data-compact", "");
+    if (!fits()) logo.classList.add("mark");
   }
   const observer = new ResizeObserver(fit);
-  for (const node of [frame, mark, text, nav, end]) observer.observe(node);
+  for (const node of [frame, text, nav, end]) observer.observe(node);
   fit();
   return () => observer.disconnect();
 }
@@ -71,10 +73,7 @@ export function Header({ home }: { home: boolean }) {
         return;
       e.preventDefault();
       if (trigger.current?.offsetWidth) setSearching(true);
-      else {
-        input.current?.focus({ preventScroll: true });
-        input.current?.select();
-      }
+      else input.current?.focus({ preventScroll: true });
     };
     document.addEventListener("keydown", find);
     return () => document.removeEventListener("keydown", find);
