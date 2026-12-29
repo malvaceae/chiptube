@@ -9,6 +9,7 @@ import {
 import { getTrackColor } from "@/components/ui/track-color";
 import { useLocale } from "@/hooks/use-preferences";
 import { t } from "@/lib/i18n";
+import { panPosition, type GridPan } from "@/lib/studio/grid";
 import type { StudioNote, StudioTrack } from "@/lib/studio/project";
 import type { KeyRow } from "./keyboard";
 import { moveByCells, type RollGrid } from "./ruler";
@@ -69,6 +70,8 @@ export function Notes({
 }: NotesProps) {
   const locale = useLocale();
   const caret = useRef<HTMLSpanElement>(null);
+  const pan = useRef<(GridPan & { pointer: number; pane: HTMLElement }) | null>(null);
+  const allowClick = useRef(false);
   const reveal = useRef(false);
   const [drag, setDrag] = useState<Drag | null>(null);
   const last = Math.round(grid.width / grid.pixels) - 1;
@@ -133,7 +136,47 @@ export function Notes({
     });
   }
 
+  function beginPan(event: PointerEvent<HTMLDivElement>) {
+    if (!event.isPrimary || event.button !== 0) return;
+    allowClick.current = false;
+    if ((event.target as Element).closest(".block")) return;
+    // タッチのスクロールとタップの判定はブラウザーに任せる。
+    if (event.pointerType !== "mouse") {
+      allowClick.current = true;
+      return;
+    }
+    const pane = event.currentTarget.closest<HTMLElement>(".matrix");
+    if (!pane) return;
+    event.currentTarget.setPointerCapture(event.pointerId);
+    pan.current = {
+      pointer: event.pointerId,
+      pane,
+      x: event.clientX,
+      y: event.clientY,
+      left: pane.scrollLeft,
+      top: pane.scrollTop,
+      scrolling: false,
+    };
+  }
+
+  function movePan(event: PointerEvent<HTMLDivElement>) {
+    const start = pan.current;
+    if (!start || start.pointer !== event.pointerId) return;
+    const position = panPosition(start, event.clientX, event.clientY);
+    if (position) {
+      start.scrolling = true;
+      start.pane.scrollTo(position);
+    }
+    return start;
+  }
+
+  function cancel(event: PointerEvent<HTMLDivElement>) {
+    if (pan.current?.pointer === event.pointerId) pan.current = null;
+    if (drag?.pointer === event.pointerId) setDrag(null);
+  }
+
   function move(event: PointerEvent<HTMLDivElement>) {
+    if (movePan(event)) return;
     if (!drag || event.pointerId !== drag.pointer) return;
     const { original, resize, preview } = drag;
     const dy = Math.round(
@@ -169,6 +212,14 @@ export function Notes({
   }
 
   function finish(event: PointerEvent<HTMLDivElement>) {
+    const start = movePan(event);
+    if (start) {
+      pan.current = null;
+      allowClick.current =
+        !start.scrolling &&
+        event.currentTarget.contains(document.elementFromPoint(event.clientX, event.clientY));
+      return;
+    }
     if (!drag || event.pointerId !== drag.pointer) return;
     setDrag(null);
     const {
@@ -219,14 +270,16 @@ export function Notes({
       aria-activedescendant={"cell-" + row + "-" + column}
       tabIndex={0}
       aria-label={t(locale, "editNotes")}
+      onPointerDown={beginPan}
       onPointerMove={move}
       onPointerUp={finish}
-      onPointerCancel={() => setDrag(null)}
-      onLostPointerCapture={() => setDrag(null)}
+      onPointerCancel={cancel}
+      onLostPointerCapture={cancel}
       onClick={(event) => {
         const el = event.currentTarget;
         el.focus({ preventScroll: true });
-        if ((event.target as Element).closest(".block")) return;
+        if (!allowClick.current || (event.target as Element).closest(".block")) return;
+        allowClick.current = false;
         const rect = el.getBoundingClientRect();
         const c = clamp(Math.floor((event.clientX - rect.left) / grid.pixels), 0, last);
         const r = clamp(
@@ -248,6 +301,8 @@ export function Notes({
         const { key } = event;
         if (key === "Escape") {
           event.preventDefault();
+          pan.current = null;
+          allowClick.current = false;
           setDrag(null);
           onSelect(null);
         } else if (key === "Enter") {

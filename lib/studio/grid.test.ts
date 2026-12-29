@@ -8,7 +8,15 @@ import {
   quantizeTick,
   studioTempoMap,
 } from "./project";
-import { firstNote, gridWindow, measureAt, moveRuler } from "./grid";
+import { firstNote, gridWindow, measureAt, moveRuler, panPosition } from "./grid";
+
+it("keeps a grid drag scrolling even when the pointer returns to the press point", () => {
+  const start = { x: 180, y: 90, left: 10, top: 30, scrolling: false };
+  assert.equal(panPosition(start, 183, 94), null);
+  assert.deepEqual(panPosition(start, 174, 90), { left: 16, top: 30 });
+  assert.deepEqual(panPosition(start, 15, 110), { left: 175, top: 10 });
+  assert.deepEqual(panPosition({ ...start, scrolling: true }, 180, 90), { left: 10, top: 30 });
+});
 
 it("finds the first sounding note inside the viewport after out-of-order edits", () => {
   const note = (startTick: number) => ({

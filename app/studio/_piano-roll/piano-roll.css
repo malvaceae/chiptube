@@ -139,6 +139,7 @@
 .notes {
   position: relative;
   cursor: crosshair;
+  user-select: none;
   background: var(--key);
   isolation: isolate;
 }

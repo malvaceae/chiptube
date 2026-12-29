@@ -2,6 +2,21 @@ import type { StudioNote, StudioProject } from "./project";
 import { getStepTicks, getTotalTicks } from "./project";
 import { intervalCount, barAt, sectionAt, tickAtBar } from "./meter";
 
+export interface GridPan {
+  x: number;
+  y: number;
+  left: number;
+  top: number;
+  scrolling: boolean;
+}
+
+export function panPosition(start: GridPan, x: number, y: number) {
+  const dx = x - start.x;
+  const dy = y - start.y;
+  if (!start.scrolling && Math.hypot(dx, dy) < 6) return null;
+  return { left: start.left - dx, top: start.top - dy };
+}
+
 export function firstNote(notes: readonly StudioNote[], from = 0, to = Infinity) {
   // 追加・移動後の配列は開始順とは限らない。左端から続く音も対象にする。
   let first: StudioNote | undefined;
