@@ -40,7 +40,7 @@ export function UserProfileView({
         {profile.bio && <p>{profile.bio}</p>}
         <div className="line">
           <Link className="minor" href="/settings?tab=profile">
-            {t(locale, "editProfile")}
+            {t(locale, "profileEditLink")}
           </Link>
           <Link className="minor" href="/settings?tab=tunes">
             {t(locale, "tabMyTunes")}

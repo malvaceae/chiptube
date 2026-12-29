@@ -41,10 +41,11 @@ export function TuneFields({
   const [title, setTitle] = useState(initial?.title);
   const [description, setDescription] = useState(initial?.description ?? "");
   const [tags, setTags] = useState<TagValue>({ selected: initial?.tags ?? [], draft: "" });
+  const [activeTag, setActiveTag] = useState<number | null>(null);
   const [status, setStatus] = useState(initial?.status ?? "draft");
   const [invalid, setInvalid] = useState(false);
   const name = title ?? limitTitle((filename ?? "").replace(/\.midi?$/i, ""));
-  const message = invalid ? "checkTuneTitle" : error;
+  const message = invalid ? (name.trim() ? "checkTuneTitle" : "titleRequired") : error;
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -53,8 +54,10 @@ export function TuneFields({
     if (result.error) {
       setTags({ ...tags, error: result.error });
       tagField.current?.focus();
+      setActiveTag(null);
       return;
     }
+    setActiveTag(null);
     setTags({ selected: result.tags, draft: "" });
     const checked = publishFields.safeParse({
       title: name,
@@ -73,6 +76,7 @@ export function TuneFields({
   return (
     <form
       className="stack"
+      noValidate
       hidden={hidden}
       onSubmit={submit}
       onCompositionStart={() => {
@@ -114,7 +118,14 @@ export function TuneFields({
               }}
             />
           </label>
-          <TagCombobox field={tagField} value={tags} onChange={setTags} disabled={saving} />
+          <TagCombobox
+            field={tagField}
+            value={tags}
+            onChange={setTags}
+            active={activeTag}
+            setActive={setActiveTag}
+            disabled={saving}
+          />
           <Visibility status={status} onChange={setStatus} disabled={saving} />
         </>
       )}

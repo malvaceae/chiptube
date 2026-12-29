@@ -38,8 +38,7 @@ export function Review({
       <div className="info">
         <strong>{fields.title}</strong>
         <p>
-          {t(locale, draft ? "visibilityDraftShort" : "visibilityPublic")} ·{" "}
-          {t(locale, draft ? "savePrivate" : "makePublic")}
+          {t(locale, draft ? "reviewDraft" : "reviewPublic")}
           <br />
           {filename}
         </p>

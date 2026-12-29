@@ -45,7 +45,7 @@ function UploadEditor({ onDismiss }: { onDismiss: () => void }) {
           ? () => ({
               file: selected.file,
               filename: selected.file.name,
-              notices: ["midiEmbeddedData"],
+              notices: ["fileContentsNotice"],
             })
           : undefined
       }

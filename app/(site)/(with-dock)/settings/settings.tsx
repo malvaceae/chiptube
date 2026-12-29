@@ -1,6 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
+import { useLayoutEffect, useRef } from "react";
 import { AccountProblem } from "@/components/shell/current-user";
 import { useCurrentUser } from "@/hooks/use-current-user";
 import { useLocale } from "@/hooks/use-preferences";
@@ -19,8 +20,14 @@ export function SettingsPanel({ tab }: { tab: (typeof tabs)[number][0] }) {
   const locale = useLocale();
   const { user, loading, problem, signIn } = useCurrentUser();
   const router = useRouter();
+  const body = useRef<HTMLElement>(null);
+  function focusBody() {
+    window.scrollTo(0, 0);
+    body.current?.focus({ preventScroll: true });
+  }
+  useLayoutEffect(focusBody, [tab]);
   return (
-    <main id="body" className="frame subpage" tabIndex={-1}>
+    <main id="body" className="frame subpage" tabIndex={-1} ref={body}>
       <h1>{t(locale, "navSettings")}</h1>
       {loading ? (
         <output>{t(locale, "loading")}</output>
@@ -44,7 +51,10 @@ export function SettingsPanel({ tab }: { tab: (typeof tabs)[number][0] }) {
                 type="button"
                 className="chip"
                 aria-pressed={tab === id}
-                onClick={() => router.push("/settings?tab=" + id)}
+                onClick={() => {
+                  if (tab === id) focusBody();
+                  router.push("/settings?tab=" + id, { scroll: false });
+                }}
               >
                 {t(locale, label)}
               </button>

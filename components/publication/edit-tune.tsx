@@ -29,6 +29,7 @@ function useTuneEdit({ tune, onSaved }: Props) {
   const { recheckAccount, isCurrentAccount } = useCurrentUser();
   const [edit, setEdit] = useState<{
     initial: TuneFieldsValue;
+    confirmation?: TuneFieldsValue;
     state: "opened" | "saving" | "failed";
   } | null>(null);
   const saving = edit?.state === "saving";
@@ -49,7 +50,7 @@ function useTuneEdit({ tune, onSaved }: Props) {
       changes.tags = tags;
     if (status !== undefined && status !== initial.status) changes.status = status;
     if (!Object.keys(changes).length) return close();
-    setEdit({ initial, state: "saving" });
+    setEdit({ ...edit, state: "saving" });
     try {
       const result = await tunes.update(updateTuneInputSchema.parse({ id: tune.id, ...changes }));
       if (!isCurrentAccount()) return;
@@ -57,15 +58,26 @@ function useTuneEdit({ tune, onSaved }: Props) {
       onSaved(result);
     } catch (error) {
       recheckAccount(error);
-      setEdit({ initial, state: "failed" });
+      setEdit({ ...edit, state: "failed" });
     }
+  }
+  function submit(fields: TuneFieldsValue) {
+    if (!edit || saving) return;
+    if (fields.status === edit.initial.status) return void save(fields);
+    setEdit({ initial: edit.initial, confirmation: fields, state: "opened" });
   }
   return {
     show: () => setEdit({ initial: fieldsOf(tune), state: "opened" }),
+    dismiss: () => {
+      if (edit?.confirmation) setEdit({ initial: edit.initial, state: "opened" });
+      else close();
+    },
     close,
+    submit,
     save,
     saving,
     initial: edit?.initial,
+    confirmation: edit?.confirmation,
     failed: edit?.state === "failed",
   };
 }
@@ -73,6 +85,7 @@ function useTuneEdit({ tune, onSaved }: Props) {
 export function EditTune({ tune, onSaved, onDelete }: Props) {
   const locale = useLocale();
   const edit = useTuneEdit({ tune, onSaved });
+  const { confirmation } = edit;
   return (
     <>
       <button
@@ -92,14 +105,28 @@ export function EditTune({ tune, onSaved, onDelete }: Props) {
         )}
       </button>
       {edit.initial && (
-        <Dialog title={t(locale, "editTuneHeading")} onDismiss={edit.close} locked={edit.saving}>
+        <Dialog
+          title={t(locale, confirmation ? "changeVisibility" : "editTuneHeading")}
+          onDismiss={edit.dismiss}
+          locked={edit.saving}
+        >
           <TuneFields
             initial={edit.initial}
-            onSubmit={edit.save}
+            hidden={!!confirmation}
+            onSubmit={edit.submit}
             saving={edit.saving}
             error={edit.failed ? "updateFailed" : undefined}
           />
-          {onDelete && !edit.saving && (
+          {confirmation && (
+            <VisibilityConfirmation
+              title={confirmation.title}
+              status={confirmation.status}
+              saving={edit.saving}
+              failed={edit.failed}
+              onConfirm={() => void edit.save(confirmation)}
+            />
+          )}
+          {!confirmation && onDelete && !edit.saving && (
             <div className="line">
               <Link className="minor grow" href={"/tunes/" + tune.id}>
                 {t(locale, "openTune")}
@@ -124,7 +151,7 @@ export function EditTune({ tune, onSaved, onDelete }: Props) {
 export function ChangeVisibility({ tune, onSaved }: Props) {
   const locale = useLocale();
   const edit = useTuneEdit({ tune, onSaved });
-  const published = edit.initial?.status === "published";
+  const status = edit.initial?.status === "published" ? "draft" : "published";
   return (
     <>
       <button type="button" className="minor" aria-haspopup="dialog" onClick={edit.show}>
@@ -132,21 +159,42 @@ export function ChangeVisibility({ tune, onSaved }: Props) {
       </button>
       {edit.initial && (
         <Dialog title={t(locale, "changeVisibility")} onDismiss={edit.close} locked={edit.saving}>
-          <div className="info">
-            <strong>{edit.initial.title}</strong>
-            <p>{t(locale, published ? "restoreDraftHint" : "publishHint")}</p>
-          </div>
-          {edit.failed && <p role="alert">{t(locale, "updateFailed")}</p>}
-          <button
-            className="primary"
-            type="button"
-            disabled={edit.saving}
-            onClick={() => void edit.save({ status: published ? "draft" : "published" })}
-          >
-            {t(locale, edit.saving ? "saving" : published ? "restoreDraft" : "publishTune")}
-          </button>
+          <VisibilityConfirmation
+            title={edit.initial.title}
+            status={status}
+            saving={edit.saving}
+            failed={edit.failed}
+            onConfirm={() => void edit.save({ status })}
+          />
         </Dialog>
       )}
+    </>
+  );
+}
+
+function VisibilityConfirmation({
+  title,
+  status,
+  saving,
+  failed,
+  onConfirm,
+}: Pick<TuneFieldsValue, "title" | "status"> & {
+  saving: boolean;
+  failed: boolean;
+  onConfirm: () => void;
+}) {
+  const locale = useLocale();
+  const draft = status === "draft";
+  return (
+    <>
+      <div className="info">
+        <strong>{title}</strong>
+        <p>{t(locale, draft ? "restoreDraftHint" : "publishHint")}</p>
+      </div>
+      {failed && <p role="alert">{t(locale, "updateFailed")}</p>}
+      <button className="primary" type="button" disabled={saving} onClick={onConfirm}>
+        {t(locale, saving ? "saving" : draft ? "restoreDraft" : "publishTune")}
+      </button>
     </>
   );
 }

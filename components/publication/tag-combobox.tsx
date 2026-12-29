@@ -3,8 +3,10 @@ import {
   useLayoutEffect,
   useRef,
   useState,
+  type Dispatch,
   type KeyboardEvent,
   type RefObject,
+  type SetStateAction,
 } from "react";
 import { tunes } from "cdk-blocks";
 import { Icon } from "@/components/ui/icon";
@@ -23,23 +25,28 @@ interface Props {
   field: RefObject<HTMLInputElement | null>;
   value: TagValue;
   onChange: (next: TagValue) => void;
+  active: number | null;
+  setActive: Dispatch<SetStateAction<number | null>>;
   disabled?: boolean;
 }
 
-export function TagCombobox({ field, value, onChange, disabled }: Props) {
+export function TagCombobox({ field, value, onChange, active, setActive, disabled }: Props) {
   const locale = useLocale();
   const { selected, draft, error } = value;
   const [popular, setPopular] = useState<string[]>([]);
   const [unavailable, setUnavailable] = useState(false);
-  const [expanded, setExpanded] = useState(false);
-  const [active, setActive] = useState(-1);
   const list = useRef<HTMLDivElement>(null);
   const composing = useRef(false);
   const full = selected.length === MAX_TAGS_PER_TUNE;
-  const open = expanded && !disabled && !error;
+  // 未選択のまま開いているときは-1、閉じているときはnull。
+  const open = active !== null && !disabled;
   const name = tagName(draft);
   const key = normalizeTagSlug(name);
-  const pool = new Map([...popular, ...selected].map((tag) => [normalizeTagSlug(tag), tag]));
+  const pool = new Map(popular.map((tag) => [normalizeTagSlug(tag), tag]));
+  for (const tag of selected) {
+    const slug = normalizeTagSlug(tag);
+    if (!pool.has(slug)) pool.set(slug, tag);
+  }
   const options = [...pool]
     .filter(([slug]) => slug.includes(key))
     .map(([slug, tag]) => ({ slug, tag, add: false }));
@@ -52,7 +59,7 @@ export function TagCombobox({ field, value, onChange, disabled }: Props) {
       (tags) => {
         if (live) {
           setPopular(tags.map((tag) => tag.name));
-          setActive(-1);
+          setActive((current) => (current === null ? null : -1));
         }
       },
       () => {
@@ -62,7 +69,7 @@ export function TagCombobox({ field, value, onChange, disabled }: Props) {
     return () => {
       live = false;
     };
-  }, []);
+  }, [setActive]);
 
   useLayoutEffect(() => {
     const choices = list.current;
@@ -80,22 +87,32 @@ export function TagCombobox({ field, value, onChange, disabled }: Props) {
       choices.style.maxHeight = Math.max(62, Math.min(195, up ? above : below)) + "px";
     };
     const outside = (event: PointerEvent) => {
-      if (event.target instanceof Element && !event.target.closest(".tagEditor")) expand(false);
+      if (event.target instanceof Element && !event.target.closest(".tagEditor")) setActive(null);
+    };
+    const escape = (event: globalThis.KeyboardEvent) => {
+      if (event.key !== "Escape" || composing.current || event.isComposing || event.keyCode === 229)
+        return;
+      event.preventDefault();
+      event.stopPropagation();
+      field.current?.focus({ preventScroll: true });
+      setActive(null);
     };
     const observer = new ResizeObserver(locate);
     observer.observe(anchor);
     observer.observe(dialog);
     locate();
     dialog.addEventListener("pointerdown", outside);
+    dialog.addEventListener("keydown", escape);
     dialog.addEventListener("scroll", locate, { passive: true });
     window.addEventListener("resize", locate);
     return () => {
       observer.disconnect();
       dialog.removeEventListener("pointerdown", outside);
+      dialog.removeEventListener("keydown", escape);
       dialog.removeEventListener("scroll", locate);
       window.removeEventListener("resize", locate);
     };
-  }, [open]);
+  }, [open, field, setActive]);
 
   useLayoutEffect(() => {
     if (open && active >= 0) {
@@ -103,11 +120,10 @@ export function TagCombobox({ field, value, onChange, disabled }: Props) {
     } else if (list.current) {
       list.current.scrollTop = 0;
     }
-  }, [active, open, draft]);
+  }, [active, open, draft, selected, popular]);
 
   function expand(show: boolean) {
-    setExpanded(show);
-    setActive(-1);
+    setActive(show ? -1 : null);
   }
 
   function commit(raw: string | string[]) {
@@ -134,6 +150,11 @@ export function TagCombobox({ field, value, onChange, disabled }: Props) {
     if (!item) return;
     const previous = indexOf(item.slug);
     if (previous >= 0) return remove(previous, false);
+    if (full) {
+      onChange({ selected, draft, error: "tagChoiceLimit" });
+      expand(false);
+      return;
+    }
     field.current?.focus({ preventScroll: true });
     commit([item.tag]);
   }
@@ -146,21 +167,14 @@ export function TagCombobox({ field, value, onChange, disabled }: Props) {
 
   function keyDown(event: KeyboardEvent<HTMLInputElement>) {
     if (composing.current || event.nativeEvent.isComposing || event.keyCode === 229) return;
-    if (event.key === "Escape" && open) {
-      event.preventDefault();
-      event.stopPropagation();
-      field.current?.focus({ preventScroll: true });
-      expand(false);
-      return;
-    }
     if (event.ctrlKey || event.metaKey || event.altKey) return;
     if (event.key === "Tab") return expand(false);
     if (event.key === "ArrowDown" || event.key === "ArrowUp") {
       event.preventDefault();
-      if (!open) expand(true);
       const n = options.length;
-      if (n)
-        setActive(event.key === "ArrowDown" ? (active + 1) % n : active < 1 ? n - 1 : active - 1);
+      const index = active ?? -1;
+      if (!n) expand(true);
+      else setActive(event.key === "ArrowDown" ? (index + 1) % n : index < 1 ? n - 1 : index - 1);
     } else if (event.key === "Enter") {
       event.preventDefault();
       if (open && active >= 0) choose(active);
@@ -210,7 +224,11 @@ export function TagCombobox({ field, value, onChange, disabled }: Props) {
                   className="token"
                   disabled={disabled}
                   key={tag}
-                  aria-label={t(locale, "tagRemove") + " #" + tag}
+                  aria-label={
+                    locale === "ja"
+                      ? "#" + tag + t(locale, "tagRemove")
+                      : t(locale, "tagRemove") + " #" + tag
+                  }
                   onClick={() => remove(i)}
                 >
                   <span>#{tag}</span>
