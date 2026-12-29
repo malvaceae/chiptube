@@ -1,4 +1,4 @@
-import type { MidiNote, MidiSong } from "./types";
+import { midiChannelIndex, type MidiNote, type MidiSong } from "./types";
 
 // 長く伸びる音があっても、表示時刻より前に全音が終わった区間は読み飛ばす。
 export function noteWindow(song: MidiSong) {
@@ -42,6 +42,35 @@ function segment(events: readonly { time: number }[], time: number) {
     else hi = mid - 1;
   }
   return lo;
+}
+
+// 音色の表示はシーケンサーが実際にノートを開始する時点で切り替える。
+export function channelPrograms(song: MidiSong) {
+  const changes = [{ time: 0 }];
+  const programs = new Map(
+    song.initialChannels.map(({ channel, port, program, isDrum }) => [
+      midiChannelIndex(channel, port),
+      [{ time: 0, program, isDrum }],
+    ]),
+  );
+  for (const event of song.sequence) {
+    if (event.type !== "noteOn") continue;
+    const { channel, port, isDrum } = event.note;
+    const history = programs.get(midiChannelIndex(channel, port))!;
+    const last = history[history.length - 1];
+    if (last.program === event.program && last.isDrum === isDrum) continue;
+    history.push({ time: event.time, program: event.program, isDrum });
+    if (changes[changes.length - 1].time < event.time) changes.push({ time: event.time });
+  }
+  return {
+    lastChange(time: number) {
+      return changes[segment(changes, time)].time;
+    },
+    at(channel: number, time: number) {
+      const history = programs.get(channel)!;
+      return history[segment(history, time)];
+    },
+  };
 }
 
 export function measureLines(song: MidiSong) {

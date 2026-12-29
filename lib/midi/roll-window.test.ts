@@ -7,7 +7,7 @@ import {
   type MidiNote,
   type MidiEvent,
 } from "./index";
-import { measureLines, noteWindow } from "./roll-window";
+import { channelPrograms, measureLines, noteWindow } from "./roll-window";
 
 test("visible notes include long notes starting far outside the viewport after seeking", () => {
   const events: MidiEvent[] = [{ type: "noteOn", tick: 0, channel: 0, pitch: 48, velocity: 100 }];
@@ -59,4 +59,36 @@ test("beats cross a mid-beat tempo change and restart exactly at a new meter", (
   const boundary: number[] = [];
   map.visit(1.249, 1.4, 1 / 130, (t) => boundary.push(t));
   assert.deepEqual(boundary, [1.25]);
+});
+
+test("channel names follow sounding programs on separate ports after a seek", () => {
+  const note = { type: "noteOn", channel: 0, pitch: 60, velocity: 92 } as const;
+  const song = createMidiSong({
+    format: 1,
+    division: 480,
+    tracks: [
+      {
+        endTick: 1440,
+        events: [
+          { ...note, tick: 0 },
+          { type: "programChange", channel: 0, program: 40, tick: 240 },
+          { ...note, pitch: 62, tick: 480 },
+          { ...note, pitch: 65, tick: 960 },
+        ],
+      },
+      {
+        endTick: 1440,
+        events: [
+          { type: "meta", tick: 0, metaType: 0x21, data: new Uint8Array([1]) },
+          { type: "programChange", channel: 0, program: 65, tick: 0 },
+          { ...note, tick: 0 },
+        ],
+      },
+    ],
+  });
+  const map = channelPrograms(song);
+  assert.equal(map.lastChange(1), 0.5);
+  assert.equal(map.at(0, 0.5).program, 40);
+  assert.equal(map.at(16, 0.5).program, 65);
+  assert.equal(map.at(0, 0.49).program, 0);
 });
