@@ -1,6 +1,26 @@
 import assert from "node:assert/strict";
 import { it } from "node:test";
-import { formatCount, formatDate, formatPosition, formatSeconds, parsePosition } from "./format";
+import {
+  formatBpm,
+  formatCount,
+  formatDate,
+  formatPosition,
+  formatSeconds,
+  parsePosition,
+} from "./format";
+import { bpmToMicroseconds, microsecondsToBpm } from "./midi/tempo";
+
+it("shortens SMF tempos without rounding manually entered fractions to nearby integers", () => {
+  for (const bpm of [126, 140, 126.5, 98.75]) {
+    assert.equal(formatBpm(microsecondsToBpm(bpmToMicroseconds(bpm))), String(bpm));
+  }
+  assert.equal(formatBpm(126.0001), "126.0001");
+  for (const us of [1, 476191, 12345678, 0xfffffe, 0xffffff]) {
+    const displayed = Number(formatBpm(microsecondsToBpm(us)));
+    assert.ok(displayed >= microsecondsToBpm(0xffffff));
+    assert.equal(bpmToMicroseconds(displayed), us);
+  }
+});
 
 it("rounds the Studio clock to milliseconds without changing the elapsed full seconds", () => {
   assert.equal(formatSeconds(59.9999), "00:59");

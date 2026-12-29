@@ -1,7 +1,7 @@
 import { useContext, useEffect, useRef, useState, type PointerEvent } from "react";
 import { Notify } from "@/components/ui/notifications";
 import { useLocale } from "@/hooks/use-preferences";
-import { formatPosition, parsePosition } from "@/lib/format";
+import { formatBpm, formatPosition, parsePosition } from "@/lib/format";
 import { t, type MessageKey } from "@/lib/i18n";
 import type { StudioEdit } from "@/lib/studio/editor";
 import { moveRuler, type measureAt } from "@/lib/studio/grid";
@@ -32,21 +32,17 @@ function Field({ id, label, value, min = 1, max, onCommit, onFinish }: FieldProp
   const dirty = useRef(false);
   const clock = id === "stamp";
   const tempo = id === "bpm";
-  const text =
-    draft ??
-    (clock ? formatPosition(value) : tempo ? String(Number(value.toFixed(6))) : String(value));
+  const text = draft ?? (clock ? formatPosition(value) : tempo ? formatBpm(value) : String(value));
   const width = Math.max(clock ? 9 : tempo ? 3 : id === "beat" ? 1 : 2, text.length);
   const long = clock ? width > 10 : tempo && width > 6;
   const clamp = (n: number) => Math.max(min, Math.min(max, n));
 
   function commit(field: HTMLInputElement, step = 0) {
-    const number = !dirty.current
-      ? value
-      : clock
-        ? parsePosition(field.value)
-        : field.valueAsNumber;
+    const number =
+      !dirty.current && !tempo ? value : clock ? parsePosition(field.value) : field.valueAsNumber;
     dirty.current = false;
     setDraft(null);
+    if (tempo && !step && number === Number(formatBpm(value))) return;
     if (
       number === null ||
       !Number.isFinite(number) ||
@@ -140,7 +136,9 @@ function Tempo({
     if (!current || current.pointer !== event.pointerId) return;
     const change = Math.trunc((current.start - event.clientY) / 4);
     if (!change && current.next === undefined) return;
-    current.next = Math.max(min, Math.min(max, Number((current.initial + change).toFixed(6))));
+    current.next = change
+      ? Math.max(min, Math.min(max, Number((current.initial + change).toFixed(6))))
+      : current.initial;
     setPreview(current.next);
     event.preventDefault();
   };
@@ -166,7 +164,7 @@ function Tempo({
       onPointerUp={(event) => {
         const current = drag.current;
         if (!current || event.pointerId !== current.pointer) return;
-        if (current.next !== undefined && current.next !== bpm) {
+        if (current.next !== undefined && current.next !== current.initial) {
           onCommit(current.next);
           onFinish();
         }

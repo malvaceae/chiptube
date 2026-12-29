@@ -1,4 +1,19 @@
 import type { Locale } from "./i18n";
+import { bpmToMicroseconds, microsecondsToBpm } from "./midi/tempo";
+
+export function formatBpm(bpm: number): string {
+  const us = bpmToMicroseconds(bpm);
+  // SMFから換算した値だけ、同じ整数マイクロ秒に戻せる桁まで短くする。
+  if (microsecondsToBpm(us) === bpm) {
+    for (let digits = 0; digits <= 7; digits++) {
+      const rounded = Number(bpm.toFixed(digits));
+      if (rounded >= 60_000_000 / 0xffffff && bpmToMicroseconds(rounded) === us) {
+        return String(rounded);
+      }
+    }
+  }
+  return String(Number(bpm.toFixed(6)));
+}
 
 export function formatChannel(channel: number, port: number, multiPort: boolean) {
   const number = String(channel + 1).padStart(2, "0");
