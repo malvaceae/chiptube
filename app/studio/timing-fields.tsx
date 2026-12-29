@@ -160,7 +160,7 @@ function Tempo({
         drag.current = {
           pointer: event.pointerId,
           start: event.clientY,
-          initial: initial >= min && initial <= max ? initial : bpm,
+          initial: initial >= min && initial <= max ? initial : Number(formatBpm(bpm)),
         };
         (event.target as HTMLElement).setPointerCapture(event.pointerId);
       }}
