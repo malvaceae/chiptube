@@ -20,6 +20,7 @@ interface TrackSettingsProps {
   track?: StudioTrack;
   commitEdit: (edit: StudioEdit, group?: string) => void;
   endGroup: () => void;
+  onList: () => void;
   onDismiss: () => void;
 }
 
@@ -28,6 +29,7 @@ export function TrackSettings({
   track,
   commitEdit,
   endGroup,
+  onList,
   onDismiss,
 }: TrackSettingsProps) {
   const locale = useLocale();
@@ -46,99 +48,106 @@ export function TrackSettings({
     track ? presetAddress(project, track, drums) : nextStudioChannel(project, drums);
   const melody = address(false),
     drums = address(true);
+  const instrument = (
+    <select
+      aria-label={track ? undefined : t(locale, "chooseInstrument")}
+      value={selected}
+      onChange={(event) => {
+        const preset = STUDIO_PRESET_OPTIONS[Number(event.currentTarget.value)];
+        if (!preset) return;
+        if (track) commitEdit({ type: "instrument", trackId: track.id, preset });
+        else {
+          commitEdit({ type: "addTrack", id: createStudioId("track"), preset });
+          onDismiss();
+        }
+      }}
+    >
+      {selected < 0 && (
+        <option value={-1} disabled>
+          {track ? getGmInstrumentName(track.program, track.isDrum) : t(locale, "instrument")}
+        </option>
+      )}
+      {STUDIO_PRESET_OPTIONS.map((option, i) => (
+        <option key={i} value={i} disabled={option.isDrum ? !drums : !melody}>
+          {option.synthMode.toUpperCase()} · {option.label}
+        </option>
+      ))}
+    </select>
+  );
+  if (!track)
+    return (
+      <Dialog title={t(locale, "addTrack")} onDismiss={onDismiss}>
+        <div className="info">
+          <strong>{t(locale, "chooseInstrument")}</strong>
+          <p>{instrument}</p>
+        </div>
+        <button type="button" className="minor" onClick={onList}>
+          {t(locale, "studioTrackList")}
+        </button>
+      </Dialog>
+    );
   return (
-    <Dialog title={track?.name ?? t(locale, "addTrack")} onDismiss={onDismiss}>
+    <Dialog title={track.name} onDismiss={onDismiss}>
       <div className="stack">
         <label>
           {t(locale, "instrument")}
-          <select
-            value={selected}
-            onChange={(event) => {
-              const preset = STUDIO_PRESET_OPTIONS[Number(event.currentTarget.value)];
-              if (!preset) return;
-              if (track) commitEdit({ type: "instrument", trackId: track.id, preset });
-              else {
-                commitEdit({ type: "addTrack", id: createStudioId("track"), preset });
-                onDismiss();
-              }
-            }}
-          >
-            {selected < 0 && (
-              <option value={-1} disabled>
-                {track
-                  ? getGmInstrumentName(track.program, track.isDrum)
-                  : t(locale, "chooseInstrument")}
-              </option>
-            )}
-            {STUDIO_PRESET_OPTIONS.map((option, i) => (
-              <option key={i} value={i} disabled={option.isDrum ? !drums : !melody}>
-                {option.synthMode.toUpperCase()} · {option.label}
-              </option>
-            ))}
-          </select>
+          {instrument}
         </label>
-        {track && (
-          <>
-            <label>
-              {t(locale, "volume")}
-              <Slider
-                max={127}
-                value={track.volume}
-                label={t(locale, "volume")}
-                onChange={(volume) =>
-                  commitEdit(
-                    { type: "track", trackId: track.id, patch: { volume } },
-                    "volume:" + track.id,
-                  )
-                }
-                onCommit={endGroup}
-              />
-            </label>
-            <label>
-              {t(locale, "pan")}
-              <Slider
-                max={127}
-                value={track.pan}
-                label={t(locale, "pan")}
-                onChange={(pan) =>
-                  commitEdit(
-                    { type: "track", trackId: track.id, patch: { pan } },
-                    "pan:" + track.id,
-                  )
-                }
-                onCommit={endGroup}
-              />
-            </label>
-            <div className="line">
-              <ChannelButtons
-                name={track.name}
-                muted={track.muted}
-                solo={track.solo}
-                onMute={() =>
-                  commitEdit({ type: "track", trackId: track.id, patch: { muted: !track.muted } })
-                }
-                onSolo={() =>
-                  commitEdit({ type: "track", trackId: track.id, patch: { solo: !track.solo } })
-                }
-              />
-              <small>{t(locale, "trackMix")}</small>
-            </div>
-            <button type="button" className="primary" onClick={onDismiss}>
-              {t(locale, "done")}
-            </button>
-            {project.tracks.length > 1 && (
-              <DeleteButton
-                locale={locale}
-                subject={track.name}
-                label={t(locale, "removeTrack")}
-                prompt={t(locale, "confirmRemoveTrack")}
-                onDelete={async () => {
-                  commitEdit({ type: "deleteTrack", trackId: track.id });
-                  onDismiss();
-                }}
-              />
-            )}
-          </>
+        <label>
+          {t(locale, "volume")}
+          <Slider
+            max={127}
+            value={track.volume}
+            label={t(locale, "volume")}
+            onChange={(volume) =>
+              commitEdit(
+                { type: "track", trackId: track.id, patch: { volume } },
+                "volume:" + track.id,
+              )
+            }
+            onCommit={endGroup}
+          />
+        </label>
+        <label>
+          {t(locale, "pan")}
+          <Slider
+            max={127}
+            value={track.pan}
+            label={t(locale, "panLabel")}
+            onChange={(pan) =>
+              commitEdit({ type: "track", trackId: track.id, patch: { pan } }, "pan:" + track.id)
+            }
+            onCommit={endGroup}
+          />
+        </label>
+        <div className="line">
+          <ChannelButtons
+            name={track.name}
+            muted={track.muted}
+            solo={track.solo}
+            onMute={() =>
+              commitEdit({ type: "track", trackId: track.id, patch: { muted: !track.muted } })
+            }
+            onSolo={() =>
+              commitEdit({ type: "track", trackId: track.id, patch: { solo: !track.solo } })
+            }
+          />
+          <small>{t(locale, "trackMix")}</small>
+        </div>
+        <button type="button" className="primary" onClick={onDismiss}>
+          {t(locale, "done")}
+        </button>
+        {project.tracks.length > 1 && (
+          <DeleteButton
+            locale={locale}
+            subject={track.name}
+            label={t(locale, "removeTrack")}
+            prompt={t(locale, "confirmRemoveTrack")}
+            onDelete={async () => {
+              commitEdit({ type: "deleteTrack", trackId: track.id });
+              onDismiss();
+            }}
+          />
         )}
       </div>
     </Dialog>

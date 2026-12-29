@@ -71,8 +71,13 @@ export function Transport({
       </div>
       {children}
       <div className="grow" />
-      <button type="button" className="minor midiIn" {...toolTrigger("midi", openTool)}>
-        {t(locale, connected ? "midiConnected" : "midiInput")}
+      <button
+        type="button"
+        className="minor midiIn"
+        title={connected ? t(locale, "midiConnected") : undefined}
+        {...toolTrigger("midi", openTool)}
+      >
+        {t(locale, "midiInput")}
       </button>
       <button
         type="button"

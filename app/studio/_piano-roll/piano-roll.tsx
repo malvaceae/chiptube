@@ -11,9 +11,9 @@ interface StudioPianoRollProps {
   activeTrack: StudioTrack;
   selectedNoteId: string | null;
   playheadTick: number;
-  seekTarget: { tick: number };
+  seekTarget: { tick: number; reveal?: boolean };
   seconds: number;
-  onSeek: (tick: number) => void;
+  onSeek: (tick: number, reveal?: boolean) => void;
   octaveOffset: number;
   showGhostNotes: boolean;
   onSelectNote: (noteId: string | null) => void;
@@ -84,6 +84,7 @@ export function StudioPianoRoll({
     if (!element || lastSeek.current === seekTarget) return;
     const tick = Math.min(seekTarget.tick, totalTicks);
     lastSeek.current = seekTarget;
+    if (seekTarget.reveal === false) return;
     const x = (tick - grid.startTick) * grid.scale;
     if (x < element.scrollLeft || x >= element.scrollLeft + viewport.width - 2) {
       element.scrollLeft = Math.max(0, x - viewport.width * 0.27);
@@ -98,7 +99,7 @@ export function StudioPianoRoll({
   );
   const rowIndex = Math.min(cursor.row, rows.length - 1);
   const targetColumn =
-    cursor.target === seekTarget ? cursor.column : columnAt(grid, seekTarget.tick);
+    cursor.page === grid.pageIndex ? cursor.column : columnAt(grid, seekTarget.tick);
   const column = Math.max(0, Math.min(targetColumn, Math.round(gridWidthPx / stepWidthPx) - 1));
   return (
     <>

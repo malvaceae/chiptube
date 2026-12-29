@@ -11,7 +11,7 @@ import { useLocale } from "@/hooks/use-preferences";
 import { t } from "@/lib/i18n";
 import type { StudioNote, StudioTrack } from "@/lib/studio/project";
 import type { KeyRow } from "./keyboard";
-import { columnAt, moveByCells, type RollGrid } from "./ruler";
+import { moveByCells, type RollGrid } from "./ruler";
 
 interface Drag {
   pointer: number;
@@ -98,7 +98,7 @@ export function Notes({
     const start = Math.round(grid.startTick + c * grid.step);
     if (!rows[r] || start >= Math.max(1, total) || c < 0 || c > last) return;
     const pitch = rows[r].pitch;
-    const next = Math.round(grid.startTick + (c + 1) * grid.step);
+    const next = Math.min(total, Math.round(grid.startTick + (c + 1) * grid.step));
     const hit = track.notes.find(
       (note) =>
         note.pitch === pitch &&
@@ -113,10 +113,13 @@ export function Notes({
   function begin(event: PointerEvent<HTMLDivElement>, note: StudioNote, r: number) {
     if (event.button !== 0 || !event.isPrimary) return;
     const el = event.currentTarget;
+    const area = el.parentElement;
+    if (!area) return;
     const rect = el.getBoundingClientRect();
-    const column = columnAt(grid, note.startTick);
+    const left = area.getBoundingClientRect().left;
+    const column = clamp(Math.floor((event.clientX - left) / grid.pixels), 0, last);
     el.setPointerCapture(event.pointerId);
-    el.parentElement?.focus({ preventScroll: true });
+    area.focus({ preventScroll: true });
     place(r, column);
     onSelect(note.id);
     setDrag({

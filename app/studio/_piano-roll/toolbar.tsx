@@ -72,7 +72,8 @@ export function Toolbar({
       <button
         type="button"
         className="chip desktop"
-        title={t(locale, tools.ghost ? "hideOtherTracks" : "showOtherTracks")}
+        title={t(locale, "ghostLabel")}
+        aria-label={t(locale, "ghostLabel")}
         aria-pressed={tools.ghost}
         onClick={tools.onGhost}
       >

@@ -37,11 +37,7 @@ export function ExportMidi({
     <Dialog title={t(locale, "writeMidi")} onDismiss={onDismiss}>
       <div className="info">
         <strong>{filename}</strong>
-        <p>
-          {t(locale, all ? "midiAll" : "midiMix")} · {t(locale, "statTracks")}{" "}
-          {all ? project.tracks.length : active} / {project.tracks.length}
-        </p>
-        <p>{t(locale, "midiStudioInfo")}</p>
+        <p>{t(locale, all ? "midiStudioAllInfo" : "midiStudioInfo")}</p>
       </div>
       {active < project.tracks.length && (
         <label>
@@ -50,8 +46,12 @@ export function ExportMidi({
             value={all ? "all" : "mix"}
             onChange={(event) => setAll(event.currentTarget.value === "all")}
           >
-            <option value="mix">{t(locale, "midiMix")}</option>
-            <option value="all">{t(locale, "midiAll")}</option>
+            <option value="mix">
+              {t(locale, "midiMix")} ({active} / {project.tracks.length})
+            </option>
+            <option value="all">
+              {t(locale, "midiAll")} ({project.tracks.length})
+            </option>
           </select>
         </label>
       )}

@@ -19,6 +19,7 @@ export function Publish({
   const locale = useLocale();
   const filename = (project.title || t(locale, "studioUntitled")) + ".mid";
   const parts = audibleStudioTracks(project.tracks).length;
+  const count = parts === project.tracks.length ? parts : parts + " / " + project.tracks.length;
   function prepare() {
     const { bytes, notices } = exportStudioMidi(project, "publish");
     summarizeMidiUpload(parseSmf(bytes));
@@ -36,8 +37,10 @@ export function Publish({
         <div className="grow">
           <b>{filename}</b>
           <p>
-            SMF · {t(locale, "midiMix")} · {t(locale, "statTracks")} {parts} /{" "}
-            {project.tracks.length}
+            SMF · {t(locale, "midiMix")} ·{" "}
+            {locale === "ja"
+              ? count + t(locale, "partCount")
+              : t(locale, "partCount") + " " + count}
           </p>
         </div>
       </div>

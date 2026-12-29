@@ -223,7 +223,7 @@
 }
 .metrics #bars,
 .metrics #measure {
-  max-width: 4.3ch;
+  max-width: 9ch;
 }
 .metrics #stamp {
   max-width: 12.5ch;

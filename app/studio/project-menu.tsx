@@ -1,7 +1,8 @@
-import { useState } from "react";
+import { useContext, useState } from "react";
 import { useLocale } from "@/hooks/use-preferences";
 import { DeleteButton } from "@/components/ui/delete-button";
 import { Dialog } from "@/components/ui/dialog";
+import { Notify } from "@/components/ui/notifications";
 import { t, type MessageKey } from "@/lib/i18n";
 import type { DraftInfo } from "@/lib/studio/storage";
 import { MAX_TITLE_LENGTH } from "@/lib/validation/schemas";
@@ -41,6 +42,7 @@ export function ProjectMenu({
   onDismiss,
 }: ProjectMenuProps) {
   const locale = useLocale();
+  const notify = useContext(Notify);
   const [name, setName] = useState(title);
   const [busy, setBusy] = useState(false);
   async function save() {
@@ -48,17 +50,14 @@ export function ProjectMenu({
     setBusy(true);
     const stored = await onSave(name.trim() || t(locale, "studioUntitled"));
     setBusy(false);
-    if (stored) onDismiss();
+    if (stored) {
+      onDismiss();
+      notify("studioSaved");
+    }
   }
   return (
     <Dialog locked={busy} title={t(locale, "studioProjects")} onDismiss={onDismiss}>
-      <form
-        className="stack"
-        onSubmit={(event) => {
-          event.preventDefault();
-          void save();
-        }}
-      >
+      <div className="stack">
         <label>
           {t(locale, "projectTitle")}
           <input
@@ -69,7 +68,12 @@ export function ProjectMenu({
             maxLength={MAX_TITLE_LENGTH}
           />
         </label>
-        <button type="submit" className="primary" disabled={!canSave || busy}>
+        <button
+          type="button"
+          className="primary"
+          disabled={!canSave || busy}
+          onClick={() => void save()}
+        >
           {t(locale, busy ? "studioSaving" : "saveLocal")}
         </button>
         {problem && <p role="alert">{t(locale, problem)}</p>}
@@ -110,7 +114,7 @@ export function ProjectMenu({
             disabled={busy}
           />
         )}
-      </form>
+      </div>
     </Dialog>
   );
 }

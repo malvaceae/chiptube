@@ -148,7 +148,7 @@ function StudioEditor({
   const switchTool = (name: Tool) => setTool((current) => current && { ...current, name });
   const { incoming, setIncoming } = useMidiImport();
   const [soundId, setSoundId] = useState<string | null>(null);
-  const [cursor, setCursor] = useState({ tick: 0 });
+  const [cursor, setCursor] = useState<{ tick: number; reveal?: boolean }>({ tick: 0 });
   const initialLoad = useRef<AbortController | null>(null);
   const fileLoad = useRef<AbortController | null>(null);
   const cancelImport = useCallback(() => {
@@ -268,6 +268,7 @@ function StudioEditor({
     let running = player.getSnapshot().playing;
     return player.subscribe(() => {
       const status = player.getSnapshot();
+      if (running && status.ended) setCursor({ tick: 0 });
       if (status.error || status.ended || (running && !status.playing && !status.starting))
         stopRecording();
       running = status.playing;
@@ -284,15 +285,8 @@ function StudioEditor({
         stopRecording();
       beginEdit();
       dispatch({ type: "edit", edit, group });
-      if (
-        edit.type === "project" &&
-        edit.patch.bars !== undefined &&
-        selectedNote &&
-        selectedNote.startTick >= getTotalTicks({ ...project, bars: edit.patch.bars })
-      )
-        dispatch({ type: "selectNote", id: null });
     },
-    [beginEdit, stopRecording, project, selectedNote],
+    [beginEdit, stopRecording],
   );
   const endGroup = () => dispatch({ type: "endGroup" });
   const handleUndo = useCallback(() => {
@@ -408,10 +402,10 @@ function StudioEditor({
     if (recording && (!playing || webMidi.devices.length === 0)) stopRecording();
   }, [playing, recording, stopRecording, webMidi.devices.length]);
 
-  const seekTick = (tick: number) => {
+  const seekTick = (tick: number, reveal = true) => {
     stopRecording();
     const next = Math.max(0, Math.min(totalTicks, Math.round(tick)));
-    setCursor({ tick: next });
+    setCursor({ tick: next, reveal });
     if (playing) player.seek(tempoMap.tickToSeconds(next));
   };
   const handleTogglePlay = useCallback(() => {
@@ -664,6 +658,9 @@ function StudioEditor({
     onSelect: (id: string) => {
       dispatch({ type: "selectTrack", id });
       dismiss();
+      document
+        .querySelector<HTMLButtonElement>(".pTools .pickPart")
+        ?.focus({ preventScroll: true });
     },
     onSettings: (id: string) => {
       setTool(null);
@@ -751,6 +748,9 @@ function StudioEditor({
               if (gridDivision !== project.gridDivision)
                 commitEdit({ type: "project", patch: { gridDivision } });
               dismiss();
+              document
+                .querySelector<HTMLButtonElement>(".pTools .snapValue")
+                ?.focus({ preventScroll: true });
             }}
           />
         );
@@ -783,7 +783,7 @@ function StudioEditor({
           status={status}
           recording={recording}
           loop={loop}
-          connected={webMidi.connected}
+          connected={webMidi.devices.length > 0}
           onRewind={rewind}
           onToggle={handleTogglePlay}
           onStopRecording={toggleRecord}
@@ -901,6 +901,11 @@ function StudioEditor({
           track={trackSettings}
           commitEdit={commitEdit}
           endGroup={endGroup}
+          onList={() => {
+            dismiss();
+            const anchor = document.querySelector<HTMLButtonElement>(".pTools .pickPart");
+            if (anchor) openTool({ name: "tracks", anchor });
+          }}
           onDismiss={() => {
             setSoundId(null);
             dismiss();

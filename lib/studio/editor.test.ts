@@ -2,6 +2,23 @@ import assert from "node:assert/strict";
 import { it } from "node:test";
 import { createDefaultStudioProject } from "./project";
 import { editorReducer, openProject, type StudioEdit } from "./editor";
+import { gridWindow } from "./grid";
+
+it("keeps notes beyond a shortened partial cell out of the selection but restores them on undo", () => {
+  const project = createDefaultStudioProject();
+  Object.assign(project, { ppq: 480, beatsPerBar: 3, beatUnit: 8, gridDivision: 4 });
+  const note = project.tracks[0].notes[0];
+  note.startTick = 800;
+  const selected = editorReducer(openProject(project), { type: "selectNote", id: note.id });
+  const short = editorReducer(selected, {
+    type: "edit",
+    edit: { type: "project", patch: { bars: 1 } },
+  });
+  assert.equal(short.selectedNoteId, null);
+  assert.equal(gridWindow(short.project, 0, 0, 1200).lastTick, 720);
+  assert.equal(short.project.tracks, project.tracks);
+  assert.equal(editorReducer(short, { type: "undo" }).selectedNoteId, note.id);
+});
 
 it("keeps selection and immutable project data when undoing track and note operations", () => {
   const project = createDefaultStudioProject();

@@ -43,6 +43,10 @@ export function ToolPanel({
 }) {
   const panel = useRef<HTMLElement>(null);
   const locale = useLocale();
+  function close() {
+    onClose();
+    anchor.focus({ preventScroll: true });
+  }
 
   useLayoutEffect(() => {
     const el = panel.current!;
@@ -107,7 +111,7 @@ export function ToolPanel({
           className="ib"
           aria-label={t(locale, "close")}
           title={t(locale, "close")}
-          onClick={onClose}
+          onClick={close}
         >
           <Icon name="close" />
         </button>
@@ -153,7 +157,6 @@ export function Help() {
         <div className="info" key={title}>
           <strong>{t(locale, title)}</strong>
           <p>{t(locale, details)}</p>
-          {title === "studioNotes" && <p>{t(locale, "dragOrTap")}</p>}
         </div>
       ))}
     </>

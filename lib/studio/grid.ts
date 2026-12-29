@@ -70,7 +70,8 @@ export function gridWindow(
   unit = 12,
 ) {
   const step = getStepTicks(project.ppq, project.gridDivision);
-  const total = Math.max(1, intervalCount(getTotalTicks(project), step));
+  const end = getTotalTicks(project);
+  const total = Math.max(1, intervalCount(end, step));
   const pages = Math.ceil(total / PAGE_STEPS);
   const requested = typeof page === "number" ? page : Math.floor(page.tick / (PAGE_STEPS * step));
   const pageIndex = Math.max(0, Math.min(pages - 1, requested));
@@ -121,7 +122,7 @@ export function gridWindow(
     scale,
     startTick,
     firstTick: from * step,
-    lastTick: to * step,
+    lastTick: Math.min(end, to * step),
     width: count * pixels,
   };
 }

@@ -1,4 +1,5 @@
 import {
+  getTotalTicks,
   presetAddress,
   nextStudioChannel,
   type StudioNote,
@@ -108,7 +109,15 @@ function editFrame(current: Frame, action: StudioEdit): Frame {
   const { project } = current;
   let { activeTrackId, selectedNoteId } = current;
   const { tracks } = project;
-  if (action.type === "project") return { ...current, project: patch(project, action.patch) };
+  if (action.type === "project") {
+    const next = patch(project, action.patch);
+    if (selectedNoteId && next.bars < project.bars) {
+      const track = tracks.find((t) => t.id === activeTrackId);
+      const note = track?.notes.find((n) => n.id === selectedNoteId);
+      if (note && note.startTick >= getTotalTicks(next)) selectedNoteId = null;
+    }
+    return { ...current, project: next, selectedNoteId };
+  }
   if (action.type === "addTrack") {
     const { label, isDrum = false, synthMode, program, psgWaveform } = action.preset;
     const channel = nextStudioChannel(project, isDrum);

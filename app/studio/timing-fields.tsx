@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState, type PointerEvent } from "react";
+import { useContext, useEffect, useRef, useState, type PointerEvent } from "react";
+import { Notify } from "@/components/ui/notifications";
 import { useLocale } from "@/hooks/use-preferences";
 import { formatPosition, parsePosition } from "@/lib/format";
 import { t, type MessageKey } from "@/lib/i18n";
@@ -6,8 +7,16 @@ import type { StudioEdit } from "@/lib/studio/editor";
 import { moveRuler, type measureAt } from "@/lib/studio/grid";
 import { getTotalTicks, type StudioProject } from "@/lib/studio/project";
 
+const inputProblems = {
+  stamp: "invalidPosition",
+  measure: "invalidMeasure",
+  beat: "invalidBeat",
+  bpm: "invalidTempo",
+  bars: "invalidTotalBars",
+} as const;
+
 interface FieldProps {
-  id: "stamp" | "measure" | "beat" | "bpm" | "bars";
+  id: keyof typeof inputProblems;
   label: MessageKey;
   value: number;
   min?: number;
@@ -18,8 +27,9 @@ interface FieldProps {
 
 function Field({ id, label, value, min = 1, max, onCommit, onFinish }: FieldProps) {
   const locale = useLocale();
+  const notify = useContext(Notify);
   const [draft, setDraft] = useState<string | null>(null);
-  const cancel = useRef(false);
+  const dirty = useRef(false);
   const clock = id === "stamp";
   const tempo = id === "bpm";
   const text =
@@ -30,7 +40,12 @@ function Field({ id, label, value, min = 1, max, onCommit, onFinish }: FieldProp
   const clamp = (n: number) => Math.max(min, Math.min(max, n));
 
   function commit(field: HTMLInputElement, step = 0) {
-    const number = draft === null ? value : clock ? parsePosition(draft) : field.valueAsNumber;
+    const number = !dirty.current
+      ? value
+      : clock
+        ? parsePosition(field.value)
+        : field.valueAsNumber;
+    dirty.current = false;
     setDraft(null);
     if (
       number === null ||
@@ -39,9 +54,7 @@ function Field({ id, label, value, min = 1, max, onCommit, onFinish }: FieldProp
       number > max + (clock ? 0.0005 : 0) ||
       (!clock && !tempo && !Number.isSafeInteger(number))
     ) {
-      if (clock) field.setCustomValidity(t(locale, "invalidPosition"));
-      field.reportValidity();
-      field.setCustomValidity("");
+      notify(inputProblems[id], max);
       return;
     }
     const next = step ? Number((number + step).toFixed(6)) : number;
@@ -56,26 +69,30 @@ function Field({ id, label, value, min = 1, max, onCommit, onFinish }: FieldProp
       inputMode={clock || tempo ? "decimal" : "numeric"}
       aria-label={t(locale, label)}
       min={clock ? undefined : min}
-      max={clock ? undefined : max}
+      max={clock || id === "bars" ? undefined : max}
       step={clock ? undefined : tempo ? "any" : 1}
       autoComplete="off"
-      spellCheck={false}
-      required
+      spellCheck={clock ? false : undefined}
       style={id === "beat" && width === 1 ? undefined : { width: width + 0.25 + "ch" }}
       value={text}
-      onChange={(event) => setDraft(event.currentTarget.value)}
-      onFocus={(event) => event.currentTarget.select()}
+      onChange={(event) => {
+        dirty.current = true;
+        setDraft(event.currentTarget.value);
+      }}
+      onFocus={(event) => {
+        if (!tempo) setDraft(event.currentTarget.value);
+        event.currentTarget.select();
+      }}
       onBlur={(event) => {
-        if (!cancel.current && draft !== null) commit(event.currentTarget);
-        cancel.current = false;
-        setDraft(null);
+        if (dirty.current) commit(event.currentTarget);
+        else setDraft(null);
         onFinish?.();
       }}
       onKeyDown={(event) => {
         if (event.nativeEvent.isComposing || event.altKey || event.ctrlKey || event.metaKey) return;
         if (event.key === "Enter" || event.key === "Escape") {
           event.preventDefault();
-          cancel.current = event.key === "Escape";
+          if (event.key === "Escape") dirty.current = false;
           event.currentTarget.blur();
         } else if (event.key === "ArrowUp" || event.key === "ArrowDown") {
           event.preventDefault();
@@ -192,6 +209,7 @@ export function TimingFields({
   endGroup: () => void;
 }) {
   const locale = useLocale();
+  const notify = useContext(Notify);
   return (
     <div className="metrics">
       <label htmlFor="stamp" className="clockField" title={t(locale, "studioTimeHint")}>
@@ -254,11 +272,12 @@ export function TimingFields({
             value={project.bars}
             max={Number.MAX_SAFE_INTEGER}
             onCommit={(bars) => {
-              if (
-                bars !== project.bars &&
-                Number.isSafeInteger(getTotalTicks({ ...project, bars }))
-              )
-                commitEdit({ type: "project", patch: { bars } }, "bars");
+              if (bars === project.bars) return;
+              if (!Number.isSafeInteger(getTotalTicks({ ...project, bars }))) {
+                notify("invalidTotalBars");
+                return;
+              }
+              commitEdit({ type: "project", patch: { bars } }, "bars");
             }}
             onFinish={endGroup}
           />

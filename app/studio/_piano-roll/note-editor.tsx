@@ -37,7 +37,7 @@ export function NoteEditor({
             type="button"
             className="mono"
             aria-label={t(locale, "noteProperties") + " " + pitchLabel(note.pitch)}
-            title={t(locale, "noteProperties")}
+            title={t(locale, "dragOrTap")}
             {...toolTrigger("note", openTool)}
           >
             {pitchLabel(note.pitch)}

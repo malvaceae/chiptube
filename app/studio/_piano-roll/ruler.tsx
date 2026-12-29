@@ -69,7 +69,7 @@ export function Ruler({
   playhead: number;
   tick: number;
   seconds: number;
-  onSeek: (tick: number) => void;
+  onSeek: (tick: number, reveal?: boolean) => void;
 }) {
   const locale = useLocale();
   const total = getTotalTicks(project);
@@ -144,6 +144,7 @@ export function Ruler({
             bar
               ? position.tickAtBar(Number(bar) - 1)
               : grid.startTick + (event.clientX - rect.left) / grid.scale,
+            false,
           );
         }}
       >

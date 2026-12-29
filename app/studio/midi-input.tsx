@@ -34,16 +34,19 @@ export function MidiInput({
       setWaiting(false);
     }
   }
+  const back = (
+    <button type="button" className="minor" onClick={onClose}>
+      {t(locale, "studioBackToEdit")}
+    </button>
+  );
   if (!midi.supported)
     return (
       <>
         <div className="info">
-          <strong>{t(locale, "midiInput")}</strong>
+          <strong>{t(locale, "studioMidiStatus")}</strong>
           <p>{t(locale, midi.supported === null ? "checkingWebMidi" : "webMidiUnsupported")}</p>
         </div>
-        <button type="button" className="minor" onClick={onClose}>
-          {t(locale, "close")}
-        </button>
+        {back}
       </>
     );
   return (
@@ -51,7 +54,7 @@ export function MidiInput({
       {midi.connected ? (
         <>
           <div className="info">
-            <strong>{t(locale, "midiConnected")}</strong>
+            <strong>{t(locale, midi.devices.length ? "midiConnected" : "studioMidiStatus")}</strong>
             <p>
               {midi.devices.length
                 ? midi.devices.map((device) => device.name).join(", ")
@@ -94,6 +97,7 @@ export function MidiInput({
         <Icon name={recording ? "stop" : "record"} />
         {t(locale, recording ? "studioStopRecording" : "studioRecord")}
       </button>
+      {back}
     </>
   );
 }

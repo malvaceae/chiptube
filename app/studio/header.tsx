@@ -57,13 +57,14 @@ export function StudioHeader({
           <b>{title || t(locale, "studioUntitled")}</b>
           <Icon name="down" size={15} />
         </button>
-        <output
+        <span
           className={state === "studioUnsaved" ? "saved warn" : "saved"}
+          aria-live="polite"
           title={source ? t(locale, "loadedFrom") + " " + source : undefined}
         >
           {state === "studioSaved" && <Icon name="check" size={13} />}
           {t(locale, state)}
-        </output>
+        </span>
       </div>
       <div className="outputs line">
         <button type="button" className="txtBtn" onClick={onImport}>
