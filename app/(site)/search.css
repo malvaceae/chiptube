@@ -1,3 +1,6 @@
+[hidden] {
+  display: none !important;
+}
 .top .end,
 .top nav {
   flex: none;

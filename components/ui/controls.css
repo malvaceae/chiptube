@@ -1,9 +1,6 @@
 * {
   box-sizing: border-box;
 }
-[hidden] {
-  display: none !important;
-}
 :root {
   color-scheme: dark;
   --bg: #0b0d12;

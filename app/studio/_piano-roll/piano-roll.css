@@ -241,30 +241,6 @@
   margin-left: auto;
   color: var(--muted);
 }
-.velocity {
-  overflow: hidden;
-}
-.velocity > div {
-  flex: none;
-}
-.velocity b {
-  flex: none;
-  position: relative;
-  z-index: 1;
-  background: var(--s);
-}
-.notes:focus-visible .cellFocus {
-  pointer-events: none;
-  position: absolute;
-  outline: 2px solid var(--fg);
-  width: calc(100% / var(--cells));
-  height: var(--rh);
-  z-index: 3;
-}
-.saved.warn svg {
-  color: var(--red);
-}
-
 fieldset.keys {
   min-width: 0;
   margin: 0;

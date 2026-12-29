@@ -1,3 +1,55 @@
+.velocity {
+  overflow: hidden;
+}
+.velocity > div {
+  flex: none;
+}
+.velocity b {
+  flex: none;
+  position: relative;
+  z-index: 1;
+  background: var(--s);
+}
+.notes:focus-visible .cellFocus {
+  pointer-events: none;
+  position: absolute;
+  outline: 2px solid var(--fg);
+  width: calc(100% / var(--cells));
+  height: var(--rh);
+  z-index: 3;
+}
+.saved.warn svg {
+  color: var(--red);
+}
+.view.full .viewer {
+  position: fixed;
+  inset: 0;
+  border: none;
+  display: flex;
+  justify-content: center;
+  flex-direction: column;
+  z-index: 50;
+  background: #070a12;
+}
+.view.full .stage {
+  width: min(100%, calc((100dvh - 74px) * 16 / 9));
+  margin: 0 auto;
+  flex-shrink: 0;
+}
+.view.full .deck {
+  background: var(--s);
+  width: min(100%, calc((100dvh - 74px) * 16 / 9));
+  margin: 0 auto;
+}
+body:has(.view.full) {
+  overflow: hidden;
+}
+.comments p,
+.desc p {
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
 @media (max-width: 480px) {
   .dialogIn {
     padding: 15px;

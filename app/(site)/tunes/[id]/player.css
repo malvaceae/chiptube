@@ -276,35 +276,6 @@ h2 {
     display: none;
   }
 }
-.view.full .viewer {
-  position: fixed;
-  inset: 0;
-  border: none;
-  display: flex;
-  justify-content: center;
-  flex-direction: column;
-  z-index: 50;
-  background: #070a12;
-}
-.view.full .stage {
-  width: min(100%, calc((100dvh - 74px) * 16 / 9));
-  margin: 0 auto;
-  flex-shrink: 0;
-}
-.view.full .deck {
-  background: var(--s);
-  width: min(100%, calc((100dvh - 74px) * 16 / 9));
-  margin: 0 auto;
-}
-body:has(.view.full) {
-  overflow: hidden;
-}
-.comments p,
-.desc p {
-  overflow-wrap: anywhere;
-  white-space: pre-wrap;
-}
-
 :where(.viewer) {
   margin: 0;
   padding: 0;
