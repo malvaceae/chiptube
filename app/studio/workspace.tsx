@@ -30,7 +30,7 @@ import { StudioPianoRoll } from "./_piano-roll/piano-roll";
 import { NoteEditor, NoteTools, type NoteChange } from "./_piano-roll/note-editor";
 import { getTrackColor } from "@/components/ui/track-color";
 import { measureAt } from "@/lib/studio/grid";
-import { loadTuneSong } from "@/components/playback/tune-session";
+import { loadTuneSong, playbackError } from "@/components/playback/tune-session";
 import { useCurrentUser } from "@/hooks/use-current-user";
 import { useLocale } from "@/hooks/use-preferences";
 import { useStudioPlayback } from "@/hooks/use-studio-playback";
@@ -181,8 +181,9 @@ function StudioEditor({
   const [loadingTune, setLoadingTune] = useState(Boolean(initialTuneId && !library?.recovery));
   const [source, setSource] = useState<string | null>(null);
   const [tuneLoadError, setTuneLoadError] = useState<MessageKey | null>(null);
-  const [previewError, setPreviewError] = useState<string | null>(null);
-  const loadNoticeError = tuneLoadError ?? (previewError || status.error ? "playbackFailed" : null);
+  const [previewError, setPreviewError] = useState<Error | null>(null);
+  const soundError = previewError ?? status.error;
+  const loadNoticeError = tuneLoadError ?? (soundError && playbackError(soundError, true));
   useEffect(() => {
     if (initialTuneId && edited && saved) clearTuneParameter();
   }, [initialTuneId, edited, saved]);
@@ -227,6 +228,7 @@ function StudioEditor({
     initialLoad.current?.abort();
     cancelImport();
     setLoadingTune(false);
+    setTuneLoadError(null);
     // 一度編集したプロジェクトは端末の制作データとして維持する。
     setPrivateOwner(null);
     setEdited(true);
@@ -331,8 +333,8 @@ function StudioEditor({
           const owner = detail.tune.status === "draft" ? viewerId : null;
           setPrivateOwner(owner);
           setSource(detail.tune.title);
-        } catch {
-          if (!signal.aborted) setTuneLoadError("playbackLoadingFailed");
+        } catch (error) {
+          if (!signal.aborted) setTuneLoadError(playbackError(error, false));
         } finally {
           if (!signal.aborted) setLoadingTune(false);
         }
@@ -372,7 +374,7 @@ function StudioEditor({
           if (durationMs !== undefined) setTimeout(note.release, durationMs);
         },
         (error: unknown) => {
-          setPreviewError(error instanceof Error ? error.message : "Failed to play note.");
+          setPreviewError(error instanceof Error ? error : new Error("Failed to play note."));
         },
       );
       return note.release;
@@ -809,6 +811,22 @@ function StudioEditor({
         {notice && (
           <p role="alert" className="studioNotice warn">
             {t(locale, notice)}
+            {initialTuneId &&
+              !edited &&
+              !recording &&
+              !panel &&
+              (notice === "playbackNetworkFailed" || notice === "playbackLoadingFailed") && (
+                <button
+                  type="button"
+                  className="minor"
+                  onClick={() => {
+                    setTuneLoadError(null);
+                    setLoadingTune(true);
+                  }}
+                >
+                  {t(locale, "tryAgain")}
+                </button>
+              )}
             {saved === false && (
               <button type="button" className="minor" onClick={() => void flush()}>
                 {t(locale, "tryAgain")}

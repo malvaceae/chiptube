@@ -12,7 +12,7 @@ import {
   useSyncExternalStore,
 } from "react";
 import type { Page, TuneCommentItem, TuneListItem } from "cdk-blocks";
-import { checkPlayback, loadTuneSong } from "@/components/playback/tune-session";
+import { checkPlayback, loadTuneSong, playbackError } from "@/components/playback/tune-session";
 import { AccountProblem } from "@/components/shell/current-user";
 import { useCurrentUser } from "@/hooks/use-current-user";
 import { useMiniPlayer } from "@/hooks/use-mini-player";
@@ -188,7 +188,7 @@ function TuneView({
 
   const failure = error && (
     <div className="line" role="alert">
-      {t(locale, song ? "playbackFailed" : "playbackLoadingFailed")}
+      {t(locale, playbackError(error, !!song))}
       {!song && (
         <button type="button" className="minor" onClick={load}>
           {t(locale, "tryAgain")}

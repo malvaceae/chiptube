@@ -6,6 +6,7 @@ import { Icon } from "@/components/ui/icon";
 import { t } from "@/lib/i18n";
 import { formatSeconds } from "@/lib/format";
 import { PlayButton, SeekBar } from "./controls";
+import { playbackError } from "./tune-session";
 
 export function MidiFile({
   file,
@@ -92,7 +93,7 @@ export function FilePlayback({ player }: { player: PlaybackSession }) {
   if (!status.ready)
     return (
       <p role={status.error ? "alert" : "status"}>
-        {t(locale, status.error ? "playbackLoadingFailed" : "loading")}
+        {t(locale, status.error ? playbackError(status.error, false) : "loading")}
       </p>
     );
   return (
@@ -115,7 +116,7 @@ export function FilePlayback({ player }: { player: PlaybackSession }) {
         />
         <span className="mono dim">{formatSeconds(status.durationSeconds)}</span>
       </div>
-      {status.error && <p role="alert">{t(locale, "playbackFailed")}</p>}
+      {status.error && <p role="alert">{t(locale, playbackError(status.error, true))}</p>}
     </>
   );
 }

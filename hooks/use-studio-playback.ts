@@ -26,7 +26,7 @@ export function useStudioPlayback(
   { playing, starting }: { playing: boolean; starting: boolean },
   loop: boolean,
   recorderRef: RefObject<StudioRecorder | null>,
-  setError: (message: string | null) => void,
+  setError: (error: Error | null) => void,
 ) {
   const muted = useRef(new Set<number>());
   const active = playing || starting;
@@ -58,7 +58,7 @@ export function useStudioPlayback(
         if (seconds > 0) player.seek(seconds);
       } catch (error) {
         player.stop();
-        setError(error instanceof Error ? error.message : "Failed to prepare playback.");
+        setError(error instanceof Error ? error : new Error("Failed to prepare playback."));
       }
     },
     [loop, player, version, setError],
@@ -109,7 +109,7 @@ export function useStudioPlayback(
       } catch (error) {
         if (signal.aborted) return;
         player.stop();
-        setError(error instanceof Error ? error.message : "Failed to update playback.");
+        setError(error instanceof Error ? error : new Error("Failed to update playback."));
       } finally {
         if (pending.current === request) pending.current = null;
       }

@@ -11,7 +11,7 @@ import { useCurrentUser } from "@/hooks/use-current-user";
 import { useLocale } from "@/hooks/use-preferences";
 import { t } from "@/lib/i18n";
 import { Icon } from "@/components/ui/icon";
-import { loadTuneSong, checkPlayback } from "./tune-session";
+import { loadTuneSong, checkPlayback, playbackError } from "./tune-session";
 import { PlayButton, SeekBar, VolumeControl } from "./controls";
 export function MiniPlayerProvider({ children }: { children: ReactNode }) {
   const pathname = usePathname();
@@ -160,7 +160,7 @@ function Dock({ tune }: { tune: TuneListItem }) {
       </div>
       {status.error && (
         <p role="alert" className="frame">
-          {t(locale, status.ready ? "playbackFailed" : "playbackLoadingFailed")}
+          {t(locale, playbackError(status.error, status.ready))}
         </p>
       )}
     </aside>

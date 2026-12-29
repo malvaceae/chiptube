@@ -42,15 +42,17 @@ export function Stage({
 }: StageProps) {
   const locale = useLocale();
   const { volume } = useMiniPlayer();
-  const state = useSyncExternalStore<"cancelStart" | "pause" | "play" | "loading">(
+  const state = useSyncExternalStore<"cancelStart" | "pause" | "play" | "loading" | null>(
     player.subscribe,
     () => {
-      const { playing, starting, ready } = player.getSnapshot();
-      return starting ? "cancelStart" : playing ? "pause" : ready ? "play" : "loading";
+      const { playing, starting, ready, error } = player.getSnapshot();
+      if (!ready && !starting) return error ? null : "loading";
+      return starting ? "cancelStart" : playing ? "pause" : "play";
     },
     () => "loading",
   );
   const playing = state === "pause";
+  const disabled = state === null || state === "loading";
   const viewer = useRef<HTMLFieldSetElement>(null);
 
   const reveal = useRef(false);
@@ -142,12 +144,12 @@ export function Stage({
     } else if (!event.repeat) {
       if (key === "m") volume.toggle();
       else if (key === "f") setFull(!full);
-      else if (state !== "loading") onToggle();
+      else if (!disabled) onToggle();
       event.currentTarget.focus({ preventScroll: true });
     }
   }
 
-  const label = t(locale, state === "loading" ? "play" : state);
+  const label = t(locale, state ?? "play");
   return (
     // oxlint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- プレイヤー本体にフォーカスがあるときだけ再生用のキーを処理する。
     <fieldset
@@ -194,8 +196,8 @@ export function Stage({
           className={playing ? "centerplay on" : "centerplay"}
           title={label}
           aria-label={label}
-          aria-busy={state === "cancelStart"}
-          disabled={state === "loading"}
+          aria-busy={state === "loading" || state === "cancelStart"}
+          disabled={disabled}
           onClick={onToggle}
         >
           {!playing && <Icon name={state === "cancelStart" ? "close" : "play"} size={32} />}
