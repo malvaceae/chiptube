@@ -1,8 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import { IBM_Plex_Sans_JP, Inter, JetBrains_Mono } from "next/font/google";
 import { AppProviders } from "@/components/shell/current-user";
-import { cookies } from "next/headers";
-import { DISPLAY_COOKIE, preferences } from "@/components/shell/preferences";
+import { initialDisplay } from "./initial-display";
 import { MiniPlayerProvider } from "@/components/playback/mini-player";
 import { PlaybackProvider } from "@/components/playback/provider";
 import "./globals.css";
@@ -38,13 +37,6 @@ export const metadata: Metadata = {
     "Play, compose, and share MIDI tunes in the browser with SoundFont playback and Web MIDI Studio.",
 };
 
-async function initialDisplay() {
-  const hint = (await cookies()).get(DISPLAY_COOKIE)?.value;
-  const [language, mode, resolved] = hint?.split(".") ?? [];
-  const { locale, theme } = preferences(language, mode);
-  const color = theme === "system" ? (resolved === "light" ? "light" : "dark") : theme;
-  return { locale, theme, color } as const;
-}
 export async function generateViewport(): Promise<Viewport> {
   const { color } = await initialDisplay();
   return {

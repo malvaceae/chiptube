@@ -1,7 +1,12 @@
 import type { Metadata } from "next";
+import { initialDisplay } from "@/app/initial-display";
+import { t } from "@/lib/i18n";
 import { Upload } from "./upload";
 
-export const metadata: Metadata = { title: "Upload MIDI" };
+export async function generateMetadata(): Promise<Metadata> {
+  const { locale } = await initialDisplay();
+  return { title: t(locale, "uploadMidiCta") };
+}
 
 export default function UploadPage() {
   return (
