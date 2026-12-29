@@ -3,27 +3,29 @@ import { t } from "@/lib/i18n";
 import type { TuneStatus } from "@/lib/validation/schemas";
 
 export function Visibility({
-  value,
+  status,
   onChange,
+  disabled,
 }: {
-  value: TuneStatus;
+  status: TuneStatus;
   onChange: (next: TuneStatus) => void;
+  disabled?: boolean;
 }) {
   const locale = useLocale();
   return (
-    <fieldset>
+    <fieldset disabled={disabled}>
       <legend>{t(locale, "fieldVisibility")}</legend>
-      {(["draft", "published"] as const).map((mode) => (
-        <label className="radio" key={mode}>
+      {(["draft", "published"] as const).map((value) => (
+        <label key={value} className="radio">
           <input
-            name="vis"
             type="radio"
-            value={mode}
-            checked={mode === value}
-            onChange={() => onChange(mode)}
+            name="vis"
+            value={value}
+            checked={value === status}
+            onChange={() => onChange(value)}
           />
-          {t(locale, mode === "draft" ? "visibilityDraftShort" : "visibilityPublic")}
-          <small>{t(locale, mode === "draft" ? "savePrivate" : "makePublic")}</small>
+          {t(locale, value === "draft" ? "visibilityDraftShort" : "visibilityPublic")}
+          <small>{t(locale, value === "draft" ? "savePrivate" : "makePublic")}</small>
         </label>
       ))}
     </fieldset>

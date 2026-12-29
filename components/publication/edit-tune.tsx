@@ -1,75 +1,150 @@
+import Link from "next/link";
 import { useState } from "react";
 import { tunes, type TuneListItem } from "cdk-blocks";
 import { Dialog } from "@/components/ui/dialog";
 import { Icon } from "@/components/ui/icon";
+import { DeleteButton } from "@/components/ui/delete-button";
 import { useCurrentUser } from "@/hooks/use-current-user";
 import { useLocale } from "@/hooks/use-preferences";
 import { t } from "@/lib/i18n";
 import { updateTuneInputSchema } from "@/lib/validation/schemas";
 import { TuneFields, type TuneFieldsValue } from "./tune-fields";
 
-export function EditTune({
-  tune,
-  onSaved,
-}: {
+interface Props {
   tune: TuneListItem;
-  onSaved: (next: TuneListItem) => void;
-}) {
-  const { recheckAccount } = useCurrentUser();
-  const locale = useLocale();
-  const [open, setOpen] = useState(false);
-  const [saving, setSaving] = useState(false);
-  const [failed, setFailed] = useState(false);
-  async function save(fields: TuneFieldsValue) {
-    if (saving) return;
-    setSaving(true);
-    setFailed(false);
+  onSaved: (updated: TuneListItem) => void;
+  onDelete?: () => Promise<void>;
+}
+
+function fieldsOf(tune: TuneListItem): TuneFieldsValue {
+  return {
+    title: tune.title,
+    description: tune.description,
+    tags: tune.tags.map((tag) => tag.name),
+    status: tune.status,
+  };
+}
+
+function useTuneEdit({ tune, onSaved }: Props) {
+  const { recheckAccount, isCurrentAccount } = useCurrentUser();
+  const [edit, setEdit] = useState<{
+    initial: TuneFieldsValue;
+    state: "opened" | "saving" | "failed";
+  } | null>(null);
+  const saving = edit?.state === "saving";
+  const close = () => setEdit(null);
+  async function save(fields: Partial<TuneFieldsValue>) {
+    if (!edit || saving) return;
+    // 一覧の再取得が編集開始後に完了しても、入力時点から変えた項目だけを送る。
+    const { initial } = edit;
+    const { title, description, tags, status } = fields;
+    const changes: Partial<TuneFieldsValue> = {};
+    if (title !== undefined && title !== initial.title) changes.title = title;
+    if (description !== undefined && description !== initial.description)
+      changes.description = description;
+    if (
+      tags &&
+      (tags.length !== initial.tags.length || tags.some((tag, i) => tag !== initial.tags[i]))
+    )
+      changes.tags = tags;
+    if (status !== undefined && status !== initial.status) changes.status = status;
+    if (!Object.keys(changes).length) return close();
+    setEdit({ initial, state: "saving" });
     try {
-      const updated = await tunes.update(updateTuneInputSchema.parse({ id: tune.id, ...fields }));
-      setOpen(false);
-      onSaved(updated);
+      const result = await tunes.update(updateTuneInputSchema.parse({ id: tune.id, ...changes }));
+      if (!isCurrentAccount()) return;
+      close();
+      onSaved(result);
     } catch (error) {
       recheckAccount(error);
-      setFailed(true);
-    } finally {
-      setSaving(false);
+      setEdit({ initial, state: "failed" });
     }
   }
+  return {
+    show: () => setEdit({ initial: fieldsOf(tune), state: "opened" }),
+    close,
+    save,
+    saving,
+    initial: edit?.initial,
+    failed: edit?.state === "failed",
+  };
+}
+
+export function EditTune({ tune, onSaved, onDelete }: Props) {
+  const locale = useLocale();
+  const edit = useTuneEdit({ tune, onSaved });
   return (
     <>
       <button
         type="button"
-        className="minor"
         aria-haspopup="dialog"
-        onClick={() => {
-          setFailed(false);
-          setOpen(true);
-        }}
+        className={onDelete ? "tuneName" : "minor"}
+        title={t(locale, "editTuneHeading")}
+        onClick={edit.show}
       >
-        <Icon name="pencil" size={16} />
-        {t(locale, "edit")}
+        {onDelete ? (
+          <b>{tune.title}</b>
+        ) : (
+          <>
+            <Icon name="pencil" size={16} />
+            {t(locale, "edit")}
+          </>
+        )}
       </button>
-      {open && (
-        <Dialog
-          title={t(locale, "editTuneHeading")}
-          onDismiss={() => setOpen(false)}
-          locked={saving}
-        >
+      {edit.initial && (
+        <Dialog title={t(locale, "editTuneHeading")} onDismiss={edit.close} locked={edit.saving}>
           <TuneFields
-            initial={{
-              title: tune.title,
-              description: tune.description,
-              status: tune.status,
-              tags: tune.tags.map((tag) => tag.name),
-            }}
-            locked={saving}
-            onSubmit={save}
+            initial={edit.initial}
+            onSubmit={edit.save}
+            saving={edit.saving}
+            error={edit.failed ? "updateFailed" : undefined}
+          />
+          {onDelete && !edit.saving && (
+            <div className="line">
+              <Link className="minor grow" href={"/tunes/" + tune.id}>
+                {t(locale, "openTune")}
+              </Link>
+              <DeleteButton
+                locale={locale}
+                subject={edit.initial.title}
+                prompt={t(locale, "confirmDeleteTune")}
+                onDelete={async () => {
+                  await onDelete();
+                  edit.close();
+                }}
+              />
+            </div>
+          )}
+        </Dialog>
+      )}
+    </>
+  );
+}
+
+export function ChangeVisibility({ tune, onSaved }: Props) {
+  const locale = useLocale();
+  const edit = useTuneEdit({ tune, onSaved });
+  const published = edit.initial?.status === "published";
+  return (
+    <>
+      <button type="button" className="minor" aria-haspopup="dialog" onClick={edit.show}>
+        {t(locale, "changeVisibility")}
+      </button>
+      {edit.initial && (
+        <Dialog title={t(locale, "changeVisibility")} onDismiss={edit.close} locked={edit.saving}>
+          <div className="info">
+            <strong>{edit.initial.title}</strong>
+            <p>{t(locale, published ? "restoreDraftHint" : "publishHint")}</p>
+          </div>
+          {edit.failed && <p role="alert">{t(locale, "updateFailed")}</p>}
+          <button
+            className="primary"
+            type="button"
+            disabled={edit.saving}
+            onClick={() => void edit.save({ status: published ? "draft" : "published" })}
           >
-            {failed && <p role="alert">{t(locale, "updateFailed")}</p>}
-            <button type="submit" className="primary" disabled={saving}>
-              {t(locale, saving ? "saving" : "save")}
-            </button>
-          </TuneFields>
+            {t(locale, edit.saving ? "saving" : published ? "restoreDraft" : "publishTune")}
+          </button>
         </Dialog>
       )}
     </>

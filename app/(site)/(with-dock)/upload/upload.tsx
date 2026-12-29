@@ -1,43 +1,78 @@
 "use client";
+
 import { useState } from "react";
+import { useRouter } from "next/navigation";
+import { Publication } from "@/components/publication/publication";
 import { useCurrentUser } from "@/hooks/use-current-user";
 import { usePlaybackSession } from "@/hooks/use-playback";
-import { Publication } from "@/components/publication/publication";
-import { parseSmfBlob, type MidiSongSummary } from "@/lib/midi";
+import { parseSmfBlob } from "@/lib/midi";
 import { summarizeMidiUpload } from "@/lib/validation/schemas";
-import { FileInput } from "./file-input";
+import { FileInput, OriginalPreview, type SelectedMidi } from "./file-input";
 
-export function Upload() {
+export function Upload({ intercepted = false }: { intercepted?: boolean }) {
   const { user } = useCurrentUser();
-  return <UploadEditor key={user?.id} />;
+  const router = useRouter();
+  return (
+    <UploadEditor
+      key={user?.id}
+      onDismiss={() => (intercepted ? router.back() : router.replace("/"))}
+    />
+  );
 }
-function UploadEditor() {
+
+function UploadEditor({ onDismiss }: { onDismiss: () => void }) {
   const player = usePlaybackSession();
-  const [file, setFile] = useState<File | null>(null);
-  const [summary, setSummary] = useState<MidiSongSummary | null>(null);
-  function select(next: File) {
-    setFile(next);
-    setSummary(null);
+  const [selected, setSelected] = useState<SelectedMidi | null>(null);
+  const [previewing, setPreviewing] = useState(false);
+
+  function select(file: File) {
+    setSelected({ file });
     void player.load(async (signal) => {
-      const song = await parseSmfBlob(next, signal);
+      const song = await parseSmfBlob(file, signal);
       signal.throwIfAborted();
-      setSummary(summarizeMidiUpload(song));
+      const summary = summarizeMidiUpload(song);
+      setSelected({ file, summary: { ...summary, parts: song.initialChannels.length } });
       return song;
     });
   }
+
   return (
     <Publication
-      filename={file?.name}
+      filename={selected?.file.name}
+      onDismiss={onDismiss}
       prepare={
-        file && summary
-          ? () => {
-              player.pause();
-              return { file, filename: file.name, notices: ["midiEmbeddedData"] };
-            }
+        selected?.summary
+          ? () => ({
+              file: selected.file,
+              filename: selected.file.name,
+              notices: ["midiEmbeddedData"],
+            })
           : undefined
       }
+      preview={
+        previewing &&
+        selected?.summary && (
+          <OriginalPreview
+            player={player}
+            name={selected.file.name}
+            summary={selected.summary}
+            onBack={() => {
+              player.pause();
+              setPreviewing(false);
+            }}
+          />
+        )
+      }
     >
-      <FileInput player={player} file={file} summary={summary} onFile={select} />
+      <FileInput
+        player={player}
+        selected={selected}
+        onFile={select}
+        onPreview={() => {
+          setPreviewing(true);
+          void player.play();
+        }}
+      />
     </Publication>
   );
 }

@@ -54,18 +54,23 @@ export async function generateViewport(): Promise<Viewport> {
     themeColor: color === "light" ? "#F5F5F0" : "#0B0D12",
   };
 }
-export default async function RootLayout({ children }: { children: React.ReactNode }) {
+export default async function RootLayout({ children, modal }: LayoutProps<"/">) {
   const initial = await initialDisplay();
   return (
     <html
       lang={initial.locale}
-      data-theme={initial.color === "light" ? "light" : undefined}
-      className={`${inter.variable} ${ibmPlexSansJp.variable} ${jetBrainsMono.variable}`}
+      data-theme={initial.color}
+      className={[inter.variable, ibmPlexSansJp.variable, jetBrainsMono.variable].join(" ")}
     >
       <body>
         <AppProviders initial={initial}>
           <PlaybackProvider>
-            <MiniPlayerProvider>{children}</MiniPlayerProvider>
+            <MiniPlayerProvider>
+              <div id="app">
+                {children}
+                {modal}
+              </div>
+            </MiniPlayerProvider>
           </PlaybackProvider>
         </AppProviders>
       </body>

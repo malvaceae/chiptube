@@ -1,33 +1,38 @@
+import type { usePublication } from "@/hooks/use-publication";
 import { useLocale } from "@/hooks/use-preferences";
 import { t, type MessageKey } from "@/lib/i18n";
-import type { usePublication } from "@/hooks/use-publication";
 import type { TuneFieldsValue } from "./tune-fields";
 
 export interface Payload {
-  file: Blob;
   filename: string;
+  file: Blob;
   notices: readonly MessageKey[];
 }
+
 export interface Submission extends Payload {
   fields: TuneFieldsValue;
 }
+
 export function Review({
-  studio,
   submission,
   owner,
+  studio,
   publication,
   onBack,
 }: {
-  studio: boolean;
   submission: Submission;
   owner: string;
+  studio: boolean;
   publication: ReturnType<typeof usePublication>;
   onBack: () => void;
 }) {
   const locale = useLocale();
-  const { fields, filename, notices, file } = submission;
+  const { filename, file, fields, notices } = submission;
   const draft = fields.status === "draft";
-  const { phase, busy, send, error, cancel } = publication;
+  const { phase, busy, send, cancel, error, memoryOnly } = publication;
+  const confirm = draft ? "saveDraft" : "publishTune";
+  const action =
+    phase === "sending" ? "uploading" : phase === "committing" ? "finalizing" : confirm;
   return (
     <div className="stack">
       <div className="info">
@@ -54,16 +59,15 @@ export function Review({
         <strong>{t(locale, "reviewContents")}</strong>
         <p>{t(locale, studio ? "studioUpload" : "originalUpload")}</p>
       </div>
-      {notices.map((key) => (
-        <p className="warn" key={key}>
-          {t(locale, key)}
-        </p>
+      {notices.map((notice) => (
+        <p key={notice}>{t(locale, notice)}</p>
       ))}
+      {memoryOnly && <p role="alert">{t(locale, "uploadNotRemembered")}</p>}
       {error && <p role="alert">{error}</p>}
       <div className="line">
         <button
-          className="minor"
           type="button"
+          className="minor"
           disabled={phase === "committing"}
           onClick={() => {
             if (cancel()) onBack();
@@ -72,21 +76,12 @@ export function Review({
           {t(locale, phase === "sending" ? "cancel" : "back")}
         </button>
         <button
-          className="primary grow"
           type="button"
+          className="primary grow"
           disabled={busy}
           onClick={() => void send(file, fields)}
         >
-          {t(
-            locale,
-            phase === "sending"
-              ? "uploading"
-              : phase === "committing"
-                ? "finalizing"
-                : draft
-                  ? "saveDraft"
-                  : "publishTune",
-          )}
+          {t(locale, action)}
         </button>
       </div>
     </div>

@@ -1,10 +1,10 @@
-import { useState, type ReactNode, type FormEvent } from "react";
+import { useRef, useState, type FormEvent, type ReactNode } from "react";
 import { useLocale } from "@/hooks/use-preferences";
-import { t } from "@/lib/i18n";
+import { t, type MessageKey } from "@/lib/i18n";
 import { addTags } from "@/lib/tune-tags";
 import {
-  MAX_TITLE_LENGTH,
   MAX_DESCRIPTION_LENGTH,
+  MAX_TITLE_LENGTH,
   limitTitle,
   publishFields,
 } from "@/lib/validation/schemas";
@@ -12,73 +12,118 @@ import { TagCombobox, type TagValue } from "./tag-combobox";
 import { Visibility } from "./visibility";
 
 export type TuneFieldsValue = ReturnType<typeof publishFields.parse>;
-interface FieldsProps {
+
+interface Props {
   initial?: TuneFieldsValue;
   filename?: string;
-  locked?: boolean;
+  children?: ReactNode;
+  ready?: boolean;
   hidden?: boolean;
+  saving?: boolean;
+  error?: MessageKey;
   onSubmit: (fields: TuneFieldsValue) => void;
-  children: ReactNode;
 }
-export function TuneFields({ initial, filename, locked, hidden, onSubmit, children }: FieldsProps) {
+
+export function TuneFields({
+  initial,
+  filename,
+  children,
+  ready = true,
+  hidden,
+  saving,
+  error,
+  onSubmit,
+}: Props) {
   const locale = useLocale();
-  const [title, setTitle] = useState<string | null>(initial?.title ?? null);
+  const titleField = useRef<HTMLInputElement>(null);
+  const tagField = useRef<HTMLInputElement>(null);
+  const composing = useRef(false);
+  const [title, setTitle] = useState(initial?.title);
   const [description, setDescription] = useState(initial?.description ?? "");
+  const [tags, setTags] = useState<TagValue>({ selected: initial?.tags ?? [], draft: "" });
   const [status, setStatus] = useState(initial?.status ?? "draft");
-  const [tags, setTags] = useState<TagValue>({ values: initial?.tags ?? [], draft: "" });
   const [invalid, setInvalid] = useState(false);
-  const name = title ?? limitTitle((filename ?? "").replace(/\.(mid|midi)$/i, ""));
+  const name = title ?? limitTitle((filename ?? "").replace(/\.midi?$/i, ""));
+  const message = invalid ? "checkTuneTitle" : error;
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (locked) return;
-    const next = addTags(tags.values, tags.draft);
-    if (next.error) {
-      setTags({ ...tags, error: next.error });
-      event.currentTarget.querySelector<HTMLInputElement>('[name="tagDraft"]')?.focus();
+    if (!ready || saving || hidden || composing.current) return;
+    const result = addTags(tags.selected, tags.draft);
+    if (result.error) {
+      setTags({ ...tags, error: result.error });
+      tagField.current?.focus();
       return;
     }
-    setTags({ values: next.tags, draft: "" });
-    const input = publishFields.safeParse({ title: name, description, tags: next.tags, status });
-    setInvalid(!input.success);
-    if (input.success) onSubmit(input.data);
+    setTags({ selected: result.tags, draft: "" });
+    const checked = publishFields.safeParse({
+      title: name,
+      description,
+      tags: result.tags,
+      status,
+    });
+    setInvalid(!checked.success);
+    if (!checked.success) {
+      titleField.current?.focus();
+      return;
+    }
+    onSubmit(checked.data);
   }
+
   return (
-    <form hidden={hidden} className="stack" onSubmit={submit}>
-      <label>
-        {t(locale, "fieldTitle")}
-        <input
-          required
-          maxLength={MAX_TITLE_LENGTH}
-          value={name}
-          disabled={locked}
-          onChange={(e) => {
-            setTitle(e.target.value);
-            setInvalid(false);
-          }}
-        />
-      </label>
-      <label>
-        {t(locale, "fieldDescription")}
-        <textarea
-          rows={2}
-          maxLength={MAX_DESCRIPTION_LENGTH}
-          value={description}
-          disabled={locked}
-          onChange={(e) => {
-            setDescription(e.target.value);
-            setInvalid(false);
-          }}
-        />
-      </label>
-      <fieldset disabled={locked}>
-        <TagCombobox value={tags} onChange={setTags} />
-      </fieldset>
-      <fieldset disabled={locked}>
-        <Visibility value={status} onChange={setStatus} />
-      </fieldset>
-      {invalid && <p role="alert">{t(locale, "checkTuneTitle")}</p>}
+    <form
+      className="stack"
+      hidden={hidden}
+      onSubmit={submit}
+      onCompositionStart={() => {
+        composing.current = true;
+      }}
+      onCompositionEnd={() => {
+        composing.current = false;
+      }}
+    >
       {children}
+      {ready && (
+        <>
+          <label>
+            {t(locale, "fieldTitle")}
+            <input
+              id="titleField"
+              ref={titleField}
+              required
+              disabled={saving}
+              maxLength={MAX_TITLE_LENGTH}
+              value={name}
+              onChange={(event) => {
+                setTitle(event.target.value);
+                setInvalid(false);
+              }}
+            />
+          </label>
+          <label>
+            {t(locale, "fieldDescription")}
+            <textarea
+              id="desc"
+              rows={2}
+              maxLength={MAX_DESCRIPTION_LENGTH}
+              disabled={saving}
+              value={description}
+              onChange={(event) => {
+                setDescription(event.target.value);
+                setInvalid(false);
+              }}
+            />
+          </label>
+          <TagCombobox field={tagField} value={tags} onChange={setTags} disabled={saving} />
+          <Visibility status={status} onChange={setStatus} disabled={saving} />
+        </>
+      )}
+      {message && <p role="alert">{t(locale, message)}</p>}
+      {ready && (
+        <button type="submit" className="primary" disabled={saving}>
+          {t(locale, saving ? "saving" : initial ? "save" : "reviewButton")}
+        </button>
+      )}
     </form>
   );
 }

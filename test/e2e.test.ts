@@ -101,6 +101,14 @@ test("home page renders the feed sort controls", async () => {
   );
 });
 
+test("direct navigation to Studio, upload and settings works alongside the upload overlay", async () => {
+  for (const path of ["/studio", "/upload", "/settings?tab=tunes"]) {
+    const response = await fetch(new URL(path, baseUrl));
+    assert.equal(response.status, 200, path);
+    await response.body?.cancel();
+  }
+});
+
 test("tunes.list returns public list and users.me returns null when signed out", async () => {
   const listResult = await api.tunes.list({ limit: 10 });
   assert.ok(Array.isArray(listResult.items));

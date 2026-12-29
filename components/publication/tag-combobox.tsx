@@ -1,158 +1,215 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import {
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type KeyboardEvent,
+  type RefObject,
+} from "react";
 import { tunes } from "cdk-blocks";
 import { Icon } from "@/components/ui/icon";
 import { useLocale } from "@/hooks/use-preferences";
 import { t, type MessageKey } from "@/lib/i18n";
 import { addTags, tagName } from "@/lib/tune-tags";
-import {
-  MAX_TAGS_PER_TUNE as limit,
-  normalizeTagSlug as key,
-  tagInputSchema,
-} from "@/lib/validation/schemas";
+import { MAX_TAGS_PER_TUNE, normalizeTagSlug, tagInputSchema } from "@/lib/validation/schemas";
+
 export interface TagValue {
-  values: string[];
+  selected: string[];
   draft: string;
   error?: MessageKey;
 }
 
-export function TagCombobox({
-  value,
-  onChange,
-}: {
+interface Props {
+  field: RefObject<HTMLInputElement | null>;
   value: TagValue;
   onChange: (next: TagValue) => void;
-}) {
-  const { values, draft, error } = value;
-  const locale = useLocale(),
-    id = useId();
-  const field = useRef<HTMLInputElement>(null),
-    list = useRef<HTMLDivElement>(null);
-  const composing = useRef(false);
-  const [opened, setOpened] = useState(false);
-  const [active, setActive] = useState(-1);
+  disabled?: boolean;
+}
+
+export function TagCombobox({ field, value, onChange, disabled }: Props) {
+  const locale = useLocale();
+  const { selected, draft, error } = value;
   const [popular, setPopular] = useState<string[]>([]);
-  const [failed, setFailed] = useState(false);
+  const [unavailable, setUnavailable] = useState(false);
+  const [expanded, setExpanded] = useState(false);
+  const [active, setActive] = useState(-1);
+  const list = useRef<HTMLDivElement>(null);
+  const composing = useRef(false);
+  const full = selected.length === MAX_TAGS_PER_TUNE;
+  const open = expanded && !disabled && !error;
+  const name = tagName(draft);
+  const key = normalizeTagSlug(name);
+  const pool = new Map([...popular, ...selected].map((tag) => [normalizeTagSlug(tag), tag]));
+  const options = [...pool]
+    .filter(([slug]) => slug.includes(key))
+    .map(([slug, tag]) => ({ slug, tag, add: false }));
+  if (!pool.has(key) && tagInputSchema.safeParse(name).success)
+    options.unshift({ slug: key, tag: name, add: true });
+
   useEffect(() => {
     let live = true;
     void tunes.listPopularTags(12).then(
       (tags) => {
-        if (live) setPopular(tags.map((x) => x.name));
+        if (live) {
+          setPopular(tags.map((tag) => tag.name));
+          setActive(-1);
+        }
       },
       () => {
-        if (live) setFailed(true);
+        if (live) setUnavailable(true);
       },
     );
     return () => {
       live = false;
     };
   }, []);
-  const raw = tagName(draft),
-    search = key(raw);
-  const selected = (name: string) => values.findIndex((value) => key(value) === key(name));
-  const options = [
-    ...popular,
-    ...values.filter((item) => !popular.some((v) => key(item) === key(v))),
-  ]
-    .filter((t) => key(t).includes(search))
-    .map((name) => ({ name, add: false }));
-  if (raw && tagInputSchema.safeParse(raw).success && !options.some((o) => key(o.name) === search))
-    options.unshift({ name: raw, add: true });
-  const open = opened && !error;
-  function expand(show: boolean) {
-    setOpened(show);
-    setActive(-1);
-  }
+
   useLayoutEffect(() => {
-    const el = list.current;
-    if (!open || !el) return;
-    const anchor = el.parentElement!;
-    function locate() {
-      if (!el) return;
-      const rect = anchor.getBoundingClientRect(),
-        modal = anchor.closest("dialog");
-      const below = (modal?.getBoundingClientRect().bottom ?? innerHeight) - rect.bottom - 10;
-      const above =
-        rect.top -
-        (modal?.querySelector(".dialogHead")?.getBoundingClientRect().bottom ??
-          document.querySelector(".top")?.getBoundingClientRect().bottom ??
-          0) -
-        10;
+    const choices = list.current;
+    const anchor = choices?.parentElement;
+    const dialog = anchor?.closest("dialog");
+    if (!open || !choices || !anchor || !dialog) return;
+    const head = dialog.querySelector(".dialogHead");
+    const locate = () => {
+      const box = anchor.getBoundingClientRect();
+      const bounds = dialog.getBoundingClientRect();
+      const below = bounds.bottom - box.bottom - 10;
+      const above = box.top - (head?.getBoundingClientRect().bottom ?? bounds.top) - 10;
       const up = below < 165 && above > below;
-      el.classList.toggle("above", up);
-      el.style.maxHeight = Math.max(62, Math.min(195, up ? above : below)) + "px";
-    }
-    locate();
+      choices.classList.toggle("above", up);
+      choices.style.maxHeight = Math.max(62, Math.min(195, up ? above : below)) + "px";
+    };
+    const outside = (event: PointerEvent) => {
+      if (event.target instanceof Element && !event.target.closest(".tagEditor")) expand(false);
+    };
     const observer = new ResizeObserver(locate);
     observer.observe(anchor);
+    observer.observe(dialog);
+    locate();
+    dialog.addEventListener("pointerdown", outside);
+    dialog.addEventListener("scroll", locate, { passive: true });
     window.addEventListener("resize", locate);
-    window.addEventListener("scroll", locate, true);
     return () => {
       observer.disconnect();
+      dialog.removeEventListener("pointerdown", outside);
+      dialog.removeEventListener("scroll", locate);
       window.removeEventListener("resize", locate);
-      window.removeEventListener("scroll", locate, true);
     };
   }, [open]);
+
   useLayoutEffect(() => {
-    if (active >= 0) list.current?.children[active]?.scrollIntoView({ block: "nearest" });
-    else if (list.current) list.current.scrollTop = 0;
+    if (open && active >= 0) {
+      list.current?.children[active]?.scrollIntoView({ block: "nearest" });
+    } else if (list.current) {
+      list.current.scrollTop = 0;
+    }
   }, [active, open, draft]);
-  function commit(input: string, suggestion = false) {
-    const result = addTags(values, suggestion ? [input] : input);
+
+  function expand(show: boolean) {
+    setExpanded(show);
+    setActive(-1);
+  }
+
+  function commit(raw: string | string[]) {
+    const result = addTags(selected, raw);
     if (result.error) {
-      onChange({ values, draft: input, error: result.error });
+      onChange({ selected, draft: typeof raw === "string" ? raw : draft, error: result.error });
       expand(false);
       return;
     }
-    onChange({ values: result.tags, draft: "" });
+    onChange({ selected: result.tags, draft: "" });
     expand(true);
   }
-  function remove(i: number) {
-    onChange({ values: values.filter((_, n) => i !== n), draft });
+
+  function remove(index: number, keepDraft = true) {
+    onChange({ selected: selected.filter((_, i) => i !== index), draft: keepDraft ? draft : "" });
     field.current?.focus({ preventScroll: true });
     expand(true);
   }
-  function choose(i: number) {
-    const option = options[i];
-    if (!option) return;
-    const n = selected(option.name);
-    if (n < 0) commit(option.add ? draft : option.name, !option.add);
-    else {
-      onChange({ values: values.filter((_, i) => n !== i), draft: "" });
-      expand(true);
-    }
+  function indexOf(slug: string) {
+    return selected.findIndex((tag) => normalizeTagSlug(tag) === slug);
+  }
+  function choose(index: number) {
+    const item = options[index];
+    if (!item) return;
+    const previous = indexOf(item.slug);
+    if (previous >= 0) return remove(previous, false);
     field.current?.focus({ preventScroll: true });
+    commit([item.tag]);
   }
-  function input(text: string) {
-    if (!composing.current && /[,、]/.test(text)) commit(text);
-    else {
-      onChange({ values, draft: text });
-      expand(true);
+
+  function input(raw: string) {
+    if (/[,、]/.test(raw)) return commit(raw);
+    onChange({ selected, draft: raw });
+    expand(true);
+  }
+
+  function keyDown(event: KeyboardEvent<HTMLInputElement>) {
+    if (composing.current || event.nativeEvent.isComposing || event.keyCode === 229) return;
+    if (event.key === "Escape" && open) {
+      event.preventDefault();
+      event.stopPropagation();
+      field.current?.focus({ preventScroll: true });
+      expand(false);
+      return;
+    }
+    if (event.ctrlKey || event.metaKey || event.altKey) return;
+    if (event.key === "Tab") return expand(false);
+    if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+      event.preventDefault();
+      if (!open) expand(true);
+      const n = options.length;
+      if (n)
+        setActive(event.key === "ArrowDown" ? (active + 1) % n : active < 1 ? n - 1 : active - 1);
+    } else if (event.key === "Enter") {
+      event.preventDefault();
+      if (open && active >= 0) choose(active);
+      else if (draft.trim()) commit(draft);
+      else expand(!open);
+    } else if (event.key === "Backspace" && !draft && selected.length && !event.repeat) {
+      event.preventDefault();
+      remove(selected.length - 1);
     }
   }
+
   return (
     <div
       className="tagEditor"
-      onBlur={(e) => {
-        if (!e.currentTarget.contains(e.relatedTarget)) expand(false);
+      onBlur={(event) => {
+        if (!event.currentTarget.contains(event.relatedTarget)) expand(false);
       }}
     >
       <div className="line">
-        <label className="grow" htmlFor={id}>
+        <label className="grow" htmlFor="tagField">
           {t(locale, "fieldTags")}
         </label>
-        <small id={id + "-count"} className="tagCount">
-          {values.length} / {limit}
+        <small id="tagCount">
+          {selected.length} / {MAX_TAGS_PER_TUNE}
         </small>
       </div>
       <div className="tagAnchor">
-        <div className="tagBox">
+        <div
+          className="tagBox"
+          onPointerDown={(event) => {
+            if (
+              !disabled &&
+              event.target instanceof Element &&
+              !event.target.closest("button,input")
+            ) {
+              event.preventDefault();
+              field.current?.focus();
+              expand(true);
+            }
+          }}
+        >
           <div className="tagEntry">
-            <span className="tokens">
-              {values.map((tag, i) => (
+            <span id="tokens">
+              {selected.map((tag, i) => (
                 <button
-                  key={key(tag)}
                   type="button"
                   className="token"
+                  disabled={disabled}
+                  key={tag}
                   aria-label={t(locale, "tagRemove") + " #" + tag}
                   onClick={() => remove(i)}
                 >
@@ -162,84 +219,50 @@ export function TagCombobox({
               ))}
             </span>
             <input
-              id={id}
-              className="tagField"
               ref={field}
+              id="tagField"
               role="combobox"
               aria-autocomplete="list"
+              aria-controls="tagChoices"
               aria-expanded={open}
-              aria-controls={id + "-choices"}
-              aria-activedescendant={open && active >= 0 ? id + "-" + active : undefined}
-              aria-describedby={id + "-hint " + id + "-count " + id + "-notice"}
-              aria-invalid={!!error}
+              aria-describedby="tagHint tagCount tagNotice"
+              aria-invalid={error ? true : undefined}
+              aria-activedescendant={
+                open && active >= 0 && options[active] ? "pickTag" + active : undefined
+              }
               autoComplete="off"
               enterKeyHint="done"
               type="text"
-              value={draft}
-              name="tagDraft"
+              disabled={disabled}
               placeholder={t(
                 locale,
-                values.length === limit
-                  ? "tagLimitReached"
-                  : values.length
-                    ? "tagAdd"
-                    : "fieldTagsPlaceholder",
+                full ? "tagLimitReached" : selected.length ? "tagAdd" : "fieldTagsPlaceholder",
               )}
-              onChange={(e) => input(e.target.value)}
+              value={draft}
+              onFocus={() => expand(true)}
+              onClick={() => expand(true)}
+              onKeyDown={keyDown}
               onCompositionStart={() => {
                 composing.current = true;
               }}
-              onCompositionEnd={(e) => {
+              onCompositionEnd={(event) => {
                 composing.current = false;
-                input(e.currentTarget.value);
+                input(event.currentTarget.value);
               }}
-              onFocus={() => expand(true)}
-              onKeyDown={(e) => {
-                if (
-                  composing.current ||
-                  e.nativeEvent.isComposing ||
-                  e.nativeEvent.keyCode === 229 ||
-                  e.metaKey ||
-                  e.ctrlKey ||
-                  e.altKey
-                )
-                  return;
-                if (e.key === "Escape" && open) {
-                  e.preventDefault();
-                  e.stopPropagation();
-                  expand(false);
-                }
-                if (e.key === "Tab") expand(false);
-                if (e.key === "ArrowDown" || e.key === "ArrowUp") {
-                  e.preventDefault();
-                  setOpened(true);
-                  if (options.length)
-                    setActive(
-                      e.key === "ArrowDown"
-                        ? (active + 1) % options.length
-                        : active < 1
-                          ? options.length - 1
-                          : active - 1,
-                    );
-                } else if (e.key === "Enter") {
-                  e.preventDefault();
-                  if (open && active >= 0) choose(active);
-                  else if (draft.trim()) commit(draft);
-                  else expand(!open);
-                } else if (e.key === "Backspace" && !draft && values.length && !e.repeat) {
-                  e.preventDefault();
-                  remove(values.length - 1);
-                }
+              onChange={(event) => {
+                if (composing.current) onChange({ selected, draft: event.target.value });
+                else input(event.target.value);
               }}
             />
           </div>
           <button
             type="button"
             className="ib tagToggle"
+            disabled={disabled}
             aria-label={t(locale, open ? "tagClose" : "tagOpen")}
-            aria-controls={id + "-choices"}
+            aria-controls="tagChoices"
             aria-expanded={open}
-            onMouseDown={(e) => e.preventDefault()}
+            onMouseDown={(event) => event.preventDefault()}
             onClick={() => {
               field.current?.focus({ preventScroll: true });
               expand(!open);
@@ -250,48 +273,50 @@ export function TagCombobox({
         </div>
         <div
           ref={list}
-          // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- 入力にフォーカスを保ったまま新規候補と複数選択を併用する。
+          tabIndex={-1}
+          // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- 編集欄にフォーカスを置きながら複数選択と新規入力を扱う。
           role="listbox"
-          id={id + "-choices"}
-          className="tagChoices"
+          id="tagChoices"
           aria-label={t(locale, "tagChoices")}
           aria-multiselectable="true"
           hidden={!open}
+          onMouseDown={(event) => event.preventDefault()}
         >
-          {options.map(({ name, add }, i) => {
-            const checked = selected(name) >= 0;
+          {options.map(({ tag, slug, add }, i) => {
+            const chosen = indexOf(slug) >= 0;
             return (
-              <button
-                type="button"
+              <div
                 tabIndex={-1}
-                key={key(name)}
-                // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- 入力欄のaria-activedescendantから選択状態を参照する。
+                // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- 選択状態と新規追加を区別するリストボックス内の候補。
                 role="option"
+                id={"pickTag" + i}
+                key={slug}
+                aria-selected={chosen}
+                aria-disabled={full && !chosen}
                 className={active === i ? "current" : undefined}
-                id={id + "-" + i}
-                aria-selected={checked}
-                aria-disabled={!checked && values.length === limit}
-                onMouseDown={(e) => e.preventDefault()}
                 onClick={() => choose(i)}
+                onKeyDown={(event) => {
+                  if (event.key === "Enter" || event.key === " ") {
+                    event.preventDefault();
+                    choose(i);
+                  }
+                }}
               >
                 {add ? <Icon name="plus" size={16} /> : <i>#</i>}
-                <span>{name}</span>
-                {checked && <Icon name="check" size={17} />}
-              </button>
+                <span>
+                  {tag}
+                  {add && t(locale, "addTagSuffix")}
+                </span>
+                {chosen && <Icon name="check" size={17} />}
+              </div>
             );
           })}
-          {failed ? (
-            <div className="tagEmpty">{t(locale, "tagUnavailable")}</div>
-          ) : (
-            !options.length && <div className="tagEmpty">{t(locale, "tagEmpty")}</div>
-          )}
+          {!options.length && <div className="tagEmpty">{t(locale, "tagEmpty")}</div>}
         </div>
       </div>
-      <small id={id + "-hint"} className="tagHint">
-        {t(locale, "tagHint")}
-      </small>
-      <output id={id + "-notice"} className="tagNotice">
-        {error ? t(locale, error) : ""}
+      <small id="tagHint">{t(locale, "tagHint")}</small>
+      <output id="tagNotice">
+        {error ? t(locale, error) : unavailable ? t(locale, "tagUnavailable") : ""}
       </output>
     </div>
   );
