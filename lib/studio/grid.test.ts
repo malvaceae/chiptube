@@ -8,7 +8,7 @@ import {
   quantizeTick,
   studioTempoMap,
 } from "./project";
-import { gridWindow, measureAt } from "./grid";
+import { gridWindow, measureAt, moveRuler } from "./grid";
 
 it("keeps the grid on the original ticks with a fractional step and a meter change", () => {
   const song = createMidiSong({
@@ -26,7 +26,7 @@ it("keeps the grid on the original ticks with a fractional step and a meter chan
     ],
   });
   const project = midiSongToStudioProject(song);
-  project.gridDivision = 16;
+  assert.equal(project.gridDivision, 16);
   const window = gridWindow(project, 0, 0, 1200);
   assert.deepEqual(
     window.cells.filter((c) => c.barBoundary).map((c) => c.tick),
@@ -43,6 +43,11 @@ it("keeps the grid on the original ticks with a fractional step and a meter chan
   assert.equal(position.tickAtBeat(1), 340);
   assert.equal(position.tickAtBar(1), 291);
   assert.equal(measureAt(project, 582).beat, 5);
+  assert.equal(moveRuler(project, 291, -1, false), 194);
+  assert.equal(moveRuler(project, 291, 1, false), 340);
+  assert.equal(moveRuler(project, 340, 1, false), 388);
+  assert.equal(moveRuler(project, 291, -1, true), 0);
+  assert.equal(moveRuler(project, 291, 1, true), 582);
   assert.equal(studioTempoMap(project).secondsToTick(1.5), 194);
   project.bpm = 60;
   assert.equal(studioTempoMap(project).secondsToTick(2), 194);
@@ -57,9 +62,14 @@ it("bounds grid allocation even near the end of a long silent track and reserves
   });
   const project = midiSongToStudioProject(song);
   assert.deepEqual(nextStudioChannel(project), { port: 0, channel: 2 });
+  project.gridDivision = 8;
   const page = gridWindow(project, Number.MAX_SAFE_INTEGER, Number.MAX_SAFE_INTEGER, 1200);
   assert.equal(page.cells.at(-1)?.tick, endTick - 1);
   assert.ok(page.cells.length < 100);
+  project.gridDivision = 16;
+  const finer = gridWindow(project, Number.MAX_SAFE_INTEGER, Number.MAX_SAFE_INTEGER, 1200);
+  assert.equal(finer.cells.length, Math.ceil(1200 / finer.pixels) + 3);
+  assert.equal(finer.cells.at(-1)?.tick, endTick - 1);
   assert.ok(page.labels.length <= page.cells.length);
   const jump = gridWindow(project, { tick: endTick - 1 }, 0, 320);
   assert.equal(jump.pageIndex, page.pageIndex);

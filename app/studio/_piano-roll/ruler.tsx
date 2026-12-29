@@ -1,4 +1,5 @@
-import type { gridWindow } from "@/lib/studio/grid";
+import { moveRuler, type gridWindow } from "@/lib/studio/grid";
+import type { StudioProject } from "@/lib/studio/project";
 import { useLocale } from "@/hooks/use-preferences";
 import { t } from "@/lib/i18n";
 type RollGrid = ReturnType<typeof gridWindow>;
@@ -17,6 +18,7 @@ export function GridLines({ grid }: { grid: RollGrid }) {
 }
 export function Ruler({
   grid,
+  project,
   meter,
   position,
   head,
@@ -24,6 +26,7 @@ export function Ruler({
   onSeek,
 }: {
   grid: RollGrid;
+  project: StudioProject;
   meter: string;
   position: number;
   head: number;
@@ -31,7 +34,6 @@ export function Ruler({
   onSeek: (tick: number) => void;
 }) {
   const locale = useLocale();
-  const start = Math.round(grid.startTick);
   return (
     <div className="ruler">
       <div className="corner mono">
@@ -43,37 +45,46 @@ export function Ruler({
       </div>
       <div
         className="rulerTrack"
-        // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- 小節ラベルの頭出しと目盛りのグリッド単位の移動を1つの操作として扱う。
+        // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- 小節の頭出しと拍・小節単位の移動を1つの目盛りで扱う。
         role="slider"
         aria-label={t(locale, "timeRuler")}
-        aria-valuemin={start}
+        aria-valuemin={0}
         aria-valuemax={end}
         tabIndex={0}
-        aria-valuenow={Math.max(start, Math.min(Math.round(position), end))}
+        aria-valuenow={Math.max(0, Math.min(Math.round(position), end))}
         onClick={(e) => {
           const left = e.currentTarget.getBoundingClientRect().left;
           const x =
             e.target instanceof HTMLElement && e.target.tagName === "B"
               ? e.target.parentElement!.getBoundingClientRect().left - left
               : e.clientX - left;
-          onSeek(Math.round(grid.startTick + Math.round(x / grid.pixels) * grid.step));
+          onSeek(Math.round(grid.startTick + x / grid.scale));
         }}
         onKeyDown={(e) => {
           if (e.ctrlKey || e.altKey || e.metaKey || e.shiftKey || e.nativeEvent.isComposing) return;
-          const value =
-            e.key === "Home"
-              ? start
-              : e.key === "End"
-                ? end
-                : e.key === "ArrowLeft" || e.key === "ArrowDown"
-                  ? position - grid.step
-                  : e.key === "ArrowRight" || e.key === "ArrowUp"
-                    ? position + grid.step
-                    : null;
-          if (value !== null) {
-            e.preventDefault();
-            onSeek(Math.max(start, Math.min(end, value)));
+          let tick;
+          switch (e.key) {
+            case "Home":
+              tick = 0;
+              break;
+            case "End":
+              tick = end;
+              break;
+            case "ArrowLeft":
+            case "ArrowDown":
+            case "PageDown":
+              tick = moveRuler(project, position, -1, e.key === "PageDown");
+              break;
+            case "ArrowRight":
+            case "ArrowUp":
+            case "PageUp":
+              tick = moveRuler(project, position, 1, e.key === "PageUp");
+              break;
+            default:
+              return;
           }
+          e.preventDefault();
+          onSeek(tick);
         }}
       >
         <div className="measureLabels">

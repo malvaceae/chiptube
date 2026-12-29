@@ -48,6 +48,18 @@ export function measureAt(project: StudioProject, tick: number) {
   };
 }
 
+export function moveRuler(project: StudioProject, tick: number, direction: -1 | 1, byBar: boolean) {
+  const end = getTotalTicks(project);
+  const position = Math.round(tick);
+  const m = measureAt(project, direction < 0 ? position - 1 : position);
+  const start = byBar ? m.tickAtBar(m.bar) : m.tickAtBeat(m.beat);
+  const next = byBar
+    ? m.tickAtBar(m.bar + 1)
+    : Math.min(m.tickAtBeat(m.beat + 1), m.tickAtBar(m.bar + 1));
+  const length = Math.max(1, Math.min(next, end) - start);
+  return Math.max(0, Math.min(end, position + direction * length));
+}
+
 // 極端に長い曲でもブラウザのスクロール可能な幅を超えないよう、長さを分割する。
 const PAGE_STEPS = 8192;
 export function gridWindow(

@@ -4,6 +4,12 @@ export type ResolvedTheme = "dark" | "light";
 
 export const MESSAGES = {
   en: {
+    projectMenu: "Project",
+    editHelp: "Editing controls",
+    webMidiInput: "Web MIDI input",
+    gridInput: "Grid and note input",
+    hideOtherTracks: "Hide other tracks",
+    showOtherTracks: "Show other tracks",
     midiTooLarge: "Choose a MIDI file of 2 MiB or less.",
     midiTooComplex:
       "This MIDI file exceeds the playback limits for duration, notes, tracks or events.",
@@ -348,6 +354,12 @@ export const MESSAGES = {
     tryAgain: "Try again",
   },
   ja: {
+    projectMenu: "プロジェクト",
+    editHelp: "編集操作",
+    webMidiInput: "Web MIDI入力",
+    gridInput: "グリッドと音の入力",
+    hideOtherTracks: "他トラックを隠す",
+    showOtherTracks: "他トラックを表示",
     midiTooLarge: "2MiB以下のMIDIファイルを選択してください。",
     midiTooComplex: "曲の長さ、音符、トラックまたはイベントの数が再生できる上限を超えています。",
     midiNeedsPattern: "このFormat 2のファイルはStudioで開き、パターンを選んでください。",
@@ -638,7 +650,7 @@ export const MESSAGES = {
     studioNew: "新規作成",
     studioUntitled: "無題",
     studioTemplate: "テンプレートから新規作成",
-    studioProjects: "端末内のプロジェクト",
+    studioProjects: "端末のプロジェクト",
     studioDuplicate: "複製",
     studioCopy: "コピー",
     studioConfirmDelete: "このブラウザからプロジェクトを削除しますか？この操作は取り消せません。",

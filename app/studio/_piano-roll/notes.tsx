@@ -43,7 +43,6 @@ interface NotesProps {
     id: string,
     patch: { pitch: number; startTick: number; durationTicks: number },
   ) => void;
-  onRemove: (id: string) => void;
 }
 export function Notes({
   track,
@@ -63,7 +62,6 @@ export function Notes({
   onAdd,
   onPreview,
   onChange,
-  onRemove,
 }: NotesProps) {
   const locale = useLocale();
   const caret = useRef<HTMLButtonElement>(null);
@@ -216,11 +214,6 @@ export function Notes({
         onClick={(e) => {
           e.stopPropagation();
           onSelect(note.id);
-        }}
-        onDoubleClick={() => onRemove(note.id)}
-        onContextMenu={(e) => {
-          e.preventDefault();
-          onRemove(note.id);
         }}
       >
         {rows[i].label}

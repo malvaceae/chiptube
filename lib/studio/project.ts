@@ -233,7 +233,7 @@ export function createDefaultStudioProject(): StudioProject {
     beatUnit: 4,
     bars: 4,
     ppq,
-    gridDivision: 8,
+    gridDivision: 16,
     updatedAt: Date.now(),
     tracks: [
       {

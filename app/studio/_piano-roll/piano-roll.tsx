@@ -19,7 +19,6 @@ interface StudioPianoRollProps {
   showGhostNotes: boolean;
   onSelectNote: (noteId: string | null) => void;
   onAddNote: (pitch: number, startTick: number) => void;
-  onRemoveNote: (noteId: string) => void;
   onMoveOrResizeNote: (
     noteId: string,
     patch: { pitch: number; startTick: number; durationTicks: number },
@@ -39,7 +38,6 @@ export function StudioPianoRoll({
   showGhostNotes,
   onSelectNote,
   onAddNote,
-  onRemoveNote,
   onMoveOrResizeNote,
   onPreviewPitch,
 }: StudioPianoRollProps) {
@@ -110,7 +108,6 @@ export function StudioPianoRoll({
       ? cursor.column
       : Math.floor((seekTarget.tick - grid.startTick) / stepTicks);
   const column = Math.max(0, Math.min(targetColumn, Math.round(gridWidthPx / stepWidthPx) - 1));
-  const endTick = Math.min(totalTicks, Math.round(grid.startTick + gridWidthPx / grid.scale));
   return (
     <>
       {grid.pages > 1 && (
@@ -143,7 +140,8 @@ export function StudioPianoRoll({
           <Ruler
             grid={grid}
             position={playheadTick}
-            end={endTick}
+            project={project}
+            end={totalTicks}
             meter={meter}
             head={playheadX}
             onSeek={onSeek}
@@ -172,7 +170,6 @@ export function StudioPianoRoll({
             place={placeCursor}
             onSelect={onSelectNote}
             onAdd={onAddNote}
-            onRemove={onRemoveNote}
             onChange={onMoveOrResizeNote}
             onPreview={onPreviewPitch}
           />

@@ -138,6 +138,7 @@ export function EditOptions({
   onMidi,
   onRewind,
   onHelp,
+  onDone,
 }: {
   tools: EditTools;
   drums: boolean;
@@ -146,35 +147,48 @@ export function EditOptions({
   onMidi: () => void;
   onRewind: () => void;
   onHelp: () => void;
+  onDone: () => void;
 }) {
   const locale = useLocale();
   return (
     <div className="menu">
       <ToolItem icon="folder" label={t(locale, "studioProjects")} onClick={onProjects} />
-      <ToolItem icon="studio" label={t(locale, "inputGrid")} onClick={onGrid} />
-      <ToolItem icon="waves" label={t(locale, "midiInput")} onClick={onMidi} />
-      <button type="button" className="row" aria-pressed={tools.ghost} onClick={tools.onGhost}>
-        <Icon name={tools.ghost ? "check" : "studio"} />
-        {t(locale, "ghost")}
-        <Icon name="next" size={15} />
-      </button>
+      <ToolItem icon="studio" label={t(locale, "gridInput")} onClick={onGrid} />
+      <ToolItem icon="waves" label={t(locale, "webMidiInput")} onClick={onMidi} />
+      <ToolItem
+        icon="track"
+        label={t(locale, tools.ghost ? "hideOtherTracks" : "showOtherTracks")}
+        onClick={() => {
+          tools.onGhost();
+          onDone();
+        }}
+      />
       <ToolItem
         icon="plus"
         label={t(locale, "octaveUp")}
         disabled={tools.octave >= 4 || drums}
-        onClick={() => tools.onOctave(tools.octave + 1)}
+        onClick={() => {
+          tools.onOctave(tools.octave + 1);
+          onDone();
+        }}
       />
       <ToolItem
         icon="minus"
         label={t(locale, "octaveDown")}
         disabled={tools.octave <= -5 || drums}
-        onClick={() => tools.onOctave(tools.octave - 1)}
+        onClick={() => {
+          tools.onOctave(tools.octave - 1);
+          onDone();
+        }}
       />
       <ToolItem
         icon="redo"
         label={t(locale, "redo")}
         disabled={!tools.canRedo}
-        onClick={tools.onRedo}
+        onClick={() => {
+          tools.onRedo();
+          onDone();
+        }}
       />
       <ToolItem icon="back" label={t(locale, "beginning")} onClick={onRewind} />
       <ToolItem icon="dot" label={t(locale, "howTo")} onClick={onHelp} />

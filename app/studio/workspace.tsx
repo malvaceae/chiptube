@@ -30,7 +30,6 @@ import { StudioPianoRoll } from "./_piano-roll/piano-roll";
 import { NoteEditor, NoteTools, type NoteChange } from "./_piano-roll/note-editor";
 import { getTrackColor } from "@/components/ui/track-color";
 import { Dialog } from "@/components/ui/dialog";
-import { Slider } from "@/components/ui/slider";
 import { measureAt } from "@/lib/studio/grid";
 import { loadTuneSong } from "@/components/playback/tune-session";
 import { useCurrentUser } from "@/hooks/use-current-user";
@@ -61,13 +60,13 @@ interface StudioWorkspaceProps {
 }
 
 const toolTitles = {
-  actions: "projectActions",
-  midi: "recordOptions",
+  actions: "projectMenu",
+  midi: "webMidiInput",
   tracks: "selectTrack",
   grid: "inputGrid",
   edit: "editOptions",
   note: "noteProperties",
-  help: "howTo",
+  help: "editHelp",
 } as const;
 function clearTuneParameter() {
   const url = new URL(window.location.href);
@@ -174,12 +173,11 @@ function StudioEditor({
   useEffect(() => {
     if (initialTuneId && edited && saved) clearTuneParameter();
   }, [initialTuneId, edited, saved]);
-  const [noteDivision, setNoteDivision] = useState(8);
-  const noteDurationTicks = Math.max(1, Math.round((project.ppq * 4) / noteDivision));
-  const [noteVelocity, setNoteVelocity] = useState<number>(105);
+  const noteVelocity = 92;
+  const noteDurationTicks = Math.round(getStepTicks(project.ppq, project.gridDivision) * 1.8);
   const [octaveOffset, setOctaveOffset] = useState<number>(0);
   const [showGhostNotes, setShowGhostNotes] = useState<boolean>(true);
-  const [loop, setLoop] = useState(true);
+  const [loop, setLoop] = useState(false);
   const activeTrack: StudioTrack = useMemo(
     () => project.tracks.find((tr) => tr.id === activeTrackId) ?? project.tracks[0],
     [activeTrackId, project.tracks],
@@ -301,6 +299,7 @@ function StudioEditor({
           const imported = midiSongToStudioProject(song, `${detail.tune.title} (Remix)`);
           player.stop();
           setCursor({ tick: 0 });
+          setLoop(false);
           activate(imported);
           dispatch({ type: "open", project: imported });
           setEdited(false);
@@ -442,7 +441,7 @@ function StudioEditor({
       }
 
       if (!selectedNoteId || !target.closest(".notes")) return;
-      if (e.key !== "Delete" && e.key !== "Backspace") return;
+      if (e.key !== "Delete") return;
 
       e.preventDefault();
       commitEdit({ type: "deleteNote", trackId: activeTrack.id, id: selectedNoteId });
@@ -461,7 +460,7 @@ function StudioEditor({
           id: createStudioId("n"),
           pitch,
           startTick,
-          durationTicks: noteDurationTicks,
+          durationTicks: Math.min(noteDurationTicks, totalTicks - startTick),
           velocity: noteVelocity,
         },
       ],
@@ -493,6 +492,7 @@ function StudioEditor({
 
   const openDraft = (next: StudioProject, revision = 0, entries?: DraftInfo[], save = true) => {
     player.stop();
+    setLoop(false);
     setCursor({ tick: 0 });
     activate(next, revision, entries);
     dispatch({ type: "open", project: next });
@@ -712,7 +712,6 @@ function StudioEditor({
               showGhostNotes={showGhostNotes}
               onSelectNote={(id) => dispatch({ type: "selectNote", id })}
               onAddNote={handleAddNote}
-              onRemoveNote={handleRemoveNote}
               onMoveOrResizeNote={handleMoveOrResizeNote}
               onPreviewPitch={(pitch) => auditionNote(activeTrack, pitch, noteVelocity)}
             />
@@ -772,43 +771,17 @@ function StudioEditor({
           )}
           {tool.name === "tracks" && <TrackRack {...rack} mini />}
           {tool.name === "grid" && (
-            <>
-              <GridOptions
-                grid={project.gridDivision}
-                onChange={(gridDivision) => {
-                  commitEdit({ type: "project", patch: { gridDivision } });
-                  dismiss();
-                }}
-              />
-              <div className="stack">
-                <label>
-                  {t(locale, "noteLength")}
-                  <select
-                    value={noteDivision}
-                    onChange={(e) => setNoteDivision(Number(e.target.value))}
-                  >
-                    {[16, 8, 4, 2].map((n) => (
-                      <option key={n} value={n}>
-                        1/{n}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                <label>
-                  {t(locale, "velocity")} {noteVelocity}
-                  <Slider
-                    label={t(locale, "velocity")}
-                    min={1}
-                    max={127}
-                    value={noteVelocity}
-                    onChange={setNoteVelocity}
-                  />
-                </label>
-              </div>
-            </>
+            <GridOptions
+              grid={project.gridDivision}
+              onChange={(gridDivision) => {
+                commitEdit({ type: "project", patch: { gridDivision } });
+                dismiss();
+              }}
+            />
           )}
           {tool.name === "edit" && (
             <EditOptions
+              onDone={dismiss}
               tools={editTools}
               drums={activeTrack.isDrum}
               onProjects={openProjectMenu}

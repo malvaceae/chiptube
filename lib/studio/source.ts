@@ -143,7 +143,7 @@ export function importSong(song: MidiSong, id: string, title: string): StudioPro
     beatUnit: song.timeSignatures[0].denominator,
     bars,
     ppq: song.ppq,
-    gridDivision: 8,
+    gridDivision: 16,
     tracks,
     updatedAt: Date.now(),
     source: {
