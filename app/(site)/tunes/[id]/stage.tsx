@@ -1,201 +1,209 @@
-import { useCallback, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
+import {
+  useCallback,
+  useLayoutEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type KeyboardEvent,
+  type ReactNode,
+} from "react";
 import { Icon } from "@/components/ui/icon";
-import { useLocale } from "@/hooks/use-preferences";
-import { usePlaybackStatus } from "@/hooks/use-playback";
 import { useMiniPlayer } from "@/hooks/use-mini-player";
+import { useLocale } from "@/hooks/use-preferences";
 import type { PlaybackSession } from "@/lib/audio";
-import type { MidiSong } from "@/lib/midi";
 import { t } from "@/lib/i18n";
+import type { MidiSong } from "@/lib/midi";
 import { Deck } from "./deck";
 import { Visualizer } from "./visualizer";
 
-interface PlayerStageProps {
+interface StageProps {
   player: PlaybackSession;
-  duration: number;
   song: MidiSong | null;
-  mutedChannels: ReadonlySet<number>;
+  duration: number;
+  muted: ReadonlySet<number>;
+  full: boolean;
+  setFull: (full: boolean) => void;
   onToggle: () => void;
+  failure: ReactNode;
 }
 
-export function PlayerStage({ player, duration, song, mutedChannels, onToggle }: PlayerStageProps) {
-  const status = usePlaybackStatus(player);
-  const stage = useRef<HTMLFieldSetElement>(null);
-  const [fullscreen, setFullscreen] = useState(false);
-  const [fullscreenError, setFullscreenError] = useState(false);
-  const [loop, setLoop] = useState(false);
-
-  const { volume } = useMiniPlayer();
-  const [frameRate, setFrameRate] = useState(30);
+export function Stage({
+  player,
+  song,
+  duration,
+  muted,
+  full,
+  setFull,
+  onToggle,
+  failure,
+}: StageProps) {
   const locale = useLocale();
-  const revealTap = useRef(false);
-  const fadeTimer = useRef<number | undefined>(undefined);
+  const { volume } = useMiniPlayer();
+  const state = useSyncExternalStore<"cancelStart" | "pause" | "play" | "loading">(
+    player.subscribe,
+    () => {
+      const { playing, starting, ready } = player.getSnapshot();
+      return starting ? "cancelStart" : playing ? "pause" : ready ? "play" : "loading";
+    },
+    () => "loading",
+  );
+  const playing = state === "pause";
+  const viewer = useRef<HTMLFieldSetElement>(null);
+  const [frameRate, setFrameRate] = useState(30);
+
+  const reveal = useRef(false);
+  const timer = useRef<number>(undefined);
+
   const wake = useCallback(() => {
-    clearTimeout(fadeTimer.current);
-    const viewer = stage.current;
-    if (!viewer) return;
-    const deck = viewer.querySelector<HTMLElement>(".deck")!;
+    clearTimeout(timer.current);
+    const el = viewer.current;
+    const deck = el?.querySelector<HTMLDivElement>(".deck");
+    if (!el || !deck) return;
+    el.classList.remove("asleep");
     deck.inert = false;
-    viewer.classList.remove("asleep");
-    if (!status.playing || !viewer.classList.contains("over")) return;
-    fadeTimer.current = window.setTimeout(() => {
+    if (!playing || !el.classList.contains("over")) return;
+    timer.current = window.setTimeout(() => {
+      if (!el.isConnected || document.querySelector(":popover-open,dialog[open]")) return;
       if (
-        !viewer.isConnected ||
-        viewer.querySelector(":popover-open,dialog[open]") ||
         deck.matches(":has(:focus-visible)") ||
         (deck.matches(":hover") && matchMedia("(hover:hover)").matches)
       )
         return;
-      viewer.classList.add("asleep");
+      el.classList.add("asleep");
       deck.inert = true;
     }, 2400);
-  }, [status.playing]);
+  }, [playing]);
+
   useLayoutEffect(() => {
-    const viewer = stage.current!;
-    const panel = viewer.querySelector<HTMLElement>("#ratePanel")!;
+    const el = viewer.current!;
     function adapt() {
-      const full = document.fullscreenElement === viewer;
-      setFullscreen(full);
-      viewer.classList.toggle("over", full && innerHeight < (innerWidth * 9) / 16 + 74);
+      el.classList.toggle("over", full && window.innerHeight < (window.innerWidth * 9) / 16 + 74);
       wake();
     }
-    function align() {
-      const pos = viewer.querySelector(".frameBtn")!.getBoundingClientRect();
-      panel.style.left =
-        Math.max(
-          8,
-          Math.min(
-            pos.right - panel.offsetWidth,
-            document.documentElement.clientWidth - panel.offsetWidth - 8,
-          ),
-        ) + "px";
-      panel.style.top = Math.max(8, pos.top - panel.offsetHeight - 8) + "px";
-    }
-    function toggle() {
-      if (panel.matches(":popover-open")) align();
-    }
-    const resize = new ResizeObserver(() => {
-      adapt();
-      toggle();
-    });
-    resize.observe(viewer);
-    panel.addEventListener("toggle", toggle);
-    document.addEventListener("fullscreenchange", adapt);
-    window.addEventListener("scroll", toggle, { passive: true, capture: true });
     adapt();
+    window.addEventListener("resize", adapt);
     return () => {
-      resize.disconnect();
-      clearTimeout(fadeTimer.current);
-      panel.removeEventListener("toggle", toggle);
-      document.removeEventListener("fullscreenchange", adapt);
-      window.removeEventListener("scroll", toggle, true);
+      window.removeEventListener("resize", adapt);
+      clearTimeout(timer.current);
     };
-  }, [wake]);
+  }, [wake, full]);
 
-  const toggleFullscreen = async () => {
-    const element = stage.current;
-    if (!element) return;
-    setFullscreenError(false);
-    try {
-      if (element === document.fullscreenElement) await document.exitFullscreen();
-      else await element.requestFullscreen();
-    } catch {
-      setFullscreenError(true);
+  useLayoutEffect(() => {
+    if (!full) return;
+    const el = viewer.current!;
+    const disabled = document.querySelectorAll<HTMLElement>(
+      ".skip:not([inert]),header.top:not([inert]),.view.full .focusCol > :not(.viewer,[inert]),.view.full .related:not([inert])",
+    );
+    for (const item of disabled) item.inert = true;
+    if (!el.contains(document.activeElement))
+      el.querySelector<HTMLButtonElement>(".centerplay:enabled, .expBtn")?.focus({
+        preventScroll: true,
+      });
+
+    function escape(event: globalThis.KeyboardEvent) {
+      if (
+        event.key !== "Escape" ||
+        event.defaultPrevented ||
+        event.isComposing ||
+        document.querySelector(":popover-open,dialog[open]")
+      )
+        return;
+      event.preventDefault();
+      setFull(false);
     }
-  };
 
-  function handleKey(event: KeyboardEvent<HTMLButtonElement>) {
+    document.addEventListener("keydown", escape);
+    return () => {
+      for (const item of disabled) item.inert = false;
+      document.removeEventListener("keydown", escape);
+    };
+  }, [full, setFull, song]);
+
+  function keydown(event: KeyboardEvent<HTMLButtonElement>) {
+    wake();
     if (
       event.defaultPrevented ||
       event.nativeEvent.isComposing ||
-      event.ctrlKey ||
       event.altKey ||
       event.metaKey ||
+      event.ctrlKey ||
       event.shiftKey
     )
       return;
     const key = event.key.toLowerCase();
-    wake();
-    if (![" ", "arrowleft", "arrowright", "m", "f"].includes(key)) return;
+    if (![" ", "m", "f", "arrowright", "arrowleft"].includes(key)) return;
     event.preventDefault();
     if (key === "arrowleft" || key === "arrowright") {
-      player.seek(player.getSnapshot().currentTime + (key === "arrowleft" ? -5 : 5));
-      return;
+      player.seek(player.getSnapshot().currentTime + (key === "arrowright" ? 5 : -5));
+    } else if (!event.repeat) {
+      if (key === "m") volume.toggle();
+      else if (key === "f") setFull(!full);
+      else onToggle();
     }
-    if (event.repeat) return;
-    if (key === "m") volume.toggle();
-    else if (key === "f") void toggleFullscreen();
-    else if (status.ready || status.starting) onToggle();
   }
-  const label = t(locale, status.starting ? "cancelStart" : status.playing ? "pause" : "play");
+
+  const label = t(locale, state === "loading" ? "play" : state);
   return (
-    <>
-      <fieldset
-        className="viewer"
-        ref={stage}
-        aria-label={t(locale, "playControls")}
-        onPointerMove={(e) => {
-          if (e.pointerType === "mouse") wake();
-        }}
-        onPointerLeave={(e) => {
-          if (e.pointerType === "mouse" && !e.currentTarget.classList.contains("asleep")) wake();
-        }}
-        onFocusCapture={wake}
-        onPointerDownCapture={(e) => {
-          revealTap.current = e.currentTarget.classList.contains("asleep");
-          if (!revealTap.current) wake();
-        }}
-        onClickCapture={(e) => {
-          if (
-            e.detail > 0 &&
-            revealTap.current &&
-            e.target instanceof Element &&
-            e.target.closest(".stage")
-          ) {
-            e.preventDefault();
-            e.stopPropagation();
-          }
-          revealTap.current = false;
+    <fieldset
+      className="viewer"
+      ref={viewer}
+      aria-label={t(locale, "playControls")}
+      onFocusCapture={wake}
+      onPointerMove={(event) => {
+        if (event.pointerType === "mouse") wake();
+      }}
+      onPointerLeave={(event) => {
+        if (event.pointerType === "mouse" && !event.currentTarget.classList.contains("asleep"))
           wake();
-        }}
-      >
-        <div className="stage">
-          <Visualizer
-            song={song}
-            player={player}
-            mutedChannels={mutedChannels}
-            playing={status.playing}
-            frameRate={frameRate}
-            position={status.currentTime}
-          />
-          <button
-            type="button"
-            className={status.playing ? "centerplay on" : "centerplay"}
-            aria-label={label}
-            aria-keyshortcuts="Space ArrowLeft ArrowRight M F"
-            onKeyDown={handleKey}
-            aria-busy={status.starting}
-            onClick={onToggle}
-            disabled={!status.ready && !status.starting}
-          >
-            {!status.playing && <Icon name={status.starting ? "close" : "play"} size={32} />}
-          </button>
-        </div>
-        <Deck
+      }}
+      onPointerDownCapture={(event) => {
+        reveal.current = event.currentTarget.classList.contains("asleep");
+        if (!reveal.current) wake();
+      }}
+      onClickCapture={(event) => {
+        // 非表示中の最初のタップでは再生を切り替えず、操作欄だけを戻す。
+        if (event.detail > 0 && reveal.current) {
+          event.preventDefault();
+          event.stopPropagation();
+        }
+        reveal.current = false;
+        wake();
+      }}
+    >
+      <div className="stage">
+        <Visualizer
           player={player}
-          status={status}
-          duration={status.durationSeconds || duration}
-          volume={volume}
-          loop={loop}
-          setLoop={setLoop}
-          fullscreen={fullscreen}
-          onFullscreen={() => void toggleFullscreen()}
-          onToggle={onToggle}
+          song={song}
+          muted={muted}
           frameRate={frameRate}
-          setFrameRate={setFrameRate}
-          onWake={wake}
+          playing={playing}
+          showHud={!failure}
         />
-        {fullscreenError && <p role="alert">{t(locale, "fullscreenFailed")}</p>}
-      </fieldset>
-    </>
+        <button
+          type="button"
+          className={playing ? "centerplay on" : "centerplay"}
+          title={label}
+          aria-label={label}
+          aria-keyshortcuts="Space ArrowLeft ArrowRight M F"
+          onKeyDown={keydown}
+          aria-busy={state === "cancelStart"}
+          disabled={state === "loading"}
+          onClick={onToggle}
+        >
+          {!playing && <Icon name={state === "cancelStart" ? "close" : "play"} size={32} />}
+        </button>
+        {failure && <div className="hud">{failure}</div>}
+      </div>
+      <Deck
+        player={player}
+        duration={duration}
+        frameRate={frameRate}
+        setFrameRate={setFrameRate}
+        full={full}
+        toggleFull={() => setFull(!full)}
+        onToggle={onToggle}
+        wake={wake}
+      />
+    </fieldset>
   );
 }

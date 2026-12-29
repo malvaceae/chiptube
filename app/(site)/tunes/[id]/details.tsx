@@ -1,9 +1,9 @@
-import { useRef, useLayoutEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { useLayoutEffect, useRef, useState } from "react";
 import { tunes, type TuneListItem } from "cdk-blocks";
-import { PublishedDate } from "@/components/catalog/published-date";
 import { LikeButton } from "@/components/catalog/like-button";
+import { PublishedDate } from "@/components/catalog/published-date";
 import { EditTune } from "@/components/publication/edit-tune";
 import { Avatar } from "@/components/ui/avatar";
 import { DeleteButton } from "@/components/ui/delete-button";
@@ -11,173 +11,86 @@ import { Dialog } from "@/components/ui/dialog";
 import { Icon } from "@/components/ui/icon";
 import { useCurrentUser } from "@/hooks/use-current-user";
 import { useLocale } from "@/hooks/use-preferences";
-import { formatCount } from "@/lib/format";
-import { handleTuneAccessError } from "@/lib/tune-access";
-import { finishRemoval } from "@/lib/removal";
 import { downloadMidi } from "@/lib/audio";
+import { formatCount } from "@/lib/format";
 import { t } from "@/lib/i18n";
-
-function Share({ tune, onDismiss }: { tune: TuneListItem; onDismiss: () => void }) {
-  const locale = useLocale();
-  const [state, setState] = useState<"ready" | "copying" | "copied" | "manual">("ready");
-  const url = new URL("/tunes/" + tune.id, window.location.origin).href;
-  const copy = async () => {
-    setState("copying");
-    try {
-      await navigator.clipboard.writeText(url);
-      setState("copied");
-    } catch {
-      setState("manual");
-    }
-  };
-  return (
-    <Dialog title={t(locale, "share")} onDismiss={onDismiss}>
-      <div className="info">
-        <strong>{tune.title}</strong>
-        <p>
-          <output>
-            {t(
-              locale,
-              state === "copied" ? "copiedUrl" : state === "manual" ? "manualCopy" : "shareIntro",
-            )}
-          </output>
-        </p>
-      </div>
-      {state === "manual" && (
-        <input
-          readOnly
-          aria-label={t(locale, "linkLabel")}
-          value={url}
-          onFocus={(e) => e.currentTarget.select()}
-        />
-      )}
-      {state === "ready" || state === "copying" ? (
-        <button
-          type="button"
-          className="primary"
-          disabled={state === "copying"}
-          onClick={() => void copy()}
-        >
-          {t(locale, "copyUrl")}
-        </button>
-      ) : (
-        <button type="button" className="minor" onClick={onDismiss}>
-          {t(locale, "close")}
-        </button>
-      )}
-    </Dialog>
-  );
-}
+import { finishRemoval } from "@/lib/removal";
+import { handleTuneAccessError } from "@/lib/tune-access";
+import { feedHref } from "@/lib/tune-search";
 
 interface DetailsProps {
   tune: TuneListItem;
-  isOwner: boolean;
-  initialLike?: boolean;
+  playbackOnly: boolean;
+  liked?: boolean;
+  owner: boolean;
   accountId: string | null;
-  onSaved: (tune: TuneListItem) => void;
   onUnavailable: () => void;
+  onSaved: (tune: TuneListItem) => void;
 }
+
 export function Details({
   tune,
-  isOwner,
-  initialLike,
+  playbackOnly,
+  liked,
+  owner,
   accountId,
-  onSaved,
   onUnavailable,
+  onSaved,
 }: DetailsProps) {
-  const router = useRouter(),
-    locale = useLocale();
+  const locale = useLocale();
+  const router = useRouter();
   const { recheckAccount } = useCurrentUser();
+  const { author, id, title, tags, description } = tune;
   const published = tune.status === "published";
   const [action, setAction] = useState<"share" | "download" | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [downloadFailed, setDownloadFailed] = useState(false);
   const [deleteFailed, setDeleteFailed] = useState(false);
-  const downloading = useRef<AbortController | null>(null);
-  useLayoutEffect(
-    () => () => {
-      const active = downloading.current;
-      active?.abort();
-    },
-    [],
-  );
-  const handleDownload = async () => {
-    if (downloading.current) return;
-    const controller = new AbortController();
-    downloading.current = controller;
-    setBusy(true);
-    const { signal } = controller;
-    setDownloadFailed(false);
-    try {
-      const file = await tunes.download(tune.id, accountId).catch((error) => {
-        signal.throwIfAborted();
-        recheckAccount(error);
-        return handleTuneAccessError(error);
-      });
-      signal.throwIfAborted();
-      if (!file) {
-        onUnavailable();
-        return;
-      }
-      const bytes = await downloadMidi(file.getUrl(), signal);
-      const blob = new Blob([bytes], { type: "audio/midi" });
-      signal.throwIfAborted();
-      const anchor = document.createElement("a");
-      anchor.href = URL.createObjectURL(blob);
-      anchor.download = tune.title + ".mid";
-      anchor.click();
-      setTimeout(() => URL.revokeObjectURL(anchor.href), 1000);
-      setAction(null);
-    } catch {
-      if (!signal.aborted) setDownloadFailed(true);
-    } finally {
-      if (downloading.current === controller) {
-        downloading.current = null;
-        setBusy(false);
-      }
-    }
-  };
-
-  const handleDelete = async () => {
+  const close = () => setAction(null);
+  async function remove() {
     setDeleteFailed(false);
     try {
-      const done = await finishRemoval(() => tunes.remove(tune.id));
+      const done = await finishRemoval(() => tunes.remove(id));
       router.replace(done ? "/" : "/settings?tab=tunes");
     } catch (error) {
       recheckAccount(error);
       setDeleteFailed(true);
     }
-  };
+  }
+
   return (
     <>
-      <h1>{tune.title}</h1>
+      <h1>{title}</h1>
       <div className="detailActions line">
         <div className="author line">
-          <Link href={"/users/" + encodeURIComponent(tune.author.username)} className="byline">
-            <Avatar username={tune.author.username} />
-            {tune.author.displayName}
+          <Link className="byline" href={"/users/" + encodeURIComponent(author.username)}>
+            <Avatar username={author.username} />
+            {author.displayName}
           </Link>
           {!published && <small>{t(locale, "visibilityDraftShort")}</small>}
         </div>
         <div className="interact line">
-          <Link href={"/studio?tune=" + encodeURIComponent(tune.id)} className="primary">
-            <Icon name="studio" />
-            {t(locale, "openInStudio")}
-          </Link>
+          {playbackOnly ? (
+            <small>{t(locale, "smptePreview")}</small>
+          ) : (
+            <Link href={"/studio?tune=" + encodeURIComponent(id)} className="primary">
+              <Icon name="studio" />
+              {t(locale, "openInStudio")}
+            </Link>
+          )}
           {published && (
             <>
               <LikeButton
-                key={String(initialLike !== undefined)}
-                id={tune.id}
-                initial={initialLike}
+                key={String(liked !== undefined)}
+                id={id}
+                initial={liked}
                 count={tune.likeCount}
               />
               <button
                 type="button"
                 className="minor"
                 aria-haspopup="dialog"
-                onClick={() => setAction("share")}
                 aria-label={t(locale, "share")}
+                title={t(locale, "share")}
+                onClick={() => setAction("share")}
               >
                 <Icon name="share" />
                 <span>{t(locale, "share")}</span>
@@ -188,53 +101,25 @@ export function Details({
             type="button"
             className="minor"
             aria-haspopup="dialog"
-            onClick={() => {
-              setDownloadFailed(false);
-              setAction("download");
-            }}
             aria-label={t(locale, "downloadMidi")}
+            title={t(locale, "downloadMidi")}
+            onClick={() => setAction("download")}
           >
             <Icon name="download" />
             <span>MIDI</span>
           </button>
         </div>
       </div>
-      {published && action === "share" && <Share tune={tune} onDismiss={() => setAction(null)} />}
-      {action === "download" && (
-        <Dialog
-          title={t(locale, "downloadMidi")}
-          onDismiss={() => {
-            downloading.current?.abort();
-            downloading.current = null;
-            setBusy(false);
-            setAction(null);
-          }}
-        >
-          <div className="info">
-            <strong>{tune.title}.mid</strong>
-            <p>{t(locale, "downloadOriginal")}</p>
-          </div>
-          {downloadFailed && <p role="alert">{t(locale, "downloadFailed")}</p>}
-          <button
-            type="button"
-            className="primary"
-            disabled={busy}
-            onClick={() => void handleDownload()}
-          >
-            {t(locale, busy ? "loading" : downloadFailed ? "tryAgain" : "downloadMidi")}
-          </button>
-        </Dialog>
-      )}
-      {deleteFailed && <p role="alert">{t(locale, "deleteFailed")}</p>}
-      {isOwner && (
-        <div className="line actions ownerActions">
+      {owner && (
+        <div className="line ownerActions">
           <EditTune tune={tune} onSaved={onSaved} />
           <DeleteButton
             locale={locale}
-            subject={tune.title}
+            subject={title}
             prompt={t(locale, "confirmDeleteTune")}
-            onDelete={handleDelete}
+            onDelete={remove}
           />
+          {deleteFailed && <p role="alert">{t(locale, "deleteFailed")}</p>}
         </div>
       )}
       <div className="desc">
@@ -244,18 +129,134 @@ export function Details({
           <PublishedDate date={tune.publishedAt ?? tune.createdAt} locale={locale} />
           <span>·</span>
           {tune.bpm} BPM
-          {tune.tags.map((tag) => (
-            <Link
-              className="inlineTag"
-              key={tag.slug}
-              href={"/?tag=" + encodeURIComponent(tag.slug)}
-            >
-              #{tag.name}
+          {tags.map(({ slug, name }) => (
+            <Link key={slug} href={feedHref({ query: "", tags: [slug] })} className="inlineTag">
+              #{name}
             </Link>
           ))}
         </div>
-        {tune.description && <p>{tune.description}</p>}
+        <p>{description}</p>
       </div>
+      {action === "share" && published && <Share tune={tune} close={close} />}
+      {action === "download" && (
+        <Download tune={tune} accountId={accountId} onUnavailable={onUnavailable} close={close} />
+      )}
     </>
+  );
+}
+
+function Share({ tune, close }: { tune: TuneListItem; close: () => void }) {
+  const locale = useLocale();
+  const url = new URL("/tunes/" + tune.id, window.location.origin).href;
+  const [result, setResult] = useState<"ready" | "copying" | "copied" | "manual">("ready");
+  async function copy() {
+    setResult("copying");
+    try {
+      await navigator.clipboard.writeText(url);
+      setResult("copied");
+    } catch {
+      setResult("manual");
+    }
+  }
+  return (
+    <Dialog title={t(locale, "share")} onDismiss={close}>
+      <div className="info">
+        <strong>{tune.title}</strong>
+        <p aria-live="polite">
+          {t(
+            locale,
+            result === "copied" ? "copiedUrl" : result === "manual" ? "manualCopy" : "shareIntro",
+          )}
+        </p>
+      </div>
+      {result === "manual" && (
+        <input
+          type="url"
+          readOnly
+          aria-label={t(locale, "linkLabel")}
+          value={url}
+          onFocus={(event) => event.currentTarget.select()}
+        />
+      )}
+      {result === "ready" || result === "copying" ? (
+        <button
+          type="button"
+          className="minor"
+          disabled={result === "copying"}
+          onClick={() => void copy()}
+        >
+          {t(locale, "copyUrl")}
+        </button>
+      ) : (
+        <button type="button" className="minor" onClick={close}>
+          {t(locale, "close")}
+        </button>
+      )}
+    </Dialog>
+  );
+}
+
+function Download({
+  tune,
+  accountId,
+  onUnavailable,
+  close,
+}: Pick<DetailsProps, "tune" | "accountId" | "onUnavailable"> & { close: () => void }) {
+  const locale = useLocale();
+  const { recheckAccount } = useCurrentUser();
+  const [state, setState] = useState<"ready" | "loading" | "failed">("ready");
+  const active = useRef<AbortController | null>(null);
+  const filename = tune.title + ".mid";
+  useLayoutEffect(() => () => active.current?.abort(), []);
+
+  async function save() {
+    if (active.current) return;
+    const request = new AbortController();
+    active.current = request;
+    const { signal } = request;
+    setState("loading");
+    try {
+      const handle = await tunes.download(tune.id, accountId).catch((error) => {
+        signal.throwIfAborted();
+        recheckAccount(error);
+        return handleTuneAccessError(error);
+      });
+      signal.throwIfAborted();
+      if (!handle) return onUnavailable();
+      const bytes = await downloadMidi(handle.getUrl(), signal);
+      signal.throwIfAborted();
+      const url = URL.createObjectURL(new Blob([bytes], { type: "audio/midi" }));
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = filename;
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      close();
+    } catch {
+      if (!signal.aborted) setState("failed");
+    } finally {
+      active.current = null;
+    }
+  }
+
+  return (
+    <Dialog title={t(locale, "downloadMidi")} onDismiss={close}>
+      <div className="info">
+        <strong>{filename}</strong>
+        <p>{t(locale, "downloadOriginal")}</p>
+      </div>
+      {state === "failed" && <p role="alert">{t(locale, "downloadFailed")}</p>}
+      <button
+        type="button"
+        className="primary"
+        disabled={state === "loading"}
+        onClick={() => void save()}
+      >
+        {t(
+          locale,
+          state === "loading" ? "loading" : state === "failed" ? "tryAgain" : "downloadMidi",
+        )}
+      </button>
+    </Dialog>
   );
 }

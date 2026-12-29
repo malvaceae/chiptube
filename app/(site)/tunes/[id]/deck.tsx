@@ -1,79 +1,105 @@
-import { useRef, useState } from "react";
-import { PlayButton, VolumeControl } from "@/components/playback/controls";
+import { useLayoutEffect, useRef, useState } from "react";
+import { PlayButton, SeekBar, VolumeControl } from "@/components/playback/controls";
 import { Icon } from "@/components/ui/icon";
-import { Slider } from "@/components/ui/slider";
 import { useLocale } from "@/hooks/use-preferences";
-import type { useVolume } from "@/hooks/use-playback";
-import type { EMPTY_PLAYBACK, PlaybackSession } from "@/lib/audio";
+import { useMiniPlayer } from "@/hooks/use-mini-player";
+import { usePlaybackStatus } from "@/hooks/use-playback";
+import type { PlaybackSession } from "@/lib/audio";
 import { formatSeconds } from "@/lib/format";
 import { t } from "@/lib/i18n";
 
-const speeds = [0.5, 0.75, 1, 1.25, 1.5];
+const rates = [1, 1.25, 1.5, 0.5, 0.75];
 interface DeckProps {
-  status: typeof EMPTY_PLAYBACK;
   player: PlaybackSession;
   duration: number;
-  volume: ReturnType<typeof useVolume>;
-  loop: boolean;
-  setLoop: (loop: boolean) => void;
-  fullscreen: boolean;
-  onFullscreen: () => void;
-  onToggle: () => void;
   frameRate: number;
-  setFrameRate: (rate: number) => void;
-  onWake: () => void;
+  setFrameRate: (fps: number) => void;
+  full: boolean;
+  toggleFull: () => void;
+  onToggle: () => void;
+  wake: () => void;
 }
+
 export function Deck({
-  status,
   player,
   duration,
-  volume,
-  loop,
-  setLoop,
-  fullscreen,
-  onFullscreen,
-  onToggle,
   frameRate,
   setFrameRate,
-  onWake,
+  full,
+  toggleFull,
+  onToggle,
+  wake,
 }: DeckProps) {
   const locale = useLocale();
-  const [speed, setSpeed] = useState(1);
-  const [expanded, setExpanded] = useState(false);
-  const rateButton = useRef<HTMLButtonElement>(null);
-  const time = formatSeconds(status.currentTime),
-    end = formatSeconds(duration);
-  const expand = t(locale, fullscreen ? "exitFullscreen" : "fullscreen");
-  function cycle() {
-    const next = speeds[(speeds.indexOf(speed) + 1) % speeds.length];
-    player.setTempoScale(next);
-    setSpeed(next);
+  const status = usePlaybackStatus(player);
+  const { volume } = useMiniPlayer();
+  const [loop, setLoop] = useState(false);
+  const [rate, setRate] = useState(1);
+  const [panelOpen, setPanelOpen] = useState(false);
+  const gear = useRef<HTMLButtonElement>(null);
+  const panel = useRef<HTMLFieldSetElement>(null);
+  const expand = t(locale, full ? "exitFullscreen" : "fullscreen");
+  const fpsLabel = t(locale, "frameOptions");
+  const total = status.durationSeconds || duration;
+
+  useLayoutEffect(() => {
+    if (!panelOpen) return;
+    const settings = panel.current!;
+    const button = gear.current!;
+    function align() {
+      const { top, right } = button.getBoundingClientRect();
+      const left = Math.min(
+        document.documentElement.clientWidth - settings.offsetWidth - 8,
+        right - settings.offsetWidth,
+      );
+      const y = Math.min(
+        window.innerHeight - settings.offsetHeight - 8,
+        top - settings.offsetHeight - 8,
+      );
+      settings.style.left = Math.max(8, left) + "px";
+      settings.style.top = Math.max(8, y) + "px";
+    }
+    align();
+    settings
+      .querySelector<HTMLButtonElement>('button[aria-pressed="true"]')
+      ?.focus({ preventScroll: true });
+    const resize = new ResizeObserver(align);
+    resize.observe(settings);
+    resize.observe(button);
+    window.addEventListener("resize", align);
+    window.addEventListener("scroll", align, { capture: true, passive: true });
+    return () => {
+      resize.disconnect();
+      window.removeEventListener("resize", align);
+      window.removeEventListener("scroll", align, true);
+    };
+  }, [panelOpen]);
+
+  function closeRates() {
+    panel.current?.hidePopover();
+    gear.current?.focus({ preventScroll: true });
   }
+
   return (
     <>
       <div className="deck">
-        <div className="seek">
-          <Slider
-            label={t(locale, "seek")}
-            disabled={!status.ready || !duration}
-            max={duration}
-            step={0.05}
-            value={status.currentTime}
-            valueText={time + " / " + end}
-            onChange={(seconds) => player.seek(seconds)}
-          />
-        </div>
+        <SeekBar
+          current={status.currentTime}
+          duration={total}
+          disabled={!status.ready || !total}
+          onSeek={(seconds) => player.seek(seconds)}
+        />
         <div className="line">
           <PlayButton
             status={status}
-            disabled={!status.ready}
             className="ib transport"
             size={21}
+            disabled={!status.ready && !status.starting}
             onClick={onToggle}
           />
           <span className="mono clock">
-            <span>{time}</span>
-            <span className="dim"> / {end}</span>
+            <span>{formatSeconds(status.currentTime)}</span>
+            <span className="dim"> / {formatSeconds(total)}</span>
           </span>
           <div className="grow" />
           <VolumeControl control={volume} />
@@ -93,21 +119,25 @@ export function Deck({
           <button
             type="button"
             className="speed"
+            aria-label={t(locale, "speed") + " " + rate + "×"}
             title={t(locale, "speed")}
-            aria-label={t(locale, "speed") + " " + speed + "×"}
-            onClick={cycle}
+            onClick={() => {
+              const next = rates[(rates.indexOf(rate) + 1) % rates.length];
+              player.setTempoScale(next);
+              setRate(next);
+            }}
           >
-            {speed}×
+            {rate}×
           </button>
           <button
             type="button"
             className="ib frameBtn"
-            ref={rateButton}
-            aria-label={t(locale, "frameOptions")}
-            title={t(locale, "frameOptions")}
+            ref={gear}
             popoverTarget="ratePanel"
-            aria-expanded={expanded}
+            aria-expanded={panelOpen}
             aria-controls="ratePanel"
+            aria-label={fpsLabel}
+            title={fpsLabel}
           >
             <Icon name="gear" size={19} />
           </button>
@@ -116,42 +146,36 @@ export function Deck({
             className="ib expBtn"
             aria-label={expand}
             title={expand}
-            onClick={onFullscreen}
+            onClick={toggleFull}
           >
-            <Icon name={fullscreen ? "fit" : "expand"} />
+            <Icon name="expand" />
           </button>
         </div>
       </div>
       <fieldset
+        ref={panel}
         popover="auto"
         id="ratePanel"
-        aria-label={t(locale, "frameOptions")}
-        onToggle={(e) => {
-          const panel = e.currentTarget,
-            open = panel.matches(":popover-open");
-          setExpanded(open);
-          onWake();
-          if (!open) return;
-          panel
-            .querySelector<HTMLButtonElement>("[aria-pressed=true]")
-            ?.focus({ preventScroll: true });
+        aria-label={fpsLabel}
+        onToggle={(event) => {
+          setPanelOpen(event.currentTarget.matches(":popover-open"));
+          wake();
         }}
       >
         <strong>{t(locale, "frameLimit")}</strong>
         <div className="line">
-          {[24, 30, 60].map((n) => (
+          {[24, 30, 60].map((fps) => (
             <button
-              key={n}
+              key={fps}
               type="button"
               className="chip"
-              aria-pressed={n === frameRate}
-              onClick={(event) => {
-                setFrameRate(n);
-                event.currentTarget.closest<HTMLElement>("[popover]")?.hidePopover();
-                rateButton.current?.focus({ preventScroll: true });
+              aria-pressed={fps === frameRate}
+              onClick={() => {
+                setFrameRate(fps);
+                closeRates();
               }}
             >
-              {n} fps
+              {fps} fps
             </button>
           ))}
         </div>

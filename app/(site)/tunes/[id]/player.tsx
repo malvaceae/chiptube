@@ -1,206 +1,216 @@
 "use client";
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import type { TuneListItem, Page, TuneCommentItem } from "cdk-blocks";
-import { useCurrentUser } from "@/hooks/use-current-user";
-import { useLocale } from "@/hooks/use-preferences";
-import { usePlaybackSession } from "@/hooks/use-playback";
-import { useMiniPlayer } from "@/hooks/use-mini-player";
-import { useRecordPlay } from "@/hooks/use-record-play";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
+import type { Page, TuneCommentItem, TuneListItem } from "cdk-blocks";
 import { checkPlayback, loadTuneSong } from "@/components/playback/tune-session";
 import { AccountProblem } from "@/components/shell/current-user";
-import { midiChannelIndex, type MidiSong } from "@/lib/midi";
+import { useCurrentUser } from "@/hooks/use-current-user";
+import { useMiniPlayer } from "@/hooks/use-mini-player";
+import { usePlaybackSession } from "@/hooks/use-playback";
+import { useLocale } from "@/hooks/use-preferences";
+import { useRecordPlay } from "@/hooks/use-record-play";
 import { t } from "@/lib/i18n";
-import { PlayerStage } from "./stage";
-import { ChannelMixer } from "./mixer";
+import { midiChannelIndex, type MidiSong } from "@/lib/midi";
+import { Comments } from "./comments";
 import { Details } from "./details";
-import { TuneComments } from "./comments";
+import { Mixer } from "./mixer";
+import { Related } from "./related";
+import { Stage } from "./stage";
 
-interface TunePlayerProps {
-  tuneId: string;
+interface TunePageData {
+  id: string;
   initialTune: TuneListItem | null;
-  initialComments: Page<TuneCommentItem> | null;
+  comments: Page<TuneCommentItem> | null;
+  related: TuneListItem[];
 }
 
-function toggle(channels: ReadonlySet<number>, channel: number) {
-  const next = new Set(channels);
-  if (!next.delete(channel)) next.add(channel);
+export function TunePlayer(data: TunePageData) {
+  const locale = useLocale();
+  const { user, loading } = useCurrentUser();
+  const recordPlay = useRecordPlay();
+  if (loading)
+    return (
+      <main id="body" tabIndex={-1} className="frame view">
+        <output>{t(locale, "loading")}</output>
+      </main>
+    );
+  const accountId = user && !user.deleting ? user.id : null;
+  return (
+    <TuneView
+      key={JSON.stringify([data.id, accountId])}
+      {...data}
+      accountId={accountId}
+      recordPlay={recordPlay}
+    />
+  );
+}
+
+function toggle(values: ReadonlySet<number>, id: number) {
+  const next = new Set(values);
+  if (!next.delete(id)) next.add(id);
   return next;
 }
 
-export function TunePlayer(props: TunePlayerProps) {
-  const { user, loading } = useCurrentUser();
-  const locale = useLocale();
-  if (loading) return <output>{t(locale, "loading")}</output>;
-  return <TuneAccess key={JSON.stringify([props.tuneId, user?.id, user?.deleting])} {...props} />;
-}
-
-function TuneAccess(props: TunePlayerProps) {
-  const locale = useLocale();
-  const [notFoundState, setNotFoundState] = useState(false);
-  const { refresh, user } = useCurrentUser();
-  const viewer = user?.id;
-  const onUnavailable = useCallback(() => {
-    setNotFoundState(true);
-    if (viewer) refresh();
-  }, [refresh, viewer]);
-  if (notFoundState)
-    return (
-      <div className="empty">
-        <h1>{t(locale, "tuneNotFound")}</h1>
-        <Link className="primary" href="/">
-          {t(locale, "backToHome")}
-        </Link>
-      </div>
-    );
-  return <TunePlayback {...props} onUnavailable={onUnavailable} />;
-}
-
-function TunePlayback({
-  tuneId,
+function TuneView({
+  id,
   initialTune,
-  initialComments,
-  onUnavailable,
-}: TunePlayerProps & { onUnavailable: () => void }) {
-  const router = useRouter();
-  const { user, problem } = useCurrentUser();
+  comments,
+  related,
+  accountId,
+  recordPlay,
+}: TunePageData & {
+  accountId: string | null;
+  recordPlay: ReturnType<typeof useRecordPlay>;
+}) {
   const locale = useLocale();
-
+  const router = useRouter();
+  const { refresh, problem } = useCurrentUser();
   const { volume } = useMiniPlayer();
   const player = usePlaybackSession(volume.gain);
-  const ready = useSyncExternalStore(
-    player.subscribe,
-    () => player.getSnapshot().ready,
-    () => false,
-  );
-  const loadError = useSyncExternalStore(
+  const error = useSyncExternalStore(
     player.subscribe,
     () => player.getSnapshot().error,
     () => null,
   );
-  const recordPlay = useRecordPlay();
-
-  const [tune, setTune] = useState<TuneListItem | null>(initialTune);
+  const [unavailable, setUnavailable] = useState(false);
+  const [tune, setTune] = useState(initialTune);
   const [song, setSong] = useState<MidiSong | null>(null);
-  const accountId = user?.deleting ? null : (user?.id ?? null);
-  const [likedByMe, setLikedByMe] = useState<boolean>();
-  const [isOwner, setIsOwner] = useState(false);
-  const [mutedChannels, setMutedChannels] = useState<Set<number>>(() => new Set());
-  const [solos, setSolos] = useState<Set<number>>(() => new Set());
-  const effectiveMutedChannels = useMemo(() => {
-    if (!song || !solos.size) return mutedChannels;
+  const [liked, setLiked] = useState<boolean>();
+  const [owner, setOwner] = useState(false);
+  const [full, setFull] = useState(false);
+  const [mutes, setMutes] = useState<ReadonlySet<number>>(() => new Set());
+  const [solos, setSolos] = useState<ReadonlySet<number>>(() => new Set());
+  const applied = useRef<ReadonlySet<number>>(new Set());
+
+  const deny = useCallback(() => {
+    player.stop();
+    setUnavailable(true);
+    setTune(null);
+    setSong(null);
+    setFull(false);
+    if (accountId) refresh();
+  }, [accountId, refresh, player]);
+
+  const load = useCallback(() => {
+    void player.load(
+      async (signal) => {
+        const result = await loadTuneSong(id, signal, accountId, (detail) => {
+          if (!detail) return deny();
+          setTune(detail.tune);
+          setLiked(detail.likedByMe);
+          setOwner(detail.isOwner);
+        });
+        signal.throwIfAborted();
+        setSong(result.song);
+        return result.song;
+      },
+      { reportKeys: true },
+    );
+  }, [accountId, deny, id, player]);
+
+  useEffect(load, [load]);
+
+  const muted = useMemo(() => {
+    if (!song || !solos.size) return mutes;
     const silent = new Set<number>();
     for (const { channel, port } of song.initialChannels) {
       const address = midiChannelIndex(channel, port);
       if (!solos.has(address)) silent.add(address);
     }
     return silent;
-  }, [song, mutedChannels, solos]);
+  }, [mutes, solos, song]);
 
-  const load = useCallback(() => {
-    void player.load(
-      async (signal) => {
-        const { song } = await loadTuneSong(tuneId, signal, accountId, (detail) => {
-          if (!detail) {
-            onUnavailable();
-            return;
-          }
-          setTune(detail.tune);
-          setLikedByMe(detail.likedByMe);
-          setIsOwner(detail.isOwner);
-        });
-        signal.throwIfAborted();
-        setSong(song);
-        return song;
-      },
-      { reportKeys: true },
-    );
-  }, [player, tuneId, accountId, onUnavailable]);
-
-  useEffect(load, [load]);
-
-  const applied = useRef<ReadonlySet<number>>(new Set());
-  useEffect(() => {
-    for (const address of applied.current) {
-      if (!effectiveMutedChannels.has(address)) player.setChannelMuted(address, false);
+  useLayoutEffect(() => {
+    for (const channel of applied.current) {
+      if (!muted.has(channel)) player.setChannelMuted(channel, false);
     }
-    for (const address of effectiveMutedChannels) {
-      if (!applied.current.has(address)) player.setChannelMuted(address, true);
+    for (const channel of muted) {
+      if (!applied.current.has(channel)) player.setChannelMuted(channel, true);
     }
-    applied.current = effectiveMutedChannels;
-  }, [effectiveMutedChannels, player]);
+    applied.current = muted;
+  }, [player, muted]);
 
-  const handleTogglePlay = useCallback(async () => {
+  async function togglePlay() {
     const { playing, starting } = player.getSnapshot();
-    if (playing || starting) {
-      player.pause();
-      return;
+    if (playing || starting) return player.pause();
+    if (!tune || !(await player.play(checkPlayback(id, accountId, deny)))) return;
+    if (await recordPlay(tune)) {
+      setTune((current) => current && { ...current, playCount: current.playCount + 1 });
     }
-    if (!(await player.play(checkPlayback(tuneId, accountId, onUnavailable)))) return;
-    if (tune && (await recordPlay(tune))) {
-      setTune((prev) => (prev ? { ...prev, playCount: prev.playCount + 1 } : prev));
-    }
-  }, [player, recordPlay, tune, tuneId, accountId, onUnavailable]);
+  }
 
-  const error = loadError && (
-    <div className="line wrap" role="alert">
-      {t(locale, ready ? "playbackFailed" : "playbackLoadingFailed")}
-      {!ready && (
+  const failure = error && (
+    <div className="line" role="alert">
+      {t(locale, song ? "playbackFailed" : "playbackLoadingFailed")}
+      {!song && (
         <button type="button" className="minor" onClick={load}>
           {t(locale, "tryAgain")}
         </button>
       )}
     </div>
   );
-  if (!tune)
-    return (
-      <div className="empty">
-        {error || <output>{t(locale, "loading")}</output>}
+
+  return (
+    <main id="body" tabIndex={-1} className={full ? "frame view full" : "frame view"}>
+      <div className="focusCol">
+        {unavailable ? (
+          <>
+            <h1>{t(locale, "tuneNotFound")}</h1>
+            <Link href="/">{t(locale, "backToHome")}</Link>
+          </>
+        ) : tune ? (
+          <>
+            <Stage
+              player={player}
+              song={song}
+              duration={tune.durationMs / 1000}
+              muted={muted}
+              full={full}
+              setFull={setFull}
+              failure={full && failure}
+              onToggle={() => void togglePlay()}
+            />
+            {!full && failure}
+            {song && (
+              <Mixer
+                song={song}
+                player={player}
+                mutes={mutes}
+                solos={solos}
+                mute={(address) => setMutes((previous) => toggle(previous, address))}
+                solo={(address) => setSolos((previous) => toggle(previous, address))}
+              />
+            )}
+            <Details
+              tune={tune}
+              playbackOnly={song?.ppq === null}
+              liked={liked}
+              owner={owner}
+              accountId={accountId}
+              onUnavailable={deny}
+              onSaved={(updated) => {
+                setTune(updated);
+                router.refresh();
+              }}
+            />
+            <Comments tune={tune} initial={comments} />
+          </>
+        ) : (
+          failure || <output>{t(locale, "loading")}</output>
+        )}
         {problem && <AccountProblem />}
       </div>
-    );
-  return (
-    <>
-      <PlayerStage
-        player={player}
-        duration={tune.durationMs / 1000}
-        song={song}
-        mutedChannels={effectiveMutedChannels}
-        onToggle={() => void handleTogglePlay()}
-      />
-      {error}
-      {song && (
-        <ChannelMixer
-          song={song}
-          player={player}
-          muted={mutedChannels}
-          solos={solos}
-          onMute={(ch) => setMutedChannels((prev) => toggle(prev, ch))}
-          onSolo={(ch) => setSolos((prev) => toggle(prev, ch))}
-        />
-      )}
-      <Details
-        tune={tune}
-        initialLike={likedByMe}
-        isOwner={isOwner}
-        accountId={accountId}
-        onUnavailable={() => {
-          player.stop();
-          onUnavailable();
-        }}
-        onSaved={(next) => {
-          setTune(next);
-          router.refresh();
-        }}
-      />
-      {problem && <AccountProblem />}
-      <TuneComments
-        tuneId={tune.id}
-        tuneOwnerId={tune.author.id}
-        published={tune.status === "published"}
-        initialComments={initialComments}
-      />
-    </>
+      {tune?.status === "published" && <Related tunes={related} />}
+    </main>
   );
 }

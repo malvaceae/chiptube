@@ -1,16 +1,16 @@
-"use client";
 import type { TuneListItem } from "cdk-blocks";
-import { useLocale } from "@/hooks/use-preferences";
 import { TuneCard } from "@/components/catalog/tune-card";
+import { useLocale } from "@/hooks/use-preferences";
 import { t } from "@/lib/i18n";
-export function RelatedTuneList({ items }: { items: TuneListItem[] }) {
+
+export function Related({ tunes }: { tunes: TuneListItem[] }) {
   const locale = useLocale();
   return (
     <aside className="related">
       <h2>{t(locale, "relatedTunes")}</h2>
-      {items.length ? (
+      {tunes.length ? (
         <div className="relGrid">
-          {items.map((tune) => (
+          {tunes.map((tune) => (
             <TuneCard key={tune.id} tune={tune} compact />
           ))}
         </div>
