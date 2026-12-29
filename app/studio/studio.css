@@ -29,21 +29,6 @@
   gap: 5px;
   white-space: nowrap;
 }
-.projname:has(+ .importHint) {
-  min-width: 0;
-}
-.saved.importHint {
-  display: block;
-  white-space: normal;
-  line-height: 1.2;
-  min-width: min(14em, 100%);
-}
-@media (max-height: 560px) and (max-width: 759px) {
-  .saved.importHint {
-    line-height: 1;
-    margin-top: -1px;
-  }
-}
 .saved svg {
   color: var(--a);
 }
