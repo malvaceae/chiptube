@@ -65,6 +65,14 @@ export function summarizeMidiUpload(song: MidiSong): MidiSongSummary {
   return summary;
 }
 
+export function limitTitle(title: string) {
+  if (title.length <= MAX_TITLE_LENGTH) return title;
+  for (const { index, segment } of new Intl.Segmenter().segment(title)) {
+    if (index + segment.length > MAX_TITLE_LENGTH) return title.slice(0, index);
+  }
+  return title;
+}
+
 export function normalizeTagSlug(raw: string): string {
   return (
     raw

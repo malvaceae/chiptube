@@ -18,8 +18,11 @@ interface PublicationApi {
 }
 
 export class UnknownPublication extends Error {
-  constructor(readonly uploadId: string) {
-    super("Publication status unknown");
+  constructor(
+    readonly uploadId: string,
+    cause?: unknown,
+  ) {
+    super("Publication status unknown", { cause });
   }
 }
 
@@ -57,8 +60,8 @@ export async function publish(
       // 確定応答を失った場合も、同じ受付の取消結果で成功と未確定を区別できる。
       const result = await api.cancelUpload(accountId, uploadId);
       if (result.id) return result.id;
-    } catch {
-      if (!signal.aborted) throw new UnknownPublication(uploadId);
+    } catch (cancelError) {
+      if (!signal.aborted) throw new UnknownPublication(uploadId, cancelError);
     }
     throw error;
   }

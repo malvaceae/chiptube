@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { publish, UnknownPublication } from "./publication";
-import { publishFields, splitTags } from "./validation/schemas";
+import { addTags } from "./tune-tags";
+import { limitTitle, publishFields, splitTags } from "./validation/schemas";
 
 const file = new Blob([new ArrayBuffer(25)]);
 const fields = { title: "Test", tags: [], description: "", status: "draft" as const };
@@ -34,6 +35,22 @@ function scenario() {
   return { controller, api, events, send };
 }
 
+test("suggested titles never split an emoji or combining sequence", () => {
+  const prefix = "a".repeat(99);
+  for (const name of [prefix + "🎹", prefix + "e\u0301", prefix + "🏳️‍🌈"])
+    assert.equal(limitTitle(name), prefix);
+  assert.equal(limitTitle(prefix + "b"), prefix + "b");
+});
+test("adding tags uses normalized slugs, preserves sharps, and rejects the entire invalid paste", () => {
+  const original = ["Ｃ＃", "Rock"];
+  assert.deepEqual(addTags([], ["#key"]), { tags: ["#key"] });
+  assert.deepEqual(addTags(original, "#C#, rock、＃Pop, テスト"), {
+    tags: [...original, "Pop", "テスト"],
+  });
+  assert.deepEqual(addTags(original, "a, b, c, d, e, f, g"), { error: "tagLimit" });
+  assert.deepEqual(addTags(original, "a, " + "b".repeat(33)), { error: "tagTooLong" });
+  assert.deepEqual(original, ["Ｃ＃", "Rock"]);
+});
 test("invalid tags are rejected before upload, including a ninth tag", () => {
   const tags = splitTags("AA, BB、CC ,,DD ,EE, FF, GG,HH, II");
   assert.equal(tags.length, 9);
