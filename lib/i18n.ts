@@ -153,7 +153,6 @@ export const MESSAGES = {
     tagTooLong: "Use at most 32 characters per tag.",
     tagLimit: "Remove a tag before adding another. Each tune can have up to 8 tags.",
     tagChoiceLimit: "Up to 8 tags. Remove a selected tag first.",
-    tagLimitReached: "Tag limit reached",
     reviewButton: "Review upload",
     reviewTitle: "Review before uploading",
     reviewDraft: "Draft · Only you can view it",
@@ -299,7 +298,6 @@ export const MESSAGES = {
     delete: "Delete",
 
     // Upload
-    signInToUpload: "Sign in to upload and publish MIDI tunes.",
     midiFileLabel: "MIDI File (.mid / .midi)",
     midiFileHelp:
       "Standard MIDI File up to 2 MiB. Drop a file to preview audio locally before publishing.",
@@ -610,7 +608,6 @@ export const MESSAGES = {
     tagTooLong: "タグは1件32文字以内にしてください。",
     tagLimit: "タグは8件までです。追加するには選択済みのタグを外してください。",
     tagChoiceLimit: "タグは8件までです。選択済みのタグを外してください。",
-    tagLimitReached: "上限に達しました",
     reviewButton: "投稿内容を確認",
     reviewTitle: "投稿前の確認",
     reviewDraft: "下書き · 本人だけが閲覧可能",
@@ -754,7 +751,6 @@ export const MESSAGES = {
     delete: "削除",
 
     // Upload
-    signInToUpload: "MIDIファイルを投稿するにはログインしてください。",
     midiFileLabel: "MIDIファイル (.mid / .midi)",
     midiFileHelp: "2MiB以下の標準MIDIファイルに対応。投稿前にブラウザ上で試聴できます。",
     chooseMidiFile: "MIDIファイルを選択",

@@ -252,10 +252,9 @@ export function TagCombobox({ field, value, onChange, active, setActive, disable
               enterKeyHint="done"
               type="text"
               disabled={disabled}
-              placeholder={t(
-                locale,
-                full ? "tagLimitReached" : selected.length ? "tagAdd" : "fieldTagsPlaceholder",
-              )}
+              placeholder={
+                full ? undefined : t(locale, selected.length ? "tagAdd" : "fieldTagsPlaceholder")
+              }
               value={draft}
               onFocus={() => expand(true)}
               onClick={() => expand(true)}

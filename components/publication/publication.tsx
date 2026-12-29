@@ -39,10 +39,12 @@ export function Publication(props: PublicationProps) {
   if (!user) {
     return (
       <Dialog title={t(locale, "uploadLogin")} onDismiss={props.onDismiss}>
-        <div className="info">
-          <strong>{t(locale, "keepProject")}</strong>
-          <p>{t(locale, props.beforeSignIn ? "studioSignInToPublish" : "signInToUpload")}</p>
-        </div>
+        {props.beforeSignIn && (
+          <div className="info">
+            <strong>{t(locale, "keepProject")}</strong>
+            <p>{t(locale, "studioSignInToPublish")}</p>
+          </div>
+        )}
         {failed && <p role="alert">{t(locale, "studioSaveFailed")}</p>}
         <button
           type="button"
