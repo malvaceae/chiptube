@@ -7,7 +7,7 @@ import { createPsgVoiceSpec } from "./timeline";
 class Worklet {
   reports: WorkletOutboundMessage[] = [];
   port = {
-    postMessage: (message: WorkletOutboundMessage) => this.reports.push(message),
+    postMessage: (message: WorkletOutboundMessage) => this.reports.push(structuredClone(message)),
     onmessage: null as ((event: { data: WorkletInboundMessage }) => void) | null,
   };
 }
@@ -63,6 +63,74 @@ function setup() {
 }
 
 describe("AudioWorklet status and silence", () => {
+  it("reports only sounding song keys, including pedal-held notes and drums, on request", () => {
+    const { send, process, reports } = setup();
+    send({ type: "play", playbackId: 2 });
+    const run = () => {
+      for (let i = 0; i < 15; i++) process();
+      return reports.at(-1)?.keyChannels;
+    };
+    assert.equal(run(), undefined);
+    const voices = [createPsgVoiceSpec({ waveform: "triangle", pitch: 60, velocity: 96 })];
+    const events: TimelineEvent[] = [
+      { type: "cc", time: 0, channel: 0, controller: 64, value: 127 },
+      {
+        type: "noteOn",
+        time: 0,
+        channel: 0,
+        noteId: 1,
+        pitch: 60,
+        velocity: 96,
+        isDrum: false,
+        voices,
+      },
+      {
+        type: "noteOn",
+        time: 0,
+        channel: 25,
+        noteId: 2,
+        pitch: 36,
+        velocity: 96,
+        isDrum: true,
+        voices,
+      },
+      {
+        type: "noteOn",
+        time: 0.002,
+        channel: 2,
+        noteId: 3,
+        pitch: 64,
+        velocity: 96,
+        isDrum: false,
+        voices,
+      },
+      { type: "noteOff", time: 0.01, channel: 0, noteId: 1, pitch: 60 },
+      { type: "cc", time: 0.012, channel: 2, controller: 120, value: 0 },
+      { type: "cc", time: 0.12, channel: 0, controller: 64, value: 0 },
+    ];
+    send({
+      type: "loadTimeline",
+      playbackId: 3,
+      timeline: prepareTimeline(events, 2, 48000),
+      reportKeys: true,
+    });
+    send({ type: "play", playbackId: 4 });
+    send({ type: "noteOn", channel: 1, isDrum: false, pitch: 70, velocity: 110, voices });
+    const keys = run();
+    assert.equal(keys?.[60], 1);
+    assert.equal(keys?.[36], -26);
+    assert.equal(keys?.[64], 3);
+    assert.equal(keys?.[70], 0);
+    send({ type: "setChannelMuted", channel: 25, muted: true });
+    const next = run();
+    assert.equal(next?.[36], 0);
+    assert.equal(next?.[64], 0);
+    for (let i = 0; i < 10; i++) run();
+    assert.equal(run()?.[60], 0);
+    send({ type: "pause", playbackId: 5 });
+    assert.equal(reports.at(-1)?.keyChannels, undefined);
+  });
+
   it("sends no periodic updates when idle and still plays an audition after pause", () => {
     const { send, process, reports } = setup();
     const silent = () => {

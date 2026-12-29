@@ -27,6 +27,7 @@ export class PlaybackSession {
   private song: MidiSong | null = null;
   private psgByChannel?: ReadonlyMap<number, PsgWaveform>;
   private installed = false;
+  private reportKeys = false;
   private request: AbortController | null = null;
   private loop = false;
   private tempoScale = 1;
@@ -91,12 +92,17 @@ export class PlaybackSession {
 
   load(
     source: SongSource,
-    options?: { autoplay?: boolean; psgByChannel?: ReadonlyMap<number, PsgWaveform> },
+    options?: {
+      autoplay?: boolean;
+      reportKeys?: boolean;
+      psgByChannel?: ReadonlyMap<number, PsgWaveform>;
+    },
   ) {
     const autoplay = options?.autoplay ?? false;
     // 同じ画面で試奏から用意済みの曲へ移るときは取得中の音源も使い回す。
     this.reset(!autoplay || typeof source === "function");
     this.psgByChannel = options?.psgByChannel;
+    this.reportKeys = options?.reportKeys ?? false;
     return this.run(source, autoplay);
   }
 
@@ -148,6 +154,7 @@ export class PlaybackSession {
         ? await player.play()
         : await player.loadSong(this.song, {
             autoplay: true,
+            reportKeys: this.reportKeys,
             psgByChannel: this.psgByChannel,
             startTime: this.snapshot.ended ? 0 : this.snapshot.currentTime,
           });
@@ -254,6 +261,12 @@ export class PlaybackSession {
     const currentTime = Math.max(0, Math.min(seconds, this.song.durationSeconds));
     this.update({ currentTime, ended: false });
     this.player?.seek(currentTime);
+  }
+
+  soundingKeysAt(position: number) {
+    return this.installed && this.snapshot.playing
+      ? (this.player?.soundingKeysAt(position) ?? null)
+      : null;
   }
 
   positionAt(timeStamp: number) {

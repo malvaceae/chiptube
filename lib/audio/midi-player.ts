@@ -46,6 +46,7 @@ export class MidiPlayer {
   private readonly listeners = new Set<StatusListener>();
   private status = STOPPED;
   private clock: WorkletOutboundMessage["clock"];
+  private readonly keyFrames: { position: number; keys: Int16Array }[] = [];
 
   constructor(options?: { soundFontBaseUrl?: string; onFailure?: (error: Error) => void }) {
     this.loader = new SoundFontLoader(options?.soundFontBaseUrl);
@@ -68,12 +69,25 @@ export class MidiPlayer {
     if (this.disposed || message.playbackId !== this.playbackId) return;
     const { currentTime, durationSeconds, playing, ended, activeVoices } = message;
     this.clock = playing ? message.clock : undefined;
+    if (!playing) this.keyFrames.length = 0;
+    else if (this.clock && message.keyChannels) {
+      // 出力遅延分だけ先行する報告を、ループ回数を含めた音声時計に合わせる。30Hzで約1秒分。
+      if (this.keyFrames.length === 32) this.keyFrames.shift();
+      this.keyFrames.push({ position: this.clock.position, keys: message.keyChannels });
+    }
     if (!this.playbackId) {
       if (activeVoices !== this.status.activeVoices)
         this.emitStatus({ ...this.status, activeVoices });
       return;
     }
     this.emitStatus({ currentTime, durationSeconds, playing, ended, activeVoices });
+  }
+
+  soundingKeysAt(position: number) {
+    for (let i = this.keyFrames.length - 1; i >= 0; i--) {
+      if (this.keyFrames[i].position <= position) return this.keyFrames[i].keys;
+    }
+    return null;
   }
 
   positionAt(timeStamp: number) {
@@ -134,12 +148,14 @@ export class MidiPlayer {
   }
 
   private advancePlaybackId() {
+    this.keyFrames.length = 0;
     this.clock = undefined;
     if (this.playbackId) this.playbackId = ++this.nextPlaybackId;
     return this.playbackId;
   }
 
   private clearTimeline(durationSeconds: number) {
+    this.keyFrames.length = 0;
     this.clock = undefined;
     this.starting?.abort();
     this.liveNotes.clear();
@@ -210,6 +226,7 @@ export class MidiPlayer {
     options?: {
       psgByChannel?: ReadonlyMap<number, PsgWaveform>;
       autoplay?: boolean;
+      reportKeys?: boolean;
       startTime?: number;
     },
   ): Promise<boolean> {
@@ -238,7 +255,7 @@ export class MidiPlayer {
       const timeline = await this.prepareTimeline(song, options?.psgByChannel, signal);
       signal.throwIfAborted();
       this.liveNotes.clear();
-      this.post({ type: "loadTimeline", playbackId, timeline });
+      this.post({ type: "loadTimeline", playbackId, timeline, reportKeys: options?.reportKeys });
       this.playbackId = playbackId;
       if (this.loading.startTime > 0) this.seek(this.loading.startTime);
       if (activation) {

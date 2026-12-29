@@ -23,6 +23,7 @@ class ChipTubeSynthProcessor extends scope.AudioWorkletProcessor {
     this.engine = new SynthEngine(sampleRate, options?.processorOptions ?? {});
     this.playbackId = 0;
     this.reportedVoices = 0;
+
     this.samplesSinceReport = 0;
     this.reportIntervalSamples = Math.max(128, Math.floor(sampleRate / 30));
 
@@ -52,6 +53,7 @@ class ChipTubeSynthProcessor extends scope.AudioWorkletProcessor {
     }
     if (msg.type === "seek") {
       this.playbackId = msg.playbackId;
+      this.engine.renderer.keyChannels?.fill(0);
       this.seekJob = this.engine.beginSeek(msg.time, 2048) ?? null;
       return;
     }
@@ -85,6 +87,8 @@ class ChipTubeSynthProcessor extends scope.AudioWorkletProcessor {
         break;
       case "loadTimeline":
         this.engine.loadTimeline(msg.timeline);
+        this.engine.renderer.keyChannels =
+          msg.reportKeys && msg.timeline ? new Int16Array(128) : null;
         this.postStatus();
         break;
       case "updateTimeline": {
@@ -122,9 +126,14 @@ class ChipTubeSynthProcessor extends scope.AudioWorkletProcessor {
       case "setMasterGain":
         this.engine.setMasterGain(msg.gain);
         break;
-      case "setChannelMuted":
+      case "setChannelMuted": {
         this.engine.setChannelMuted(msg.channel, msg.muted);
+        const keys = this.engine.renderer.keyChannels;
+        if (msg.muted && keys)
+          for (let i = 0; i < keys.length; i++)
+            if (Math.abs(keys[i]) === msg.channel + 1) keys[i] = 0;
         break;
+      }
       case "noteOn":
         this.engine.noteOn(msg.channel, msg.pitch, msg.velocity, msg.voices, undefined, msg.isDrum);
         break;
@@ -166,6 +175,8 @@ class ChipTubeSynthProcessor extends scope.AudioWorkletProcessor {
       activeVoices: this.engine.voices.length,
     };
     if (status.playing) {
+      const keys = this.engine.renderer.keyChannels;
+      if (keys) status.keyChannels = keys;
       const seq = this.engine.sequencer;
       // process内のcurrentTimeは出力ブロックの先頭なので、描画済みの標本数だけ進める。
       status.clock = {
@@ -177,6 +188,8 @@ class ChipTubeSynthProcessor extends scope.AudioWorkletProcessor {
     this.reportedVoices = status.activeVoices;
     this.samplesSinceReport = 0;
     this.port.postMessage(status);
+    // postMessageで複製された後に、次の通知にも同じ領域を使う。
+    this.engine.renderer.keyChannels?.fill(0);
   }
 
   /** @param {Float32Array[][]} _inputs @param {Float32Array[][]} outputs */

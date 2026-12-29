@@ -77,6 +77,7 @@ export type WorkletInboundMessage =
       type: "loadTimeline";
       playbackId: number;
       timeline: PlaybackTimeline | null;
+      reportKeys?: boolean;
     }
   | {
       type: "updateTimeline";
@@ -118,5 +119,7 @@ export interface PlaybackStatus {
 export type WorkletOutboundMessage = {
   type: "status";
   playbackId: number;
+  // MIDIノート番号ごとの発音元。0は消灯、絶対値はチャンネル番号 + 1、負値はドラム。
+  keyChannels?: Int16Array;
   clock?: { contextTime: number; position: number; tempoScale: number };
 } & PlaybackStatus;

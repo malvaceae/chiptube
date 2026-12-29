@@ -631,6 +631,42 @@ describe("MidiPlayer while a SoundFont or worklet is loading", () => {
     assert.equal(song.timeline.index.overwritten.length, song.timeline.arrays.times.length);
   });
 
+  it("matches key reports to audible time across a loop and clears them on seek", async (t) => {
+    const { player, port, workletReady, messages } = playback(t);
+    workletReady.resolve();
+    await player.loadSong(oneNote(480), {
+      psgByChannel: new Map([[0, "triangle"]]),
+      reportKeys: true,
+      autoplay: true,
+    });
+    assert.equal(messages.find((m) => m.type === "loadTimeline")?.reportKeys, true);
+    const { playbackId } = messages.find((m) => m.type === "play")!;
+    const send = (position: number, pitch: number) =>
+      port.onmessage?.(
+        new MessageEvent("message", {
+          data: {
+            type: "status",
+            playbackId,
+            currentTime: position % 0.5,
+            durationSeconds: 0.5,
+            playing: true,
+            ended: false,
+            activeVoices: 1,
+            clock: { position, contextTime: position, tempoScale: 1 },
+            keyChannels: new Int16Array(128).fill(1, pitch, pitch + 1),
+          } satisfies WorkletOutboundMessage,
+        }),
+      );
+    send(0.48, 60);
+    send(0.51, 63);
+    assert.equal(player.soundingKeysAt(0.47), null);
+    assert.equal(player.soundingKeysAt(0.5)?.[60], 1);
+    assert.equal(player.soundingKeysAt(0.52)?.[63], 1);
+    player.seek(0.3);
+    send(0.54, 65);
+    assert.equal(player.soundingKeysAt(0.56), null);
+  });
+
   it("ignores old position reports and blocks replay of the previous sound after a failed load", async (t) => {
     const { player, port, workletReady, fetching, data, messages } = playback(t);
     const reports: PlaybackStatus[] = [];

@@ -13,6 +13,8 @@ export class VoiceRenderer {
   /** @type {StereoMixer | null} */
   liveMixer = null;
   effectPort = -1;
+  /** @type {Int16Array | null} */
+  keyChannels = null;
 
   /** @param {import("./voice-pool.js").VoicePool} pool */
   constructor(pool) {
@@ -147,7 +149,18 @@ export class VoiceRenderer {
   updateVoices() {
     this.pool.nextControlFrame = Infinity;
     // 発音したフレームから64標本ごとに更新する。呼び出し側のバッファ境界には依存しない。
-    for (const v of this.pool.active) this.updateVoice(v, true);
+    for (const v of this.pool.active) {
+      this.updateVoice(v, true);
+      // 通知の合間に始まって終わる短い音も、音量の制御周期で拾う。シーク中の復元や試奏は含めない。
+      if (
+        this.keyChannels &&
+        v.noteId !== undefined &&
+        (v.gain || v.gainStep) &&
+        !this.pool.ports.channels[v.channel].muted
+      ) {
+        this.keyChannels[v.midiPitch] = (v.channel + 1) * (v.rhythm ? -1 : 1);
+      }
+    }
   }
 
   /** @param {Float32Array} leftOut @param {Float32Array} rightOut @param {number} start @param {number} end @param {number} gain */
