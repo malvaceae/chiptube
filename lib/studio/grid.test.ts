@@ -8,7 +8,22 @@ import {
   quantizeTick,
   studioTempoMap,
 } from "./project";
-import { gridWindow, measureAt, moveRuler } from "./grid";
+import { firstNote, gridWindow, measureAt, moveRuler } from "./grid";
+
+it("finds the first sounding note inside the viewport after out-of-order edits", () => {
+  const note = (startTick: number) => ({
+    id: String(startTick),
+    startTick,
+    durationTicks: 60,
+    pitch: 60,
+    velocity: 90,
+  });
+  const notes = [note(240), note(0), note(150), note(90)];
+  assert.equal(firstNote(notes), notes[1]);
+  assert.equal(firstNote(notes, 60, 240), notes[3]);
+  assert.equal(firstNote(notes, 135, 240), notes[3]);
+  assert.equal(firstNote(notes, 210, 240), undefined);
+});
 
 it("keeps the grid on the original ticks with a fractional step and a meter change", () => {
   const song = createMidiSong({

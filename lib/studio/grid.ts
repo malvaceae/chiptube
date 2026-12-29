@@ -1,6 +1,16 @@
-import type { StudioProject } from "./project";
+import type { StudioNote, StudioProject } from "./project";
 import { getStepTicks, getTotalTicks } from "./project";
 import { intervalCount, barAt, sectionAt, tickAtBar } from "./meter";
+
+export function firstNote(notes: readonly StudioNote[], from = 0, to = Infinity) {
+  // 追加・移動後の配列は開始順とは限らない。左端から続く音も対象にする。
+  let first: StudioNote | undefined;
+  for (const note of notes) {
+    if (note.startTick >= to || note.startTick + note.durationTicks <= from) continue;
+    if (!first || note.startTick < first.startTick) first = note;
+  }
+  return first;
+}
 
 function projectMeters(project: StudioProject) {
   return (

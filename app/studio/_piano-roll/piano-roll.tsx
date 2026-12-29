@@ -2,7 +2,8 @@ import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useLocale } from "@/hooks/use-preferences";
 import { t } from "@/lib/i18n";
 import { getTotalTicks, type StudioProject, type StudioTrack } from "@/lib/studio/project";
-import { Keyboard, keyRows } from "./keyboard";
+import { firstNote } from "@/lib/studio/grid";
+import { initialOctave, Keyboard, keyRows } from "./keyboard";
 import { Ruler, columnAt, rollGrid } from "./ruler";
 import { Notes } from "./notes";
 import { Velocity } from "./velocity";
@@ -15,6 +16,7 @@ interface StudioPianoRollProps {
   seconds: number;
   onSeek: (tick: number, reveal?: boolean) => void;
   octaveOffset: number;
+  onOctave: (octave: number) => void;
   showGhostNotes: boolean;
   onSelectNote: (noteId: string | null) => void;
   onAddNote: (pitch: number, startTick: number) => void;
@@ -34,6 +36,7 @@ export function StudioPianoRoll({
   seconds,
   onSeek,
   octaveOffset,
+  onOctave,
   showGhostNotes,
   onSelectNote,
   onAddNote,
@@ -45,7 +48,7 @@ export function StudioPianoRoll({
   const totalTicks = getTotalTicks(project);
   const pane = useRef<HTMLDivElement>(null);
   const keys = useRef<HTMLFieldSetElement>(null);
-  const [viewport, setViewport] = useState({ left: 0, width: 1000, unit: 12 });
+  const [viewport, setViewport] = useState({ left: 0, width: 0, unit: 12 });
   const [cursor, setCursor] = useState({
     row: 9,
     column: 0,
@@ -75,24 +78,13 @@ export function StudioPianoRoll({
   const grid = useMemo(() => rollGrid(project, page, viewport), [project, page, viewport]);
   const { pixels: stepWidthPx, width: gridWidthPx } = grid;
   const rows = useMemo(() => keyRows(activeTrack, octaveOffset), [activeTrack, octaveOffset]);
-  useLayoutEffect(() => {
-    // タッチ用の鍵盤は1画面に収まらない。トラックを開いたときだけ音符の位置を合わせる。
-    const element = pane.current;
-    if (!element || !window.matchMedia("(pointer: coarse)").matches) return;
-    const note = element.querySelector<HTMLElement>(".notes .block:not(.ghost)");
-    if (!note) return;
-    const height = element.clientHeight - element.querySelector(".ruler")!.clientHeight;
-    const top = note.offsetTop;
-    if (top < element.scrollTop || top + note.offsetHeight > element.scrollTop + height)
-      element.scrollTop = top - (height - note.offsetHeight) / 2;
-  }, [activeTrack.id]);
   const placeCursor = (row: number, column: number, page = grid.pageIndex) =>
     setCursor({ row, column, page, target: seekTarget });
   const playheadX = (playheadTick - grid.startTick) * grid.scale;
   const lastSeek = useRef<typeof seekTarget | null>(null);
   useLayoutEffect(() => {
     const element = pane.current;
-    if (!element || lastSeek.current === seekTarget) return;
+    if (!element || !viewport.width || lastSeek.current === seekTarget) return;
     const tick = Math.min(seekTarget.tick, totalTicks);
     lastSeek.current = seekTarget;
     if (seekTarget.reveal === false) return;
@@ -108,6 +100,31 @@ export function StudioPianoRoll({
       ),
     [activeTrack.notes, grid.firstTick, grid.lastTick],
   );
+  const openedTrack = useRef<string | null>(null);
+  useLayoutEffect(() => {
+    // 描画用に前後の音符も読み込むが、初期位置は実際に見える時間範囲から選ぶ。
+    const element = pane.current;
+    const keyboard = keys.current;
+    if (!element || !keyboard || !viewport.width || openedTrack.current === activeTrack.id) return;
+    const from = grid.startTick + element.scrollLeft / grid.scale;
+    const note =
+      firstNote(visible, from, from + viewport.width / grid.scale) ?? firstNote(activeTrack.notes);
+    const octave = note && !activeTrack.isDrum ? initialOctave(note.pitch) : 0;
+    if (octave !== octaveOffset) {
+      onOctave(octave);
+      return;
+    }
+    openedTrack.current = activeTrack.id;
+    if (!note) return;
+    const key = keyboard.elements.item(rows.findIndex((row) => row.pitch === note.pitch));
+    if (!(key instanceof HTMLElement)) return;
+    const height = element.clientHeight - keyboard.offsetTop;
+    if (
+      key.offsetTop < element.scrollTop ||
+      key.offsetTop + key.offsetHeight > element.scrollTop + height
+    )
+      element.scrollTop = key.offsetTop - (height - key.offsetHeight) / 2;
+  }, [activeTrack, grid, octaveOffset, onOctave, rows, viewport.width, visible]);
   const rowIndex = Math.min(cursor.row, rows.length - 1);
   const targetColumn =
     cursor.page === grid.pageIndex ? cursor.column : columnAt(grid, seekTarget.tick);

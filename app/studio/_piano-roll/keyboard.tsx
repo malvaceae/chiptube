@@ -13,6 +13,14 @@ export interface KeyRow {
   black: boolean;
 }
 
+const centerPitch = 72;
+
+export function initialOctave(pitch: number) {
+  const distance = pitch - centerPitch;
+  if (Math.abs(distance) <= 12) return 0;
+  return Math.max(-5, Math.min(4, Math.round(distance / 12)));
+}
+
 export function keyRows(track: StudioTrack, octave: number): KeyRow[] {
   if (track.isDrum) {
     const keys = new Map(STUDIO_DRUM_ROWS.map(({ pitch, label }) => [pitch, label]));
@@ -21,7 +29,7 @@ export function keyRows(track: StudioTrack, octave: number): KeyRow[] {
       .sort(([a], [b]) => b - a)
       .map(([pitch, label]) => ({ pitch, label, black: false }));
   }
-  const high = Math.min(127, 84 + octave * 12);
+  const high = Math.min(127, centerPitch + 12 + octave * 12);
   return Array.from({ length: 25 }, (_, i) => {
     const pitch = high - i;
     const label = pitchLabel(pitch);

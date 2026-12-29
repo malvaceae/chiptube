@@ -179,13 +179,13 @@ function StudioEditor({
   }, [initialTuneId, edited, saved]);
   const noteVelocity = 92;
   const noteDurationTicks = Math.round(getStepTicks(project.ppq, project.gridDivision) * 1.8);
-  const [octaveOffset, setOctaveOffset] = useState<number>(0);
   const [showGhostNotes, setShowGhostNotes] = useState<boolean>(true);
   const [loop, setLoop] = useState(false);
   const activeTrack: StudioTrack = useMemo(
     () => project.tracks.find((tr) => tr.id === activeTrackId) ?? project.tracks[0],
     [activeTrackId, project.tracks],
   );
+  const [octaveOffset, setOctaveOffset] = useState(0);
   const selectedNote = useMemo(
     () =>
       selectedNoteId ? (activeTrack.notes.find((n) => n.id === selectedNoteId) ?? null) : null,
@@ -521,7 +521,6 @@ function StudioEditor({
     player.stop();
     setLoop(false);
     setCursor({ tick: 0 });
-    setOctaveOffset(0);
     activate(next, revision, entries);
     dispatch({ type: "open", project: next });
     setEdited(save);
@@ -879,6 +878,7 @@ function StudioEditor({
               seconds={seconds}
               onSeek={seekTick}
               octaveOffset={octaveOffset}
+              onOctave={setOctaveOffset}
               showGhostNotes={showGhostNotes}
               onSelectNote={(id) => dispatch({ type: "selectNote", id })}
               onAddNote={handleAddNote}
