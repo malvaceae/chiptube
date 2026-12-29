@@ -2,7 +2,7 @@ export type Locale = "en" | "ja";
 export type ThemeMode = "system" | "dark" | "light";
 export type ResolvedTheme = "dark" | "light";
 
-export const MESSAGES = {
+const MESSAGES = {
   en: {
     guestMenu: "Sign in and settings",
     originalFile: "Original",
@@ -484,7 +484,7 @@ export const MESSAGES = {
     studioTempoHelp:
       "数値の入力、上下キー、上下ドラッグで変更します。Enterで確定、Escで入力を取り消します。",
     studioNotes: "ノート",
-    studioNoteHelp: "マスを選ぶと追加します。音符を選ぶと強さの変更と削除ができます。",
+    studioNoteHelp: "マスを選ぶと追加します。ノートを選ぶと強さの変更と削除ができます。",
     studioNoteInputHelp:
       "下の音名を押すとMIDI音高、小節、拍、拍内tick、長さ、ベロシティを入力できます。Enterでまとめて反映し、Escで未確定の入力を取り消します。",
     studioKeysHelp:
@@ -531,7 +531,7 @@ export const MESSAGES = {
     switchTrack: "選択中のトラックを切り替える",
     soundLevels: "音色・音量",
     howTo: "操作方法",
-    placeNote: "マスを選んで音符を追加",
+    placeNote: "マスを選んでノートを追加",
     currentBar: "現在の小節",
     currentBeat: "現在の拍",
     metricBeat: "拍",
@@ -554,7 +554,7 @@ export const MESSAGES = {
     recordOptions: "録音とWeb MIDI",
     tempoHint: "先頭BPMを入力、上下キーまたは上下ドラッグで調整",
     dragOrTap:
-      "音符をドラッグして移動し、右端をドラッグして長さを変更します。下の音名を押すとドラッグなしで編集できます。",
+      "ノートをドラッグして移動し、右端をドラッグして長さを変更します。下の音名を押すとドラッグなしで編集できます。",
     frameOptions: "描画設定",
     frameLimit: "描画の上限",
     mixer: "ミキサー",
@@ -621,7 +621,7 @@ export const MESSAGES = {
     siteTunes: "サイトに投稿した作品",
     siteTunesHint: "この端末だけに保存したプロジェクトはStudioから開きます。",
     emptyProfile: "公開している作品はありません。",
-    profileEditLink: "プロフィール編集",
+    profileEditLink: "プロフィール設定",
     uploadNotRemembered:
       "受付IDを保存できませんでした。このタブを閉じた場合は、再投稿の前に「投稿管理」を確認してください。",
     noteProperties: "ノートを編集",
@@ -700,7 +700,7 @@ export const MESSAGES = {
     playbackMidiFailed: "MIDIファイルを解析できませんでした。",
     playbackSoundFontFailed: "音源を読み込めませんでした。再生ボタンを押して再試行してください。",
     playbackBlocked:
-      "ブラウザーが音声の再生を制限しています。このサイトの音声を許可して、再生ボタンを押してください。",
+      "ブラウザが音声の再生を制限しています。このサイトの音声を許可して、再生ボタンを押してください。",
     playbackLoadingFailed: "作品を読み込めませんでした。",
     velocity: "ベロシティ",
     undo: "取り消す",
@@ -814,7 +814,7 @@ export const MESSAGES = {
     midiMix: "ミュート・ソロを反映",
     midiAll: "全パート",
     midiStudioInfo:
-      "ミュート・ソロを反映します。除外するトラックがある場合は全パートも選べます。グリッドと履歴は含まず、PSGはMIDIのプログラム番号に置き換えます。",
+      "ミュート・ソロを反映します。除外するパートがある場合は全パートも選べます。グリッドと履歴は含まず、PSGはMIDIのプログラム番号に置き換えます。",
     midiStudioAllInfo:
       "全パートを書き出します。グリッドと履歴は含まず、PSGはMIDIのプログラム番号に置き換えます。",
     midiIncludeMuted: "現在のミックスで聴こえないパートも含めて書き出します。",
