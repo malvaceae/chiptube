@@ -25,30 +25,32 @@ export function Comments({
   const { items, total, controls, loading, failed, update, append } = usePages(initial, (cursor) =>
     tunes.listComments(tune.id, accountId, { cursor }),
   );
-  const [writing, setWriting] = useState(false);
-  const [reply, setReply] = useState("");
+  const [draft, setDraft] = useState({ open: false, body: "" });
+  const [pending, setPending] = useState<{ body: string; requestId: string } | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [submitFailed, setSubmitFailed] = useState(false);
   const [deleteFailed, setDeleteFailed] = useState(false);
   const input = useRef<HTMLTextAreaElement>(null);
-  const pending = useRef<{ body: string; requestId: string } | null>(null);
   const canPost = tune.status === "published" && !user?.deleting && !problem && !loading && !failed;
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const body = reply.trim();
+    const body = pending?.body ?? draft.body.trim();
     if (!accountId || !body || !canPost || submitting) return;
     setSubmitting(true);
     setSubmitFailed(false);
     try {
       // 通信断後、同じ本文の再送は同じ操作IDで重複を防ぐ。
-      if (pending.current?.body !== body)
-        pending.current = { body, requestId: crypto.randomUUID() };
-      const comment = await tunes.addComment(accountId, { tuneId: tune.id, ...pending.current });
-      pending.current = null;
+      const post = pending ?? { body, requestId: crypto.randomUUID() };
+      if (!pending) {
+        setPending(post);
+        setDraft({ open: true, body: "" });
+      }
+      input.current?.focus();
+      const comment = await tunes.addComment(accountId, { tuneId: tune.id, ...post });
       append(comment);
-      setReply("");
-      setWriting(false);
+      setPending(null);
+      setDraft((current) => (current.body ? current : { open: false, body: "" }));
     } catch (error) {
       recheckAccount(error);
       setSubmitFailed(true);
@@ -81,8 +83,7 @@ export function Comments({
           aria-haspopup={accountId ? "dialog" : undefined}
           onClick={() => {
             if (!accountId) return openAccount();
-            setSubmitFailed(false);
-            setWriting(true);
+            setDraft({ ...draft, open: true });
           }}
         >
           {t(locale, "writeComment")}
@@ -107,31 +108,57 @@ export function Comments({
       ))}
       {deleteFailed && <p role="alert">{t(locale, "removalFailure")}</p>}
       <PageControls {...controls} />
-      {canPost && accountId && writing && (
+      {canPost && accountId && draft.open && (
         <Dialog
           title={t(locale, "comments")}
           initialFocus={input}
           locked={submitting}
-          onDismiss={() => setWriting(false)}
+          onDismiss={() => setDraft({ ...draft, open: false })}
         >
           <form className="stack" onSubmit={submit}>
             <label>
-              {t(locale, "commentBody")}
+              {t(locale, pending ? "commentNext" : "commentBody")}
               <textarea
                 ref={input}
                 id="reply"
                 rows={3}
                 maxLength={MAX_COMMENT_LENGTH}
                 placeholder={t(locale, "writeComment")}
-                value={reply}
-                onChange={(e) => setReply(e.currentTarget.value)}
-                disabled={submitting}
+                value={draft.body}
+                onChange={(e) => setDraft({ open: true, body: e.currentTarget.value })}
               />
             </label>
-            {submitFailed && <p role="alert">{t(locale, "commentFailed")}</p>}
-            <button type="submit" className="primary" disabled={submitting || !reply.trim()}>
-              {t(locale, submitting ? "saving" : "postComment")}
+            {pending && (
+              <div className="info">
+                {submitFailed ? (
+                  <strong role="alert">{t(locale, "commentUnconfirmed")}</strong>
+                ) : (
+                  <output>{t(locale, "commentPosting")}</output>
+                )}
+                <p>{pending.body}</p>
+              </div>
+            )}
+            {submitFailed && !pending && <p role="alert">{t(locale, "commentFailed")}</p>}
+            <button
+              type="submit"
+              className="primary"
+              disabled={submitting || (!pending && !draft.body.trim())}
+            >
+              {t(locale, submitting ? "commentPosting" : pending ? "commentRetry" : "postComment")}
             </button>
+            {submitFailed && pending && (
+              <button
+                type="button"
+                className="minor"
+                onClick={() => {
+                  setPending(null);
+                  setSubmitFailed(false);
+                  input.current?.focus();
+                }}
+              >
+                {t(locale, "commentDismiss")}
+              </button>
+            )}
           </form>
         </Dialog>
       )}

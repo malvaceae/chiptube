@@ -188,6 +188,12 @@ export const MESSAGES = {
     manualCopy: "Select and copy the URL below.",
     downloadOriginal:
       "We’ll check the tune’s visibility again and download the original MIDI file.",
+    commentPosting: "Posting comment...",
+    commentNext: "Next comment",
+    commentUnconfirmed:
+      "Could not confirm the post. Retrying the same comment will not post it twice.",
+    commentRetry: "Resend comment",
+    commentDismiss: "Stop retrying",
     commentBody: "Comment",
     likedNotice: "Added to likes",
     unlikedNotice: "Removed from likes",
@@ -604,6 +610,12 @@ export const MESSAGES = {
     copyUrl: "URLをコピー",
     manualCopy: "以下のURLを選択してコピーしてください。",
     downloadOriginal: "公開状態を再確認し、投稿された原本をそのままダウンロードします。",
+    commentPosting: "コメントを投稿中...",
+    commentNext: "次のコメント",
+    commentUnconfirmed:
+      "投稿を確認できませんでした。再送しても同じコメントが重複して投稿されることはありません。",
+    commentRetry: "コメントを再送",
+    commentDismiss: "再送をやめる",
     commentBody: "本文",
     likedNotice: "いいねに追加しました",
     unlikedNotice: "いいねを取り消しました",
