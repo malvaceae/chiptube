@@ -32,7 +32,7 @@ export function UserProfileView({
         <h1>{profile.displayName}</h1>
       </div>
       {owner && (
-        <div className="stack">
+        <div className="stack profileActions">
           {profile.bio && <p>{profile.bio}</p>}
           <div className="line">
             <Link className="minor" href="/settings?tab=profile">

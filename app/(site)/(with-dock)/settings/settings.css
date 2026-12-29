@@ -12,6 +12,9 @@
 .subpage .byline h1 {
   margin-block: 0;
 }
+.profileActions {
+  margin-bottom: 16px;
+}
 .stabs {
   flex-wrap: wrap;
   min-width: 0;
