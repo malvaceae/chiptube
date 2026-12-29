@@ -14,10 +14,8 @@ export interface DatabaseTables {
   users: {
     id: string;
     deleting_at: NullableTimestampColumn;
-    oidc_user_id: string | null;
-    account_key: string | null;
-    legacy_email_verified: boolean | null;
-    legacy_google_sub: string | null;
+    oidc_user_id: string;
+    account_key: string;
     email: string;
     username: string;
     display_name: string;
@@ -51,13 +49,12 @@ export interface DatabaseTables {
   tags: {
     id: string;
     slug: string;
-    name: string;
   };
   tune_tags: {
     tune_id: string;
     tag_id: string;
-    display_name: string | null;
-    position: number | null;
+    display_name: string;
+    position: number;
   };
   tune_uploads: {
     id: string;
@@ -85,7 +82,6 @@ export interface DatabaseTables {
     body: string;
     deleted_at: NullableTimestampColumn;
     created_at: TimestampColumn;
-    updated_at: TimestampColumn;
   };
 }
 

@@ -67,7 +67,7 @@ export async function listTunes(
       ? sql<Date>`tune_likes.created_at`
       : library?.kind === "owned"
         ? sql<Date>`tunes.created_at`
-        : sql<Date>`coalesce(tunes.published_at,tunes.created_at)`;
+        : sql<Date>`tunes.published_at`;
   if (sort === "popular") {
     if (cursor) {
       if (!("likes" in cursor)) invalidCursor();

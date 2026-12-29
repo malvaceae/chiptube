@@ -23,7 +23,7 @@ export async function replaceTags(tx: AppDatabase, tuneId: string, names: string
     .map((slug) => {
       const id = generateId();
       ids.set(slug, id);
-      return { id, slug, name: slug };
+      return { id, slug };
     });
   if (missing.length) await tx.insertInto("tags").values(missing).execute();
   await tx

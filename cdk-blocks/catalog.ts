@@ -71,7 +71,7 @@ async function loadTagsByTuneIds(
 
   for (const row of rows) {
     const list = map.get(row.tune_id) ?? [];
-    list.push({ slug: row.slug, name: row.display_name ?? row.slug });
+    list.push({ slug: row.slug, name: row.display_name });
     map.set(row.tune_id, list);
   }
   return map;

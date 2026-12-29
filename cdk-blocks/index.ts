@@ -55,6 +55,7 @@ import { cancelUpload, finishUpload, startUpload } from "./uploads";
 import { updateTune } from "./tune-write";
 import {
   accountKey,
+  googleIssuer,
   lookupAccount,
   signInAccount,
   setAccountCookie,
@@ -89,7 +90,7 @@ const auth = new Auth(scope, "auth", {
     google: isProduction
       ? {
           type: "oidc",
-          issuer: "https://accounts.google.com",
+          issuer: googleIssuer,
           clientId: googleClientId!,
           clientSecret: googleClientSecret,
         }

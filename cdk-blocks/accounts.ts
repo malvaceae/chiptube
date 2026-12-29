@@ -12,6 +12,8 @@ import type { Selectable } from "kysely";
 import { generateId, toIsoString, type UserProfile } from "./api";
 import { write, type AppDatabase, type DatabaseTables } from "./db";
 
+export const googleIssuer = "https://accounts.google.com";
+
 type Identity = Pick<AuthenticatedUser, "userSub" | "claims">;
 const profileColumns = ["id", "username", "display_name", "bio", "created_at"] as const;
 
@@ -52,15 +54,6 @@ function verifiedAddress(claims: Identity["claims"]) {
   return value.length <= 320 && /^[^\s@\0]+@[^\s@\0]+$/u.test(value) ? value : null;
 }
 
-function mayLink(claims: Identity["claims"], email: string, legacySub: string | null) {
-  if (claims?.iss !== "https://accounts.google.com") return false;
-  if (legacySub !== null) return claims.sub === legacySub;
-  return (
-    email.endsWith("@gmail.com") ||
-    (typeof claims.hd === "string" && claims.hd.toLowerCase() === email.split("@")[1])
-  );
-}
-
 async function reserveHandle(tx: AppDatabase, id: string, username: string) {
   const existing = await tx
     .selectFrom("user_handles")
@@ -78,74 +71,20 @@ export async function signInAccount(db: AppDatabase, identity: Identity) {
     async (tx) => {
       const current = await tx
         .selectFrom("users")
-        .select(["id", "account_key", "deleting_at"])
+        .select("account_key")
         .where("oidc_user_id", "=", userSub)
         .forUpdate()
         .executeTakeFirst();
-      if (current?.account_key) return current.account_key;
-      const key = generateId(32);
-      if (current) {
-        await tx
-          .updateTable("users")
-          .set({ account_key: key })
-          .where("id", "=", current.id)
-          .execute();
-        return key;
-      }
+      if (current) return current.account_key;
       const email = verifiedAddress(claims);
       if (!email) throw new ApiError("A verified email address is required", 403);
-      const subject =
-        claims?.iss === "https://accounts.google.com" && typeof claims.sub === "string"
-          ? claims.sub
-          : null;
-      const matches = await tx
+      const existing = await tx
         .selectFrom("users")
-        .select([
-          "id",
-          "oidc_user_id",
-          "email",
-          "legacy_email_verified",
-          "legacy_google_sub",
-          "deleting_at",
-        ])
-        .where((eb) =>
-          subject
-            ? eb.or([eb("email", "=", email), eb("legacy_google_sub", "=", subject)])
-            : eb("email", "=", email),
-        )
-        .limit(2)
-        .forUpdate()
-        .execute();
-      const [existing] = matches;
-      if (existing) {
-        if (
-          matches.length !== 1 ||
-          existing.email !== email ||
-          existing.deleting_at ||
-          existing.oidc_user_id !== null ||
-          existing.legacy_email_verified !== true ||
-          !mayLink(claims, email, existing.legacy_google_sub)
-        ) {
-          throw new ApiError("Account verification required", 409);
-        }
-        const result = await tx
-          .updateTable("users")
-          .set({
-            oidc_user_id: userSub,
-            account_key: key,
-            legacy_email_verified: null,
-            legacy_google_sub: null,
-            updated_at: new Date(),
-          })
-          .where("id", "=", existing.id)
-          .where("oidc_user_id", "is", null)
-          .where("email", "=", email)
-          .where("legacy_email_verified", "=", true)
-          .where("deleting_at", "is", null)
-          .executeTakeFirst();
-        if (result.numUpdatedRows !== 1n) throw new ApiError("Account verification required", 409);
-        return key;
-      }
+        .select("id")
+        .where("email", "=", email)
+        .executeTakeFirst();
+      if (existing) throw new ApiError("Account verification required", 409);
+      const key = generateId(32);
       const id = generateId();
       const username = "composer-" + randomBytes(6).toString("hex");
       await tx

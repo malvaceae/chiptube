@@ -57,6 +57,7 @@ async function seedUser(id: string) {
     .values({
       id,
       oidc_user_id: "issuer:" + id,
+      account_key: "key-" + id,
       email: id + "@example.test",
       username: id,
       display_name: "Test",
@@ -229,6 +230,7 @@ test("purge removes all versions of the requested key only", async () => {
 
 test("visibility and metadata edits preserve each other and require ownership", async () => {
   const { id } = await finishUpload(db, files, "author", await upload());
+  const initial = await read(id);
   const change = { id, status: "published" } as const;
   await updateTune(db, "author", {
     id,
@@ -242,6 +244,8 @@ test("visibility and metadata edits preserve each other and require ownership", 
   assert.equal(renamed.status, "draft");
   const published = await updateTune(db, "author", change);
   assert.equal(published.status, "published");
+  assert.ok(initial.published_at);
+  assert.equal(published.publishedAt, new Date(initial.published_at).toISOString());
   assert.equal(published.title, "Renamed");
   assert.equal(published.description, "");
   assert.deepEqual(
@@ -307,57 +311,39 @@ test("reading a session cannot create an account or restore a deleted one", asyn
   );
 });
 
-test("legacy linking requires a verified identity, a verified source and a single matching account", async () => {
-  const id = identity("existing", true, "example.test");
-  await db
-    .insertInto("users")
-    .values({ id: "legacy", email: id.claims.email, username: "initial", display_name: "Test" })
-    .execute();
-  await assert.rejects(signInAccount(db, id), { status: 409 });
-  await db
-    .updateTable("users")
-    .set({ legacy_email_verified: true })
-    .where("id", "=", "legacy")
-    .execute();
+test("registration requires a verified email and concurrent sign-ins keep the same key", async () => {
   for (const verified of [false, "true", null]) {
-    await assert.rejects(signInAccount(db, identity("existing", verified, "example.test")), {
-      status: 403,
-    });
+    await assert.rejects(signInAccount(db, identity("new-user", verified)), { status: 403 });
   }
-  await assert.rejects(signInAccount(db, identity("existing")), { status: 409 });
-  const key = await signInAccount(db, id);
-  assert.equal((await lookupAccount(db, id.userSub, key))?.id, "legacy");
-  await assert.rejects(
-    signInAccount(db, {
-      ...id,
-      userSub: "https://accounts.google.com:other",
-      claims: { ...id.claims, sub: "other" },
-    }),
-    { status: 409 },
-  );
-  assert.equal(await lookupAccount(db, "https://accounts.google.com:other", key), null);
+  const id = identity("new-user");
+  const keys = await Promise.all([signInAccount(db, id), signInAccount(db, id)]);
+  assert.match(keys[0], /^[A-Za-z0-9_-]{43}$/);
+  assert.equal(keys[0], keys[1]);
 });
 
-test("a known legacy Google subject takes precedence over matching email addresses", async () => {
-  const id = identity("subject", true, "example.test");
+test("an imported account keeps its owner and key across email changes", async () => {
+  const owner = identity("imported");
   await db
     .insertInto("users")
     .values({
-      id: "linked",
-      email: id.claims.email,
-      username: "linked",
+      id: "imported",
+      username: "initial",
       display_name: "Test",
-      legacy_google_sub: "different",
-      legacy_email_verified: true,
+      email: owner.claims.email,
+      oidc_user_id: owner.userSub,
+      account_key: "imported-key",
     })
     .execute();
-  await assert.rejects(signInAccount(db, id), { status: 409 });
-  const other = {
-    userSub: "https://accounts.google.com:different",
-    claims: { ...id.claims, sub: "different" },
-  };
-  const key = await signInAccount(db, other);
-  assert.equal((await lookupAccount(db, other.userSub, key))?.id, "linked");
+  const other = identity("other", true, "example.test");
+  other.claims.email = owner.claims.email;
+  await assert.rejects(signInAccount(db, other), { status: 409 });
+  assert.equal(await lookupAccount(db, other.userSub, "imported-key"), null);
+  assert.equal(await signInAccount(db, owner), "imported-key");
+  owner.claims.email = "listener@example.test";
+  const key = await signInAccount(db, owner);
+  assert.equal(key, "imported-key");
+  assert.equal((await lookupAccount(db, owner.userSub, key))?.id, "imported");
+  await assert.rejects(signInAccount(db, other), { status: 409 });
 });
 
 test("likes express a target state and comment IDs survive lost responses", async () => {
@@ -475,6 +461,10 @@ test("account cleanup blocks new writes, removes all works and reconciles other 
   await db.updateTable("tunes").set({ comment_count: 402 }).where("id", "=", first.id).execute();
   assert.equal(await removeAccount(db, files, me.id), false);
   assert.equal(await lookupAccount(db, subject.userSub, old), null);
+  assert.equal(await signInAccount(db, subject), old);
+  const stranger = identity("another");
+  stranger.claims.email = subject.claims.email;
+  await assert.rejects(signInAccount(db, stranger), { status: 409 });
   assert.equal((await lookupAccount(db, subject.userSub, old, true))?.deleting, true);
   assert.equal(await publicProfile(db, me.username), null);
   await assert.rejects(finishUpload(db, files, me.id, interrupted), { status: 403 });
@@ -502,39 +492,6 @@ test("account cleanup blocks new writes, removes all works and reconciles other 
   assert.notEqual(fresh, old);
   assert.equal(await lookupAccount(db, subject.userSub, old), null);
   assert.notEqual((await lookupAccount(db, subject.userSub, fresh))?.id, me.id);
-});
-
-test("changed email cannot register a second account or link a different legacy author", async () => {
-  const incoming = identity("new-address", true, "example.test");
-  await db
-    .insertInto("users")
-    .values({
-      id: "old-owner",
-      email: "old@example.test",
-      username: "old-owner",
-      display_name: "Old",
-      legacy_google_sub: "new-address",
-      legacy_email_verified: true,
-    })
-    .execute();
-  await assert.rejects(signInAccount(db, incoming), { status: 409 });
-  await db
-    .insertInto("users")
-    .values({
-      id: "new-owner",
-      email: incoming.claims.email,
-      username: "new-owner",
-      display_name: "New",
-      legacy_email_verified: true,
-    })
-    .execute();
-  await assert.rejects(signInAccount(db, incoming), { status: 409 });
-  const linked = await db
-    .selectFrom("users")
-    .select("id")
-    .where("oidc_user_id", "=", incoming.userSub)
-    .executeTakeFirst();
-  assert.equal(linked, undefined);
 });
 
 test("browsing reaches all pages, including time ties, with literal search and public-only associations", async () => {
@@ -589,20 +546,31 @@ test("browsing reaches all pages, including time ties, with literal search and p
   const next = await listTunes(db, { ...popular, cursor: cursorSchema.parse(top.next) }, author);
   assert.equal(new Set([...top.items, ...next.items].map((row) => row.id)).size, 100);
   await assert.rejects(listTunes(db, { ...popular, cursor: first.next }, author), /Invalid cursor/);
-  await db.insertInto("tags").values({ id: "plus", slug: "page-c++", name: "Page-C++" }).execute();
+  await db.insertInto("tags").values({ id: "plus", slug: "page-c++" }).execute();
   await db
     .insertInto("tune_tags")
-    .values(rows.slice(-3).map((r) => ({ tune_id: r.id, tag_id: "plus" })))
+    .values(
+      rows
+        .slice(-3)
+        .map((r) => ({ tune_id: r.id, tag_id: "plus", display_name: "Page-C++", position: 0 })),
+    )
     .execute();
   const tags = ["Page-Ｃ++", "page-c++"];
   assert.equal((await listTunes(db, { ...query, tags })).items.length, 2);
   assert.equal((await relatedTunes(db, rows[100].id, 2))[0].id, rows[101].id);
   assert.deepEqual(await relatedTunes(db, rows[102].id, 2), []);
 
-  await db.insertInto("tags").values({ id: "chip", slug: "8bit", name: "8bit" }).execute();
+  await db.insertInto("tags").values({ id: "chip", slug: "8bit" }).execute();
   await db
     .insertInto("tune_tags")
-    .values([99, 100, 102].map((n) => ({ tune_id: rows[n].id, tag_id: "chip" })))
+    .values(
+      [99, 100, 102].map((n) => ({
+        tune_id: rows[n].id,
+        tag_id: "chip",
+        display_name: "8bit",
+        position: 1,
+      })),
+    )
     .execute();
   const both = { ...popular, tags: [...tags, "８bit"] };
   const filtered = await listTunes(db, { ...both, query: "literal" });
@@ -613,7 +581,10 @@ test("browsing reaches all pages, including time ties, with literal search and p
   assert.deepEqual((await listTunes(db, { ...both, query: "%_" })).items, []);
   const missing = Array.from({ length: 9 }, (_, i) => "missing" + i);
   assert.deepEqual((await listTunes(db, { ...both, tags: [...tags, ...missing] })).items, []);
-  await db.insertInto("tune_tags").values({ tune_id: rows[101].id, tag_id: "chip" }).execute();
+  await db
+    .insertInto("tune_tags")
+    .values({ tune_id: rows[101].id, tag_id: "chip", display_name: "8bit", position: 1 })
+    .execute();
   const page = await listTunes(db, { ...both, limit: 1 });
   assert.ok(page.next);
   const rest = await listTunes(db, { ...both, cursor: page.next });

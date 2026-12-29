@@ -98,7 +98,6 @@ export function addComment(
             user_id: user.id,
             body,
             created_at: created,
-            updated_at: created,
           })
           .execute();
         await tx

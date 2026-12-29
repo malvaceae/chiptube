@@ -1,6 +1,8 @@
 CREATE TABLE users (
   id TEXT PRIMARY KEY,
-  oidc_user_id TEXT,
+  oidc_user_id TEXT NOT NULL,
+  account_key TEXT NOT NULL,
+  deleting_at TIMESTAMPTZ,
   email TEXT NOT NULL,
   username TEXT NOT NULL,
   display_name TEXT NOT NULL,
@@ -38,8 +40,7 @@ CREATE INDEX ASYNC idx_tunes_user_created ON tunes (user_id, created_at);
 
 CREATE TABLE tags (
   id TEXT PRIMARY KEY,
-  slug TEXT NOT NULL,
-  name TEXT NOT NULL
+  slug TEXT NOT NULL
 );
 
 CREATE UNIQUE INDEX ASYNC idx_tags_slug ON tags (slug);
@@ -47,6 +48,8 @@ CREATE UNIQUE INDEX ASYNC idx_tags_slug ON tags (slug);
 CREATE TABLE tune_tags (
   tune_id TEXT NOT NULL,
   tag_id TEXT NOT NULL,
+  display_name TEXT NOT NULL,
+  position INTEGER NOT NULL,
   PRIMARY KEY (tune_id, tag_id)
 );
 
@@ -67,7 +70,36 @@ CREATE TABLE tune_comments (
   user_id TEXT NOT NULL,
   body TEXT NOT NULL,
   created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+  deleted_at TIMESTAMPTZ
 );
 
 CREATE INDEX ASYNC idx_tune_comments_tune ON tune_comments (tune_id, created_at);
+CREATE INDEX ASYNC idx_tune_comments_author ON tune_comments (user_id, tune_id);
+
+CREATE TABLE tune_uploads (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL,
+  file_size INTEGER NOT NULL,
+  content_type TEXT NOT NULL,
+  expires_at TIMESTAMPTZ NOT NULL,
+  tune_id TEXT,
+  fields_hash TEXT
+);
+
+CREATE INDEX ASYNC idx_uploads_owner ON tune_uploads (user_id, id);
+CREATE INDEX ASYNC idx_uploads_tune ON tune_uploads (tune_id);
+CREATE INDEX ASYNC idx_uploads_expiration ON tune_uploads (expires_at);
+
+CREATE TABLE file_cleanup (
+  file_key TEXT PRIMARY KEY,
+  due_at TIMESTAMPTZ NOT NULL,
+  collecting BOOLEAN NOT NULL DEFAULT FALSE
+);
+
+CREATE INDEX ASYNC idx_file_cleanup_due ON file_cleanup (due_at);
+
+CREATE TABLE user_handles (
+  username TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL
+);
+CREATE INDEX ASYNC idx_handles_owner ON user_handles (user_id);
