@@ -88,11 +88,3 @@
     gap: 0;
   }
 }
-@media (pointer: coarse) {
-  .deck > .seek {
-    top: -22px;
-  }
-  .deck > .line :is(button, input) {
-    position: relative;
-  }
-}

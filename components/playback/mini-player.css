@@ -57,12 +57,6 @@ input[type="range"] {
   background: linear-gradient(90deg, var(--level) var(--at), var(--outline) var(--at)) center/100%
     4px no-repeat;
 }
-@media (pointer: coarse) {
-  .dock input[type="range"],
-  input[type="range"] {
-    min-height: 44px;
-  }
-}
 .seek input {
   width: 100%;
 }

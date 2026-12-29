@@ -117,13 +117,9 @@ body:has(.workTop) #accountPanel {
   padding: 10px 8px 3px;
   justify-content: flex-start;
   font-size: 12px;
+  line-height: inherit;
   color: var(--muted);
 }
 #accountPanel .systemTheme[aria-pressed="true"] {
   color: var(--a);
-}
-@media (pointer: coarse) {
-  #accountPanel .systemTheme {
-    min-height: 44px;
-  }
 }
