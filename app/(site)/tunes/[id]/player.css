@@ -307,8 +307,3 @@ h2 {
   font-size: 12px;
   flex-wrap: wrap;
 }
-.dialogTracks .partBtn .id {
-  min-width: 22px;
-  width: auto;
-  padding-inline: 4px;
-}

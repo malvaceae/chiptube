@@ -46,9 +46,7 @@
   font-size: 11px;
 }
 .matrix {
-  contain: size;
-  /* 横スクロールバーが領域を使う環境でも鍵盤3行分を残す。 */
-  min-height: calc(var(--bar) + 3.5 * var(--rh));
+  min-height: 0;
   flex: 1;
   overflow: auto;
   scrollbar-color: var(--line) var(--bg);
@@ -125,7 +123,8 @@
 .keyrow.black:after {
   content: "";
   position: absolute;
-  inset: 0 auto 0 0;
+  left: 0;
+  height: 100%;
   pointer-events: none;
   width: 63%;
   background: #161b26;
