@@ -37,7 +37,7 @@ test.before(async () => {
   const ready = await isServerReady();
   if (!process.env.TEST_URL && !ready) {
     // Windowsではnpm.cmdの起動にシェルが必要なため、引数を含む固定コマンドを渡す。
-    server = spawn("npm run dev:server", {
+    server = spawn("npm run dev", {
       stdio: "ignore",
       detached: !isWin,
       shell: true,
