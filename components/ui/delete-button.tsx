@@ -52,7 +52,7 @@ export function DeleteButton({
               {t(locale, "cancel")}
             </button>
             <button type="button" className="minor danger grow" disabled={pending} onClick={remove}>
-              {pending ? t(locale, "removalPending") : label}
+              {pending ? t(locale, "deletePending") : label}
             </button>
           </div>
         </Dialog>

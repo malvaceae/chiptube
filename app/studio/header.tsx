@@ -58,7 +58,13 @@ export function StudioHeader({
           <Icon name="down" size={15} />
         </button>
         <span
-          className={state === "studioUnsaved" ? "saved warn" : "saved"}
+          className={
+            state === "studioUnsaved"
+              ? "saved warn"
+              : state === "studioSaved"
+                ? "saved success"
+                : "saved"
+          }
           aria-live="polite"
           title={source ? t(locale, "loadedFrom") + " " + source : undefined}
         >

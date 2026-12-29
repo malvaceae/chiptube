@@ -29,8 +29,11 @@
   gap: 5px;
   white-space: nowrap;
 }
-.saved svg {
-  color: var(--a);
+.saved.success {
+  color: var(--success);
+}
+.saved.warn {
+  color: var(--warning);
 }
 .outputs {
   gap: 10px;

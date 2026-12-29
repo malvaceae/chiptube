@@ -106,7 +106,7 @@ export function Comments({
           </div>
         </article>
       ))}
-      {deleteFailed && <p role="alert">{t(locale, "removalFailure")}</p>}
+      {deleteFailed && <p role="alert">{t(locale, "deleteFailed")}</p>}
       <PageControls {...controls} />
       {canPost && accountId && draft.open && (
         <Dialog

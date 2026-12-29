@@ -440,7 +440,8 @@ export const MESSAGES = {
     deleteAccount: "Delete Account",
     deletingAccount: "Deleting Account...",
     confirmDeleteAccount:
-      "Delete your account, all tunes, MIDI files, likes and comments? This cannot be undone.",
+      "Delete your account, all tunes and drafts, MIDI files, likes and comments? This cannot be undone.",
+    deletePending: "Deleting...",
     removalPending: "Deletion is still in progress.",
     removalFailure: "Could not check the deletion status.",
     resumeRemoval: "Resume deletion",
@@ -881,6 +882,7 @@ export const MESSAGES = {
     deletingAccount: "削除中...",
     confirmDeleteAccount:
       "アカウントとすべての投稿、下書き、MIDIファイル、いいね、コメントを削除しますか？この操作は取り消せません。",
+    deletePending: "削除中...",
     removalPending: "削除が完了していません。",
     removalFailure: "削除状況を確認できませんでした。",
     resumeRemoval: "削除を再開",
