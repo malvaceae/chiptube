@@ -38,6 +38,7 @@ interface NotesProps {
   selected: string | null;
   place: (row: number, column: number, page?: number) => void;
   onSelect: (id: string | null) => void;
+  onRemove: (id: string) => void;
   onAdd: (pitch: number, startTick: number) => void;
   onPreview: (pitch: number) => void;
   onChange: (
@@ -64,6 +65,7 @@ export function Notes({
   selected,
   place,
   onSelect,
+  onRemove,
   onAdd,
   onPreview,
   onChange,
@@ -71,6 +73,7 @@ export function Notes({
   const locale = useLocale();
   const caret = useRef<HTMLSpanElement>(null);
   const pan = useRef<(GridPan & { pointer: number; pane: HTMLElement }) | null>(null);
+  const rightClick = useRef<EventTarget | null>(null);
   const allowClick = useRef(false);
   const reveal = useRef(false);
   const [drag, setDrag] = useState<Drag | null>(null);
@@ -137,6 +140,7 @@ export function Notes({
   }
 
   function beginPan(event: PointerEvent<HTMLDivElement>) {
+    rightClick.current = event.pointerType === "mouse" && event.button === 2 ? event.target : null;
     if (!event.isPrimary || event.button !== 0) return;
     allowClick.current = false;
     if ((event.target as Element).closest(".block")) return;
@@ -271,6 +275,16 @@ export function Notes({
       tabIndex={0}
       aria-label={t(locale, "editNotes")}
       onPointerDown={beginPan}
+      onContextMenu={(event) => {
+        const target = rightClick.current;
+        rightClick.current = null;
+        if (event.button !== 2 || event.target !== target || !(target instanceof HTMLElement))
+          return;
+        const id = target.dataset.note;
+        if (!id) return;
+        event.preventDefault();
+        onRemove(id);
+      }}
       onPointerMove={move}
       onPointerUp={finish}
       onPointerCancel={cancel}

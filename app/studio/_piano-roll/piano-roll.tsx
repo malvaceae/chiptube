@@ -19,6 +19,7 @@ interface StudioPianoRollProps {
   onOctave: (octave: number) => void;
   showGhostNotes: boolean;
   onSelectNote: (noteId: string | null) => void;
+  onRemoveNote: (id: string) => void;
   onAddNote: (pitch: number, startTick: number) => void;
   onMoveOrResizeNote: (
     noteId: string,
@@ -39,6 +40,7 @@ export function StudioPianoRoll({
   onOctave,
   showGhostNotes,
   onSelectNote,
+  onRemoveNote,
   onAddNote,
   onMoveOrResizeNote,
   onPreviewPitch,
@@ -198,6 +200,7 @@ export function StudioPianoRoll({
             place={placeCursor}
             onSelect={onSelectNote}
             onAdd={onAddNote}
+            onRemove={onRemoveNote}
             onPreview={onPreviewPitch}
             onChange={onMoveOrResizeNote}
           />

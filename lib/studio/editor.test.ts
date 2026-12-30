@@ -48,6 +48,29 @@ it("keeps selection and immutable project data when undoing track and note opera
   assert.equal(editorReducer(back, { type: "redo" }).project, deleted.project);
 });
 
+it("deletes only the targeted note and preserves a different selection through undo and redo", () => {
+  const project = createDefaultStudioProject();
+  const [track, other] = project.tracks;
+  const [selected, target] = track.notes;
+  const before = editorReducer(openProject(project), { type: "selectNote", id: selected.id });
+  const after = editorReducer(before, {
+    type: "edit",
+    edit: { type: "deleteNote", trackId: track.id, id: target.id },
+  });
+  assert.equal(after.selectedNoteId, selected.id);
+  assert.deepEqual(
+    after.project.tracks[0].notes,
+    track.notes.filter((note) => note !== target),
+  );
+  assert.equal(after.project.tracks[1], other);
+  const undo = editorReducer(after, { type: "undo" });
+  assert.equal(undo.project, project);
+  assert.equal(undo.selectedNoteId, selected.id);
+  const redo = editorReducer(undo, { type: "redo" });
+  assert.equal(redo.project, after.project);
+  assert.equal(redo.selectedNoteId, selected.id);
+});
+
 it("groups one slider gesture and one rename without losing redo on a no-op", () => {
   const project = createDefaultStudioProject();
   let state = openProject(project);

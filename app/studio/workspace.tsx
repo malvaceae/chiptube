@@ -464,8 +464,8 @@ function StudioEditor({
         return;
       }
 
-      if (!selectedNoteId || !target.closest(".notes")) return;
-      if (e.key !== "Delete") return;
+      if (!selectedNoteId || !target.matches(".notes") || target !== document.activeElement) return;
+      if (e.key !== "Delete" && e.key !== "Backspace") return;
 
       e.preventDefault();
       commitEdit({ type: "deleteNote", trackId: activeTrack.id, id: selectedNoteId });
@@ -883,6 +883,7 @@ function StudioEditor({
               showGhostNotes={showGhostNotes}
               onSelectNote={(id) => dispatch({ type: "selectNote", id })}
               onAddNote={handleAddNote}
+              onRemoveNote={handleRemoveNote}
               onMoveOrResizeNote={handleMoveOrResizeNote}
               onPreviewPitch={(pitch) => auditionNote(activeTrack, pitch, noteVelocity)}
             />
