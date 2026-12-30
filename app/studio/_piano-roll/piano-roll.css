@@ -257,6 +257,11 @@
   flex: none;
   gap: 12px;
 }
+.footline button.mono {
+  min-width: var(--dense);
+  min-height: var(--dense);
+  outline-offset: -3px;
+}
 .footline input {
   max-width: 120px;
 }

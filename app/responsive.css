@@ -387,6 +387,7 @@ body:has(.view.full) {
   .smProject,
   .mixOpen,
   .pickPart,
+  .roll .footline button.mono,
   .more,
   .minor,
   .primary {
@@ -513,6 +514,10 @@ body:has(.view.full) {
   }
   .roll .footline :is(button, a, span:where(.placeholder)) {
     min-height: 36px;
+  }
+  .footline button.mono {
+    /* 36pxから広げた分は欄の上下の余白に収める。 */
+    margin-block: -4px;
   }
   .mixbar {
     padding-block: 6px;
