@@ -1,13 +1,62 @@
 import assert from "node:assert/strict";
 import { it } from "node:test";
-import { createMidiSong, encodeSmf, parseSmfDocument, tempoEvent } from "@/lib/midi";
 import {
+  createMidiSong,
+  encodeSmf,
+  parseSmfDocument,
+  tempoEvent,
+  trackNameEvent,
+} from "@/lib/midi";
+import { editorReducer, openProject } from "./editor";
+import {
+  STUDIO_PRESET_OPTIONS,
   createDefaultStudioProject,
   createEmptyStudioProject,
   midiSongToStudioProject,
   studioProjectToMidiSong,
 } from "./project";
 import { restoreProject, snapshotProject } from "./snapshot";
+
+it("keeps the original note-on track names per port and channel after changing the sound", () => {
+  const part = (name: string, port: number, channel: number, tick: number) => ({
+    endTick: 480,
+    events: [
+      trackNameEvent(name),
+      { type: "meta" as const, tick: 0, metaType: 0x21, data: Uint8Array.of(port) },
+      { type: "noteOn" as const, channel, pitch: 60, tick, velocity: 90 },
+      { type: "noteOff" as const, channel, pitch: 60, tick: tick + 60, velocity: 0 },
+    ],
+  });
+  const project = midiSongToStudioProject(
+    createMidiSong({
+      format: 1,
+      division: 480,
+      tracks: [
+        part("First", 0, 3, 120),
+        part("Second", 0, 3, 0),
+        part("First", 0, 3, 240),
+        part("Other", 1, 3, 0),
+        part("", 0, 9, 0),
+      ],
+    }),
+  );
+  const trackId = project.tracks[0].id;
+  const preset = STUDIO_PRESET_OPTIONS[1];
+  const edited = editorReducer(openProject(project), {
+    type: "edit",
+    edit: { type: "instrument", trackId, preset },
+  });
+  const restored = restoreProject(snapshotProject(edited.project));
+  assert.equal(restored.tracks[0].name, preset.label);
+  assert.deepEqual(
+    restored.tracks.map(({ id }) => [...restored.source!.parts.get(id)!.trackNames]),
+    [["First", "Second"], ["Other"], []],
+  );
+  assert.deepEqual(
+    studioProjectToMidiSong(restored).tracks.map((track) => track.name),
+    ["First", "Second", "First", "Other", ""],
+  );
+});
 
 function imported() {
   const bytes = encodeSmf({

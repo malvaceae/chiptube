@@ -284,6 +284,52 @@
   color: var(--muted);
 }
 
+dialog:has(.trackSettings) {
+  scroll-padding-block: 72px 8px;
+}
+dialog:has(.trackSettings) .dialogHead h2 {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.trackDetails {
+  display: grid;
+  gap: 4px;
+  font-size: 13px;
+}
+.trackDetails .dim {
+  margin-right: 4px;
+}
+.mixControl {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 84px;
+  align-items: center;
+  gap: 4px 12px;
+}
+.mixControl .line {
+  grid-column: 1 / -1;
+}
+.mixControl .txtBtn {
+  color: var(--a);
+  padding-inline: 6px;
+}
+.mixControl input[type="range"] {
+  width: 100%;
+}
+.mixControl input[role="spinbutton"] {
+  padding-inline: 8px;
+  text-align: right;
+}
+@media (max-width: 480px) {
+  .mixControl .line {
+    grid-column: 1;
+  }
+  .mixControl input[type="range"] {
+    grid-column: 1 / -1;
+    grid-row: 2;
+  }
+}
+
 .studioNotice,
 .rollPage {
   padding: 6px 12px;

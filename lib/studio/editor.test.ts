@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { it } from "node:test";
 import { audibleStudioTracks, createDefaultStudioProject } from "./project";
-import { editorReducer, openProject, type StudioEdit } from "./editor";
+import { CENTER_PAN, editorReducer, openProject, parseMixValue, type StudioEdit } from "./editor";
 import { gridWindow } from "./grid";
 
 it("restores only a valid selection on return without creating an edit or carrying it to another project", () => {
@@ -128,6 +128,55 @@ it("deletes only the targeted note and preserves a different selection through u
   const redo = editorReducer(undo, { type: "redo" });
   assert.equal(redo.project, after.project);
   assert.equal(redo.selectedNoteId, selected.id);
+});
+
+it("accepts only complete decimal volume and pan values in the MIDI range", () => {
+  assert.equal(parseMixValue("0"), 0);
+  assert.equal(parseMixValue("064"), 64);
+  assert.equal(parseMixValue("127"), 127);
+  assert.equal(parseMixValue("０"), 0);
+  assert.equal(parseMixValue("　１2７　"), 127);
+  for (const text of ["４５", "4５", "４5", " 45 ", "４５\r\n", "\t4５\n"])
+    assert.equal(parseMixValue(text), 45);
+  for (const text of [
+    "　",
+    "１２８",
+    "4 ５",
+    "４\r\n5",
+    "４\t５",
+    "＋１",
+    "－１",
+    "１．５",
+    "１e２",
+    "四五",
+    "④⑤",
+    "²",
+  ])
+    assert.equal(parseMixValue(text), null);
+  for (const text of ["", " ", "-1", "+1", "1.5", "1e2", "4x2", "1\n2", "128", "9".repeat(500)])
+    assert.equal(parseMixValue(text), null);
+});
+
+it("undoes volume, pan and returning to center separately and ignores a repeated reset", () => {
+  const initial = openProject(createDefaultStudioProject());
+  const trackId = initial.activeTrackId;
+  let state = initial;
+  function edit(patch: { volume?: number; pan?: number }) {
+    state = editorReducer(state, { type: "edit", edit: { type: "track", trackId, patch } });
+  }
+  edit({ volume: 0 });
+  edit({ pan: 127 });
+  edit({ pan: CENTER_PAN });
+  edit({ pan: CENTER_PAN });
+  assert.equal(state.project.tracks[0].pan, 64);
+  assert.equal(state.past.length, 3);
+  const right = editorReducer(state, { type: "undo" });
+  assert.equal(right.project.tracks[0].pan, 127);
+  assert.equal(editorReducer(right, { type: "redo" }).project, state.project);
+  const quiet = editorReducer(right, { type: "undo" });
+  assert.equal(quiet.project.tracks[0].volume, 0);
+  assert.equal(quiet.project.tracks[0].pan, 64);
+  assert.equal(editorReducer(quiet, { type: "undo" }).project, initial.project);
 });
 
 it("groups one slider gesture and one rename without losing redo on a no-op", () => {
