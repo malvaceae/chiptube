@@ -80,7 +80,12 @@ function MixControl({
         onChange={(event) => setDraft(event.currentTarget.value)}
         onPaste={(event) => {
           // 1行の入力欄では改行が取り除かれ、別々の数字が連結される。
-          if (/[\r\n]/.test(event.clipboardData.getData("text"))) event.preventDefault();
+          const text = event.clipboardData.getData("text");
+          if (!/[\r\n]/.test(text)) return;
+          event.preventDefault();
+          const { value, selectionStart, selectionEnd } = event.currentTarget;
+          const next = value.slice(0, selectionStart!) + text + value.slice(selectionEnd!);
+          if (parseMixValue(next) !== null) setDraft(next.trim());
         }}
         onBlur={(event) => {
           const next = parseMixValue(event.currentTarget.value);

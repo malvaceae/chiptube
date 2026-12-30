@@ -134,6 +134,25 @@ it("accepts only complete decimal volume and pan values in the MIDI range", () =
   assert.equal(parseMixValue("0"), 0);
   assert.equal(parseMixValue("064"), 64);
   assert.equal(parseMixValue("127"), 127);
+  assert.equal(parseMixValue("０"), 0);
+  assert.equal(parseMixValue("　１2７　"), 127);
+  for (const text of ["４５", "4５", "４5", " 45 ", "４５\r\n", "\t4５\n"])
+    assert.equal(parseMixValue(text), 45);
+  for (const text of [
+    "　",
+    "１２８",
+    "4 ５",
+    "４\r\n5",
+    "４\t５",
+    "＋１",
+    "－１",
+    "１．５",
+    "１e２",
+    "四五",
+    "④⑤",
+    "²",
+  ])
+    assert.equal(parseMixValue(text), null);
   for (const text of ["", " ", "-1", "+1", "1.5", "1e2", "4x2", "1\n2", "128", "9".repeat(500)])
     assert.equal(parseMixValue(text), null);
 });

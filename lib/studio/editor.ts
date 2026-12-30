@@ -13,8 +13,11 @@ const MAX_HISTORY = 40;
 export const CENTER_PAN = 64;
 
 export function parseMixValue(text: string): number | null {
-  if (!/^\d+$/.test(text)) return null;
-  const value = Number(text);
+  const digits = text
+    .trim()
+    .replace(/[０-９]/g, (digit) => String(digit.charCodeAt(0) - "０".charCodeAt(0)));
+  if (!/^\d+$/.test(digits)) return null;
+  const value = Number(digits);
   return value <= 127 ? value : null;
 }
 
