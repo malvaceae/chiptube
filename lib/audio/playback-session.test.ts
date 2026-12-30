@@ -528,6 +528,11 @@ it("maps MIDI timestamps to audible time including earlier messages and discards
   assert.equal(preview.positionAt(12375), 2.125);
   assert.equal(preview.positionAt(12750), 2.6875);
   assert.equal(preview.positionAt(NaN), null);
+  // 鍵盤通知を受け取らないStudioの録音は、速度変更後も最新の時計を基準にする。
+  status.currentTime = 0.6875;
+  status.clock = { contextTime: 11.125, position: 2.6875, tempoScale: 0.5 };
+  report();
+  assert.equal(preview.positionAt(12500), 2.5625);
   preview.seek(1);
   report();
   assert.equal(preview.positionAt(12500), null);
@@ -535,7 +540,7 @@ it("maps MIDI timestamps to audible time including earlier messages and discards
   assert.equal(preview.positionAt(13600), null);
 });
 
-async function setupDisplay(t: TestContext) {
+async function setupDisplay(t: TestContext, startTime = 0) {
   const { preview, contexts, messages, port, report } = setup(t);
   const song = createMidiSong({
     format: 0,
@@ -560,7 +565,7 @@ async function setupDisplay(t: TestContext) {
   preview.setTempoScale(1.5);
   await preview.load(song, { ...psg, reportKeys: true });
   t.after(unsubscribe);
-  function clock(position: number, contextTime: number, tempoScale = 1.5) {
+  function clock(position: number, contextTime: number, tempoScale = 1.5, pitch = 72) {
     const playbackId = messages.findLast((m) => m.type === "play" || m.type === "seek")!.playbackId;
     port.onmessage?.(
       new MessageEvent("message", {
@@ -573,18 +578,22 @@ async function setupDisplay(t: TestContext) {
           currentTime: position % 2,
           durationSeconds: 2,
           clock: { contextTime, position, tempoScale },
-          keyChannels: new Int16Array(128).fill(1, 72, 73),
+          keyChannels: new Int16Array(128).fill(1, pitch, pitch + 1),
         } satisfies WorkletOutboundMessage,
       }),
     );
   }
-  clock(0, 0);
+  clock(0, startTime);
   return { preview, context: contexts[0], messages, report, display, changes, clock };
 }
 
 it("switches mixer programs on the audible frame between reports and across loops", async (t) => {
-  const { preview, context, messages, report, display, changes, clock } = await setupDisplay(t);
+  const { preview, context, messages, report, display, changes, clock } = await setupDisplay(
+    t,
+    11 - 2.6875 / 1.5,
+  );
   context.outputTimestamp = { contextTime: 10.875, performanceTime: 12500 };
+  clock(2.3125, 10.75);
   clock(2.6875, 11);
   assert.ok(display.frame(preview, 12499).time < 0.5);
   assert.deepEqual(changes, []);
@@ -601,6 +610,44 @@ it("switches mixer programs on the audible frame between reports and across loop
   report(seek.playbackId, 2, false, true);
   assert.equal(display.frame(preview, 13502).time, 0);
   assert.deepEqual(changes, [40, 0, 40, 0]);
+});
+
+it("keeps the prior tempo for keys and programs still waiting for output", async (t) => {
+  const { preview, context, display, changes, clock } = await setupDisplay(t);
+  context.outputTimestamp = { contextTime: 0.25, performanceTime: 1000 };
+  clock(0.375, 0.25, 1.5, 60);
+  clock(0.5625, 0.375);
+  preview.setTempoScale(0.5);
+  clock(0.75, 0.5, 0.5);
+  const frame = display.frame(preview, 1000);
+  assert.equal(frame.time, 0.375);
+  assert.equal(frame.lit?.[60], 1);
+  assert.deepEqual(changes, []);
+  assert.ok(display.frame(preview, 1083).time < 0.5);
+  assert.ok(display.frame(preview, 1084).time > 0.5);
+  assert.equal(display.frame(preview, 1125).lit?.[72], 1);
+  assert.deepEqual(changes, [40]);
+  assert.equal(display.frame(preview, 1250).time, 0.75);
+  assert.equal(display.frame(preview, 1375).time, 0.8125);
+});
+
+it("uses each audible tempo across a loop and drops old clocks on a seek", async (t) => {
+  const { preview, context, display, changes, clock } = await setupDisplay(t);
+  context.outputTimestamp = { contextTime: 1.25, performanceTime: 1000 };
+  clock(1.875, 1.25);
+  clock(1.96875, 1.3125, 0.5);
+  clock(2, 1.375, 0.75);
+  clock(2.046875, 1.4375, 1);
+  clock(2.109375, 1.5, 1.5);
+  assert.equal(display.frame(preview, 1000).time, 1.875);
+  assert.equal(display.frame(preview, 1093.75).time, 1.984375);
+  assert.equal(display.frame(preview, 1125).time, 0);
+  assert.equal(display.frame(preview, 1156.25).time, 0.0234375);
+  assert.equal(display.frame(preview, 1250).time, 0.109375);
+  assert.deepEqual(changes, [40, 0]);
+  preview.seek(0.25);
+  clock(0.25, 1.625);
+  assert.deepEqual(display.frame(preview, 1250), { time: 0.25, lit: null });
 });
 
 it("holds the seek target during output latency without advancing keys or MIDI timestamps", async (t) => {
