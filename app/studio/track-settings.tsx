@@ -1,3 +1,5 @@
+import { useState } from "react";
+import { formatChannel } from "@/lib/format";
 import { mixState } from "@/lib/mix";
 import { ChannelButtons, ClearSolos } from "@/components/playback/controls";
 import { Slider } from "@/components/ui/slider";
@@ -18,6 +20,7 @@ import {
 
 interface TrackSettingsProps {
   project: StudioProject;
+  multiPort: boolean;
   track?: StudioTrack;
   clearSolos?: () => void;
   commitEdit: (edit: StudioEdit, group?: string) => void;
@@ -26,8 +29,74 @@ interface TrackSettingsProps {
   onDismiss: () => void;
 }
 
+function MixControl({
+  field,
+  track,
+  commitEdit,
+  endGroup,
+}: Pick<TrackSettingsProps, "commitEdit" | "endGroup"> & {
+  field: "volume" | "pan";
+  track: StudioTrack;
+}) {
+  const locale = useLocale();
+  const [draft, setDraft] = useState<string | null>(null);
+  const value = track[field];
+  const label = t(locale, field);
+  function change(next: number, group?: string) {
+    if (next !== value)
+      commitEdit({ type: "track", trackId: track.id, patch: { [field]: next } }, group);
+  }
+  return (
+    <div className="mixControl">
+      <div className="line">
+        <strong>{label}</strong>
+        {field === "pan" && (
+          <button type="button" className="txtBtn" onClick={() => change(64)}>
+            {t(locale, "centerPan")}
+          </button>
+        )}
+      </div>
+      <Slider
+        max={127}
+        value={value}
+        label={field === "pan" ? t(locale, "panLabel") : label}
+        onChange={(next) => change(next, field + ":" + track.id)}
+        onCommit={endGroup}
+      />
+      <input
+        className="mono"
+        type="number"
+        inputMode="numeric"
+        min={0}
+        max={127}
+        step={1}
+        aria-label={label}
+        autoComplete="off"
+        value={draft ?? String(value)}
+        onFocus={(event) => event.currentTarget.select()}
+        onChange={(event) => setDraft(event.currentTarget.value)}
+        onBlur={(event) => {
+          const input = event.currentTarget;
+          if (input.validity.valid && /^\d+$/.test(input.value)) change(input.valueAsNumber);
+          setDraft(null);
+        }}
+        onKeyDown={(event) => {
+          if (event.nativeEvent.isComposing || event.altKey || event.ctrlKey || event.metaKey)
+            return;
+          if (event.key === "Enter" || event.key === "Escape") {
+            event.preventDefault();
+            if (event.key === "Escape") event.currentTarget.value = String(value);
+            event.currentTarget.blur();
+          }
+        }}
+      />
+    </div>
+  );
+}
+
 export function TrackSettings({
   project,
+  multiPort,
   track,
   clearSolos,
   commitEdit,
@@ -89,40 +158,28 @@ export function TrackSettings({
         </button>
       </Dialog>
     );
+  const names = project.source?.parts.get(track.id)?.trackNames;
   return (
     <Dialog title={track.name} onDismiss={onDismiss}>
-      <div className="stack">
+      <div className="stack trackSettings">
+        <div className="trackDetails">
+          <div>
+            <span className="dim">{t(locale, "midiChannel")}</span>{" "}
+            <b className="mono">{formatChannel(track.channel, track.port, multiPort)}</b>
+          </div>
+          {!!names?.size && (
+            <div>
+              <span className="dim">{t(locale, "originalTrack")}</span>{" "}
+              <bdi>{[...names].join(" · ")}</bdi>
+            </div>
+          )}
+        </div>
         <label>
           {t(locale, "instrument")}
           {instrument}
         </label>
-        <label>
-          {t(locale, "volume")}
-          <Slider
-            max={127}
-            value={track.volume}
-            label={t(locale, "volume")}
-            onChange={(volume) =>
-              commitEdit(
-                { type: "track", trackId: track.id, patch: { volume } },
-                "volume:" + track.id,
-              )
-            }
-            onCommit={endGroup}
-          />
-        </label>
-        <label>
-          {t(locale, "pan")}
-          <Slider
-            max={127}
-            value={track.pan}
-            label={t(locale, "panLabel")}
-            onChange={(pan) =>
-              commitEdit({ type: "track", trackId: track.id, patch: { pan } }, "pan:" + track.id)
-            }
-            onCommit={endGroup}
-          />
-        </label>
+        <MixControl field="volume" track={track} commitEdit={commitEdit} endGroup={endGroup} />
+        <MixControl field="pan" track={track} commitEdit={commitEdit} endGroup={endGroup} />
         <div className="line trackMix">
           <ChannelButtons
             state={mixState(track.muted, track.solo, !!clearSolos)}

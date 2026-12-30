@@ -15,6 +15,7 @@ import type { StudioProject, StudioTrack } from "./project";
 import { MIDI_CHANNEL_COUNT } from "../../public/worklets/midi-settings.js";
 
 export interface SourcePart extends MidiInitialChannel {
+  trackNames: Set<string>;
   notes: MidiNote[];
 }
 
@@ -51,6 +52,7 @@ export function importSong(song: MidiSong, id: string, title: string): StudioPro
   );
   const parts = new Map<string, SourcePart>();
   for (const track of song.tracks) {
+    const name = track.name.trim();
     for (const note of track.notes) {
       const key = midiChannelIndex(note.channel, note.port);
       const partId = `part-${key}`;
@@ -58,9 +60,10 @@ export function importSong(song: MidiSong, id: string, title: string): StudioPro
       if (!part) {
         const state = initial.get(key);
         if (!state) throw new Error("Missing MIDI channel settings");
-        part = { ...state, notes: [] };
+        part = { ...state, trackNames: new Set(), notes: [] };
         parts.set(partId, part);
       }
+      if (name) part.trackNames.add(name);
       part.notes.push(note);
     }
   }
@@ -107,6 +110,7 @@ export function importSong(song: MidiSong, id: string, title: string): StudioPro
       isDrum: false,
       volume: 100,
       pan: 64,
+      trackNames: new Set(),
       notes: [],
     });
   }

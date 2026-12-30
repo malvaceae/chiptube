@@ -991,6 +991,8 @@ function StudioEditor({
       )}
       {(trackSettings || panel?.name === "add") && (
         <TrackSettings
+          key={trackSettings?.id}
+          multiPort={multiPort}
           clearSolos={clearSolos}
           project={project}
           track={trackSettings}
