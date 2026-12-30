@@ -96,7 +96,7 @@ export function useAccountSession() {
     let updates: BroadcastChannel | null = null;
     try {
       if (typeof BroadcastChannel === "function")
-        updates = new BroadcastChannel("chiptube-account");
+        updates = new BroadcastChannel("chiptube:account");
     } catch {
       // 保存領域が使えない場合はタブの再表示時に再取得する。
       updates = null;
