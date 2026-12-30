@@ -29,7 +29,20 @@
   flex-shrink: 1;
   gap: 9px;
 }
-.pickPart strong {
+.pickPart strong[data-label] {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+}
+.pickPart strong[data-label]::after {
+  content: attr(data-label);
+  visibility: hidden;
+  height: 0;
+}
+.pickPart [data-mix="mixNormal"] {
+  font-weight: 600;
+}
+.pickPart strong,
+.pickPart [data-mix] {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;

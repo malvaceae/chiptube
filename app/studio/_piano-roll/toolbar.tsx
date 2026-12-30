@@ -46,7 +46,9 @@ export function Toolbar({
         {...toolTrigger("tracks", openTool)}
       >
         <i className="swatch" />
-        <strong data-mix={state}>{label}</strong>
+        <strong data-label={label}>
+          <span data-mix={state}>{label}</span>
+        </strong>
         <Icon name="down" size={14} />
       </button>
       <div className="line octave">
