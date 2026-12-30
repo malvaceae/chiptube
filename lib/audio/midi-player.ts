@@ -75,9 +75,19 @@ export class MidiPlayer {
     this.clock = playing ? message.clock : undefined;
     if (!playing) this.keyFrames.length = 0;
     else if (this.clock && message.keyChannels) {
-      // 出力遅延分だけ先行する報告を、ループ回数を含めた音声時計に合わせる。30Hzで約1秒分。
-      if (this.keyFrames.length === 32) this.keyFrames.shift();
-      this.keyFrames.push({ clock: this.clock, keys: message.keyChannels });
+      const last = this.keyFrames.at(-1);
+      // 定期通知直後の速度変更では、次の合成前にWorkletが初期化済みの鍵盤を再送する。
+      if (
+        last?.clock.position === this.clock.position &&
+        last.clock.tempoScale !== this.clock.tempoScale &&
+        !message.keyChannels.some(Boolean)
+      ) {
+        last.clock = this.clock;
+      } else {
+        // 出力遅延分だけ先行する報告を、ループ回数を含めた音声時計に合わせる。30Hzで約1秒分。
+        if (this.keyFrames.length === 32) this.keyFrames.shift();
+        this.keyFrames.push({ clock: this.clock, keys: message.keyChannels });
+      }
     }
     if (!this.playbackId) {
       if (activeVoices !== this.status.activeVoices)

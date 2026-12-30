@@ -565,7 +565,12 @@ async function setupDisplay(t: TestContext, startTime = 0) {
   preview.setTempoScale(1.5);
   await preview.load(song, { ...psg, reportKeys: true });
   t.after(unsubscribe);
-  function clock(position: number, contextTime: number, tempoScale = 1.5, pitch = 72) {
+  function clock(
+    position: number,
+    contextTime: number,
+    tempoScale = 1.5,
+    keys: Int16Array | null = new Int16Array(128).fill(1, 72, 73),
+  ) {
     const playbackId = messages.findLast((m) => m.type === "play" || m.type === "seek")!.playbackId;
     port.onmessage?.(
       new MessageEvent("message", {
@@ -578,7 +583,7 @@ async function setupDisplay(t: TestContext, startTime = 0) {
           currentTime: position % 2,
           durationSeconds: 2,
           clock: { contextTime, position, tempoScale },
-          keyChannels: new Int16Array(128).fill(1, pitch, pitch + 1),
+          keyChannels: keys ?? undefined,
         } satisfies WorkletOutboundMessage,
       }),
     );
@@ -615,7 +620,7 @@ it("switches mixer programs on the audible frame between reports and across loop
 it("keeps the prior tempo for keys and programs still waiting for output", async (t) => {
   const { preview, context, display, changes, clock } = await setupDisplay(t);
   context.outputTimestamp = { contextTime: 0.25, performanceTime: 1000 };
-  clock(0.375, 0.25, 1.5, 60);
+  clock(0.375, 0.25, 1.5, new Int16Array(128).fill(1, 60, 61));
   clock(0.5625, 0.375);
   preview.setTempoScale(0.5);
   clock(0.75, 0.5, 0.5);
@@ -629,6 +634,38 @@ it("keeps the prior tempo for keys and programs still waiting for output", async
   assert.deepEqual(changes, [40]);
   assert.equal(display.frame(preview, 1250).time, 0.75);
   assert.equal(display.frame(preview, 1375).time, 0.8125);
+});
+
+it("keeps the rendered keys when a tempo change reports the same position again", async (t) => {
+  const { preview, context, display, clock } = await setupDisplay(t);
+  context.outputTimestamp = { contextTime: 0.25, performanceTime: 1000 };
+  const held = new Int16Array(128);
+  held[60] = 1;
+  held[36] = -26;
+  const silent = new Int16Array(128);
+  clock(0.375, 0.25, 1.5, held);
+  clock(0.375, 0.25, 1, silent);
+  clock(0.375, 0.25, 0.5, silent);
+  assert.deepEqual(display.frame(preview, 1015.625), { time: 0.3828125, lit: held });
+  clock(0.390625, 0.28125, 0.5, silent);
+  assert.deepEqual(display.frame(preview, 1031.25).lit, silent);
+});
+
+it("distinguishes a missing key report from new keys or silence at the same position", async (t) => {
+  const { preview, clock } = await setupDisplay(t);
+  const silent = new Int16Array(128);
+  preview.seek(0);
+  clock(0, 0, 1, silent);
+  assert.deepEqual(preview.soundingKeysAt(0), silent);
+  clock(0.375, 0.375, 1);
+  clock(0.375, 0.375, 1, null);
+  assert.equal(preview.soundingKeysAt(0.375)?.[72], 1);
+  clock(0.375, 0.375, 1, silent);
+  assert.deepEqual(preview.soundingKeysAt(0.375), silent);
+  clock(0.375, 0.375, 0.5);
+  assert.equal(preview.soundingKeysAt(0.375)?.[72], 1);
+  clock(2.375, 4.375, 1, silent);
+  assert.deepEqual(preview.soundingKeysAt(2.375), silent);
 });
 
 it("uses each audible tempo across a loop and drops old clocks on a seek", async (t) => {
