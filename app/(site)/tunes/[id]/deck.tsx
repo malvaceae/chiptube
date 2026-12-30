@@ -40,6 +40,7 @@ export function Deck({
   const panel = useRef<HTMLFieldSetElement>(null);
   const expand = t(locale, full ? "exitFullscreen" : "fullscreen");
   const fpsLabel = t(locale, "frameOptions");
+  const speed = `${t(locale, "speed")} ${rate}${locale === "ja" ? "倍" : "×"}`;
   const total = status.durationSeconds || duration;
 
   useLayoutEffect(() => {
@@ -116,14 +117,15 @@ export function Deck({
           <button
             type="button"
             className="speed"
-            aria-label={t(locale, "speed") + " " + rate + "×"}
-            title={t(locale, "speed")}
+            aria-label={speed}
             onClick={() => {
               const next = rates[(rates.indexOf(rate) + 1) % rates.length];
               setSettings({ ...settings, rate: next });
             }}
           >
-            {rate}×
+            <span aria-hidden="true" title={t(locale, "speed")}>
+              {rate}×
+            </span>
           </button>
           <button
             type="button"

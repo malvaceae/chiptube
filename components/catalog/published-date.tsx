@@ -1,8 +1,6 @@
 import { useSyncExternalStore } from "react";
-import { formatDate } from "@/lib/format";
-import { t, type Locale } from "@/lib/i18n";
-
-const relative = { en: new Intl.RelativeTimeFormat("en"), ja: new Intl.RelativeTimeFormat("ja") };
+import { formatDate, formatDaysAgo } from "@/lib/format";
+import type { Locale } from "@/lib/i18n";
 
 const dayMs = 86400000;
 function localDay(date: Date) {
@@ -20,12 +18,7 @@ export function PublishedDate({ date, locale }: { date: string; locale: Locale }
   const absolute = formatDate(date, locale);
   if (!absolute) return null;
   const elapsed = now === null ? -1 : now - localDay(new Date(date));
-  const label =
-    elapsed === 0
-      ? t(locale, "today")
-      : elapsed > 0
-        ? relative[locale].format(-elapsed, "day")
-        : absolute;
+  const label = elapsed < 0 ? absolute : formatDaysAgo(elapsed, locale);
   return (
     <time title={absolute} dateTime={date}>
       {label}

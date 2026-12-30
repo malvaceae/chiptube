@@ -18,7 +18,8 @@
   --track: #9aa9be;
   --soft: color-mix(in srgb, var(--a) 12%, var(--s));
   --h: 62px;
-  --mono: var(--font-jetbrains-mono), "Cascadia Mono", Consolas, monospace;
+  --mono-fonts: var(--font-jetbrains-mono), "Cascadia Mono", Consolas;
+  --mono: var(--mono-fonts), monospace;
   --track-text: #0b0d12;
   --note-fade: 0.2;
   --outline: #75839b;
@@ -177,7 +178,6 @@ textarea::placeholder {
 }
 .mono,
 .duration,
-.facts,
 kbd {
   font-family: var(--mono);
   font-variant-numeric: tabular-nums;

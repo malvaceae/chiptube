@@ -1,4 +1,4 @@
-import type { Locale } from "./i18n";
+import { t, type Locale } from "./i18n";
 import { bpmToMicroseconds, microsecondsToBpm } from "./midi/tempo";
 
 export function formatBpm(bpm: number): string {
@@ -22,6 +22,26 @@ export function formatChannel(channel: number, port: number, multiPort: boolean)
 
 export function formatDurationMs(durationMs: number): string {
   return formatSeconds(durationMs / 1000);
+}
+
+export function formatSpokenTime(seconds: number, locale: Locale): string {
+  const time = Math.max(0, Math.floor(seconds));
+  const min = Math.floor(time / 60);
+  const sec = time % 60;
+  if (locale === "ja") return (min ? `${min}分` : "") + `${sec}秒`;
+  const minutes = min ? `${min} minute${min === 1 ? "" : "s"} ` : "";
+  return `${minutes}${sec} second${sec === 1 ? "" : "s"}`;
+}
+
+export function formatTuneAction(
+  locale: Locale,
+  action: "openTune" | "tuneActions" | "play" | "preview" | "pause" | "cancelStart",
+  title: string,
+): string {
+  if (locale === "en") return `${t(locale, action)} ${title}`;
+  if (action === "openTune") return `「${title}」を開く`;
+  if (action === "tuneActions") return `「${title}」の操作`;
+  return `「${title}」${action === "cancelStart" ? "の" : "を"}${t(locale, action)}`;
 }
 
 export function formatSeconds(seconds: number): string {
@@ -56,9 +76,16 @@ export function formatDate(iso: string | null, locale: Locale): string {
   return Number.isNaN(date.getTime()) ? "" : dates[locale].format(date);
 }
 
+const daysAgo = new Intl.RelativeTimeFormat("en");
+
+export function formatDaysAgo(days: number, locale: Locale): string {
+  if (days === 0) return t(locale, "today");
+  return locale === "ja" ? `${days.toLocaleString(locale)}日前` : daysAgo.format(-days, "day");
+}
+
 export function formatCount(value: number, locale: Locale, type: "play" | "like" | "tune"): string {
   const count = value.toLocaleString(locale);
   if (locale === "en") return `${count} ${type}${value === 1 ? "" : "s"}`;
-  const unit = { play: "回再生", like: "いいね", tune: "作品" };
+  const unit = { play: " 回再生", like: "いいね", tune: "作品" };
   return count + unit[type];
 }

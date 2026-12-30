@@ -195,11 +195,11 @@ export function Stage({
           type="button"
           className={playing ? "centerplay on" : "centerplay"}
           title={label}
-          aria-label={label}
           aria-busy={state === "loading" || state === "cancelStart"}
           disabled={disabled}
           onClick={onToggle}
         >
+          <span className="sr">{label}</span>
           {!playing && <Icon name={state === "cancelStart" ? "close" : "play"} size={32} />}
         </button>
         {failure && <div className="hud">{failure}</div>}

@@ -13,7 +13,13 @@ import { useMiniPlayer } from "@/hooks/use-mini-player";
 import { usePlaybackStatus } from "@/hooks/use-playback";
 import { useLocale } from "@/hooks/use-preferences";
 import { t } from "@/lib/i18n";
-import { formatBpm, formatDurationMs, formatCount } from "@/lib/format";
+import {
+  formatBpm,
+  formatDurationMs,
+  formatCount,
+  formatSpokenTime,
+  formatTuneAction,
+} from "@/lib/format";
 import { feedHref } from "@/lib/tune-search";
 import { LikeButton } from "./like-button";
 import { PublishedDate } from "./published-date";
@@ -52,6 +58,7 @@ export function TuneCard({ tune, compact = false, selected, onTag, onUnlike }: T
   const url = "/tunes/" + id;
   const profile = "/users/" + encodeURIComponent(author.username);
   const tag = tune.tags[0];
+  const actions = formatTuneAction(locale, "tuneActions", title);
   const progress = status.durationSeconds
     ? Math.min(100, (100 * status.currentTime) / status.durationSeconds)
     : 0;
@@ -63,10 +70,13 @@ export function TuneCard({ tune, compact = false, selected, onTag, onUnlike }: T
           className="artLink"
           href={url}
           onNavigate={remember(".artLink")}
-          aria-label={t(locale, "openTune") + " " + title}
+          aria-label={formatTuneAction(locale, "openTune", title)}
+          aria-description={formatSpokenTime(tune.durationMs / 1000, locale)}
         >
           <Thumbnail notes={tune.thumbnail} />
-          <span className="duration">{formatDurationMs(tune.durationMs)}</span>
+          <span className="duration" aria-hidden="true">
+            {formatDurationMs(tune.durationMs)}
+          </span>
         </Link>
         {!compact && (
           <PlayButton
@@ -86,7 +96,9 @@ export function TuneCard({ tune, compact = false, selected, onTag, onUnlike }: T
             className="avatarBtn"
             href={profile}
             onNavigate={remember(".avatarBtn")}
-            aria-label={author.displayName + " " + t(locale, "authorPage")}
+            aria-label={
+              author.displayName + (locale === "ja" ? "の" : " ") + t(locale, "authorPage")
+            }
           >
             <Avatar username={author.username} />
           </Link>
@@ -132,13 +144,8 @@ export function TuneCard({ tune, compact = false, selected, onTag, onUnlike }: T
           </div>
         </div>
         {!compact && (
-          <button
-            type="button"
-            className="ib more"
-            title={t(locale, "tuneActions")}
-            aria-label={t(locale, "tuneActions") + " " + title}
-            onClick={() => setMenu(true)}
-          >
+          <button type="button" className="ib more" title={actions} onClick={() => setMenu(true)}>
+            <span className="sr">{actions}</span>
             <Icon name="dot" />
           </button>
         )}

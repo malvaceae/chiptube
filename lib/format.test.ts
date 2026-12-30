@@ -4,8 +4,11 @@ import {
   formatBpm,
   formatCount,
   formatDate,
+  formatDaysAgo,
   formatPosition,
   formatSeconds,
+  formatSpokenTime,
+  formatTuneAction,
   parsePosition,
 } from "./format";
 import { bpmToMicroseconds, microsecondsToBpm } from "./midi/tempo";
@@ -38,8 +41,29 @@ it("rounds the Studio clock to milliseconds without changing the elapsed full se
 
 it("formats counts and UTC dates consistently for each language", () => {
   assert.equal(formatCount(1, "en", "play"), "1 play");
-  assert.equal(formatCount(2301, "ja", "play"), "2,301回再生");
+  assert.equal(formatCount(0, "en", "play"), "0 plays");
+  assert.equal(formatCount(0, "ja", "play"), "0 回再生");
+  assert.equal(formatCount(2301, "ja", "play"), "2,301 回再生");
+  assert.equal(formatCount(2, "ja", "like"), "2いいね");
+  assert.equal(formatCount(3, "ja", "tune"), "3作品");
   assert.equal(formatCount(0, "en", "like"), "0 likes");
   assert.equal(formatDate("2026-01-01T08:59:00+09:00", "ja"), "2025年12月31日");
   assert.equal(formatDate("invalid", "en"), "");
+  assert.equal(formatDaysAgo(0, "ja"), "今日");
+  assert.equal(formatDaysAgo(2, "ja"), "2日前");
+  assert.equal(formatDaysAgo(1000, "ja"), "1,000日前");
+  assert.equal(formatDaysAgo(1, "en"), "1 day ago");
+  assert.equal(formatDaysAgo(2, "en"), "2 days ago");
+});
+
+it("names the tune and gives spoken times at the precision of the playback clock", () => {
+  assert.equal(formatTuneAction("ja", "openTune", "曲"), "「曲」を開く");
+  assert.equal(formatTuneAction("ja", "preview", "曲"), "「曲」を試聴");
+  assert.equal(formatTuneAction("ja", "pause", "曲"), "「曲」を一時停止");
+  assert.equal(formatTuneAction("ja", "cancelStart", "曲"), "「曲」の再生待ちを取り消す");
+  assert.equal(formatTuneAction("en", "preview", "Demo"), "Preview Demo");
+  assert.equal(formatSpokenTime(0, "ja"), "0秒");
+  assert.equal(formatSpokenTime(61.9, "ja"), "1分1秒");
+  assert.equal(formatSpokenTime(61, "en"), "1 minute 1 second");
+  assert.equal(formatSpokenTime(120, "en"), "2 minutes 0 seconds");
 });

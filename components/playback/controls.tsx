@@ -3,7 +3,7 @@ import { useId, useLayoutEffect, useRef, useState } from "react";
 import { useLocale } from "@/hooks/use-preferences";
 import type { useVolume } from "@/hooks/use-playback";
 import type { mixState } from "@/lib/mix";
-import { formatSeconds } from "@/lib/format";
+import { formatSpokenTime, formatTuneAction } from "@/lib/format";
 import { t } from "@/lib/i18n";
 import { Dialog } from "@/components/ui/dialog";
 import { Icon } from "@/components/ui/icon";
@@ -27,21 +27,19 @@ export function PlayButton({
   size = 19,
   onClick,
 }: PlayButtonProps) {
-  const action = t(
-    useLocale(),
-    starting ? "cancelStart" : playing ? "pause" : preview ? "preview" : "play",
-  );
-  const label = subject ? action + " " + subject : action;
+  const locale = useLocale();
+  const action = starting ? "cancelStart" : playing ? "pause" : preview ? "preview" : "play";
+  const label = subject ? formatTuneAction(locale, action, subject) : t(locale, action);
   return (
     <button
       type="button"
       className={className}
-      aria-label={label}
       title={label}
       aria-busy={starting}
       disabled={!starting && disabled}
       onClick={onClick}
     >
+      <span className="sr">{label}</span>
       <Icon name={starting ? "close" : playing ? "pause" : "play"} size={size} />
     </button>
   );
@@ -54,14 +52,16 @@ interface SeekBarProps {
   onSeek: (seconds: number) => void;
 }
 export function SeekBar({ current, duration, disabled, onSeek }: SeekBarProps) {
-  const label = t(useLocale(), "seek");
+  const locale = useLocale();
+  const elapsed = formatSpokenTime(current, locale);
+  const total = formatSpokenTime(duration, locale);
   return (
     <div className="seek">
       <Slider
-        label={label}
+        label={t(locale, "seek")}
         value={duration > 0 ? (current * 100) / duration : 0}
         max={100}
-        valueText={formatSeconds(current) + " / " + formatSeconds(duration)}
+        valueText={locale === "ja" ? `${total}のうち${elapsed}` : `${elapsed} of ${total}`}
         disabled={disabled || !duration}
         onChange={(percent) => onSeek((percent * duration) / 100)}
       />
@@ -84,6 +84,7 @@ export function VolumeControl({ control }: { control: ReturnType<typeof useVolum
   }, []);
   const mute = t(locale, control.value ? "muteOutput" : "unmuteOutput");
   const volume = t(locale, "volume");
+  const label = collapsed ? `${volume} ${control.value}%` : mute;
   const icon = <Icon name={control.value ? "speaker" : "muted"} />;
   const slider = (
     <Slider
@@ -100,11 +101,11 @@ export function VolumeControl({ control }: { control: ReturnType<typeof useVolum
         <button
           type="button"
           className="ib volBtn"
-          title={collapsed ? volume : mute}
-          aria-label={collapsed ? volume : mute}
+          title={label}
           aria-haspopup={collapsed ? "dialog" : undefined}
           onClick={collapsed ? () => setOpen(true) : control.toggle}
         >
+          <span className="sr">{label}</span>
           {icon}
         </button>
         {slider}
@@ -113,13 +114,8 @@ export function VolumeControl({ control }: { control: ReturnType<typeof useVolum
         createPortal(
           <Dialog title={volume} onDismiss={() => setOpen(false)}>
             <div className="vol line">
-              <button
-                type="button"
-                className="ib volBtn"
-                title={mute}
-                aria-label={mute}
-                onClick={control.toggle}
-              >
+              <button type="button" className="ib volBtn" title={mute} onClick={control.toggle}>
+                <span className="sr">{mute}</span>
                 {icon}
               </button>
               {slider}
