@@ -11,7 +11,7 @@ import {
   useState,
   useSyncExternalStore,
 } from "react";
-import type { Page, TuneCommentItem, TuneListItem } from "cdk-blocks";
+import type { TuneCommentItem, TuneListItem } from "cdk-blocks";
 import { checkPlayback, loadTuneSong, playbackError } from "@/components/playback/tune-session";
 import { AccountProblem } from "@/components/shell/current-user";
 import { useCurrentUser } from "@/hooks/use-current-user";
@@ -21,6 +21,7 @@ import { useLocale } from "@/hooks/use-preferences";
 import { useRecordPlay } from "@/hooks/use-record-play";
 import { t } from "@/lib/i18n";
 import { midiChannelIndex, type MidiSong } from "@/lib/midi";
+import type { InitialPage } from "@/lib/pages";
 import { Comments } from "./comments";
 import type { DeckSettings } from "./deck";
 import { Details } from "./details";
@@ -34,8 +35,8 @@ const defaultSettings: DeckSettings = { frameRate: 30, loop: false, rate: 1 };
 interface TunePageData {
   id: string;
   initialTune: TuneListItem | null;
-  comments: Page<TuneCommentItem> | null;
-  related: TuneListItem[];
+  comments: InitialPage<TuneCommentItem> | null;
+  related: InitialPage<TuneListItem>;
 }
 
 export function TunePlayer(data: TunePageData) {
@@ -251,7 +252,7 @@ function TuneView({
         )}
         {problem && <AccountProblem />}
       </div>
-      {tune?.status === "published" && <Related tunes={related} />}
+      {tune?.status === "published" && <Related id={id} initial={related} />}
     </main>
   );
 }

@@ -679,6 +679,8 @@ test("comment cursors survive deletion of the boundary and keep private discussi
     [rows[50].id],
   );
   await updateTune(db, "author", { ...fields, id, status: "draft" });
+  assert.equal((await listComments(db, id, undefined, { limit: 50 })).total, 0);
+  assert.deepEqual(await relatedTunes(db, id, 6), []);
   assert.equal((await listComments(db, id, "listener", { limit: 50 })).total, 0);
   assert.equal((await listComments(db, id, "author", { limit: 50 })).total, 50);
 });

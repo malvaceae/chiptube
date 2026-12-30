@@ -1,17 +1,19 @@
 "use client";
 
 import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
-import { appendPost, mergePage, type LoadedPage } from "@/lib/pages";
+import { appendPost, mergePage, type InitialPage, type LoadedPage } from "@/lib/pages";
 import type { Page } from "cdk-blocks";
 import { useCurrentUser } from "./use-current-user";
 import type { PageCursor } from "@/lib/validation/schemas";
 export function usePages<T extends { id: string }>(
-  initial: Page<T> | null,
+  initial: InitialPage<T> | null,
   fetchPage: (cursor?: PageCursor) => Promise<Page<T>>,
   enabled = true,
 ) {
   const { recheckAccount } = useCurrentUser();
-  const [page, setPage] = useState<LoadedPage<T> | null>(initial);
+  const initialFailed = initial !== null && "failed" in initial;
+  const first = initialFailed ? null : initial;
+  const [page, setPage] = useState<LoadedPage<T> | null>(first);
   const revision = useRef(0);
   const [reset, setReset] = useState(0);
   const reload = () => {
@@ -21,13 +23,13 @@ export function usePages<T extends { id: string }>(
     setLoading(true);
     setReset((value) => value + 1);
   };
-  const [failed, setFailed] = useState(false);
+  const [failed, setFailed] = useState(initialFailed);
   const [loading, setLoading] = useState(!initial);
   const [source, setSource] = useState(initial);
   if (source !== initial) {
     setSource(initial);
-    setPage(initial);
-    setFailed(false);
+    setPage(first);
+    setFailed(initialFailed);
     setLoading(!initial);
     setReset(0);
   }
@@ -39,21 +41,23 @@ export function usePages<T extends { id: string }>(
     if ((initial && !reset) || !enabled) return;
     const request = revision.current;
     let active = true;
-    fetchFirst().then(
-      (result) => {
-        if (active && request === revision.current) {
-          setPage(result);
-          setLoading(false);
-        }
-      },
-      (error) => {
-        if (active && request === revision.current) {
-          recheckAccount(error);
-          setFailed(true);
-          setLoading(false);
-        }
-      },
-    );
+    const current = () => active && request === revision.current;
+    async function load() {
+      // Strict Modeで直後に破棄されるEffectからは取得しない。
+      await Promise.resolve();
+      if (!current()) return;
+      try {
+        const result = await fetchFirst();
+        if (current()) setPage(result);
+      } catch (error) {
+        if (!current()) return;
+        recheckAccount(error);
+        setFailed(true);
+      } finally {
+        if (current()) setLoading(false);
+      }
+    }
+    void load();
     return () => {
       active = false;
     };
@@ -63,10 +67,14 @@ export function usePages<T extends { id: string }>(
     if (loading || page?.next === null) return;
     const request = revision.current;
     setLoading(true);
-    setFailed(false);
+    // 初回の自動取得と区別できるよう、最初のページの失敗は再試行中も保持する。
+    if (page) setFailed(false);
     try {
       const result = await fetchPage(page?.next);
-      if (request === revision.current) setPage((prev) => mergePage(prev, result));
+      if (request === revision.current) {
+        setFailed(false);
+        setPage((prev) => mergePage(prev, result));
+      }
     } catch (error) {
       if (request === revision.current) {
         recheckAccount(error);

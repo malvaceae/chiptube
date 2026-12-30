@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { useRef, useState, type FormEvent } from "react";
-import { tunes, type Page, type TuneCommentItem, type TuneListItem } from "cdk-blocks";
+import { tunes, type TuneCommentItem, type TuneListItem } from "cdk-blocks";
 import { PageControls } from "@/components/catalog/page-controls";
 import { PublishedDate } from "@/components/catalog/published-date";
 import { openAccount } from "@/components/shell/account-menu";
@@ -10,6 +10,7 @@ import { useCurrentUser } from "@/hooks/use-current-user";
 import { usePages } from "@/hooks/use-pages";
 import { useLocale } from "@/hooks/use-preferences";
 import { t } from "@/lib/i18n";
+import type { InitialPage } from "@/lib/pages";
 import { MAX_COMMENT_LENGTH } from "@/lib/validation/schemas";
 
 export function Comments({
@@ -17,11 +18,12 @@ export function Comments({
   initial,
 }: {
   tune: TuneListItem;
-  initial: Page<TuneCommentItem> | null;
+  initial: InitialPage<TuneCommentItem> | null;
 }) {
   const locale = useLocale();
   const { user, problem, recheckAccount } = useCurrentUser();
   const accountId = user && !user.deleting ? user.id : null;
+  const heading = useRef<HTMLHeadingElement>(null);
   const { items, total, controls, loading, failed, update, append } = usePages(initial, (cursor) =>
     tunes.listComments(tune.id, accountId, { cursor }),
   );
@@ -73,7 +75,7 @@ export function Comments({
 
   return (
     <section className="comments">
-      <h2>
+      <h2 ref={heading} tabIndex={-1}>
         {t(locale, "comments")} <span className="mono dim">{total ?? tune.commentCount}</span>
       </h2>
       {canPost && (
@@ -107,7 +109,7 @@ export function Comments({
         </article>
       ))}
       {deleteFailed && <p role="alert">{t(locale, "deleteFailed")}</p>}
-      <PageControls {...controls} />
+      <PageControls {...controls} retryHeading={failed ? heading : undefined} />
       {canPost && accountId && draft.open && (
         <Dialog
           title={t(locale, "comments")}

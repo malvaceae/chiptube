@@ -1,6 +1,38 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { createElement, createRef } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { PageControls } from "@/components/catalog/page-controls";
+import { DisplayContext } from "@/hooks/use-preferences";
 import { appendPost, mergePage } from "./pages";
+
+test("a pending section retry stays focusable without changing regular page controls", () => {
+  const display = {
+    locale: "en",
+    theme: "dark",
+    color: "dark",
+    setLocale() {},
+    setTheme() {},
+  } as const;
+  function render(retryHeading?: React.RefObject<HTMLHeadingElement | null>, loading = true) {
+    const controls = createElement(PageControls, {
+      available: false,
+      failed: !!retryHeading,
+      loading,
+      more: async () => {},
+      retryHeading,
+    });
+    return renderToStaticMarkup(createElement(DisplayContext, { value: display }, controls));
+  }
+  const retry = render(createRef<HTMLHeadingElement>());
+  assert.match(retry, / aria-disabled="true"/);
+  assert.doesNotMatch(retry, / disabled=/);
+  assert.doesNotMatch(retry, /role="alert"/);
+  const failed = render(createRef<HTMLHeadingElement>(), false);
+  assert.match(failed, /role="alert"/);
+  assert.doesNotMatch(failed, /disabled=/);
+  assert.match(render(), / disabled=/);
+});
 
 test("later pages place local comments at their server position exactly once", () => {
   const next = { id: "first", at: "2020-01-01T00:00:00Z" };

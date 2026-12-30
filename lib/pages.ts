@@ -1,6 +1,11 @@
 import type { Page } from "cdk-blocks";
 
+export type InitialPage<T> = Page<T> | { failed: true };
 export type LoadedPage<T> = Page<T> & { posted?: T[] };
+
+export function singlePage<T>(items: T[]): Page<T> {
+  return { items, next: null, total: items.length };
+}
 
 export function mergePage<T extends { id: string }>(
   previous: LoadedPage<T> | null,

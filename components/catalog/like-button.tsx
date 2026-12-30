@@ -1,5 +1,5 @@
 import { openAccount } from "@/components/shell/account-menu";
-import { use, useEffect, useState } from "react";
+import { use, useEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { tunes } from "cdk-blocks";
 import { useCurrentUser } from "@/hooks/use-current-user";
@@ -7,17 +7,20 @@ import { useLocale } from "@/hooks/use-preferences";
 import { Notify } from "@/components/ui/notifications";
 import { Icon } from "@/components/ui/icon";
 import { t } from "@/lib/i18n";
+import type { CardLike } from "@/lib/card-like";
 
 export function LikeButton({
   id,
   initial,
   count,
+  cardLike,
   onDismiss,
   onUnlike,
 }: {
   id: string;
   initial?: boolean;
   count?: number;
+  cardLike?: CardLike;
   onDismiss?: () => void;
   onUnlike?: () => void;
 }) {
@@ -29,6 +32,7 @@ export function LikeButton({
   const [pending, setPending] = useState(false);
   const [failed, setFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
+  const button = useRef<HTMLButtonElement>(null);
   const account = user && !user.deleting ? user.id : null;
   useEffect(() => {
     if (!account || count !== undefined) return;
@@ -36,7 +40,10 @@ export function LikeButton({
     // Strict Modeで直後に破棄されるEffectからは照会しない。
     queueMicrotask(() => {
       if (!alive) return;
-      void tunes.isLiked(account, id).then(
+      // 送信中に同じカードを開き直したら、更新前の状態を照会せず結果を待つ。
+      const request = cardLike?.forAccount(account);
+      const status = request ? request.then((result) => result.liked) : tunes.isLiked(account, id);
+      void status.then(
         (result) => {
           if (!alive) return;
           if (result === null) {
@@ -47,7 +54,7 @@ export function LikeButton({
         },
         (error) => {
           if (alive) {
-            recheckAccount(error);
+            if (!request) recheckAccount(error);
             setFailed(true);
           }
         },
@@ -56,7 +63,7 @@ export function LikeButton({
     return () => {
       alive = false;
     };
-  }, [account, id, count, attempt, recheckAccount]);
+  }, [account, id, count, attempt, recheckAccount, cardLike]);
   async function toggle() {
     if (!account) {
       if (onDismiss) {
@@ -73,12 +80,14 @@ export function LikeButton({
     }
     setPending(true);
     try {
-      const result = await tunes.setLike(account, { tuneId: id, liked: !liked });
-      if (!isCurrentAccount()) return;
+      const send = () => tunes.setLike(account, { tuneId: id, liked: !liked });
+      const result = await (cardLike ? cardLike.submit(account, send) : send());
+      if (!result || !isCurrentAccount()) return;
       setLiked(result.liked);
       setTotal(result.likeCount);
       notify(result.liked ? "likedNotice" : "unlikedNotice");
-      onDismiss?.();
+      // 開き直したメニューには別のボタンがある。
+      if (button.current) onDismiss?.();
       if (!result.liked) onUnlike?.();
     } catch (error) {
       recheckAccount(error);
@@ -92,6 +101,7 @@ export function LikeButton({
   return (
     <>
       <button
+        ref={button}
         type="button"
         className={total === undefined ? "row" : "minor heart"}
         aria-label={label}
