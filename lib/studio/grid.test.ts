@@ -1,14 +1,27 @@
 import assert from "node:assert/strict";
 import { it } from "node:test";
+import { initialOctave, keyRows } from "@/app/studio/_piano-roll/keyboard";
 import { createMidiSong, timeSignatureEvent, tempoEvent } from "@/lib/midi";
 import {
   midiSongToStudioProject,
+  createDefaultStudioProject,
   getTotalTicks,
   nextStudioChannel,
   quantizeTick,
   studioTempoMap,
 } from "./project";
 import { firstNote, gridWindow, measureAt, moveRuler, panPosition } from "./grid";
+
+it("keeps the lowest and highest MIDI keys visible at the octave limits", () => {
+  const track = createDefaultStudioProject().tracks[0];
+  for (const [pitch, octave] of [
+    [0, -5],
+    [127, 4],
+  ]) {
+    assert.equal(initialOctave(pitch), octave);
+    assert.ok(keyRows(track, octave).some((row) => row.pitch === pitch));
+  }
+});
 
 it("keeps a grid drag scrolling even when the pointer returns to the press point", () => {
   const start = { x: 180, y: 90, left: 10, top: 30, scrolling: false };

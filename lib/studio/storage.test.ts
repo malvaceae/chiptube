@@ -3,7 +3,7 @@ import { it } from "node:test";
 import { createDefaultStudioProject } from "./project";
 import { loadStudioLibrary, StudioDraft } from "./storage";
 
-it("creates the Studio stores, orders saves before restore and handles failures and conflicts", async (t) => {
+it("orders Studio saves and handles failures and conflicts", { timeout: 5000 }, async (t) => {
   const previous = Object.getOwnPropertyDescriptor(globalThis, "indexedDB");
   t.after(() => {
     if (previous) Object.defineProperty(globalThis, "indexedDB", previous);

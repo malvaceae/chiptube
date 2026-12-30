@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { it } from "node:test";
+import { midiFilename } from "@/app/studio/project-title";
 import {
   createMidiSong,
   encodeSmf,
@@ -18,6 +19,12 @@ import {
   midiSongToStudioProject,
 } from "./project";
 import { restoreProject, snapshotProject } from "./snapshot";
+
+it("uses the localized untitled name for blank MIDI filenames", () => {
+  assert.equal(midiFilename("", "ja"), "無題のプロジェクト.mid");
+  assert.equal(midiFilename(" 　", "en"), "Untitled project.mid");
+  assert.equal(midiFilename("  Test  ", "ja"), "Test.mid");
+});
 
 const on = { type: "noteOn", channel: 0, pitch: 63, velocity: 100, tick: 0 } as const;
 const off = { type: "noteOff", channel: 0, pitch: 63, velocity: 33, tick: 120 } as const;
