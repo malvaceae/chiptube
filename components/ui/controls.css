@@ -12,6 +12,7 @@
   --a: #22d3ee;
   --aText: #071821;
   --r: 4px;
+  --slider-height: 28px;
   --pad: clamp(18px, 4vw, 72px);
   --key: #0f121b;
   --line: #32394b;

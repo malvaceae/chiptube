@@ -77,13 +77,14 @@
 }
 .deck {
   position: relative;
-  padding: 7px 14px 5px;
+  /* 境界に置いたシーク欄の下半分がボタンに重ならないようにする。 */
+  padding: calc(var(--slider-height) / 2) 14px 5px;
 }
 .deck > .seek {
   position: absolute;
   left: 14px;
   right: 14px;
-  top: -14px;
+  top: calc(var(--slider-height) / -2);
 }
 .deck > .line {
   height: 44px;
