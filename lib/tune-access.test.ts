@@ -28,6 +28,19 @@ test("a failed refresh invalidates both lists recovered after an earlier failure
   assert.notEqual(first.related, refreshed.related);
 });
 
+test("only transport failures produce a single warning without exception details", async (ctx) => {
+  const warn = ctx.mock.method(console, "warn", () => {});
+  const api = { status: 503 };
+  await loadTuneSections(Promise.reject(api), Promise.reject(api));
+  assert.equal(warn.mock.callCount(), 0);
+  const failure = new TypeError("private details");
+  await loadTuneSections(Promise.reject(failure), Promise.reject(failure));
+  assert.deepEqual(
+    warn.mock.calls.map((call) => call.arguments),
+    [["Failed to fetch tune sections."]],
+  );
+});
+
 test("an expired or changed account denies access to a loaded tune", () => {
   for (const status of [401, 403, 409]) {
     assert.equal(handleTuneAccessError({ status }), null);
