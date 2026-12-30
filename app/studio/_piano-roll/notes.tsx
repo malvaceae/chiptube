@@ -102,15 +102,19 @@ export function Notes({
   }, [column, row, grid.pageIndex]);
 
   const touchTarget = drag?.touchTarget;
+  const area = drag?.preview === drag?.original ? touchTarget : touchTarget?.parentElement;
   useLayoutEffect(() => {
-    if (!touchTarget) return;
+    if (!area) return;
     // Reactのtouchmoveはpassiveなので、直後のタップを奪うChromiumの慣性スクロールを直接止める。
     function preventFling(event: TouchEvent) {
-      if (event.cancelable) event.preventDefault();
+      if (!event.cancelable) return;
+      for (const touch of event.touches) {
+        if (touch.target === touchTarget) return event.preventDefault();
+      }
     }
-    touchTarget.addEventListener("touchmove", preventFling, { passive: false });
-    return () => touchTarget.removeEventListener("touchmove", preventFling);
-  }, [touchTarget]);
+    area.addEventListener("touchmove", preventFling, { passive: false });
+    return () => area.removeEventListener("touchmove", preventFling);
+  }, [area, touchTarget]);
 
   function activate(r: number, c: number) {
     const start = Math.round(grid.startTick + c * grid.step);
