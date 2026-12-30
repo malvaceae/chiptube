@@ -65,9 +65,15 @@ import type { StudioRecorder } from "@/lib/studio/recorder";
 import { useWebMidi } from "@/hooks/use-web-midi";
 import { limitTitle } from "@/lib/validation/schemas";
 
-function clearStudioParameter(key: "tune" | "resume") {
+function clearStudioParameter(key: "tune" | "resume", expectedTune?: string) {
   const url = new URL(window.location.href);
   if (url.pathname !== "/studio" || !url.searchParams.has(key)) return;
+  if (
+    expectedTune &&
+    (url.searchParams.getAll(key).length !== 1 ||
+      url.searchParams.get(key)?.trim() !== expectedTune)
+  )
+    return;
   url.searchParams.delete(key);
   window.history.replaceState(null, "", url);
 }
@@ -89,7 +95,7 @@ export function StudioWorkspace() {
       if (!active) return;
       const url = new URL(window.location.href);
       const target = takePublishTarget(url);
-      setEntry(takeStudioEntry(url, saved));
+      setEntry(takeStudioEntry(url, saved, window.navigation?.currentEntry?.key));
       clearStudioParameter("resume");
       if (saved) setPublishTarget(target);
       setLibrary(saved);
@@ -111,6 +117,7 @@ export function StudioWorkspace() {
     <StudioEditor
       key={String(revoked)}
       initialTuneId={revoked ? null : entry.initialTuneId}
+      historyKey={entry.historyKey}
       library={library}
       initialPosition={revoked ? undefined : entry.initialPosition}
       publishTarget={revoked ? null : publishTarget}
@@ -121,6 +128,7 @@ export function StudioWorkspace() {
 
 function StudioEditor({
   initialTuneId,
+  historyKey,
   initialPosition,
   library,
   publishTarget,
@@ -149,10 +157,11 @@ function StudioEditor({
   const [soundId, setSoundId] = useState<string | null>(null);
   const viewerId = user?.deleting ? null : (user?.id ?? null);
   const knownViewer = !accountLoading && !problem && !user?.deleting;
-  const resumePosition =
-    knownViewer && !initialTuneId && !incoming && initialPosition?.viewerId === viewerId
+  const [resumePosition] = useState(
+    knownViewer && !incoming && initialPosition?.viewerId === viewerId
       ? initialPosition
-      : undefined;
+      : undefined,
+  );
   const [cursor, setCursor] = useState<{ tick: number; reveal?: boolean }>({
     tick: resumePosition?.tick ?? 0,
   });
@@ -186,14 +195,19 @@ function StudioEditor({
   }
   const status = usePlaybackStatus(player);
   const playing = status.playing || status.starting;
-  const [loadingTune, setLoadingTune] = useState(Boolean(initialTuneId && !library?.recovery));
+  const [loadingTune, setLoadingTune] = useState(
+    Boolean(initialTuneId && !library?.recovery && !resumePosition),
+  );
   const [source, setSource] = useState<string | null>(null);
   const [tuneLoadError, setTuneLoadError] = useState<MessageKey | null>(null);
   const [previewError, setPreviewError] = useState<Error | null>(null);
   const soundError = previewError ?? status.error;
   useEffect(() => {
-    if (initialTuneId && edited && saved) clearStudioParameter("tune");
-  }, [initialTuneId, edited, saved]);
+    if (!initialTuneId || !saved) return;
+    if (!resumePosition && (!edited || (library?.recovery && editorKey === 0))) return;
+    if (historyKey && historyKey !== window.navigation?.currentEntry?.key) return;
+    clearStudioParameter("tune", initialTuneId);
+  }, [initialTuneId, edited, saved, resumePosition, historyKey, library?.recovery, editorKey]);
   const noteVelocity = 92;
   const noteDurationTicks = Math.round(getStepTicks(project.ppq, project.gridDivision) * 1.8);
   const [showGhostNotes, setShowGhostNotes] = useState<boolean>(true);
@@ -220,9 +234,13 @@ function StudioEditor({
 
   const rememberPosition = useEffectEvent(() => {
     const tick = Math.min(playheadTick, totalTicks);
+    const imported =
+      initialTuneId && historyKey && (source !== null || (resumePosition && editorKey === 0))
+        ? { tuneId: initialTuneId, historyKey }
+        : undefined;
     rememberStudioPosition(
       draft,
-      knownViewer ? { activeTrackId, selectedNoteId, tick, viewerId } : null,
+      knownViewer ? { activeTrackId, selectedNoteId, tick, viewerId, imported } : null,
     );
   });
   useLayoutEffect(() => () => rememberPosition(), []);

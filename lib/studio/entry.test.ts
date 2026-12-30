@@ -37,7 +37,7 @@ it("keeps the position for the first held key finalized on exit, but not an unto
   assert.equal(takeStudioEntry(studio, recovery).initialPosition, undefined);
 });
 
-it("uses only the current URL to distinguish an explicit import from returning to a saved remix", () => {
+it("honors an explicit import and discards the previous position after navigation", () => {
   const project = createDefaultStudioProject();
   const draft = new StudioDraft(project, 1);
   const library = { project, entries: [], revision: 1 };
@@ -61,4 +61,49 @@ it("uses only the current URL to distinguish an explicit import from returning t
     rememberStudioPosition(draft, position);
     assert.deepEqual(takeStudioEntry(new URL(query, studio), library), { initialTuneId: null });
   }
+});
+
+it("resumes an import saved on exit only in its original history entry and version", () => {
+  const project = createDefaultStudioProject();
+  const draft = new StudioDraft(project, 1);
+  const library = { project, entries: [], revision: 1 };
+  const position = {
+    activeTrackId: project.tracks[0].id,
+    selectedNoteId: project.tracks[0].notes[0].id,
+    tick: 720,
+    viewerId: null,
+    imported: { tuneId: "source", historyKey: "original" },
+  };
+  const url = new URL("?tune=source", studio);
+  rememberStudioPosition(draft, position);
+  assert.deepEqual(takeStudioEntry(url, library, "original").initialPosition, position);
+  assert.equal(takeStudioEntry(url, library, "original").initialPosition, undefined);
+  for (const key of ["new", "", undefined]) {
+    rememberStudioPosition(draft, position);
+    const entry = takeStudioEntry(url, library, key);
+    assert.equal(entry.initialTuneId, "source");
+    assert.equal(entry.initialPosition, undefined);
+  }
+  for (const query of [
+    "?tune=another",
+    "?tune=source&tune=source",
+    "?tune=source&resume=publish",
+  ]) {
+    rememberStudioPosition(draft, position);
+    assert.equal(
+      takeStudioEntry(new URL(query, studio), library, "original").initialPosition,
+      undefined,
+    );
+  }
+  rememberStudioPosition(draft, position);
+  assert.equal(
+    takeStudioEntry(url, { ...library, revision: 2 }, "original").initialPosition,
+    undefined,
+  );
+  const unsaved = new StudioDraft(project);
+  rememberStudioPosition(unsaved, position);
+  assert.equal(takeStudioEntry(url, library, "original").initialPosition, undefined);
+  rememberStudioPosition(unsaved, position);
+  const recovery = { ...library, revision: 0, recovery: unsaved };
+  assert.deepEqual(takeStudioEntry(url, recovery, "original").initialPosition, position);
 });
