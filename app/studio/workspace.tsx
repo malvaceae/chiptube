@@ -52,26 +52,18 @@ import {
   type StudioProject,
   type StudioTrack,
 } from "@/lib/studio/project";
-import { loadStudioLibrary, type DraftInfo, type StudioDraft } from "@/lib/studio/storage";
-import { restoreWorkspace, useStudioDrafts, type WorkspaceDrafts } from "@/hooks/use-studio-drafts";
+import { loadStudioLibrary, type DraftInfo } from "@/lib/studio/storage";
+import {
+  rememberStudioPosition,
+  takeStudioEntry,
+  type StudioEntry,
+  type WorkspaceDrafts,
+} from "@/lib/studio/entry";
+import { restoreWorkspace, useStudioDrafts } from "@/hooks/use-studio-drafts";
 import { editorReducer, openProject, type StudioEdit, type TrackFields } from "@/lib/studio/editor";
 import type { StudioRecorder } from "@/lib/studio/recorder";
 import { useWebMidi } from "@/hooks/use-web-midi";
 import { limitTitle } from "@/lib/validation/schemas";
-
-interface StudioWorkspaceProps {
-  initialTuneId?: string | null;
-}
-
-interface EditPosition {
-  activeTrackId: string;
-  selectedNoteId: string | null;
-  tick: number;
-  viewerId: string | null;
-}
-
-// 離脱時の保存で版やコピー先が変わるため、書き込み完了後に下書きと照合する。
-let lastPosition: { draft: StudioDraft; position: EditPosition } | null = null;
 
 function clearStudioParameter(key: "tune" | "resume") {
   const url = new URL(window.location.href);
@@ -80,7 +72,7 @@ function clearStudioParameter(key: "tune" | "resume") {
   window.history.replaceState(null, "", url);
 }
 
-export function StudioWorkspace({ initialTuneId }: StudioWorkspaceProps) {
+export function StudioWorkspace() {
   const { user } = useCurrentUser();
   const [privateOwner, setPrivateOwner] = useState<string | null>(null);
   const [revoked, setRevoked] = useState(false);
@@ -89,7 +81,7 @@ export function StudioWorkspace({ initialTuneId }: StudioWorkspaceProps) {
     if (revoked) clearStudioParameter("tune");
   }, [revoked]);
   const [library, setLibrary] = useState<WorkspaceDrafts | null>();
-  const [position, setPosition] = useState<EditPosition>();
+  const [entry, setEntry] = useState<StudioEntry>({ initialTuneId: null });
   const [publishTarget, setPublishTarget] = useState<string | null>(null);
   useEffect(() => {
     let active = true;
@@ -97,15 +89,7 @@ export function StudioWorkspace({ initialTuneId }: StudioWorkspaceProps) {
       if (!active) return;
       const url = new URL(window.location.href);
       const target = takePublishTarget(url);
-      if (
-        saved &&
-        lastPosition &&
-        !url.searchParams.has("resume") &&
-        !url.searchParams.has("tune") &&
-        (saved.recovery === lastPosition.draft || lastPosition.draft.matches(saved))
-      )
-        setPosition(lastPosition.position);
-      lastPosition = null;
+      setEntry(takeStudioEntry(url, saved));
       clearStudioParameter("resume");
       if (saved) setPublishTarget(target);
       setLibrary(saved);
@@ -126,9 +110,9 @@ export function StudioWorkspace({ initialTuneId }: StudioWorkspaceProps) {
   return (
     <StudioEditor
       key={String(revoked)}
-      initialTuneId={revoked ? null : initialTuneId}
+      initialTuneId={revoked ? null : entry.initialTuneId}
       library={library}
-      initialPosition={revoked ? undefined : position}
+      initialPosition={revoked ? undefined : entry.initialPosition}
       publishTarget={revoked ? null : publishTarget}
       setPrivateOwner={setPrivateOwner}
     />
@@ -141,8 +125,7 @@ function StudioEditor({
   library,
   publishTarget,
   setPrivateOwner,
-}: StudioWorkspaceProps & {
-  initialPosition?: EditPosition;
+}: StudioEntry & {
   library: WorkspaceDrafts | null;
   publishTarget: string | null;
   setPrivateOwner: (owner: string | null) => void;
@@ -229,16 +212,18 @@ function StudioEditor({
   const tempoMap = useMemo(() => studioTempoMap(project), [project]);
   const totalTicks = getTotalTicks(project);
   const durationSeconds = tempoMap.tickToSeconds(totalTicks);
-  const cursorTick = Math.min(cursor.tick, totalTicks);
-  const playheadTick = playing ? tempoMap.secondsToTick(status.currentTime) : cursorTick;
+  const playheadTick = playing
+    ? tempoMap.secondsToTick(status.currentTime)
+    : Math.min(cursor.tick, totalTicks);
   const position = measureAt(project, playheadTick);
   const seconds = playing ? status.currentTime : tempoMap.tickToSeconds(playheadTick);
 
   const rememberPosition = useEffectEvent(() => {
-    lastPosition =
-      knownViewer && (edited || saved)
-        ? { draft, position: { activeTrackId, selectedNoteId, tick: cursorTick, viewerId } }
-        : null;
+    const tick = Math.min(playheadTick, totalTicks);
+    rememberStudioPosition(
+      draft,
+      knownViewer ? { activeTrackId, selectedNoteId, tick, viewerId } : null,
+    );
   });
   useLayoutEffect(() => () => rememberPosition(), []);
 
