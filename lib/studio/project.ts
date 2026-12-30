@@ -1,3 +1,4 @@
+import { isAudible, mixState } from "@/lib/mix";
 import type { PsgWaveform } from "@/lib/audio";
 import {
   DEFAULT_SMF_LIMITS,
@@ -190,7 +191,7 @@ export function presetAddress(project: StudioProject, track: StudioTrack, isDrum
 
 export function audibleStudioTracks(tracks: readonly StudioTrack[]) {
   const hasSolo = tracks.some((track) => track.solo);
-  return tracks.filter((track) => (hasSolo ? track.solo : !track.muted));
+  return tracks.filter(({ muted, solo }) => isAudible(mixState(muted, solo, hasSolo)));
 }
 
 export function getStepTicks(ppq: number, gridDivision: StudioGridDivision): number {

@@ -1,4 +1,5 @@
-import { ChannelButtons } from "@/components/playback/controls";
+import { mixState } from "@/lib/mix";
+import { ChannelButtons, ClearSolos } from "@/components/playback/controls";
 import { Slider } from "@/components/ui/slider";
 import { Dialog } from "@/components/ui/dialog";
 import { DeleteButton } from "@/components/ui/delete-button";
@@ -18,6 +19,7 @@ import {
 interface TrackSettingsProps {
   project: StudioProject;
   track?: StudioTrack;
+  clearSolos?: () => void;
   commitEdit: (edit: StudioEdit, group?: string) => void;
   endGroup: () => void;
   onList: () => void;
@@ -27,6 +29,7 @@ interface TrackSettingsProps {
 export function TrackSettings({
   project,
   track,
+  clearSolos,
   commitEdit,
   endGroup,
   onList,
@@ -120,8 +123,9 @@ export function TrackSettings({
             onCommit={endGroup}
           />
         </label>
-        <div className="line">
+        <div className="line trackMix">
           <ChannelButtons
+            state={mixState(track.muted, track.solo, !!clearSolos)}
             name={track.name}
             muted={track.muted}
             solo={track.solo}
@@ -132,7 +136,11 @@ export function TrackSettings({
               commitEdit({ type: "track", trackId: track.id, patch: { solo: !track.solo } })
             }
           />
-          <small>{t(locale, "trackMix")}</small>
+          {clearSolos ? (
+            <ClearSolos onClear={clearSolos} />
+          ) : (
+            <small>{t(locale, "trackMix")}</small>
+          )}
         </div>
         <button type="button" className="primary" onClick={onDismiss}>
           {t(locale, "done")}

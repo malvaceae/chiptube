@@ -24,6 +24,7 @@ import { midiChannelIndex, type MidiSong } from "@/lib/midi";
 import { Comments } from "./comments";
 import type { DeckSettings } from "./deck";
 import { Details } from "./details";
+import { isAudible, mixState } from "@/lib/mix";
 import { Mixer } from "./mixer";
 import { Related } from "./related";
 import { Stage } from "./stage";
@@ -162,7 +163,7 @@ function TuneView({
     const silent = new Set<number>();
     for (const { channel, port } of song.initialChannels) {
       const address = midiChannelIndex(channel, port);
-      if (!solos.has(address)) silent.add(address);
+      if (!isAudible(mixState(mutes.has(address), solos.has(address), true))) silent.add(address);
     }
     return silent;
   }, [mutes, solos, song]);
@@ -226,6 +227,7 @@ function TuneView({
                 player={player}
                 mutes={mutes}
                 solos={solos}
+                clearSolos={() => setSolos(new Set())}
                 mute={(address) => setMutes((previous) => toggle(previous, address))}
                 solo={(address) => setSolos((previous) => toggle(previous, address))}
               />

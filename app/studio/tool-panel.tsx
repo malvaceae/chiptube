@@ -1,4 +1,5 @@
 import { useLayoutEffect, useRef, type MouseEvent, type ReactNode } from "react";
+import { ClearSolos } from "@/components/playback/controls";
 import { Icon, type IconName } from "@/components/ui/icon";
 import { useLocale } from "@/hooks/use-preferences";
 import { t } from "@/lib/i18n";
@@ -34,10 +35,12 @@ export function toolTrigger(name: Tool, open: OpenTool) {
 
 export function ToolPanel({
   tool: { name, anchor },
+  clearSolos,
   onClose,
   children,
 }: {
   tool: OpenPanel;
+  clearSolos?: () => void;
   onClose: () => void;
   children: ReactNode;
 }) {
@@ -106,6 +109,7 @@ export function ToolPanel({
     >
       <div className="dialogHead line">
         <h2 id="toolTitle">{t(locale, titles[name])}</h2>
+        {name === "tracks" && clearSolos && <ClearSolos onClear={clearSolos} />}
         <button
           type="button"
           className="ib"

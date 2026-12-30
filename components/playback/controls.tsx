@@ -1,7 +1,8 @@
 import { createPortal } from "react-dom";
-import { useLayoutEffect, useRef, useState } from "react";
+import { useId, useLayoutEffect, useRef, useState } from "react";
 import { useLocale } from "@/hooks/use-preferences";
 import type { useVolume } from "@/hooks/use-playback";
+import type { mixState } from "@/lib/mix";
 import { formatSeconds } from "@/lib/format";
 import { t } from "@/lib/i18n";
 import { Dialog } from "@/components/ui/dialog";
@@ -130,24 +131,53 @@ export function VolumeControl({ control }: { control: ReturnType<typeof useVolum
   );
 }
 
+export function ClearSolos({ onClear }: { onClear: () => void }) {
+  const locale = useLocale();
+  return (
+    <button
+      type="button"
+      className="chip clearSolos"
+      title={t(locale, "clearAllSolos")}
+      onClick={(event) => {
+        const button = event.currentTarget;
+        if (button === document.activeElement) {
+          const scope = button.closest(".mixbar, .rack, .dialogHead, .trackMix");
+          scope?.querySelector<HTMLButtonElement>("button:not(.clearSolos):enabled")?.focus();
+        }
+        onClear();
+      }}
+    >
+      {t(locale, "clearSolos")}
+    </button>
+  );
+}
+
 interface ChannelButtonsProps {
+  state: ReturnType<typeof mixState>;
   name: string;
   muted: boolean;
   solo: boolean;
   onMute: () => void;
   onSolo: () => void;
 }
-export function ChannelButtons({ name, muted, solo, onMute, onSolo }: ChannelButtonsProps) {
+export function ChannelButtons({ name, state, muted, solo, onMute, onSolo }: ChannelButtonsProps) {
   const locale = useLocale();
+  const descriptionId = useId();
+  const description = t(locale, state);
   const m = name + " " + t(locale, "mute");
   const s = name + " " + t(locale, "solo");
   return (
     <>
+      <span hidden id={descriptionId}>
+        {description}
+      </span>
       <button
         type="button"
         className="ms m"
         aria-label={m}
-        title={m}
+        title={m + " · " + description}
+        aria-describedby={descriptionId}
+        data-mix={state}
         aria-pressed={muted}
         onClick={onMute}
       >
@@ -157,7 +187,9 @@ export function ChannelButtons({ name, muted, solo, onMute, onSolo }: ChannelBut
         type="button"
         className="ms s"
         aria-label={s}
-        title={s}
+        title={s + " · " + description}
+        aria-describedby={descriptionId}
+        data-mix={state}
         aria-pressed={solo}
         onClick={onSolo}
       >

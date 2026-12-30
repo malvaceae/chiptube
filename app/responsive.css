@@ -48,6 +48,9 @@ body:has(.view.full) {
 }
 
 @media (max-width: 480px) {
+  .mixbar .clearSolos {
+    display: none;
+  }
   .dialogIn {
     padding: 15px;
   }
@@ -76,6 +79,7 @@ body:has(.view.full) {
   }
 }
 @media (pointer: coarse), (max-width: 959px) {
+  .chip.clearSolos,
   .dialogTracks .ms,
   .dialogTracks .partBtn,
   .dialogIn .minor,
@@ -99,6 +103,13 @@ body:has(.view.full) {
   }
   .workspace {
     --rack: 220px;
+  }
+  .rackTitle:has(.clearSolos) {
+    padding-inline: 6px;
+    gap: 4px;
+  }
+  .rackTitle .clearSolos {
+    padding-inline: 5px;
   }
   .rack .strip .partBtn {
     gap: 4px;

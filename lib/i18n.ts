@@ -42,7 +42,7 @@ const MESSAGES = {
     studioRecordingHelp:
       "Finish recording with the square button to keep playing. Pausing also ends the take. Held notes are recorded up to the stop time. Disconnecting a device releases its notes. Recording ends when the last input disconnects.",
     studioTrackHelp:
-      "Select the colored track name to open the list. M mutes a track and S solos it.",
+      "Select the track name to open the list. M mutes a track and S solos it. A slashed S means another track is soloed. Clear solos keeps your mute settings.",
     studioSoundHint: "Set sound and pan",
     studioTrackList: "Track list",
     panLabel: "Left and right balance",
@@ -247,6 +247,15 @@ const MESSAGES = {
     loop: "Loop",
     mute: "Mute",
     solo: "Solo",
+    clearSolos: "Clear solos",
+    clearAllSolos: "Clear all solos",
+    mixNormal: "Neither muted nor soloed",
+    mixMuted: "Muted",
+    excludedBySolo: "Silent because another part is soloed",
+    mutedAndExcluded: "Muted and excluded by another solo",
+    soloOverMute: "Solo overrides mute. Muted again when solos are cleared.",
+    soloHelp:
+      "A slashed S means another part is soloed. Solo overrides mute. Clearing solos keeps your mute settings.",
     speed: "Playback speed",
     miniPlayer: "Mini player",
     playbackFailed: "Playback failed. Try playing again.",
@@ -491,7 +500,8 @@ const MESSAGES = {
       "鍵盤では上下キーで音を選び、Enterで試奏します。編集面ではSpaceで再生・一時停止、Ctrlまたは⌘とZで取り消し、Shiftも押すとやり直しができます。",
     studioRecordingHelp:
       "四角のボタンで再生を続けたまま録音を終了できます。再生の一時停止でも録音が終わり、押したままの音は停止位置まで記録されます。機器を外すとその機器の音が止まり、最後の1台を外すと録音も終了します。",
-    studioTrackHelp: "色付きのトラック名から一覧を開きます。Mはミュート、Sはソロです。",
+    studioTrackHelp:
+      "トラック名から一覧を開きます。Mはミュート、Sはソロです。斜線付きのSは他のトラックのソロによる消音です。ソロを全解除してもミュート設定は残ります。",
     studioSoundHint: "音色・パンを設定",
     studioTrackList: "トラック一覧",
     panLabel: "左右のバランス",
@@ -693,6 +703,15 @@ const MESSAGES = {
     loop: "ループ",
     mute: "ミュート",
     solo: "ソロ",
+    clearSolos: "ソロを全解除",
+    clearAllSolos: "すべてのソロを解除",
+    mixNormal: "ミュート・ソロなし",
+    mixMuted: "ミュート中",
+    excludedBySolo: "他のパートがソロのため消音中",
+    mutedAndExcluded: "ミュート中。他のソロでも消音されています",
+    soloOverMute: "ソロを優先。ソロを全解除するとミュートに戻ります",
+    soloHelp:
+      "斜線付きのSは他のパートのソロによる消音です。ソロはミュートより優先され、全解除するとミュート設定に戻ります。",
     speed: "再生速度",
     miniPlayer: "ミニプレイヤー",
     playbackFailed: "再生できませんでした。もう一度再生してください。",

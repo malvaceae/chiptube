@@ -23,6 +23,7 @@ import { Help, ToolPanel, type Tool, type OpenPanel, type OpenTool } from "./too
 import { ImportMidi, importMidi } from "./import-midi";
 import { ExportMidi } from "./export-midi";
 import { Publish, ResumePublish } from "./publish";
+import { mixState } from "@/lib/mix";
 import { TrackRack, trackLabel } from "./track-rack";
 import { takePublishTarget } from "@/lib/auth-return";
 import { formatChannel } from "@/lib/format";
@@ -648,7 +649,10 @@ function StudioEditor({
     () => project.tracks.some((track) => track.port !== 0),
     [project.tracks],
   );
+  const hasSolo = project.tracks.some((track) => track.solo);
+  const clearSolos = hasSolo ? () => commitEdit({ type: "clearSolos" }) : undefined;
   const rack = {
+    clearSolos,
     tracks: project.tracks,
     source: project.source,
     multiPort,
@@ -860,6 +864,7 @@ function StudioEditor({
             }
           >
             <Toolbar
+              state={mixState(activeTrack.muted, activeTrack.solo, hasSolo)}
               track={activeTrack}
               label={
                 project.source
@@ -902,7 +907,7 @@ function StudioEditor({
         </div>
       </main>
       {tool && (
-        <ToolPanel tool={tool} onClose={() => setTool(null)}>
+        <ToolPanel clearSolos={clearSolos} tool={tool} onClose={() => setTool(null)}>
           {toolContents(tool.name)}
         </ToolPanel>
       )}
@@ -944,6 +949,7 @@ function StudioEditor({
       )}
       {(trackSettings || panel?.name === "add") && (
         <TrackSettings
+          clearSolos={clearSolos}
           project={project}
           track={trackSettings}
           commitEdit={commitEdit}

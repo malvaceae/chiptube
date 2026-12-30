@@ -29,6 +29,7 @@ export type TrackFields = Pick<StudioTrack, "muted" | "solo" | "volume" | "pan">
 type NoteFields = Omit<StudioNote, "id">;
 
 export type StudioEdit =
+  | { type: "clearSolos" }
   | { type: "project"; patch: Partial<ProjectFields> }
   | { type: "addTrack"; id: string; preset: StudioPresetOption }
   | { type: "deleteTrack"; trackId: string }
@@ -119,6 +120,16 @@ function editFrame(current: Frame, action: StudioEdit): Frame {
       if (note && note.startTick >= getTotalTicks(next)) selectedNoteId = null;
     }
     return { ...current, project: next, selectedNoteId };
+  }
+  if (action.type === "clearSolos") {
+    if (!tracks.some((track) => track.solo)) return current;
+    return {
+      ...current,
+      project: {
+        ...project,
+        tracks: tracks.map((track) => (track.solo ? { ...track, solo: false } : track)),
+      },
+    };
   }
   if (action.type === "addTrack") {
     const { label, isDrum = false, synthMode, program, psgWaveform } = action.preset;

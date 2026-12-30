@@ -5,12 +5,20 @@ import { Icon } from "./icon";
 
 interface DialogProps {
   title: string;
+  action?: ReactNode;
   children: ReactNode;
   onDismiss: () => void;
   locked?: boolean;
   initialFocus?: RefObject<HTMLElement | null>;
 }
-export function Dialog({ title, children, onDismiss, locked = false, initialFocus }: DialogProps) {
+export function Dialog({
+  title,
+  action,
+  children,
+  onDismiss,
+  locked = false,
+  initialFocus,
+}: DialogProps) {
   const modal = useRef<HTMLDialogElement>(null);
   const titleId = useId();
   const close = t(useLocale(), "close");
@@ -23,7 +31,7 @@ export function Dialog({ title, children, onDismiss, locked = false, initialFocu
     const panel = modal.current!;
     panel.scrollTop = 0;
     const target =
-      initialFocus?.current ?? panel.querySelector<HTMLButtonElement>(".dialogHead button:enabled");
+      initialFocus?.current ?? panel.querySelector<HTMLButtonElement>(".dialogHead .ib:enabled");
     target?.focus({ preventScroll: true });
   }, [title, initialFocus]);
   return (
@@ -38,6 +46,7 @@ export function Dialog({ title, children, onDismiss, locked = false, initialFocu
     >
       <div className="dialogHead line">
         <h2 id={titleId}>{title}</h2>
+        {action}
         <button
           type="button"
           className="ib"

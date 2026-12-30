@@ -1,8 +1,40 @@
 import assert from "node:assert/strict";
 import { it } from "node:test";
-import { createDefaultStudioProject } from "./project";
+import { audibleStudioTracks, createDefaultStudioProject } from "./project";
 import { editorReducer, openProject, type StudioEdit } from "./editor";
 import { gridWindow } from "./grid";
+
+it("clears every solo as one edit and restores the latest mutes without rebuilding playback", () => {
+  const project = createDefaultStudioProject();
+  const [first, second, third] = project.tracks;
+  const clear = { type: "edit", edit: { type: "clearSolos" } } as const;
+  const initial = openProject(project);
+  assert.equal(editorReducer(initial, clear), initial);
+  const selected = editorReducer(initial, { type: "selectNote", id: first.notes[0].id });
+  const edit = (
+    state: typeof initial,
+    trackId: string,
+    patch: { muted?: boolean; solo?: boolean },
+  ) => editorReducer(state, { type: "edit", edit: { type: "track", trackId, patch } });
+  const audible = (state: typeof initial) =>
+    audibleStudioTracks(state.project.tracks).map((track) => track.id);
+  const muted = edit(selected, first.id, { muted: true });
+  assert.deepEqual(audible(muted), [second.id, third.id]);
+  const solos = edit(edit(muted, first.id, { solo: true }), second.id, { solo: true });
+  const before = edit(solos, second.id, { muted: true });
+  assert.deepEqual(audible(before), [first.id, second.id]);
+  const after = editorReducer(before, clear);
+  assert.deepEqual(audible(after), [third.id]);
+  assert.equal(after.past.length, before.past.length + 1);
+  assert.equal(after.activeTrackId, first.id);
+  assert.equal(after.selectedNoteId, first.notes[0].id);
+  assert.equal(after.performance, initial.performance);
+  assert.equal(after.project.tracks[2], third);
+  assert.equal(editorReducer(after, clear), after);
+  const undo = editorReducer(after, { type: "undo" });
+  assert.equal(undo.project, before.project);
+  assert.equal(editorReducer(undo, { type: "redo" }).project, after.project);
+});
 
 it("keeps notes beyond a shortened partial cell out of the selection but restores them on undo", () => {
   const project = createDefaultStudioProject();

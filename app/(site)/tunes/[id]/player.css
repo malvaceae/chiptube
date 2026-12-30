@@ -157,9 +157,51 @@
   min-height: 26px;
   flex: none;
 }
+.chip.clearSolos {
+  flex: none;
+  min-height: 32px;
+  padding-inline: 8px;
+  border-color: var(--outline);
+}
+.dialogHead .clearSolos {
+  margin-left: auto;
+}
+:is(strong, span):is(
+  [data-mix="mixMuted"],
+  [data-mix="excludedBySolo"],
+  [data-mix="mutedAndExcluded"]
+) {
+  color: var(--muted);
+  font-weight: 400;
+}
+:is(strong, span):is([data-mix="solo"], [data-mix="soloOverMute"]) {
+  color: var(--a);
+  font-weight: 700;
+}
+.ms[aria-pressed="true"] {
+  text-decoration: underline 2px;
+  text-underline-offset: 3px;
+}
 .ms.m[aria-pressed="true"] {
   background: #f59e0b;
   color: #131620;
+}
+.ms.m[data-mix="soloOverMute"] {
+  background: var(--s);
+  color: var(--warning);
+  border: 2px solid;
+  text-decoration: none;
+}
+.ms.s:is([data-mix="excludedBySolo"], [data-mix="mutedAndExcluded"]) {
+  position: relative;
+}
+.ms.s:is([data-mix="excludedBySolo"], [data-mix="mutedAndExcluded"])::after {
+  content: "";
+  position: absolute;
+  width: 2px;
+  height: 1.65em;
+  background: currentColor;
+  transform: rotate(45deg);
 }
 .ms.s[aria-pressed="true"] {
   background: var(--a);

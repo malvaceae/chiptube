@@ -1,3 +1,4 @@
+import type { mixState } from "@/lib/mix";
 import { Icon } from "@/components/ui/icon";
 import { useLocale } from "@/hooks/use-preferences";
 import { t } from "@/lib/i18n";
@@ -18,12 +19,14 @@ interface EditTools {
 
 export function Toolbar({
   track,
+  state,
   label,
   tools,
   grid,
   openTool,
 }: {
   track: StudioTrack;
+  state: ReturnType<typeof mixState>;
   label: string;
   tools: EditTools;
   grid: StudioGridDivision;
@@ -38,12 +41,12 @@ export function Toolbar({
       <button
         type="button"
         className="pickPart"
-        aria-label={switchTrack}
-        title={switchTrack}
+        aria-label={switchTrack + " · " + t(locale, state)}
+        title={switchTrack + " · " + t(locale, state)}
         {...toolTrigger("tracks", openTool)}
       >
         <i className="swatch" />
-        <strong>{label}</strong>
+        <strong data-mix={state}>{label}</strong>
         <Icon name="down" size={14} />
       </button>
       <div className="line octave">

@@ -1,5 +1,6 @@
 import type { CSSProperties } from "react";
-import { ChannelButtons } from "@/components/playback/controls";
+import { mixState } from "@/lib/mix";
+import { ChannelButtons, ClearSolos } from "@/components/playback/controls";
 import { Icon } from "@/components/ui/icon";
 import { Slider } from "@/components/ui/slider";
 import { getTrackColor } from "@/components/ui/track-color";
@@ -29,6 +30,7 @@ interface TrackRackProps {
   multiPort: boolean;
   activeId: string;
   mini?: boolean;
+  clearSolos?: () => void;
   canAdd: boolean;
   onAdd: () => void;
   onSelect: (id: string) => void;
@@ -43,6 +45,7 @@ export function TrackRack({
   multiPort,
   activeId,
   mini,
+  clearSolos,
   canAdd,
   onAdd,
   onSelect,
@@ -54,6 +57,7 @@ export function TrackRack({
   const sound = t(locale, "studioSoundHint");
   const add = t(locale, "addTrack");
   const strips = tracks.map((track, i) => {
+    const state = mixState(track.muted, track.solo, !!clearSolos);
     const active = track.id === activeId;
     const id = source
       ? formatChannel(track.channel, track.port, multiPort)
@@ -72,13 +76,14 @@ export function TrackRack({
             type="button"
             className="partBtn"
             aria-pressed={active}
-            aria-label={t(locale, "selectTrack") + " " + name}
+            aria-label={t(locale, "selectTrack") + " " + name + " · " + t(locale, state)}
             onClick={() => onSelect(track.id)}
           >
             <span className="id mono">{id}</span>
-            <strong>{label}</strong>
+            <strong data-mix={state}>{label}</strong>
           </button>
           <ChannelButtons
+            state={state}
             name={name}
             muted={track.muted}
             solo={track.solo}
@@ -124,7 +129,9 @@ export function TrackRack({
     return (
       <>
         <div className="dialogTracks">{strips}</div>
-        <p>{t(locale, "trackHelp")}</p>
+        <p>
+          {t(locale, "trackHelp")} {t(locale, "soloHelp")}
+        </p>
         <button type="button" className="minor addToRack" onClick={onAdd} disabled={!canAdd}>
           <Icon name="plus" size={16} />
           {add}
@@ -137,6 +144,7 @@ export function TrackRack({
         <strong>
           {t(locale, "trackList")} <span className="mono dim">{tracks.length}</span>
         </strong>
+        {clearSolos && <ClearSolos onClear={clearSolos} />}
         <button
           type="button"
           className="ib small"
