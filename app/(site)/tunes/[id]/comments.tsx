@@ -24,9 +24,8 @@ export function Comments({
   const { user, problem, recheckAccount } = useCurrentUser();
   const accountId = user && !user.deleting ? user.id : null;
   const heading = useRef<HTMLHeadingElement>(null);
-  const { page, items, total, controls, loading, failed, update, append } = usePages(
-    initial,
-    (cursor) => tunes.listComments(tune.id, accountId, { cursor }),
+  const { items, total, controls, loading, failed, update, append } = usePages(initial, (cursor) =>
+    tunes.listComments(tune.id, accountId, { cursor }),
   );
   const [draft, setDraft] = useState({ open: false, body: "" });
   const [pending, setPending] = useState<{ body: string; requestId: string } | null>(null);
@@ -110,7 +109,7 @@ export function Comments({
         </article>
       ))}
       {deleteFailed && <p role="alert">{t(locale, "deleteFailed")}</p>}
-      <PageControls {...controls} retryHeading={initial && !page ? heading : undefined} />
+      <PageControls {...controls} retryHeading={failed ? heading : undefined} />
       {canPost && accountId && draft.open && (
         <Dialog
           title={t(locale, "comments")}

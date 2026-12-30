@@ -32,7 +32,7 @@ export function PageControls({
   if (!available && !failed && !loading) return null;
   return (
     <div className="line pageControls">
-      {failed && <p role="alert">{t(locale, "errorHeading")}</p>}
+      {failed && !loading && <p role="alert">{t(locale, "errorHeading")}</p>}
       <button
         key={retryHeading ? "retry" : "more"}
         ref={retryHeading ? retryButton : undefined}

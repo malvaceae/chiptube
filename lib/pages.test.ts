@@ -14,11 +14,11 @@ test("a pending section retry stays focusable without changing regular page cont
     setLocale() {},
     setTheme() {},
   } as const;
-  function render(retryHeading?: React.RefObject<HTMLHeadingElement | null>) {
+  function render(retryHeading?: React.RefObject<HTMLHeadingElement | null>, loading = true) {
     const controls = createElement(PageControls, {
       available: false,
-      failed: false,
-      loading: true,
+      failed: !!retryHeading,
+      loading,
       more: async () => {},
       retryHeading,
     });
@@ -27,6 +27,10 @@ test("a pending section retry stays focusable without changing regular page cont
   const retry = render(createRef<HTMLHeadingElement>());
   assert.match(retry, / aria-disabled="true"/);
   assert.doesNotMatch(retry, / disabled=/);
+  assert.doesNotMatch(retry, /role="alert"/);
+  const failed = render(createRef<HTMLHeadingElement>(), false);
+  assert.match(failed, /role="alert"/);
+  assert.doesNotMatch(failed, /disabled=/);
   assert.match(render(), / disabled=/);
 });
 

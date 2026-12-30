@@ -67,10 +67,14 @@ export function usePages<T extends { id: string }>(
     if (loading || page?.next === null) return;
     const request = revision.current;
     setLoading(true);
-    setFailed(false);
+    // 初回の自動取得と区別できるよう、最初のページの失敗は再試行中も保持する。
+    if (page) setFailed(false);
     try {
       const result = await fetchPage(page?.next);
-      if (request === revision.current) setPage((prev) => mergePage(prev, result));
+      if (request === revision.current) {
+        setFailed(false);
+        setPage((prev) => mergePage(prev, result));
+      }
     } catch (error) {
       if (request === revision.current) {
         recheckAccount(error);
