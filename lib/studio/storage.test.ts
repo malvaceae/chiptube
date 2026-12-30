@@ -13,6 +13,7 @@ it("creates the Studio stores, orders saves before restore and handles failures 
   let stores = new Map<string, Map<string, unknown>>();
   const opened: [string, number][] = [];
   let closed = 0;
+  let blocked = false;
   const pending: ((abort?: boolean) => void)[] = [];
   const db = {
     createObjectStore(name: string) {
@@ -30,6 +31,7 @@ it("creates the Studio stores, orders saves before restore and handles failures 
         return request;
       };
       const tx = {
+        error: null as DOMException | null,
         objectStore: (name: string) => {
           const data = next.get(name);
           assert.ok(data);
@@ -38,7 +40,10 @@ it("creates the Studio stores, orders saves before restore and handles failures 
             get: (id: string) => read(data.get(id)),
             getAll: () => read([...data.values()]),
             put,
-            add: put,
+            add(value: unknown, id: string) {
+              if (data.has(id)) tx.error = new DOMException("Duplicate key", "ConstraintError");
+              else put(value, id);
+            },
             delete: (id: string) => data.delete(id),
           };
         },
@@ -47,7 +52,7 @@ it("creates the Studio stores, orders saves before restore and handles failures 
         abort: () => tx.onabort(),
       };
       pending.push((abort) => {
-        if (abort) return tx.onabort();
+        if (abort || tx.error) return tx.onabort();
         stores = next;
         tx.oncomplete();
       });
@@ -59,9 +64,15 @@ it("creates the Studio stores, orders saves before restore and handles failures 
     value: {
       open(name: string, version: number) {
         opened.push([name, version]);
-        const request = { result: db, onupgradeneeded: () => {}, onsuccess: () => {} };
+        const request = {
+          result: db,
+          onblocked: () => {},
+          onupgradeneeded: () => {},
+          onsuccess: () => {},
+        };
         queueMicrotask(() => {
           if (opened.length === 1) request.onupgradeneeded();
+          if (blocked) request.onblocked();
           request.onsuccess();
         });
         return request;
@@ -115,10 +126,26 @@ it("creates the Studio stores, orders saves before restore and handles failures 
   const result = await latest;
   assert.equal(result.project?.title, "Two");
   assert.deepEqual(result.entries.map((e) => e.title).sort(), ["One", "Two"]);
+  blocked = true;
+  await assert.rejects(loadStudioLibrary(), /storage is blocked/);
+  assert.equal(closed, 9);
+  blocked = false;
+
+  const collision = createDefaultStudioProject();
+  const original = { id: collision.id, title: "Already stored" };
+  stores.get("projects")!.set(collision.id, original);
+  const save = new StudioDraft(collision).save(collision);
+  await turn();
+  pending.shift()!();
+  await assert.rejects(save, { name: "ConstraintError" });
+  assert.deepEqual(stores.get("projects")!.get(collision.id), original);
+  assert.equal(stores.get("catalog")!.has(collision.id), false);
+  assert.equal(stores.get("state")!.get("active"), copy.id);
+
   const stale = new StudioDraft(draft, 2);
   const removal = stale.remove();
   const denied = assert.rejects(removal, /changed/);
   await turn();
   await denied;
-  assert.equal(closed, 9);
+  assert.equal(closed, 11);
 });
