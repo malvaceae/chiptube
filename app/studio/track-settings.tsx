@@ -8,7 +8,7 @@ import { DeleteButton } from "@/components/ui/delete-button";
 import { useLocale } from "@/hooks/use-preferences";
 import { t } from "@/lib/i18n";
 import { getGmInstrumentName } from "@/lib/midi";
-import type { StudioEdit } from "@/lib/studio/editor";
+import { CENTER_PAN, parseMixValue, type StudioEdit } from "@/lib/studio/editor";
 import {
   STUDIO_PRESET_OPTIONS,
   createStudioId,
@@ -41,6 +41,7 @@ function MixControl({
   const locale = useLocale();
   const [draft, setDraft] = useState<string | null>(null);
   const value = track[field];
+  const current = draft === null ? value : parseMixValue(draft);
   const label = t(locale, field);
   function change(next: number, group?: string) {
     if (next !== value)
@@ -51,7 +52,7 @@ function MixControl({
       <div className="line">
         <strong>{label}</strong>
         {field === "pan" && (
-          <button type="button" className="txtBtn" onClick={() => change(64)}>
+          <button type="button" className="txtBtn" onClick={() => change(CENTER_PAN)}>
             {t(locale, "centerPan")}
           </button>
         )}
@@ -65,19 +66,25 @@ function MixControl({
       />
       <input
         className="mono"
-        type="number"
+        type="text"
         inputMode="numeric"
-        min={0}
-        max={127}
-        step={1}
+        role="spinbutton"
+        aria-valuemin={0}
+        aria-valuemax={127}
+        aria-valuenow={current ?? value}
+        aria-invalid={current === null}
         aria-label={label}
         autoComplete="off"
         value={draft ?? String(value)}
         onFocus={(event) => event.currentTarget.select()}
         onChange={(event) => setDraft(event.currentTarget.value)}
+        onPaste={(event) => {
+          // 1行の入力欄では改行が取り除かれ、別々の数字が連結される。
+          if (/[\r\n]/.test(event.clipboardData.getData("text"))) event.preventDefault();
+        }}
         onBlur={(event) => {
-          const input = event.currentTarget;
-          if (input.validity.valid && /^\d+$/.test(input.value)) change(input.valueAsNumber);
+          const next = parseMixValue(event.currentTarget.value);
+          if (next !== null) change(next);
           setDraft(null);
         }}
         onKeyDown={(event) => {
@@ -87,6 +94,11 @@ function MixControl({
             event.preventDefault();
             if (event.key === "Escape") event.currentTarget.value = String(value);
             event.currentTarget.blur();
+          } else if (!event.shiftKey && (event.key === "ArrowUp" || event.key === "ArrowDown")) {
+            event.preventDefault();
+            if (current === null) return;
+            const next = current + (event.key === "ArrowUp" ? 1 : -1);
+            if (next >= 0 && next <= 127) setDraft(String(next));
           }
         }}
       />
@@ -161,7 +173,21 @@ export function TrackSettings({
   const names = project.source?.parts.get(track.id)?.trackNames;
   return (
     <Dialog title={track.name} onDismiss={onDismiss}>
-      <div className="stack trackSettings">
+      <div
+        className="stack trackSettings"
+        onPointerDown={(event) => {
+          // Chromiumでは数値欄のblurより先にスライダーのinputが発生する。
+          const target = event.target;
+          if (
+            event.button === 0 &&
+            event.isPrimary &&
+            target instanceof HTMLInputElement &&
+            target.type === "range" &&
+            document.activeElement?.matches('[role="spinbutton"]')
+          )
+            target.focus({ preventScroll: true });
+        }}
+      >
         <div className="trackDetails">
           <div>
             <span className="dim">{t(locale, "midiChannel")}</span>{" "}
@@ -169,7 +195,9 @@ export function TrackSettings({
           </div>
           {!!names?.size && (
             <div>
-              <span className="dim">{t(locale, "originalTrack")}</span>{" "}
+              <span className="dim">
+                {t(locale, names.size > 1 ? "originalTracks" : "originalTrack")}
+              </span>{" "}
               <bdi>{[...names].join(" · ")}</bdi>
             </div>
           )}

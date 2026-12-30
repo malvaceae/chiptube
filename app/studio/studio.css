@@ -316,7 +316,7 @@ dialog:has(.trackSettings) .dialogHead h2 {
 .mixControl input[type="range"] {
   width: 100%;
 }
-.mixControl input[type="number"] {
+.mixControl input[role="spinbutton"] {
   padding-inline: 8px;
   text-align: right;
 }

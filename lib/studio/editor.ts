@@ -10,6 +10,13 @@ import {
 } from "./project";
 
 const MAX_HISTORY = 40;
+export const CENTER_PAN = 64;
+
+export function parseMixValue(text: string): number | null {
+  if (!/^\d+$/.test(text)) return null;
+  const value = Number(text);
+  return value <= 127 ? value : null;
+}
 
 interface Frame {
   project: StudioProject;
@@ -151,7 +158,7 @@ function editFrame(current: Frame, action: StudioEdit): Frame {
       program,
       psgWaveform,
       volume: 100,
-      pan: 64,
+      pan: CENTER_PAN,
       muted: false,
       solo: false,
       colorIndex: channelColorIndex(channel.channel, isDrum),
