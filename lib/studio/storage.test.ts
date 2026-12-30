@@ -97,7 +97,15 @@ it("orders Studio saves and handles failures and conflicts", { timeout: 5000 }, 
   assert.equal((await undo).revision, 2);
   await turn();
   pending.shift()!();
-  assert.equal((await restored).project?.title, draft.title);
+  const saved = await restored;
+  assert.equal(saved.project?.title, draft.title);
+  assert.ok(saved.project);
+  assert.equal(session.matches(saved), true);
+  assert.equal(session.matches({ ...saved, revision: 1 }), false);
+  assert.equal(session.matches({ ...saved, project: { ...saved.project, id: "another" } }), false);
+  assert.equal(session.matches({ ...saved, project: { ...saved.project, updatedAt: 0 } }), false);
+  assert.equal(new StudioDraft(draft).matches(saved), false);
+  assert.equal(session.matches({ ...saved, project: null }), false);
 
   const failed = session.save({ ...draft, title: "Write failed" });
   await turn();
@@ -114,6 +122,7 @@ it("orders Studio saves and handles failures and conflicts", { timeout: 5000 }, 
   await turn();
   pending.shift()!();
   assert.equal((await first).revision, 3);
+  assert.equal(session.matches(saved), false);
   await turn();
   pending.shift()!();
   const copy = await second;
@@ -125,6 +134,8 @@ it("orders Studio saves and handles failures and conflicts", { timeout: 5000 }, 
   pending.shift()!();
   const result = await latest;
   assert.equal(result.project?.title, "Two");
+  assert.equal(other.matches(result), true);
+  assert.equal(session.matches(result), false);
   assert.deepEqual(result.entries.map((e) => e.title).sort(), ["One", "Two"]);
   blocked = true;
   await assert.rejects(loadStudioLibrary(), /storage is blocked/);

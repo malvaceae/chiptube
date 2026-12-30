@@ -52,7 +52,7 @@ import {
   type StudioProject,
   type StudioTrack,
 } from "@/lib/studio/project";
-import { loadStudioLibrary, type DraftInfo } from "@/lib/studio/storage";
+import { loadStudioLibrary, type DraftInfo, type StudioDraft } from "@/lib/studio/storage";
 import { restoreWorkspace, useStudioDrafts, type WorkspaceDrafts } from "@/hooks/use-studio-drafts";
 import { editorReducer, openProject, type StudioEdit, type TrackFields } from "@/lib/studio/editor";
 import type { StudioRecorder } from "@/lib/studio/recorder";
@@ -62,6 +62,16 @@ import { limitTitle } from "@/lib/validation/schemas";
 interface StudioWorkspaceProps {
   initialTuneId?: string | null;
 }
+
+interface EditPosition {
+  activeTrackId: string;
+  selectedNoteId: string | null;
+  tick: number;
+  viewerId: string | null;
+}
+
+// 離脱時の保存で版やコピー先が変わるため、書き込み完了後に下書きと照合する。
+let lastPosition: { draft: StudioDraft; position: EditPosition } | null = null;
 
 function clearStudioParameter(key: "tune" | "resume") {
   const url = new URL(window.location.href);
@@ -79,12 +89,23 @@ export function StudioWorkspace({ initialTuneId }: StudioWorkspaceProps) {
     if (revoked) clearStudioParameter("tune");
   }, [revoked]);
   const [library, setLibrary] = useState<WorkspaceDrafts | null>();
+  const [position, setPosition] = useState<EditPosition>();
   const [publishTarget, setPublishTarget] = useState<string | null>(null);
   useEffect(() => {
     let active = true;
     const restored = (saved: WorkspaceDrafts | null) => {
       if (!active) return;
-      const target = takePublishTarget(new URL(window.location.href));
+      const url = new URL(window.location.href);
+      const target = takePublishTarget(url);
+      if (
+        saved &&
+        lastPosition &&
+        !url.searchParams.has("resume") &&
+        !url.searchParams.has("tune") &&
+        (saved.recovery === lastPosition.draft || lastPosition.draft.matches(saved))
+      )
+        setPosition(lastPosition.position);
+      lastPosition = null;
       clearStudioParameter("resume");
       if (saved) setPublishTarget(target);
       setLibrary(saved);
@@ -107,6 +128,7 @@ export function StudioWorkspace({ initialTuneId }: StudioWorkspaceProps) {
       key={String(revoked)}
       initialTuneId={revoked ? null : initialTuneId}
       library={library}
+      initialPosition={revoked ? undefined : position}
       publishTarget={revoked ? null : publishTarget}
       setPrivateOwner={setPrivateOwner}
     />
@@ -115,15 +137,17 @@ export function StudioWorkspace({ initialTuneId }: StudioWorkspaceProps) {
 
 function StudioEditor({
   initialTuneId,
+  initialPosition,
   library,
   publishTarget,
   setPrivateOwner,
 }: StudioWorkspaceProps & {
+  initialPosition?: EditPosition;
   library: WorkspaceDrafts | null;
   publishTarget: string | null;
   setPrivateOwner: (owner: string | null) => void;
 }) {
-  const { user, loading: accountLoading, refresh } = useCurrentUser();
+  const { user, loading: accountLoading, problem, refresh } = useCurrentUser();
   const locale = useLocale();
   const [panel, setPanel] = useState<
     | { name: "projects" | "import" | "add" }
@@ -140,7 +164,15 @@ function StudioEditor({
   const switchTool = (name: Tool) => setTool((current) => current && { ...current, name });
   const { incoming, setIncoming } = useMidiImport();
   const [soundId, setSoundId] = useState<string | null>(null);
-  const [cursor, setCursor] = useState<{ tick: number; reveal?: boolean }>({ tick: 0 });
+  const viewerId = user?.deleting ? null : (user?.id ?? null);
+  const knownViewer = !accountLoading && !problem && !user?.deleting;
+  const resumePosition =
+    knownViewer && !initialTuneId && !incoming && initialPosition?.viewerId === viewerId
+      ? initialPosition
+      : undefined;
+  const [cursor, setCursor] = useState<{ tick: number; reveal?: boolean }>({
+    tick: resumePosition?.tick ?? 0,
+  });
   const initialLoad = useRef<AbortController | null>(null);
   const fileLoad = useRef<AbortController | null>(null);
   const cancelImport = useCallback(() => {
@@ -151,7 +183,7 @@ function StudioEditor({
   const [recording, setRecording] = useState(false);
   const [quantize, setQuantize] = useState(true);
   const [editor, dispatch] = useReducer(editorReducer, library, (initial) =>
-    openProject(initial?.project ?? createDefaultStudioProject()),
+    openProject(initial?.project ?? createDefaultStudioProject(), resumePosition),
   );
   const { project, past, future, activeTrackId, selectedNoteId } = editor;
   const [edited, setEdited] = useState(Boolean(library?.recovery));
@@ -197,11 +229,19 @@ function StudioEditor({
   const tempoMap = useMemo(() => studioTempoMap(project), [project]);
   const totalTicks = getTotalTicks(project);
   const durationSeconds = tempoMap.tickToSeconds(totalTicks);
-  const playheadTick = playing
-    ? tempoMap.secondsToTick(status.currentTime)
-    : Math.min(cursor.tick, totalTicks);
+  const cursorTick = Math.min(cursor.tick, totalTicks);
+  const playheadTick = playing ? tempoMap.secondsToTick(status.currentTime) : cursorTick;
   const position = measureAt(project, playheadTick);
   const seconds = playing ? status.currentTime : tempoMap.tickToSeconds(playheadTick);
+
+  const rememberPosition = useEffectEvent(() => {
+    lastPosition =
+      knownViewer && (edited || saved)
+        ? { draft, position: { activeTrackId, selectedNoteId, tick: cursorTick, viewerId } }
+        : null;
+  });
+  useLayoutEffect(() => () => rememberPosition(), []);
+
   const canAdd = useMemo(
     () => !!(nextStudioChannel(project) ?? nextStudioChannel(project, true)),
     [project],
@@ -297,7 +337,6 @@ function StudioEditor({
   }, [beginEdit, future.length, stopRecording]);
 
   useLayoutEffect(() => () => fileLoad.current?.abort(), []);
-  const viewerId = user?.deleting ? null : (user?.id ?? null);
 
   useLayoutEffect(() => {
     if (!loadingTune || accountLoading) return;
