@@ -103,9 +103,6 @@ export type WorkletInboundMessage =
     }
   | { type: "noteOff"; channel: number; pitch: number }
   | { type: "cc"; channel: number; controller: number; value: number }
-  | { type: "pitchBend"; channel: number; value: number }
-  | { type: "channelPressure"; channel: number; value: number }
-  | { type: "polyPressure"; channel: number; pitch: number; value: number }
   | { type: "panic" };
 
 export interface PlaybackStatus {

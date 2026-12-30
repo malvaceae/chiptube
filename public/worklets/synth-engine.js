@@ -10,10 +10,10 @@ import { DEFAULT_MASTER_GAIN } from "./midi-settings.js";
 /** @typedef {import("../../lib/audio/protocol").TimelineEvent} TimelineEvent */
 
 export class SynthEngine {
-  /** @param {number} sampleRate @param {{maxVoices?: number, masterGain?: number}} [options] */
+  /** @param {number} sampleRate @param {{maxVoices?: number}} [options] */
   constructor(sampleRate, options = {}) {
     this.sampleRate = sampleRate > 0 ? sampleRate : 44100;
-    this.masterGain = options.masterGain ?? DEFAULT_MASTER_GAIN;
+    this.masterGain = DEFAULT_MASTER_GAIN;
 
     this.ports = new MidiPorts();
     this.pool = new VoicePool(this.sampleRate, this.ports, options.maxVoices);

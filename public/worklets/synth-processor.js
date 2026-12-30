@@ -10,17 +10,16 @@ const scope = /** @type {typeof globalThis & {
   sampleRate: number,
   currentTime:number,
   AudioWorkletProcessor: new () => { port: MessagePort },
-  registerProcessor: (name: string, processor: new (options?: AudioWorkletNodeOptions) => {
+  registerProcessor: (name: string, processor: new () => {
     process(inputs: Float32Array[][], outputs: Float32Array[][]): boolean
   }) => void
 }} */ (globalThis);
 
 class ChipTubeSynthProcessor extends scope.AudioWorkletProcessor {
-  /** @param {AudioWorkletNodeOptions} [options] */
-  constructor(options) {
+  constructor() {
     super();
     const { sampleRate } = scope;
-    this.engine = new SynthEngine(sampleRate, options?.processorOptions ?? {});
+    this.engine = new SynthEngine(sampleRate);
     this.playbackId = 0;
     this.reportedVoices = 0;
 
@@ -142,15 +141,6 @@ class ChipTubeSynthProcessor extends scope.AudioWorkletProcessor {
         break;
       case "cc":
         this.engine.controlChange(msg.channel, msg.controller, msg.value);
-        break;
-      case "pitchBend":
-        this.engine.pitchBend(msg.channel, msg.value);
-        break;
-      case "polyPressure":
-        this.engine.polyPressure(msg.channel, msg.pitch, msg.value);
-        break;
-      case "channelPressure":
-        this.engine.channelPressure(msg.channel, msg.value);
         break;
       case "panic":
         this.engine.stopAllImmediate();
