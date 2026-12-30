@@ -1,24 +1,17 @@
-import { useMemo, useState, useSyncExternalStore, type CSSProperties } from "react";
+import { useState, useSyncExternalStore, type CSSProperties } from "react";
 import { mixState } from "@/lib/mix";
 import { ChannelButtons, ClearSolos } from "@/components/playback/controls";
 import { Dialog } from "@/components/ui/dialog";
 import { Icon } from "@/components/ui/icon";
 import { getTrackColor } from "@/components/ui/track-color";
 import { useLocale } from "@/hooks/use-preferences";
-import type { PlaybackSession } from "@/lib/audio";
+import type { TuneDisplay } from "@/lib/audio/tune-display";
 import { formatChannel } from "@/lib/format";
 import { t } from "@/lib/i18n";
-import {
-  channelColorIndex,
-  getGmInstrumentName,
-  midiChannelIndex,
-  type MidiSong,
-} from "@/lib/midi";
-import { channelPrograms } from "@/lib/midi/roll-window";
+import { channelColorIndex, getGmInstrumentName, midiChannelIndex } from "@/lib/midi";
 
 interface MixerProps {
-  player: PlaybackSession;
-  song: MidiSong;
+  display: TuneDisplay;
   mutes: ReadonlySet<number>;
   solos: ReadonlySet<number>;
   clearSolos: () => void;
@@ -26,15 +19,11 @@ interface MixerProps {
   solo: (address: number) => void;
 }
 
-export function Mixer({ song, player, mutes, solos, clearSolos, mute, solo }: MixerProps) {
+export function Mixer({ display, mutes, solos, clearSolos, mute, solo }: MixerProps) {
   const locale = useLocale();
   const [open, setOpen] = useState(false);
-  const programs = useMemo(() => channelPrograms(song), [song]);
-  const time = useSyncExternalStore(
-    player.subscribe,
-    () => programs.lastChange(player.getSnapshot().currentTime),
-    () => 0,
-  );
+  const { song, programs } = display;
+  const time = useSyncExternalStore(display.subscribe, display.getProgramTime, () => 0);
   const channels = song.initialChannels;
   if (!channels.length) return null;
   const clear = solos.size > 0 && <ClearSolos onClear={clearSolos} />;

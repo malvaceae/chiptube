@@ -2,9 +2,10 @@ import { useLayoutEffect, useMemo, useRef } from "react";
 import { readTrackColors } from "@/components/ui/track-color";
 import { useLocale } from "@/hooks/use-preferences";
 import type { PlaybackSession } from "@/lib/audio";
+import type { TuneDisplay } from "@/lib/audio/tune-display";
 import { formatBpm } from "@/lib/format";
 import { t } from "@/lib/i18n";
-import { channelColorIndex, midiChannelIndex, type MidiSong } from "@/lib/midi";
+import { channelColorIndex, midiChannelIndex } from "@/lib/midi";
 import { measureLines, noteWindow } from "@/lib/midi/roll-window";
 
 const width = 880;
@@ -27,7 +28,7 @@ const keys = pianoKeys();
 const keyOrder = keys.toSorted((a, b) => Number(a.black) - Number(b.black));
 
 interface RollProps {
-  song: MidiSong | null;
+  display: TuneDisplay | null;
   player: PlaybackSession;
   muted: ReadonlySet<number>;
   frameRate: number;
@@ -35,7 +36,8 @@ interface RollProps {
   showHud: boolean;
 }
 
-export function Visualizer({ song, player, muted, frameRate, playing, showHud }: RollProps) {
+export function Visualizer({ display, player, muted, frameRate, playing, showHud }: RollProps) {
+  const song = display?.song;
   const locale = useLocale();
   const canvas = useRef<HTMLCanvasElement>(null);
   const tempo = useRef<HTMLElement>(null);
@@ -45,27 +47,18 @@ export function Visualizer({ song, player, muted, frameRate, playing, showHud }:
 
   useLayoutEffect(() => {
     const surface = canvas.current!;
-    const context = surface.getContext("2d");
-    if (!context) return;
-    const ctx = context;
+    const ctx = surface.getContext("2d");
     const tracks = readTrackColors(surface);
     const first = song?.initialChannels[0];
     const lead = first ? channelColorIndex(first.channel, first.isDrum) : 0;
-    const background = ctx.createLinearGradient(0, 0, 0, height);
-    background.addColorStop(0, "#0b0e18");
-    background.addColorStop(1, "#151a26");
+    const background = ctx?.createLinearGradient(0, 0, 0, height);
+    background?.addColorStop(0, "#0b0e18");
+    background?.addColorStop(1, "#151a26");
     let lastPosition = -1;
     let lastBpm = 0;
 
     function paint(now: number) {
-      const snapshot = player.getSnapshot();
-      // 発音通知はループを含む経過時間、音符と拍線は曲内の位置で引く。
-      const elapsed = player.positionAt(now);
-      const time =
-        elapsed !== null && snapshot.durationSeconds
-          ? elapsed % snapshot.durationSeconds
-          : snapshot.currentTime;
-      const lit = elapsed === null ? null : player.soundingKeysAt(elapsed);
+      const { time, lit } = display?.frame(player, now) ?? { time: 0, lit: null };
       lastPosition = time;
       if (showHud && beats && tempo.current && meter.current) {
         const { bpm, numerator, denominator } = beats.info(time);
@@ -77,6 +70,7 @@ export function Visualizer({ song, player, muted, frameRate, playing, showHud }:
         if (meter.current.textContent !== signature) meter.current.textContent = signature;
       }
 
+      if (!ctx || !background) return;
       ctx.fillStyle = background;
       ctx.fillRect(0, 0, width, height);
       ctx.strokeStyle = "#8293b8";
@@ -154,11 +148,14 @@ export function Visualizer({ song, player, muted, frameRate, playing, showHud }:
       const ratio = Math.min(devicePixelRatio, 2);
       const w = Math.round(bounds.width * ratio),
         h = Math.round(bounds.height * ratio);
-      if (!w || !h) return;
+      if (!w || !h) {
+        if (lastPosition < 0) paint(performance.now());
+        return;
+      }
       if (w === surface.width && h === surface.height && lastPosition >= 0) return;
       if (w !== surface.width) surface.width = w;
       if (h !== surface.height) surface.height = h;
-      ctx.setTransform(w / width, 0, 0, h / height, 0, 0);
+      ctx?.setTransform(w / width, 0, 0, h / height, 0, 0);
       paint(performance.now());
     }
 
@@ -187,7 +184,7 @@ export function Visualizer({ song, player, muted, frameRate, playing, showHud }:
       observer.disconnect();
       window.removeEventListener("resize", resize);
     };
-  }, [player, playing, frameRate, notes, beats, muted, showHud, song]);
+  }, [player, playing, frameRate, notes, beats, muted, showHud, song, display]);
 
   return (
     <>

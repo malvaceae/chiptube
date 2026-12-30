@@ -1,11 +1,12 @@
 import assert from "node:assert/strict";
 import { describe, it, type TestContext } from "node:test";
-import type { MidiSong } from "@/lib/midi";
+import { createMidiSong, type MidiSong } from "@/lib/midi";
 import { PlaybackLoadError } from "./playback-error";
 import { PlaybackManager } from "./playback-manager";
 import { PlaybackSession } from "./playback-session";
 import { key, mockAudio, oneNote } from "./player-fixture";
 import type { WorkletOutboundMessage } from "./protocol";
+import { TuneDisplay } from "./tune-display";
 
 function setup(t: TestContext, options?: Parameters<typeof mockAudio>[1]) {
   const audio = mockAudio(t, options);
@@ -532,6 +533,64 @@ it("maps MIDI timestamps to audible time including earlier messages and discards
   assert.equal(preview.positionAt(12500), null);
   preview.stop();
   assert.equal(preview.positionAt(13600), null);
+});
+
+it("switches mixer programs on the audible frame between reports and across loops", async (t) => {
+  const { preview, contexts, messages, port, report } = setup(t);
+  const song = createMidiSong({
+    format: 0,
+    division: 480,
+    tracks: [
+      {
+        endTick: 1920,
+        events: [
+          { type: "noteOn", tick: 0, ...key },
+          { type: "programChange", channel: 0, program: 40, tick: 240 },
+          { type: "noteOn", tick: 480, ...key, pitch: 72 },
+        ],
+      },
+    ],
+  });
+  const display = new TuneDisplay(song);
+  const changes: number[] = [];
+  const unsubscribe = display.subscribe(() =>
+    changes.push(display.programs.at(0, display.getProgramTime()).program),
+  );
+  preview.setLoop(true);
+  preview.setTempoScale(1.5);
+  await preview.load(song, psg);
+  const playbackId = messages.findLast((m) => m.type === "play")!.playbackId;
+  contexts[0].outputTimestamp = { contextTime: 10.875, performanceTime: 12500 };
+  port.onmessage?.(
+    new MessageEvent("message", {
+      data: {
+        type: "status",
+        playbackId,
+        playing: true,
+        ended: false,
+        activeVoices: 1,
+        currentTime: 0.6875,
+        durationSeconds: 2,
+        clock: { contextTime: 11, position: 2.6875, tempoScale: 1.5 },
+      } satisfies WorkletOutboundMessage,
+    }),
+  );
+  assert.ok(display.frame(preview, 12499).time < 0.5);
+  assert.deepEqual(changes, []);
+  assert.equal(display.frame(preview, 12500).time, 0.5);
+  for (let i = 1; i < 60; i++) display.frame(preview, 12500 + (1000 * i) / 59.94);
+  assert.deepEqual(changes, [40]);
+  assert.equal(display.frame(preview, 13500).time, 0);
+  assert.deepEqual(changes, [40, 0]);
+
+  preview.setLoop(false);
+  preview.seek(0.5);
+  assert.equal(display.frame(preview, 13501).time, 0.5);
+  const seek = messages.findLast((m) => m.type === "seek")!;
+  report(seek.playbackId, 2, false, true);
+  assert.equal(display.frame(preview, 13502).time, 0);
+  assert.deepEqual(changes, [40, 0, 40, 0]);
+  unsubscribe();
 });
 
 it("cancels stale edit preparations on a newer edit, a stop or an output handoff", async (t) => {

@@ -10,14 +10,14 @@ import { Icon } from "@/components/ui/icon";
 import { useMiniPlayer } from "@/hooks/use-mini-player";
 import { useLocale } from "@/hooks/use-preferences";
 import type { PlaybackSession } from "@/lib/audio";
+import type { TuneDisplay } from "@/lib/audio/tune-display";
 import { t } from "@/lib/i18n";
-import type { MidiSong } from "@/lib/midi";
 import { Deck, type DeckSettings } from "./deck";
 import { Visualizer } from "./visualizer";
 
 interface StageProps {
   player: PlaybackSession;
-  song: MidiSong | null;
+  display: TuneDisplay | null;
   duration: number;
   muted: ReadonlySet<number>;
   settings: DeckSettings;
@@ -30,7 +30,7 @@ interface StageProps {
 
 export function Stage({
   player,
-  song,
+  display,
   duration,
   muted,
   settings,
@@ -122,7 +122,7 @@ export function Stage({
       for (const item of disabled) item.inert = false;
       document.removeEventListener("keydown", escape);
     };
-  }, [full, setFull, song]);
+  }, [full, setFull, display]);
 
   function keydown(event: KeyboardEvent<HTMLFieldSetElement>) {
     wake();
@@ -185,7 +185,7 @@ export function Stage({
       <div className="stage">
         <Visualizer
           player={player}
-          song={song}
+          display={display}
           muted={muted}
           frameRate={settings.frameRate}
           playing={playing}
