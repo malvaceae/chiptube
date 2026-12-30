@@ -15,6 +15,7 @@ import { compileSongTimeline, createPsgVoiceSpec, toWorkletVoiceSpec } from "./t
 import { MIDI_PORT_COUNT, isMidiChannelIndex } from "../../public/worklets/midi-settings.js";
 
 type StatusListener = (status: PlaybackStatus) => void;
+type PlaybackClock = NonNullable<WorkletOutboundMessage["clock"]>;
 
 export const STOPPED: PlaybackStatus = {
   currentTime: 0,
@@ -45,8 +46,9 @@ export class MidiPlayer {
   private starting: AbortController | null = null;
   private readonly listeners = new Set<StatusListener>();
   private status = STOPPED;
-  private clock: WorkletOutboundMessage["clock"];
-  private readonly keyFrames: { position: number; keys: Int16Array }[] = [];
+  private clock?: PlaybackClock;
+  private start?: Readonly<{ position: number; time: number }>;
+  private readonly keyFrames: { clock: PlaybackClock; keys: Int16Array }[] = [];
 
   constructor(options?: { onFailure?: (error: Error) => void }) {
     this.output = new AudioOutput({
@@ -67,12 +69,25 @@ export class MidiPlayer {
   private receive(message: WorkletOutboundMessage) {
     if (this.disposed || message.playbackId !== this.playbackId) return;
     const { currentTime, durationSeconds, playing, ended, activeVoices } = message;
+    // Workletは再生・シーク後の最初の合成前に時計を送る。再開時は周回数を引き継ぐ。
+    if (!this.clock && message.clock)
+      this.start = { position: message.clock.position, time: currentTime };
     this.clock = playing ? message.clock : undefined;
     if (!playing) this.keyFrames.length = 0;
     else if (this.clock && message.keyChannels) {
-      // 出力遅延分だけ先行する報告を、ループ回数を含めた音声時計に合わせる。30Hzで約1秒分。
-      if (this.keyFrames.length === 32) this.keyFrames.shift();
-      this.keyFrames.push({ position: this.clock.position, keys: message.keyChannels });
+      const last = this.keyFrames.at(-1);
+      // 定期通知直後の速度変更では、次の合成前にWorkletが初期化済みの鍵盤を再送する。
+      if (
+        last?.clock.position === this.clock.position &&
+        last.clock.tempoScale !== this.clock.tempoScale &&
+        !message.keyChannels.some(Boolean)
+      ) {
+        last.clock = this.clock;
+      } else {
+        // 出力遅延分だけ先行する報告を、ループ回数を含めた音声時計に合わせる。30Hzで約1秒分。
+        if (this.keyFrames.length === 32) this.keyFrames.shift();
+        this.keyFrames.push({ clock: this.clock, keys: message.keyChannels });
+      }
     }
     if (!this.playbackId) {
       if (activeVoices !== this.status.activeVoices)
@@ -82,9 +97,13 @@ export class MidiPlayer {
     this.emitStatus({ currentTime, durationSeconds, playing, ended, activeVoices });
   }
 
+  get playbackStart() {
+    return this.clock && this.start;
+  }
+
   soundingKeysAt(position: number) {
     for (let i = this.keyFrames.length - 1; i >= 0; i--) {
-      if (this.keyFrames[i].position <= position) return this.keyFrames[i].keys;
+      if (this.keyFrames[i].clock.position <= position) return this.keyFrames[i].keys;
     }
     return null;
   }
@@ -93,7 +112,13 @@ export class MidiPlayer {
     if (!this.playbackId || !this.clock || this.disposed) return null;
     const time = this.output.contextTimeAt(timeStamp);
     if (time === null) return null;
-    const { position, contextTime, tempoScale } = this.clock;
+    // 作品では出力待ちの音に変更後の速度を適用しない。鍵盤通知のないStudioでは最新の時計を使う。
+    let clock = this.clock;
+    for (let i = this.keyFrames.length - 1; i >= 0; i--) {
+      clock = this.keyFrames[i].clock;
+      if (clock.contextTime <= time) break;
+    }
+    const { position, contextTime, tempoScale } = clock;
     return Math.max(0, position + (time - contextTime) * tempoScale);
   }
 

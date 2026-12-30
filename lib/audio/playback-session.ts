@@ -268,6 +268,10 @@ export class PlaybackSession {
     this.player?.seek(currentTime);
   }
 
+  get playbackStart() {
+    return this.player?.playbackStart;
+  }
+
   soundingKeysAt(position: number) {
     return this.installed && this.snapshot.playing
       ? (this.player?.soundingKeysAt(position) ?? null)

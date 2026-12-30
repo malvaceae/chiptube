@@ -19,6 +19,7 @@ import { useMiniPlayer } from "@/hooks/use-mini-player";
 import { usePlaybackSession } from "@/hooks/use-playback";
 import { useLocale } from "@/hooks/use-preferences";
 import { useRecordPlay } from "@/hooks/use-record-play";
+import { TuneDisplay } from "@/lib/audio/tune-display";
 import { t } from "@/lib/i18n";
 import { midiChannelIndex, type MidiSong } from "@/lib/midi";
 import type { InitialPage } from "@/lib/pages";
@@ -90,6 +91,7 @@ function TuneView({
   const [unavailable, setUnavailable] = useState(false);
   const [tune, setTune] = useState(initialTune);
   const [song, setSong] = useState<MidiSong | null>(null);
+  const display = useMemo(() => song && new TuneDisplay(song), [song]);
   const [liked, setLiked] = useState<boolean>();
   const [owner, setOwner] = useState(false);
   const [full, setFull] = useState(false);
@@ -211,7 +213,7 @@ function TuneView({
           <>
             <Stage
               player={player}
-              song={song}
+              display={display}
               duration={tune.durationMs / 1000}
               muted={muted}
               settings={settings ?? defaultSettings}
@@ -222,10 +224,9 @@ function TuneView({
               onToggle={() => void togglePlay()}
             />
             {!full && failure}
-            {song && (
+            {display && (
               <Mixer
-                song={song}
-                player={player}
+                display={display}
                 mutes={mutes}
                 solos={solos}
                 clearSolos={() => setSolos(new Set())}
