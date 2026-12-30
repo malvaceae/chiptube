@@ -3,7 +3,7 @@ import { changeChannelMode, defaultChannelMode, isChannelEnabled } from "./chann
 import { createChannelState } from "./midi-channel.js";
 import { evaluateModulator, SF2_MOD_FLAG_CC, Sf2Generator as G } from "./sf2-modulation.js";
 import { computePlaybackRate, resolveVoiceTiming } from "./sf2-parameters.js";
-import { MIDI_CHANNEL_COUNT } from "./midi-settings.js";
+import { MIDI_CHANNEL_COUNT, MIDI_PORT_COUNT } from "./midi-settings.js";
 
 /** @typedef {import("../../lib/audio/protocol").TimelineEvent} TimelineEvent */
 
@@ -164,7 +164,7 @@ export function createSeekIndex(events, sampleRate) {
   const end = events.length;
   const overwritten = new Uint32Array(end);
   const pages = new Uint32Array(Math.ceil(end / PAGE));
-  const modes = new Uint8Array(end ? 256 : 0);
+  const modes = new Uint8Array(end ? MIDI_PORT_COUNT : 0);
   const mono = new Uint8Array(modes.length);
   const legato = new Uint8Array(end ? MIDI_CHANNEL_COUNT : 0);
   const linked = new Uint8Array(legato.length);
