@@ -13,7 +13,7 @@ import { useMiniPlayer } from "@/hooks/use-mini-player";
 import { usePlaybackStatus } from "@/hooks/use-playback";
 import { useLocale } from "@/hooks/use-preferences";
 import { t } from "@/lib/i18n";
-import { formatDurationMs, formatCount } from "@/lib/format";
+import { formatBpm, formatDurationMs, formatCount } from "@/lib/format";
 import { feedHref } from "@/lib/tune-search";
 import { LikeButton } from "./like-button";
 import { PublishedDate } from "./published-date";
@@ -122,7 +122,7 @@ export function TuneCard({ tune, compact = false, selected, onTag, onUnlike }: T
             <span className="sr">{formatCount(tune.playCount, locale, "play")}</span>
             <bdi aria-hidden="true">{tune.playCount.toLocaleString(locale)}</bdi>
             <span>·</span>
-            {tune.bpm} BPM
+            {formatBpm(tune.bpm)} BPM
             {!compact && (
               <>
                 <span>·</span>

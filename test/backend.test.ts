@@ -32,7 +32,7 @@ import {
   cursorSchema,
   updateProfileInputSchema,
 } from "../lib/validation/schemas";
-import { encodeSmf } from "../lib/midi";
+import { encodeSmf, tempoEvent } from "../lib/midi";
 
 // CDK Blocksのローカルエンジンは作業ディレクトリをデータの保存先とする。
 const root = process.cwd();
@@ -153,6 +153,29 @@ test("publication is atomic with tags, protects the original and survives a lost
     fields.tags,
   );
   await assert.rejects(updateTune(db, "listener", { ...fields, id: first.id }), { status: 404 });
+});
+
+test("keeps the initial SMF tempo through drafts, publication, edits and catalog reads", async () => {
+  for (const us of [476190, 607595, 475719, 1, 0xffffff]) {
+    const events = [tempoEvent(0, us), tempoEvent(240, 500000)];
+    const body = Buffer.from(
+      encodeSmf({ format: 0, division: 480, tracks: [{ events, endTick: 480 }] }),
+    );
+    const { id } = await finishUpload(db, files, "author", {
+      ...(await upload("author", body)),
+      status: "draft",
+    });
+    const bpm = 60_000_000 / us;
+    assert.equal((await openTune(db, files, id, "author"))?.tune.bpm, bpm);
+    const title = "Tempo " + us;
+    await updateTune(db, "author", { ...fields, id, title });
+    assert.equal((await describeTune(db, id))?.tune?.bpm, bpm);
+    const page = await listTunes(db, { sort: "latest", query: title, limit: 10 });
+    const item = page.items.find((tune) => tune.id === id);
+    assert.ok(item);
+    assert.equal(item.bpm, bpm);
+    assert.deepEqual((await files.get((await storedTune(id)).midi_file_key))?.body, body);
+  }
 });
 
 test("accepts alternate MIDI media types through upload and finalization", async () => {

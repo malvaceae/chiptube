@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { it } from "node:test";
 import { midiFilename } from "@/app/studio/project-title";
+import { formatBpm } from "@/lib/format";
 import {
   createMidiSong,
   encodeSmf,
@@ -140,6 +141,18 @@ it("keeps other patterns locally and uploads only the edited pattern as Format 0
     division: 240,
     tracks: [doc.tracks[1]],
   });
+});
+
+it("keeps fractional tempo changes when reopening and preparing a Studio upload", async () => {
+  const events = [tempoEvent(0, 607595), on, off, tempoEvent(240, 475719)];
+  const bytes = encodeSmf({ format: 0, division: 480, tracks: [{ events, endTick: 480 }] });
+  const project = midiSongToStudioProject(parseSmf(bytes));
+  const { file, summary } = prepareStudioUpload(project);
+  assert.equal(formatBpm(summary.initialBpm), "98.75");
+  assert.equal(summary.initialBpm, project.bpm);
+  const reopened = parseSmf(new Uint8Array(await file.arrayBuffer()));
+  assert.deepEqual(reopened.tempos, parseSmf(bytes).tempos);
+  assert.equal(formatBpm(reopened.tempos[1].bpm), "126.125");
 });
 
 it("summarizes the exact MIDI upload after pattern selection and conversion", async () => {

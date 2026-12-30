@@ -4,7 +4,7 @@ import { headers } from "next/headers";
 import { notFound } from "next/navigation";
 import { withAuth } from "aws-cdk-blocks/server";
 import { tunes } from "cdk-blocks";
-import { formatDurationMs } from "@/lib/format";
+import { formatBpm, formatDurationMs } from "@/lib/format";
 import { idSchema } from "@/lib/validation/schemas";
 import { TunePlayer } from "./player";
 
@@ -23,7 +23,7 @@ export async function generateMetadata({ params }: Route): Promise<Metadata> {
   if (!tune) return { title: "Tune", robots: { index: false, follow: false } };
 
   const url = "https://chiptu.be/tunes/" + tune.id;
-  const summary = `${tune.author.displayName} · ${tune.bpm} BPM · ${formatDurationMs(tune.durationMs)}`;
+  const summary = `${tune.author.displayName} · ${formatBpm(tune.bpm)} BPM · ${formatDurationMs(tune.durationMs)}`;
   const description = tune.description ? summary + " — " + tune.description : summary;
   return {
     title: tune.title,

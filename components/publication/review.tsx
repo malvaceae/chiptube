@@ -1,6 +1,6 @@
 import type { usePublication } from "@/hooks/use-publication";
 import { useLocale } from "@/hooks/use-preferences";
-import { formatDurationMs } from "@/lib/format";
+import { formatBpm, formatDurationMs } from "@/lib/format";
 import { t, type MessageKey } from "@/lib/i18n";
 import type { MidiSongSummary } from "@/lib/midi";
 import type { TuneFieldsValue } from "./tune-fields";
@@ -17,7 +17,7 @@ export interface Submission extends Payload {
 }
 
 export function formatMidiTiming(summary: MidiSongSummary) {
-  return Math.round(summary.initialBpm) + " BPM · " + formatDurationMs(summary.durationMs);
+  return formatBpm(summary.initialBpm) + " BPM · " + formatDurationMs(summary.durationMs);
 }
 
 export function Review({

@@ -2,6 +2,7 @@ import { useLayoutEffect, useMemo, useRef } from "react";
 import { readTrackColors } from "@/components/ui/track-color";
 import { useLocale } from "@/hooks/use-preferences";
 import type { PlaybackSession } from "@/lib/audio";
+import { formatBpm } from "@/lib/format";
 import { t } from "@/lib/i18n";
 import { channelColorIndex, midiChannelIndex, type MidiSong } from "@/lib/midi";
 import { measureLines, noteWindow } from "@/lib/midi/roll-window";
@@ -54,6 +55,7 @@ export function Visualizer({ song, player, muted, frameRate, playing, showHud }:
     background.addColorStop(0, "#0b0e18");
     background.addColorStop(1, "#151a26");
     let lastPosition = -1;
+    let lastBpm = 0;
 
     function paint(now: number) {
       const snapshot = player.getSnapshot();
@@ -67,9 +69,11 @@ export function Visualizer({ song, player, muted, frameRate, playing, showHud }:
       lastPosition = time;
       if (showHud && beats && tempo.current && meter.current) {
         const { bpm, numerator, denominator } = beats.info(time);
-        const speed = String(Math.round(bpm));
+        if (lastBpm !== bpm) {
+          tempo.current.textContent = formatBpm(bpm);
+          lastBpm = bpm;
+        }
         const signature = numerator + "/" + denominator;
-        if (tempo.current.textContent !== speed) tempo.current.textContent = speed;
         if (meter.current.textContent !== signature) meter.current.textContent = signature;
       }
 

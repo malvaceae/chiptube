@@ -12,7 +12,7 @@ import { Icon } from "@/components/ui/icon";
 import { useCurrentUser } from "@/hooks/use-current-user";
 import { useLocale } from "@/hooks/use-preferences";
 import { downloadMidi } from "@/lib/audio";
-import { formatCount } from "@/lib/format";
+import { formatBpm, formatCount } from "@/lib/format";
 import { t } from "@/lib/i18n";
 import { finishRemoval } from "@/lib/removal";
 import { handleTuneAccessError } from "@/lib/tune-access";
@@ -128,7 +128,7 @@ export function Details({
           <span>·</span>
           <PublishedDate date={tune.publishedAt ?? tune.createdAt} locale={locale} />
           <span>·</span>
-          {tune.bpm} BPM
+          {formatBpm(tune.bpm)} BPM
           {tags.map(({ slug, name }) => (
             <Link key={slug} href={feedHref({ query: "", tags: [slug] })} className="inlineTag">
               #{name}

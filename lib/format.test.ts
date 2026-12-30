@@ -11,7 +11,7 @@ import {
 import { bpmToMicroseconds, microsecondsToBpm } from "./midi/tempo";
 
 it("shortens SMF tempos without rounding manually entered fractions to nearby integers", () => {
-  for (const bpm of [126, 140, 126.5, 98.75]) {
+  for (const bpm of [126, 140, 126.5, 98.75, 126.125]) {
     assert.equal(formatBpm(microsecondsToBpm(bpmToMicroseconds(bpm))), String(bpm));
   }
   assert.equal(formatBpm(126.0001), "126.0001");

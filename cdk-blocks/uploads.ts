@@ -81,7 +81,7 @@ export function inspectMidi(bytes: Uint8Array) {
     const summary = summarizeMidiUpload(song);
     return {
       duration_ms: summary.durationMs,
-      bpm: Math.round(summary.initialBpm),
+      bpm: summary.initialBpm,
       track_count: summary.trackCount,
       note_count: summary.noteCount,
       thumbnail_json: JSON.stringify(extractPianoRollThumbnail(song)),

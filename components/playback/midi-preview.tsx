@@ -5,7 +5,7 @@ import { useLocale } from "@/hooks/use-preferences";
 import { usePlaybackSession } from "@/hooks/use-playback";
 import type { MidiImport } from "@/hooks/use-midi-import";
 import { t, type MessageKey } from "@/lib/i18n";
-import { formatSeconds } from "@/lib/format";
+import { formatBpm, formatSeconds } from "@/lib/format";
 import { parseSmfDocumentBlob, createMidiSong, type MidiDocument, type MidiSong } from "@/lib/midi";
 import {
   midiTextChunk,
@@ -162,7 +162,7 @@ function SongInfo({ song }: { song: MidiSong }) {
   return (
     <p>
       Format {song.format} · {song.ppq ? "PPQ " + song.ppq : "SMPTE"} · {numerator}/{denominator} ·{" "}
-      {Math.round(song.tempos[0].bpm)} BPM
+      {formatBpm(song.tempos[0].bpm)} BPM
       <br />
       {tracks}
       {t(locale, tracks === 1 ? "previewTrack" : "previewTracks")} ·{" "}
