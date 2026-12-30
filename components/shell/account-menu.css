@@ -34,23 +34,8 @@ body:has(.workTop) #accountPanel {
   .workTop {
     gap: 7px;
   }
-  .workTop .user,
-  .top .user {
-    min-width: 44px;
-    min-height: 44px;
-  }
   .workTop .logo {
     margin-right: 3px;
-  }
-  .filter {
-    margin-block: 13px 16px;
-  }
-  .tagsWrap .tagArrow {
-    height: 44px;
-    width: 44px;
-  }
-  .chosenFilter {
-    min-height: 40px;
   }
   .workTop .project {
     flex: 1;
@@ -63,42 +48,17 @@ body:has(.workTop) #accountPanel {
   }
 }
 @media (max-width: 759px) {
-  .tagsWrap .tagArrow {
-    display: none;
-  }
-  .tagsWrap.hasNext {
-    --padR: 20px;
-  }
-  .tagsWrap.hasPrev {
-    --padL: 20px;
-  }
-  .tagsWrap .tags {
-    scroll-padding-inline: 10px;
-  }
-  .filter {
-    margin-block: 11px;
-  }
   .workTop {
     gap: 5px;
   }
   .workTop .smProject {
     margin-left: auto;
   }
-  .result {
-    margin-top: 3px;
-    margin-bottom: 16px;
-  }
-  .workTop .user {
-    width: 44px;
-  }
 }
 @media (max-width: 369px) {
   .workTop {
     gap: 2px;
     padding: 0 8px;
-  }
-  .top > .frame {
-    gap: 12px;
   }
   .workTop .logo {
     margin-right: 6px;

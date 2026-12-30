@@ -13,20 +13,11 @@ function watchLogo(frame: HTMLDivElement) {
   const logo = frame.querySelector<HTMLElement>(".logo")!;
   const text = logo.querySelector("span")!;
   const nav = frame.querySelector("nav")!;
+  const studio = nav.querySelector("a")!;
   const end = frame.querySelector<HTMLElement>(".end")!;
   function fit() {
     if (!logo.offsetWidth) return;
-    const style = getComputedStyle(frame);
-    const room =
-      frame.getBoundingClientRect().width -
-      parseFloat(style.paddingLeft) -
-      parseFloat(style.paddingRight) -
-      2 * parseFloat(style.columnGap);
-    const fits = () =>
-      logo.getBoundingClientRect().width +
-        nav.getBoundingClientRect().width +
-        end.getBoundingClientRect().width <=
-      room;
+    const fits = () => studio.getBoundingClientRect().right <= nav.getBoundingClientRect().right;
     logo.classList.remove("mark");
     frame.removeAttribute("data-compact");
     if (fits()) return;
@@ -34,7 +25,7 @@ function watchLogo(frame: HTMLDivElement) {
     if (!fits()) logo.classList.add("mark");
   }
   const observer = new ResizeObserver(fit);
-  for (const node of [frame, text, nav, end]) observer.observe(node);
+  for (const node of [frame, text, studio, end]) observer.observe(node);
   fit();
   return () => observer.disconnect();
 }

@@ -106,10 +106,13 @@
 .deck .vol {
   padding-right: 10px;
 }
-.ib[aria-pressed="true"],
-.chip[aria-pressed="true"] {
+.ib[aria-pressed="true"] {
   color: var(--a);
   background: var(--soft);
+}
+.chip[aria-pressed="true"] {
+  color: var(--a);
+  --fill: var(--soft);
 }
 .mixbar {
   border-bottom: 1px solid var(--bd);
@@ -178,7 +181,7 @@
   min-height: 32px;
 }
 .ms {
-  background: var(--e);
+  --stroke: none;
   color: var(--muted);
   font: 600 14px var(--mono);
   min-width: 26px;
@@ -186,10 +189,9 @@
   flex: none;
 }
 .chip.clearSolos {
+  --stroke: 1px solid var(--outline);
   flex: none;
-  min-height: 32px;
   padding-inline: 8px;
-  border-color: var(--outline);
 }
 .dialogHead .clearSolos {
   margin-left: auto;
@@ -211,17 +213,14 @@
   text-underline-offset: 3px;
 }
 .ms.m[aria-pressed="true"] {
-  background: #f59e0b;
+  --fill: #f59e0b;
   color: #131620;
 }
 .ms.m[data-mix="soloOverMute"] {
-  background: var(--s);
+  --fill: var(--s);
   color: var(--warning);
-  border: 2px solid;
+  --stroke: 2px solid;
   text-decoration: none;
-}
-.ms.s:is([data-mix="excludedBySolo"], [data-mix="mutedAndExcluded"]) {
-  position: relative;
 }
 .ms.s:is([data-mix="excludedBySolo"], [data-mix="mutedAndExcluded"])::after {
   content: "";
@@ -232,7 +231,7 @@
   transform: rotate(40deg);
 }
 .ms.s[aria-pressed="true"] {
-  background: var(--a);
+  --fill: var(--a);
   color: var(--aText);
 }
 h1 {

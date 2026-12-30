@@ -11,7 +11,7 @@ html {
 }
 .top > .frame {
   height: var(--h);
-  gap: 30px;
+  gap: clamp(22px, 5vw - 26px, 30px);
 }
 .logo {
   gap: 8px;
@@ -28,9 +28,9 @@ html {
 nav {
   display: flex;
   align-self: stretch;
-  gap: 24px;
 }
 nav :is(button, a) {
+  flex: none;
   position: relative;
   line-height: 1;
   color: var(--muted);
@@ -52,10 +52,6 @@ nav :is(button, a)[aria-current]:after {
 .top .end {
   margin-left: auto;
   gap: 20px;
-}
-.end .minor {
-  height: 34px;
-  padding-inline: 15px;
 }
 .search {
   margin-inline: auto;
@@ -102,6 +98,11 @@ kbd {
 .avatarBtn,
 .user {
   flex: none;
+}
+.user {
+  min-width: 36px;
+  min-height: 36px;
+  border-radius: 50%;
 }
 .smSearch,
 .smProject {

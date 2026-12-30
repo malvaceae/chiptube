@@ -42,13 +42,18 @@
 }
 #ratePanel .chip {
   flex: 1;
-  min-height: 40px;
+  min-height: var(--button);
   min-width: 60px;
   padding-inline: 10px;
 }
 #ratePanel .chip[aria-pressed="true"] {
-  background: var(--fg);
+  --fill: var(--fg);
   color: var(--bg);
+}
+@media (pointer: coarse), (max-width: 959px) {
+  #ratePanel .chip {
+    min-height: 44px;
+  }
 }
 .frameBtn[aria-expanded="true"] {
   background: var(--soft);

@@ -25,10 +25,10 @@
   font-size: 13px;
 }
 .tag {
-  height: 32px;
+  --face: var(--dense);
+  height: var(--dense);
   padding: 0 14px;
-  background: var(--s);
-  border: 1px solid var(--bd);
+  --fill: var(--s);
   color: var(--muted);
   font-family: var(--mono);
 }
@@ -36,9 +36,9 @@
   font-family: inherit;
 }
 .tag[aria-pressed="true"] {
-  background: var(--fg);
+  --fill: var(--fg);
   color: var(--bg);
-  border-color: var(--fg);
+  --stroke: none;
 }
 .tag[aria-pressed="true"]:hover {
   color: var(--bg);
@@ -46,13 +46,15 @@
 .sort {
   margin-left: auto;
   gap: 3px;
-  border: 1px solid var(--bd);
-  background: var(--s);
-  padding: 2px;
+  --fill: var(--s);
+  padding: 3px;
   flex: none;
   border-radius: 5px;
 }
 .sort :is(button, a) {
+  --face: var(--dense);
+  --fill: transparent;
+  --stroke: none;
   padding: 0 15px;
   min-height: 28px;
   font-size: 12px;
@@ -60,7 +62,7 @@
   font-weight: 600;
 }
 .sort :is(button, a)[aria-pressed="true"] {
-  background: var(--e);
+  --fill: var(--e);
   color: var(--a);
 }
 .result {

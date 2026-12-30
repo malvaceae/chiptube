@@ -40,12 +40,12 @@
   display: inline-flex;
   min-width: 0;
   max-width: 100%;
-  background: var(--e);
+  --face: var(--dense);
+  --stroke: 1px solid var(--line);
   color: var(--fg);
   padding: 5px 7px;
   gap: 8px;
   font-size: 13px;
-  border: 1px solid var(--line);
 }
 #tokens .token span {
   white-space: normal;
@@ -57,7 +57,7 @@
 }
 #tokens .token:hover {
   color: var(--a);
-  border-color: var(--a);
+  --stroke: 1px solid var(--a);
 }
 .tagBox .tagToggle {
   width: 38px;
@@ -151,13 +151,14 @@
   padding: 12px;
   color: var(--muted);
 }
-@media (pointer: coarse), (max-width: 759px) {
+@media (pointer: coarse), (max-width: 959px) {
   .stack .tagBox input#tagField {
     font-size: 16px;
     height: 34px;
   }
   #tokens .token {
-    min-height: 34px;
+    min-height: 44px;
+    min-width: 44px;
   }
   #tagChoices [role="option"] {
     min-height: 44px;

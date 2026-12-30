@@ -78,18 +78,6 @@ body:has(.view.full) {
     padding-inline: 6px;
   }
 }
-@media (pointer: coarse), (max-width: 959px) {
-  .dialogHead:has(+ .dialogIn .dialogTracks) .ib,
-  .chip.clearSolos,
-  .dialogTracks .ms,
-  .dialogTracks .partBtn,
-  .dialogIn .minor,
-  .dialogIn .primary,
-  .dialogIn .ib {
-    min-width: 44px;
-    min-height: 44px;
-  }
-}
 
 @media (max-width: 1099px) {
   .view {
@@ -98,9 +86,6 @@ body:has(.view.full) {
   }
   .relGrid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-  .top > .frame {
-    gap: 22px;
   }
   .workspace {
     --rack: 220px;
@@ -125,10 +110,6 @@ body:has(.view.full) {
 @media (max-width: 959px) {
   .rack {
     display: none;
-  }
-  .top > .frame,
-  nav {
-    gap: 16px;
   }
   .top .end {
     gap: 12px;
@@ -162,7 +143,6 @@ body:has(.view.full) {
 @media (max-width: 759px) {
   :root {
     --h: 55px;
-    --pad: 16px;
   }
   .top .search,
   .end .minor span,
@@ -175,28 +155,18 @@ body:has(.view.full) {
     display: inline-flex;
   }
   .end .minor {
-    border: 0;
-    background: none;
+    --stroke: none;
+    --fill: transparent;
     padding: 0;
-    width: 38px;
-  }
-  .top .end {
-    gap: 4px;
-  }
-  .top > .frame {
-    gap: 13px;
+    width: 44px;
   }
   nav .gotoStudio {
+    gap: clamp(4px, 20vw - 69px, 6px);
     font-size: 14px;
     color: var(--fg);
   }
   .filter {
-    margin: 15px 0;
     gap: 12px;
-  }
-  .tag {
-    height: 33px;
-    padding-inline: 12px;
   }
   .sort :is(button, a) {
     font-size: 12px;
@@ -238,10 +208,6 @@ body:has(.view.full) {
   .dockSeek .mono {
     font-size: 11px;
   }
-  .dock .ib {
-    height: 40px;
-    width: 40px;
-  }
   .view {
     padding-top: 14px;
     gap: 24px;
@@ -253,7 +219,7 @@ body:has(.view.full) {
   }
   .interact .minor,
   .interact .primary {
-    padding-inline: 10px;
+    padding-inline: clamp(6px, 8vw - 20px, 14px);
     font-size: 12px;
   }
   .interact .minor span {
@@ -366,11 +332,27 @@ body:has(.view.full) {
   }
 }
 @media (pointer: coarse), (max-width: 959px) {
+  .ib {
+    min-height: 40px;
+    min-width: 40px;
+  }
+  .dialogHead .ib,
+  .dialogIn .ib,
+  .dialogTracks .ms,
+  .dialogTracks .partBtn,
+  .rack .ib,
+  .file .chip,
+  .info .chip,
+  .stabs .chip,
+  .clearSolos,
+  .chosenFilter,
+  .ms,
+  .txtBtn,
+  .logo,
+  .deck .speed,
   nav :is(button, a),
   .user,
   .smSearch,
-  .top .minor,
-  .interact :is(button, a),
   .dock .ib,
   .deck .ib,
   .coverPlay,
@@ -387,19 +369,15 @@ body:has(.view.full) {
     min-height: 44px;
     min-width: 44px;
   }
-  .ib,
   .ms {
-    min-height: 40px;
-    min-width: 40px;
+    --face: var(--dense);
+    font-size: 16px;
   }
   .tools .pack {
     gap: 0;
   }
-  .coverPlay {
-    height: 44px;
-  }
   .sort {
-    padding: 0;
+    padding: 0 2px;
   }
   .tag {
     padding-inline: 12px;
@@ -410,9 +388,6 @@ body:has(.view.full) {
   .smallProgress {
     height: 4px;
   }
-  .top .end {
-    gap: 2px;
-  }
   .strip {
     padding-inline: 8px;
   }
@@ -422,29 +397,16 @@ body:has(.view.full) {
   .deck > .line {
     gap: 2px;
   }
-  .deck .speed {
-    min-width: 42px;
-    min-height: 44px;
-  }
-  .interact :is(button, a) {
-    padding-inline: 8px;
-  }
   .channel {
     padding-block: 1px;
   }
   .feed .tags {
     padding: 1px;
   }
-  .top > .frame {
-    gap: 8px;
-  }
 }
 @media (max-width: 369px) {
   :root {
-    --pad: 10px;
-  }
-  .end .minor {
-    width: 36px;
+    --pad: clamp(10px, 16vw - 43px, 16px);
   }
   .deck .clock span.dim,
   .footline .guideBtn {
@@ -453,18 +415,9 @@ body:has(.view.full) {
   .interact {
     gap: 4px;
   }
-  .interact :is(button, a) {
-    padding-inline: 6px !important;
-  }
-  .top .gotoStudio {
-    gap: 4px;
-  }
   .tools {
     padding: 0 5px;
     gap: 4px;
-  }
-  .top .end {
-    gap: 0;
   }
   .filter {
     gap: 8px;
@@ -493,17 +446,7 @@ body:has(.view.full) {
 }
 
 @media (pointer: coarse), (max-width: 959px) {
-  .ms {
-    font-size: 16px;
-    min-height: 44px;
-    min-width: 44px;
-  }
   .strip .partBtn {
-    min-height: 44px;
-  }
-  .deck .speed,
-  .logo {
-    min-width: 44px;
     min-height: 44px;
   }
   .tags,
@@ -518,12 +461,6 @@ body:has(.view.full) {
   }
   .strip .mixLevel {
     padding-left: 0;
-  }
-  .top > .frame {
-    gap: 10px;
-  }
-  .workTop .logo {
-    min-width: 44px;
   }
   .rackTitle :is(button, a),
   .pTools :is(button, a, span:where(.placeholder)) {
@@ -552,9 +489,6 @@ body:has(.view.full) {
   }
   .roll .footline :is(button, a, span:where(.placeholder)) {
     min-height: 36px;
-  }
-  .top .end {
-    margin-left: auto;
   }
   .mixbar {
     padding-block: 6px;
@@ -604,11 +538,6 @@ main[tabindex="-1"]:focus {
 }
 .top nav .gotoStudio:hover {
   color: var(--a);
-}
-.user {
-  min-width: 36px;
-  min-height: 36px;
-  border-radius: 50%;
 }
 .user[aria-expanded="true"] {
   outline: 2px solid var(--a);

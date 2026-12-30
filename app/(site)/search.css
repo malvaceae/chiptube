@@ -1,8 +1,7 @@
 [hidden] {
   display: none !important;
 }
-.top .end,
-.top nav {
+.top .end {
   flex: none;
 }
 .top .logo {
@@ -51,6 +50,14 @@
   .top > .frame {
     gap: clamp(6px, calc(10vw - 26px), 16px);
     padding-inline: clamp(8px, calc(16vw - 43px), 16px);
+  }
+  /* ロゴを縮める前にStudio手前の追加分だけを詰める。 */
+  .top nav {
+    min-width: 0;
+  }
+  .top nav::before {
+    content: "";
+    width: clamp(0px, 10vw - 33px, 6px);
   }
   .top .logo {
     gap: 5px;

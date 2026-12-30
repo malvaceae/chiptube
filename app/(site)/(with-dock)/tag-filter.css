@@ -35,6 +35,7 @@
   );
 }
 .tagsWrap .tagArrow {
+  --stroke: 1px solid var(--line);
   z-index: 1;
   position: absolute;
   top: 0;
@@ -42,9 +43,8 @@
   margin-block: auto;
   height: 34px;
   width: 34px;
-  border: 1px solid var(--line);
   color: var(--fg);
-  background: var(--s);
+  --fill: var(--s);
 }
 .tagsWrap .tagArrow:disabled {
   visibility: hidden;
@@ -69,8 +69,8 @@
   color: var(--a);
   font-size: 13px;
   padding: 7px 10px;
-  border: 1px solid currentColor;
-  background: var(--soft);
+  --stroke: 1px solid currentColor;
+  --fill: var(--soft);
 }
 .chosenFilter span {
   min-width: 0;
@@ -86,15 +86,52 @@
   text-decoration: underline;
   text-underline-offset: 3px;
 }
-.chosenFilter:hover,
+.chosenFilter:hover {
+  --fill: var(--e);
+}
 .clearGenres:hover {
   background: var(--e);
 }
 .clearGenres {
-  min-height: 40px;
+  min-height: var(--button);
   color: var(--a);
   font-size: 13px;
   padding: 7px 10px;
   text-decoration: underline;
   text-underline-offset: 3px;
+}
+@media (pointer: coarse), (max-width: 959px) {
+  .tagsWrap .tagArrow {
+    height: 44px;
+    width: 44px;
+  }
+  .clearGenres {
+    min-height: 44px;
+  }
+}
+@media (max-width: 959px) {
+  .filter {
+    margin-block: 13px 16px;
+  }
+}
+@media (max-width: 759px) {
+  .tagsWrap .tagArrow {
+    display: none;
+  }
+  .tagsWrap.hasNext {
+    --padR: 20px;
+  }
+  .tagsWrap.hasPrev {
+    --padL: 20px;
+  }
+  .tagsWrap .tags {
+    scroll-padding-inline: 10px;
+  }
+  .filter {
+    margin-block: 11px;
+  }
+  .result {
+    margin-top: 3px;
+    margin-bottom: 16px;
+  }
 }

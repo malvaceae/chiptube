@@ -43,9 +43,9 @@
   position: absolute;
   bottom: 12%;
   left: 11px;
-  border: 1px solid #ffffff40;
+  --stroke: 1px solid #ffffff40;
   color: #fff;
-  background: #0b0d12d9;
+  --fill: #0b0d12d9;
   border-radius: 4px;
   width: 35px;
   height: 35px;
@@ -53,7 +53,7 @@
 .coverPlay:hover:not(:disabled),
 .live .coverPlay {
   color: #0b0d12;
-  background: #22d3ee;
+  --fill: #22d3ee;
 }
 .smallProgress {
   position: absolute;

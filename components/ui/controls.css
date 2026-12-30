@@ -12,8 +12,10 @@
   --a: #22d3ee;
   --aText: #071821;
   --r: 4px;
+  --button: 36px;
+  --dense: 32px;
   --slider-height: 28px;
-  --pad: clamp(18px, 4vw, 72px);
+  --pad: clamp(16px, 10vw - 48px, min(4vw, 72px));
   --key: #0f121b;
   --line: #32394b;
   --track: #9aa9be;
@@ -130,31 +132,63 @@ button:disabled {
 :is(button, a):hover:not(:disabled) {
   color: var(--a);
 }
+/* タッチ領域をレイアウト内で確保し、背景と輪郭だけを内側に描く。 */
+:where(
+  .primary,
+  .minor,
+  .chip,
+  .ms,
+  .tag,
+  .sort,
+  .sort button,
+  .coverPlay,
+  .tagArrow,
+  .chosenFilter,
+  .token
+) {
+  position: relative;
+  isolation: isolate;
+  --face: var(--button);
+  --fill: var(--e);
+  --stroke: 1px solid var(--bd);
+  &:not(.placeholder)::before {
+    content: "";
+    position: absolute;
+    z-index: -1;
+    pointer-events: none;
+    box-sizing: border-box;
+    inset-block: clamp(0px, 50% - var(--face) / 2, 6px);
+    inset-inline: 0;
+    border-radius: inherit;
+    border: var(--stroke);
+    background: var(--fill);
+  }
+}
+:is(.ms, .ib.primary, .coverPlay, .tagArrow):not(.placeholder)::before {
+  inset-inline: max(0px, 50% - var(--face) / 2);
+}
 :is(button, a, span:where(.placeholder)).primary,
 .minor,
 .txtBtn,
 .chip {
-  height: 38px;
+  height: var(--button);
   padding: 0 14px;
   white-space: nowrap;
   font-size: 13px;
   font-weight: 650;
 }
 :is(button, a).primary {
-  background: var(--a);
+  --fill: var(--a);
+  --stroke: none;
   color: var(--aText);
 }
 :is(button, a).primary:hover:not(:disabled) {
   color: var(--aText);
   filter: brightness(1.12);
 }
-.minor,
 .chip {
-  background: var(--e);
-  border: 1px solid var(--bd);
-}
-.chip {
-  height: 30px;
+  --face: var(--dense);
+  height: var(--dense);
   padding: 0 10px;
   font-size: 12px;
 }
@@ -197,12 +231,12 @@ kbd {
   flex: 1;
 }
 .ib {
-  width: 36px;
-  height: 36px;
+  width: var(--button);
+  height: var(--button);
   padding: 0;
   flex: none;
 }
-.ib:not(.primary):hover {
+.ib:not(.primary, .coverPlay, .tagArrow):hover {
   background: var(--e);
 }
 .sr,
