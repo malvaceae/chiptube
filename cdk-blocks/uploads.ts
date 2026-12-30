@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { ApiError } from "aws-cdk-blocks";
 import { SmfParseError, extractPianoRollThumbnail, parseSmf } from "../lib/midi";
-import { summarizeMidiUpload } from "../lib/validation/schemas";
+import { MIDI_CONTENT_TYPE, summarizeMidiUpload } from "../lib/validation/schemas";
 import { generateId } from "./api";
 import { lockAccount, write, type AppDatabase } from "./db";
 import { collectFiles, prepareFile, retainFile, uploadKey, type MidiFiles } from "./files";
@@ -13,13 +13,13 @@ export async function startUpload(
   db: AppDatabase,
   files: MidiFiles,
   owner: string,
-  input: { fileSize: number; contentType: string },
+  input: { fileSize: number },
 ) {
   await collectUploads(db, files);
   const uploadId = generateId(16);
   const key = uploadKey(owner, uploadId);
   const uploadHandle = await files.createUploadHandle(key, {
-    contentType: input.contentType,
+    contentType: MIDI_CONTENT_TYPE,
     contentLength: input.fileSize,
     expiresIn: UPLOAD_SECONDS,
   });
@@ -32,7 +32,7 @@ export async function startUpload(
         id: uploadId,
         user_id: owner,
         file_size: input.fileSize,
-        content_type: input.contentType,
+        content_type: MIDI_CONTENT_TYPE,
         expires_at: expiresAt,
         tune_id: null,
         fields_hash: null,

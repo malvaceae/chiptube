@@ -48,7 +48,7 @@ export function Details({
   async function remove() {
     setDeleteFailed(false);
     try {
-      const done = await finishRemoval(() => tunes.remove(id));
+      const done = await finishRemoval(() => tunes.remove(author.id, id));
       router.replace(done ? "/" : "/settings?tab=tunes");
     } catch (error) {
       recheckAccount(error);

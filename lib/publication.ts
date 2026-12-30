@@ -1,4 +1,4 @@
-import type { TuneStatus } from "./validation/schemas";
+import { MIDI_CONTENT_TYPE, type TuneStatus } from "./validation/schemas";
 
 interface Publication {
   title: string;
@@ -8,12 +8,11 @@ interface Publication {
 }
 
 interface PublicationApi {
-  requestUpload(input: {
-    accountId: string;
-    fileSize: number;
-    contentType: "audio/midi";
-  }): Promise<{ uploadId: string; uploadHandle: { getUrl(): string } }>;
-  create(input: Publication & { uploadId: string }): Promise<{ id: string }>;
+  requestUpload(
+    accountId: string,
+    input: { fileSize: number },
+  ): Promise<{ uploadId: string; uploadHandle: { getUrl(): string } }>;
+  create(accountId: string, input: Publication & { uploadId: string }): Promise<{ id: string }>;
   cancelUpload(accountId: string, uploadId: string): Promise<{ id: string | null }>;
 }
 
@@ -35,26 +34,21 @@ export async function publish(
   onCommit: (uploadId: string) => void,
 ) {
   signal.throwIfAborted();
-  const contentType = "audio/midi";
-  const { uploadId, uploadHandle } = await api.requestUpload({
-    accountId,
-    fileSize: file.size,
-    contentType,
-  });
+  const { uploadId, uploadHandle } = await api.requestUpload(accountId, { fileSize: file.size });
   try {
     signal.throwIfAborted();
     // FileBucketのuploadはAbortSignalを受け付けない。
     const response = await fetch(uploadHandle.getUrl(), {
       method: "PUT",
       body: file,
-      headers: { "Content-Type": contentType },
+      headers: { "Content-Type": MIDI_CONTENT_TYPE },
       signal,
       credentials: "omit",
     });
     if (!response.ok) throw new Error("MIDI upload failed");
     signal.throwIfAborted();
     onCommit(uploadId);
-    return (await api.create({ ...fields, uploadId })).id;
+    return (await api.create(accountId, { ...fields, uploadId })).id;
   } catch (error) {
     try {
       // 確定応答を失った場合も、同じ受付の取消結果で成功と未確定を区別できる。

@@ -54,7 +54,7 @@ export function Uploads({ id }: { id: string }) {
     setRemoving(true);
     setError(null);
     try {
-      const done = await finishRemoval(() => tunes.remove(tuneId));
+      const done = await finishRemoval(() => tunes.remove(id, tuneId));
       update((tunes) => tunes.filter((tune) => tune.id !== tuneId));
       if (!done) setError("removalPending");
     } catch (failure) {

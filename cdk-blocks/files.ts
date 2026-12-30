@@ -1,4 +1,5 @@
 import { ApiError, type FileBucket } from "aws-cdk-blocks";
+import { MIDI_CONTENT_TYPE } from "../lib/validation/schemas";
 import { generateId } from "./api";
 import type { AppDatabase } from "./db";
 
@@ -21,7 +22,7 @@ export async function prepareFile(db: AppDatabase, files: MidiFiles, body: Buffe
       due_at: new Date(Date.now() + 30 * 60_000),
     })
     .execute();
-  await files.put(key, body, { contentType: "audio/midi", cacheControl: "private, no-store" });
+  await files.put(key, body, { contentType: MIDI_CONTENT_TYPE, cacheControl: "private, no-store" });
   return key;
 }
 
