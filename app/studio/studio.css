@@ -249,7 +249,7 @@
   font-size: 13px;
   gap: 10px;
 }
-.partBtn strong {
+.partBtn :where(strong) {
   font-weight: 600;
   overflow: hidden;
   white-space: nowrap;

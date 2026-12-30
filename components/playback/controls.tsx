@@ -132,12 +132,27 @@ export function VolumeControl({ control }: { control: ReturnType<typeof useVolum
 }
 
 export function ClearSolos({ onClear }: { onClear: () => void }) {
+  const enterPressed = useRef(false);
   const locale = useLocale();
   return (
     <button
       type="button"
       className="chip clearSolos"
       title={t(locale, "clearAllSolos")}
+      // 押し続けたEnterで解除後のフォーカス先を操作しないよう、離したときに確定する。
+      onKeyDown={(event) => {
+        if (event.key !== "Enter") return;
+        event.preventDefault();
+        if (!event.repeat) enterPressed.current = true;
+      }}
+      onBlur={() => {
+        enterPressed.current = false;
+      }}
+      onKeyUp={(event) => {
+        if (event.key !== "Enter" || !enterPressed.current) return;
+        enterPressed.current = false;
+        event.currentTarget.click();
+      }}
       onClick={(event) => {
         const button = event.currentTarget;
         if (button === document.activeElement) {

@@ -126,7 +126,7 @@
     --clear-width: 92px;
   }
   .mixActions .mixOpen:only-child {
-    padding-inline: calc((var(--clear-width) + 8px) / 2);
+    margin-inline-end: calc(var(--clear-width) + 8px);
   }
   .mixActions .clearSolos {
     width: var(--clear-width);
