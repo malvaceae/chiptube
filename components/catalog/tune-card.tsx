@@ -15,6 +15,7 @@ import { useLocale } from "@/hooks/use-preferences";
 import { t } from "@/lib/i18n";
 import { formatBpm, formatDurationMs, formatCount } from "@/lib/format";
 import { feedHref } from "@/lib/tune-search";
+import { CardLike } from "@/lib/card-like";
 import { LikeButton } from "./like-button";
 import { PublishedDate } from "./published-date";
 import { Thumbnail } from "./thumbnail";
@@ -46,6 +47,7 @@ export function TuneCard({ tune, compact = false, selected, onTag, onUnlike }: T
   }, [tune, entry]);
   const { user } = useCurrentUser();
   const [menu, setMenu] = useState(false);
+  const [cardLike] = useState(() => new CardLike());
   const { currentTune, player, playTune } = useMiniPlayer();
   const status = usePlaybackStatus(player, currentTune?.id === tune.id && !compact);
   const { id, title, author } = tune;
@@ -151,7 +153,13 @@ export function TuneCard({ tune, compact = false, selected, onTag, onUnlike }: T
               {t(locale, "tunePage")}
               <Icon name="next" size={15} />
             </Link>
-            <LikeButton key={user?.id} id={id} onDismiss={dismiss} onUnlike={onUnlike} />
+            <LikeButton
+              key={user?.id}
+              id={id}
+              cardLike={cardLike}
+              onDismiss={dismiss}
+              onUnlike={onUnlike}
+            />
             <Link href={profile} className="row" onClick={dismiss} onNavigate={remember(".more")}>
               <Icon name="person" />
               {t(locale, "authorPage")}
