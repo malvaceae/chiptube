@@ -36,6 +36,9 @@ export async function loadTuneSong(
   accountId: string | null,
   onDetail?: (detail: Awaited<ReturnType<typeof tunes.open>>) => void,
 ) {
+  // Strict Modeで直後に破棄される再生要求には署名を発行しない。
+  await Promise.resolve();
+  signal.throwIfAborted();
   const detail = await tunes.open(id, accountId).catch(requestFailed);
   signal.throwIfAborted();
   onDetail?.(detail);

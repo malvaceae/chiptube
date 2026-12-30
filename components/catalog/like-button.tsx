@@ -33,22 +33,26 @@ export function LikeButton({
   useEffect(() => {
     if (!account || count !== undefined) return;
     let alive = true;
-    void tunes.isLiked(account, id).then(
-      (result) => {
-        if (!alive) return;
-        if (result === null) {
-          setFailed(true);
-          return;
-        }
-        setLiked(result);
-      },
-      (error) => {
-        if (alive) {
-          recheckAccount(error);
-          setFailed(true);
-        }
-      },
-    );
+    // Strict Modeで直後に破棄されるEffectからは照会しない。
+    queueMicrotask(() => {
+      if (!alive) return;
+      void tunes.isLiked(account, id).then(
+        (result) => {
+          if (!alive) return;
+          if (result === null) {
+            setFailed(true);
+            return;
+          }
+          setLiked(result);
+        },
+        (error) => {
+          if (alive) {
+            recheckAccount(error);
+            setFailed(true);
+          }
+        },
+      );
+    });
     return () => {
       alive = false;
     };
