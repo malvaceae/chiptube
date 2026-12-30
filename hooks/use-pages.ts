@@ -1,17 +1,18 @@
 "use client";
 
 import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
-import { appendPost, mergePage, type LoadedPage } from "@/lib/pages";
+import { appendPost, mergePage, type InitialPage, type LoadedPage } from "@/lib/pages";
 import type { Page } from "cdk-blocks";
 import { useCurrentUser } from "./use-current-user";
 import type { PageCursor } from "@/lib/validation/schemas";
 export function usePages<T extends { id: string }>(
-  initial: Page<T> | "failed" | null,
+  initial: InitialPage<T> | null,
   fetchPage: (cursor?: PageCursor) => Promise<Page<T>>,
   enabled = true,
 ) {
   const { recheckAccount } = useCurrentUser();
-  const first = initial === "failed" ? null : initial;
+  const initialFailed = initial !== null && "failed" in initial;
+  const first = initialFailed ? null : initial;
   const [page, setPage] = useState<LoadedPage<T> | null>(first);
   const revision = useRef(0);
   const [reset, setReset] = useState(0);
@@ -22,13 +23,13 @@ export function usePages<T extends { id: string }>(
     setLoading(true);
     setReset((value) => value + 1);
   };
-  const [failed, setFailed] = useState(initial === "failed");
+  const [failed, setFailed] = useState(initialFailed);
   const [loading, setLoading] = useState(!initial);
   const [source, setSource] = useState(initial);
   if (source !== initial) {
     setSource(initial);
     setPage(first);
-    setFailed(initial === "failed");
+    setFailed(initialFailed);
     setLoading(!initial);
     setReset(0);
   }

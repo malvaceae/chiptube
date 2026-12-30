@@ -1,13 +1,16 @@
 import type { Page, TuneCommentItem, TuneListItem } from "cdk-blocks";
+import { singlePage } from "./pages";
 
 export async function loadTuneSections(
   comments: Promise<Page<TuneCommentItem>>,
   related: Promise<TuneListItem[]>,
 ) {
   const [thread, suggestions] = await Promise.allSettled([comments, related]);
+  // 連続して失敗しても、前回の再試行で得た一覧を引き継がないよう取得ごとに区別する。
+  const failure = { failed: true } as const;
   return {
-    comments: thread.status === "fulfilled" ? thread.value : ("failed" as const),
-    related: suggestions.status === "fulfilled" ? suggestions.value : null,
+    comments: thread.status === "fulfilled" ? thread.value : failure,
+    related: suggestions.status === "fulfilled" ? singlePage(suggestions.value) : failure,
   };
 }
 
