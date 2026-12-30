@@ -1,6 +1,11 @@
 import { t, type Locale } from "./i18n";
 import { bpmToMicroseconds, microsecondsToBpm } from "./midi/tempo";
 
+export function formatBarUnit(locale: Locale, bars?: number) {
+  if (locale === "ja") return "小節";
+  return bars === 1 ? "bar" : "bars";
+}
+
 export function formatBpm(bpm: number): string {
   const us = bpmToMicroseconds(bpm);
   // SMFから換算した値だけ、同じ整数マイクロ秒に戻せる桁まで短くする。

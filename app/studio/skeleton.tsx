@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useState, type RefObject } from "react";
 import { Logo } from "@/components/shell/logo";
 import { useLocale } from "@/hooks/use-preferences";
+import { formatBarUnit } from "@/lib/format";
 import { t } from "@/lib/i18n";
 import { DEFAULT_LEAD_NAME, DEFAULT_PROJECT_TITLE } from "@/lib/studio/project";
 
@@ -40,7 +41,7 @@ function TransportSkeleton() {
           <span className="metricSpace totalField">
             {t(locale, "totalPrefix")}
             <span className="mono fieldSpace" />
-            {t(locale, "barUnit")}
+            {formatBarUnit(locale)}
           </span>
         </div>
       </div>

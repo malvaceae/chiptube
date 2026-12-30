@@ -1,7 +1,7 @@
 import { useContext, useEffect, useRef, useState, type PointerEvent } from "react";
 import { Notify } from "@/components/ui/notifications";
 import { useLocale } from "@/hooks/use-preferences";
-import { formatBpm, formatPosition, parsePosition } from "@/lib/format";
+import { formatBarUnit, formatBpm, formatPosition, parsePosition } from "@/lib/format";
 import { t, type MessageKey } from "@/lib/i18n";
 import type { StudioEdit } from "@/lib/studio/editor";
 import { moveRuler, type measureAt } from "@/lib/studio/grid";
@@ -57,7 +57,7 @@ function Field({ id, label, value, min = 1, max, onCommit, onFinish }: FieldProp
     onCommit(id === "beat" || id === "measure" ? next : clamp(next));
   }
 
-  return (
+  const input = (
     <input
       id={id}
       className={long ? "mono long" : "mono"}
@@ -100,6 +100,13 @@ function Field({ id, label, value, min = 1, max, onCommit, onFinish }: FieldProp
         }
       }}
     />
+  );
+  if (id !== "bars") return input;
+  return (
+    <>
+      {input}
+      <span data-plural={formatBarUnit(locale)}>{formatBarUnit(locale, Number(text))}</span>
+    </>
   );
 }
 
@@ -283,7 +290,6 @@ export function TimingFields({
             }}
             onFinish={endGroup}
           />
-          {t(locale, "barUnit")}
         </label>
       </div>
     </div>

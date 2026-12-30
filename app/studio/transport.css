@@ -67,6 +67,13 @@
   align-items: baseline;
   align-content: center;
 }
+/* 単数と複数の切り替えで総小節数欄の右端が動かないようにする。 */
+.totalField [data-plural]::after {
+  content: attr(data-plural);
+  display: block;
+  height: 0;
+  visibility: hidden;
+}
 .where {
   gap: 0;
   overflow: hidden;

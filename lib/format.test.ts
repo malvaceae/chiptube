@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { it } from "node:test";
 import {
+  formatBarUnit,
   formatBpm,
   formatCount,
   formatDate,
@@ -12,6 +13,14 @@ import {
   parsePosition,
 } from "./format";
 import { bpmToMicroseconds, microsecondsToBpm } from "./midi/tempo";
+
+it("uses the singular bar unit only for one bar in English", () => {
+  assert.equal(formatBarUnit("en", 1), "bar");
+  assert.equal(formatBarUnit("en", 2), "bars");
+  assert.equal(formatBarUnit("en"), "bars");
+  assert.equal(formatBarUnit("ja", 1), "小節");
+  assert.equal(formatBarUnit("ja", 2), "小節");
+});
 
 it("shortens SMF tempos without rounding manually entered fractions to nearby integers", () => {
   for (const bpm of [126, 140, 126.5, 98.75, 126.125]) {
@@ -58,6 +67,7 @@ it("formats counts and UTC dates consistently for each language", () => {
 
 it("names the tune and gives spoken times at the precision of the playback clock", () => {
   assert.equal(formatTuneAction("ja", "openTune", "曲"), "「曲」を開く");
+  assert.equal(formatTuneAction("ja", "tuneActions", "曲"), "「曲」の操作");
   assert.equal(formatTuneAction("ja", "preview", "曲"), "「曲」を試聴");
   assert.equal(formatTuneAction("ja", "pause", "曲"), "「曲」を一時停止");
   assert.equal(formatTuneAction("ja", "cancelStart", "曲"), "「曲」の再生待ちを取り消す");
