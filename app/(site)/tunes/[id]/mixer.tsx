@@ -62,22 +62,26 @@ export function Mixer({ song, player, mutes, solos, clearSolos, mute, solo }: Mi
   return (
     <>
       <div className="mixbar line">
-        <button
-          type="button"
-          className="mixOpen"
-          aria-haspopup="dialog"
-          onClick={() => setOpen(true)}
-        >
-          <Icon name="mixer" size={17} />
-          {t(locale, "mixer")}
-          <span className="mono">{channels.length}</span>
-        </button>
-        {clear}
+        <div className="mixActions">
+          <button
+            type="button"
+            className="mixOpen"
+            aria-haspopup="dialog"
+            onClick={() => setOpen(true)}
+          >
+            <Icon name="mixer" size={17} />
+            {t(locale, "mixer")}
+            <span className="mono">{channels.length}</span>
+          </button>
+          {clear}
+        </div>
         <div className="channels line">
           {strips.map(({ address, style, title, instrument, controls, state }) => (
             <div key={address} className="channel line" style={style} title={title}>
               <i />
-              <span data-mix={state}>{multiPort ? title : instrument}</span>
+              <span data-mix={state} data-label={multiPort ? title : instrument}>
+                {multiPort ? title : instrument}
+              </span>
               {controls}
             </div>
           ))}

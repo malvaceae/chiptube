@@ -79,6 +79,7 @@ body:has(.view.full) {
   }
 }
 @media (pointer: coarse), (max-width: 959px) {
+  .dialogHead:has(+ .dialogIn .dialogTracks) .ib,
   .chip.clearSolos,
   .dialogTracks .ms,
   .dialogTracks .partBtn,
@@ -104,7 +105,7 @@ body:has(.view.full) {
   .workspace {
     --rack: 220px;
   }
-  .rackTitle:has(.clearSolos) {
+  .rackTitle {
     padding-inline: 6px;
     gap: 4px;
   }
@@ -493,6 +494,7 @@ body:has(.view.full) {
 
 @media (pointer: coarse), (max-width: 959px) {
   .ms {
+    font-size: 16px;
     min-height: 44px;
     min-width: 44px;
   }

@@ -115,6 +115,23 @@
   padding-block: 12px;
   gap: 12px;
 }
+.mixActions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+}
+@media (width > 480px) {
+  .mixActions {
+    --clear-width: 92px;
+  }
+  .mixActions .mixOpen:only-child {
+    padding-inline: calc((var(--clear-width) + 8px) / 2);
+  }
+  .mixActions .clearSolos {
+    width: var(--clear-width);
+  }
+}
 .mixOpen,
 .pickPart {
   font-size: 13px;
@@ -146,13 +163,23 @@
   background: var(--ink);
   border-radius: 2px;
 }
-.channel span {
+.channel [data-label] {
+  display: grid;
   margin-right: 4px;
+}
+.channel [data-label]::after {
+  content: attr(data-label);
+  height: 0;
+  visibility: hidden;
+  font-weight: 700;
+}
+.trackMix {
+  min-height: 32px;
 }
 .ms {
   background: var(--e);
   color: var(--muted);
-  font: 600 12px var(--mono);
+  font: 600 14px var(--mono);
   min-width: 26px;
   min-height: 26px;
   flex: none;
@@ -198,10 +225,10 @@
 .ms.s:is([data-mix="excludedBySolo"], [data-mix="mutedAndExcluded"])::after {
   content: "";
   position: absolute;
-  width: 2px;
-  height: 1.65em;
+  width: 1px;
+  height: 1.5em;
   background: currentColor;
-  transform: rotate(45deg);
+  transform: rotate(40deg);
 }
 .ms.s[aria-pressed="true"] {
   background: var(--a);
