@@ -46,6 +46,7 @@ export class MidiPlayer {
   private readonly listeners = new Set<StatusListener>();
   private status = STOPPED;
   private clock: WorkletOutboundMessage["clock"];
+  private start?: Readonly<{ position: number; time: number }>;
   private readonly keyFrames: { position: number; keys: Int16Array }[] = [];
 
   constructor(options?: { onFailure?: (error: Error) => void }) {
@@ -67,6 +68,9 @@ export class MidiPlayer {
   private receive(message: WorkletOutboundMessage) {
     if (this.disposed || message.playbackId !== this.playbackId) return;
     const { currentTime, durationSeconds, playing, ended, activeVoices } = message;
+    // Workletは再生・シーク後の最初の合成前に時計を送る。再開時は周回数を引き継ぐ。
+    if (!this.clock && message.clock)
+      this.start = { position: message.clock.position, time: currentTime };
     this.clock = playing ? message.clock : undefined;
     if (!playing) this.keyFrames.length = 0;
     else if (this.clock && message.keyChannels) {
@@ -80,6 +84,10 @@ export class MidiPlayer {
       return;
     }
     this.emitStatus({ currentTime, durationSeconds, playing, ended, activeVoices });
+  }
+
+  get playbackStart() {
+    return this.clock && this.start;
   }
 
   soundingKeysAt(position: number) {

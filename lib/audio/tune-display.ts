@@ -24,7 +24,12 @@ export class TuneDisplay {
     const { currentTime, durationSeconds } = player.getSnapshot();
     // 発音通知はループを含む経過時間、音符・拍線・音色は同じ描画時点の曲内位置で引く。
     const elapsed = player.positionAt(now);
-    const time = elapsed !== null && durationSeconds ? elapsed % durationSeconds : currentTime;
+    let time = currentTime;
+    if (elapsed !== null && durationSeconds) {
+      // 出力待ちの間だけ曲内位置を固定し、鍵盤は発音通知の時刻まで点灯させない。
+      const start = player.playbackStart;
+      time = start && elapsed <= start.position ? start.time : elapsed % durationSeconds;
+    }
     const change = this.programs.lastChange(time);
     if (change !== this.change) {
       this.change = change;
