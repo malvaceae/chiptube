@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState, type RefObject } from "react";
 import { tunes, type TuneListItem } from "cdk-blocks";
 import { PageControls } from "@/components/catalog/page-controls";
 import { TuneCard } from "@/components/catalog/tune-card";
@@ -7,15 +7,24 @@ import { t } from "@/lib/i18n";
 
 export function Related({ id, initial }: { id: string; initial: TuneListItem[] | null }) {
   const locale = useLocale();
+  const heading = useRef<HTMLHeadingElement>(null);
   return (
     <aside className="related">
-      <h2>{t(locale, "relatedTunes")}</h2>
-      {initial ? <RelatedList items={initial} /> : <RetryRelated id={id} />}
+      <h2 ref={heading} tabIndex={-1}>
+        {t(locale, "relatedTunes")}
+      </h2>
+      {initial ? <RelatedList items={initial} /> : <RetryRelated id={id} heading={heading} />}
     </aside>
   );
 }
 
-function RetryRelated({ id }: { id: string }) {
+function RetryRelated({
+  id,
+  heading,
+}: {
+  id: string;
+  heading: RefObject<HTMLHeadingElement | null>;
+}) {
   const [items, setItems] = useState<TuneListItem[] | null>(null);
   const [loading, setLoading] = useState(false);
   async function retry() {
@@ -30,7 +39,13 @@ function RetryRelated({ id }: { id: string }) {
   return items ? (
     <RelatedList items={items} />
   ) : (
-    <PageControls loading={loading} failed={!loading} available={false} more={retry} />
+    <PageControls
+      loading={loading}
+      failed={!loading}
+      available={false}
+      more={retry}
+      retryHeading={heading}
+    />
   );
 }
 

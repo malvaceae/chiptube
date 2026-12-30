@@ -22,8 +22,10 @@ export function Comments({
   const locale = useLocale();
   const { user, problem, recheckAccount } = useCurrentUser();
   const accountId = user && !user.deleting ? user.id : null;
-  const { items, total, controls, loading, failed, update, append } = usePages(initial, (cursor) =>
-    tunes.listComments(tune.id, accountId, { cursor }),
+  const heading = useRef<HTMLHeadingElement>(null);
+  const { page, items, total, controls, loading, failed, update, append } = usePages(
+    initial,
+    (cursor) => tunes.listComments(tune.id, accountId, { cursor }),
   );
   const [draft, setDraft] = useState({ open: false, body: "" });
   const [pending, setPending] = useState<{ body: string; requestId: string } | null>(null);
@@ -73,7 +75,7 @@ export function Comments({
 
   return (
     <section className="comments">
-      <h2>
+      <h2 ref={heading} tabIndex={-1}>
         {t(locale, "comments")} <span className="mono dim">{total ?? tune.commentCount}</span>
       </h2>
       {canPost && (
@@ -107,7 +109,10 @@ export function Comments({
         </article>
       ))}
       {deleteFailed && <p role="alert">{t(locale, "deleteFailed")}</p>}
-      <PageControls {...controls} />
+      <PageControls
+        {...controls}
+        retryHeading={initial === "failed" && !page ? heading : undefined}
+      />
       {canPost && accountId && draft.open && (
         <Dialog
           title={t(locale, "comments")}
