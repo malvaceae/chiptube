@@ -7,11 +7,7 @@ import {
   type MidiSongSummary,
 } from "@/lib/midi";
 
-export const ALLOWED_MIDI_CONTENT_TYPES = [
-  "audio/midi",
-  "audio/x-midi",
-  "application/octet-stream",
-] as const;
+export const MIDI_CONTENT_TYPE = "audio/midi";
 
 export const TUNE_STATUS_VALUES = ["published", "draft"] as const;
 export type TuneStatus = (typeof TUNE_STATUS_VALUES)[number];
@@ -107,9 +103,8 @@ export function splitTags(raw: string) {
     .filter(Boolean);
 }
 
-export const requestUploadInputSchema = z.object({
+export const requestUploadInputSchema = z.strictObject({
   fileSize: z.number().int().min(14).max(DEFAULT_SMF_LIMITS.maxBytes),
-  contentType: z.enum(ALLOWED_MIDI_CONTENT_TYPES).default("audio/midi"),
 });
 
 export const UPLOAD_ID_PATTERN = /^[a-zA-Z0-9_-]{8,64}$/;
@@ -119,9 +114,10 @@ export const createTuneInputSchema = z.object({
   title: textField.min(1).max(MAX_TITLE_LENGTH),
   description: textField.max(MAX_DESCRIPTION_LENGTH).default(""),
   tags: z.array(tagInputSchema).max(MAX_TAGS_PER_TUNE).default([]),
-  status: z.enum(TUNE_STATUS_VALUES).default("published"),
+  status: z.enum(TUNE_STATUS_VALUES),
 });
 
+export type CreateTuneInput = z.input<typeof createTuneInputSchema>;
 export const publishFields = createTuneInputSchema.omit({ uploadId: true });
 
 export const updateTuneInputSchema = z

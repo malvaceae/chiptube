@@ -142,6 +142,14 @@ describe("validation schemas and thumbnail extraction", () => {
     }
   });
 
+  it("requires explicit visibility on creation and preserves omitted visibility on edits", () => {
+    const input = { uploadId: "upload01", title: "Example" };
+    for (const status of [undefined, null, "", "public"])
+      assert.equal(createTuneInputSchema.safeParse({ ...input, status }).success, false);
+    const edit = { id: "example", title: "New" };
+    assert.deepEqual(updateTuneInputSchema.parse(edit), edit);
+  });
+
   it("only trims upload IDs on API input", () => {
     const schema = createTuneInputSchema.shape.uploadId;
     for (const id of ["aZ_0-123", "a".repeat(64)]) {
@@ -156,16 +164,22 @@ describe("validation schemas and thumbnail extraction", () => {
   });
 
   it("enforces file size, content type, pagination, and field length limits", () => {
-    const accepts = (fileSize: number, contentType = "audio/midi") =>
-      requestUploadInputSchema.safeParse({ fileSize, contentType }).success;
+    const accepts = (fileSize: number) => requestUploadInputSchema.safeParse({ fileSize }).success;
     assert.equal(accepts(13), false);
     assert.equal(accepts(14), true);
     assert.equal(accepts(1024), true);
-    assert.equal(accepts(1024, "audio/x-midi"), true);
-    assert.equal(accepts(1024, "application/octet-stream"), true);
+    for (const contentType of [
+      "audio/midi",
+      "audio/x-midi",
+      "application/octet-stream",
+      "text/html",
+    ])
+      assert.equal(
+        requestUploadInputSchema.safeParse({ fileSize: 1024, contentType }).success,
+        false,
+      );
     assert.equal(accepts(2 * 1024 * 1024), true);
     assert.equal(accepts(2 * 1024 * 1024 + 1), false);
-    assert.equal(accepts(1024, "text/html"), false);
 
     assert.equal(
       createTuneInputSchema.safeParse({
@@ -181,6 +195,7 @@ describe("validation schemas and thumbnail extraction", () => {
       createTuneInputSchema.safeParse({
         uploadId: "../etc/passwd",
         title: "Bad ID",
+        status: "draft",
       }).success,
       false,
     );

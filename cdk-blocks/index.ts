@@ -13,7 +13,7 @@ import {
 } from "aws-cdk-blocks";
 import { DEFAULT_SMF_LIMITS } from "../lib/midi";
 import {
-  ALLOWED_MIDI_CONTENT_TYPES,
+  MIDI_CONTENT_TYPE,
   pageSchema,
   commentPageSchema,
   type PageRequest,
@@ -31,7 +31,7 @@ import {
   type ProfileChanges,
   updateTuneInputSchema,
   type UpdateTuneInput,
-  type TuneStatus,
+  type CreateTuneInput,
 } from "../lib/validation/schemas";
 import {
   parseOrThrow,
@@ -42,7 +42,7 @@ import {
 } from "./api";
 import { listTunes, relatedTunes, listComments } from "./lists";
 export type { Page } from "./lists";
-import { describeTune, openTune, downloadTune, readableTune } from "./catalog";
+import { describeTune, likedByMe, openTune, downloadTune, readableTune } from "./catalog";
 export type {
   UserProfile,
   TuneAuthor,
@@ -127,7 +127,7 @@ const uploadOrigins = isProduction
 const midiFiles = new FileBucket(scope, "midi-files", {
   lifecycleRules: [{ prefix: "uploads/", expirationDays: 1 }],
   maxUploadBytes: DEFAULT_SMF_LIMITS.maxBytes,
-  allowedContentTypes: [...ALLOWED_MIDI_CONTENT_TYPES],
+  allowedContentTypes: [MIDI_CONTENT_TYPE],
   corsRules: [
     {
       allowedOrigins: uploadOrigins,
@@ -151,7 +151,7 @@ async function getSession(context: BlocksContext) {
   return user;
 }
 
-async function requireAppUser(context: BlocksContext, includeDeleting = false) {
+async function requireAccount(context: BlocksContext, accountId: string, includeDeleting = false) {
   const identity = await auth.requireAuth(context);
   const user = await lookupAccount(
     kysely,
@@ -160,13 +160,8 @@ async function requireAppUser(context: BlocksContext, includeDeleting = false) {
     includeDeleting,
   );
   if (!user) throw new ApiError("Sign in again", 401);
+  if (user.id !== parseOrThrow(idSchema, accountId)) throw new ApiError("Account changed", 409);
   return user;
-}
-
-async function requireAccount(context: BlocksContext, accountId: string, includeDeleting = false) {
-  const me = await requireAppUser(context, includeDeleting);
-  if (me.id !== parseOrThrow(idSchema, accountId)) throw new ApiError("Account changed", 409);
-  return me;
 }
 
 export const users = new ApiNamespace(scope, "users", (context) => ({
@@ -269,15 +264,9 @@ export const tunes = new ApiNamespace(scope, "tunes", (context) => ({
     return recordPlay(kysely, parseOrThrow(idSchema, id));
   },
 
-  async requestUpload(input: {
-    accountId: string;
-    fileSize: number;
-    contentType?: "audio/midi" | "audio/x-midi" | "application/octet-stream";
-  }) {
-    const me = await requireAppUser(context);
-    const parsed = parseOrThrow(requestUploadInputSchema.extend({ accountId: idSchema }), input);
-    if (parsed.accountId !== me.id) throw new ApiError("Account changed", 409);
-    return startUpload(kysely, midiFiles, me.id, parsed);
+  async requestUpload(accountId: string, input: { fileSize: number }) {
+    const me = await requireAccount(context, accountId);
+    return startUpload(kysely, midiFiles, me.id, parseOrThrow(requestUploadInputSchema, input));
   },
 
   async cancelUpload(accountId: string, uploadId: string) {
@@ -285,26 +274,25 @@ export const tunes = new ApiNamespace(scope, "tunes", (context) => ({
     return cancelUpload(kysely, me.id, parseOrThrow(idSchema, uploadId));
   },
 
-  async create(input: {
-    uploadId: string;
-    title: string;
-    description?: string;
-    tags?: string[];
-    status?: TuneStatus;
-  }) {
-    const me = await requireAppUser(context);
+  async create(accountId: string, input: CreateTuneInput) {
+    const me = await requireAccount(context, accountId);
     return finishUpload(kysely, midiFiles, me.id, parseOrThrow(createTuneInputSchema, input));
   },
 
-  async update(input: UpdateTuneInput): Promise<TuneListItem> {
-    const me = await requireAppUser(context);
+  async update(accountId: string, input: UpdateTuneInput): Promise<TuneListItem> {
+    const me = await requireAccount(context, accountId);
     return updateTune(kysely, me.id, parseOrThrow(updateTuneInputSchema, input));
   },
 
-  async remove(id: string) {
-    const me = await requireAppUser(context);
+  async remove(accountId: string, id: string) {
+    const me = await requireAccount(context, accountId);
     const tuneId = parseOrThrow(idSchema, id);
     return resumeRemoval(() => removeTune(kysely, midiFiles, me.id, tuneId));
+  },
+
+  async isLiked(accountId: string, tuneId: string) {
+    const me = await requireAccount(context, accountId);
+    return likedByMe(kysely, parseOrThrow(idSchema, tuneId), me.id);
   },
 
   async setLike(accountId: string, input: { tuneId: string; liked: boolean }) {

@@ -52,7 +52,10 @@ function useTuneEdit({ tune, onSaved }: Props) {
     if (!Object.keys(changes).length) return close();
     setEdit({ ...edit, state: "saving" });
     try {
-      const result = await tunes.update(updateTuneInputSchema.parse({ id: tune.id, ...changes }));
+      const result = await tunes.update(
+        tune.author.id,
+        updateTuneInputSchema.parse({ id: tune.id, ...changes }),
+      );
       if (!isCurrentAccount()) return;
       close();
       onSaved(result);

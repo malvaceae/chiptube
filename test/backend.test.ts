@@ -17,6 +17,7 @@ import { createKysely } from "../cdk-blocks/db";
 import {
   describeTune,
   openTune,
+  likedByMe,
   downloadTune,
   hydrateTunes,
   tuneQuery,
@@ -28,7 +29,7 @@ import { removeAccount, removeTune, resumeRemoval } from "../cdk-blocks/removal"
 import { updateTune } from "../cdk-blocks/tune-write";
 import { listTunes, listComments, relatedTunes } from "../cdk-blocks/lists";
 import {
-  ALLOWED_MIDI_CONTENT_TYPES,
+  MIDI_CONTENT_TYPE,
   cursorSchema,
   updateProfileInputSchema,
 } from "../lib/validation/schemas";
@@ -48,7 +49,7 @@ const store = new Database(scope, "db", { migrationsPath: join(root, "cdk-blocks
 const db = createKysely(store);
 const files = new FileBucket(scope, "midi-files", {
   maxUploadBytes: 2097152,
-  allowedContentTypes: [...ALLOWED_MIDI_CONTENT_TYPES],
+  allowedContentTypes: [MIDI_CONTENT_TYPE],
 });
 const midi = Buffer.from(
   encodeSmf({ format: 0, division: 480, tracks: [{ events: [], endTick: 600 }] }),
@@ -74,12 +75,11 @@ before(async () => {
   await seedUser("listener");
 });
 
-async function upload(owner = "author", body = midi, contentType = "audio/midi") {
+async function upload(owner = "author", body = midi) {
   const { uploadId } = await startUpload(db, files, owner, {
     fileSize: body.length,
-    contentType,
   });
-  await files.put(uploadKey(owner, uploadId), body, { contentType });
+  await files.put(uploadKey(owner, uploadId), body, { contentType: MIDI_CONTENT_TYPE });
   return { ...fields, uploadId };
 }
 
@@ -178,13 +178,17 @@ test("keeps the initial SMF tempo through drafts, publication, edits and catalog
   }
 });
 
-test("accepts alternate MIDI media types through upload and finalization", async () => {
+test("rejects transferred media types that differ from the signed MIDI type", async () => {
+  const input = await upload();
+  const key = uploadKey("author", input.uploadId);
+  const source = await files.get(key);
+  assert.ok(source);
+  assert.equal(source.contentType, "audio/midi");
+  const changed = Object.create(files) as FileBucket;
   for (const contentType of ["audio/x-midi", "application/octet-stream"]) {
-    const input = await upload("author", midi, contentType);
-    const { id } = await finishUpload(db, files, "author", input);
-    const file = await files.get((await storedTune(id)).midi_file_key);
-    assert.deepEqual(file?.body, midi);
-    assert.equal(await removeTune(db, files, "author", id), true);
+    await assert.rejects(files.put(key, midi, { contentType }), /content type is not allowed/);
+    changed.get = async () => ({ ...source, contentType });
+    await assert.rejects(finishUpload(db, changed, "author", input), { status: 400 });
   }
 });
 
@@ -267,7 +271,8 @@ test("purge removes all versions of the requested key only", async () => {
 });
 
 test("visibility and metadata edits preserve each other and require ownership", async () => {
-  const { id } = await finishUpload(db, files, "author", await upload());
+  const input = await upload();
+  const { id } = await finishUpload(db, files, "author", input);
   const initial = await read(id);
   const change = { id, status: "published" } as const;
   await updateTune(db, "author", {
@@ -280,6 +285,8 @@ test("visibility and metadata edits preserve each other and require ownership", 
   await assert.rejects(updateTune(db, "listener", change), { status: 404 });
   const renamed = await updateTune(db, "author", { id, title: "Renamed" });
   assert.equal(renamed.status, "draft");
+  assert.deepEqual(await finishUpload(db, files, "author", input), { id });
+  assert.equal((await read(id)).status, "draft");
   const published = await updateTune(db, "author", change);
   assert.equal(published.status, "published");
   assert.ok(initial.published_at);
@@ -382,6 +389,23 @@ test("an imported account keeps its owner and key across email changes", async (
   assert.equal(key, "imported-key");
   assert.equal((await lookupAccount(db, owner.userSub, key))?.id, "imported");
   await assert.rejects(signInAccount(db, other), { status: 409 });
+});
+
+test("like lookup checks visibility and viewer without changing counts", async () => {
+  const { id } = await finishUpload(db, files, "author", await upload());
+  assert.equal(await likedByMe(db, "missing", "listener"), null);
+  assert.equal(await likedByMe(db, id, "listener"), false);
+  await setLike(db, "listener", { tuneId: id, liked: true });
+  assert.equal(await likedByMe(db, id, "listener"), true);
+  assert.equal(await likedByMe(db, id, "author"), false);
+  assert.equal((await openTune(db, files, id, "listener"))?.likedByMe, true);
+  assert.equal((await openTune(db, files, id))?.likedByMe, false);
+  await updateTune(db, "author", { id, status: "draft" });
+  assert.equal(await likedByMe(db, id, "listener"), null);
+  assert.equal(await likedByMe(db, id, "author"), false);
+  const row = await read(id);
+  assert.equal(Number(row.play_count), 0);
+  assert.equal(Number(row.like_count), 1);
 });
 
 test("likes express a target state and comment IDs survive lost responses", async () => {

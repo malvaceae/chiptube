@@ -11,14 +11,18 @@ function scenario() {
   const events: string[] = [];
   const controller = new AbortController();
   const api = {
-    async requestUpload() {
+    async requestUpload(accountId: string, input: { fileSize: number }) {
+      assert.equal(accountId, "owner");
+      assert.deepEqual(input, { fileSize: file.size });
       events.push("request");
       return {
         uploadId: "upload01",
         uploadHandle: { getUrl: () => "https://example.invalid/upload" },
       };
     },
-    async create() {
+    async create(accountId: string, input: object) {
+      assert.equal(accountId, "owner");
+      assert.deepEqual(input, { ...fields, uploadId: "upload01" });
       events.push("create");
       return { id: "tune01" };
     },
@@ -58,6 +62,11 @@ test("invalid tags are rejected before upload, including a ninth tag", () => {
   assert.equal(publishFields.safeParse({ ...fields, tags: tags.slice(0, 8) }).success, true);
 });
 
+test("publication uses the original account and explicit visibility", async (ctx) => {
+  ctx.mock.method(globalThis, "fetch", async () => new Response());
+  assert.equal(await scenario().send(), "tune01");
+});
+
 test("a late upload response after cancel cannot start a PUT or publish", async (ctx) => {
   const { controller, events, send } = scenario();
   const put = ctx.mock.method(globalThis, "fetch", async () => new Response());
@@ -73,6 +82,7 @@ test("a PUT which completes after cancellation cannot publish", async (ctx) => {
   ctx.mock.method(globalThis, "fetch", async (_url: string, options: RequestInit) => {
     assert.equal(options.signal, controller.signal);
     assert.equal(options.method, "PUT");
+    assert.equal(new Headers(options.headers).get("Content-Type"), "audio/midi");
     controller.abort();
     return new Response();
   });

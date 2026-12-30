@@ -173,7 +173,13 @@ test("anonymous detail pages consistently reject missing and invalid ids without
 test("a supplied account id never replaces authentication", async () => {
   const { tunes, users } = api;
   for (const call of [
-    () => tunes.requestUpload({ accountId: "synthetic", fileSize: 256, contentType: "audio/midi" }),
+    () => tunes.requestUpload("synthetic", { fileSize: 256 }),
+    () => tunes.create("test", { uploadId: "upload01", title: "Example", status: "draft" }),
+    () => tunes.update("test", { id: "example", status: "published" }),
+    () => tunes.remove("test", "example"),
+    () => tunes.cancelUpload("test", "upload01"),
+    () => tunes.isLiked("test", "example"),
+    () => tunes.setLike("test", { tuneId: "example", liked: true }),
     () => users.listMyTunes("test"),
     () => users.listMyLikes("test"),
     () => tunes.open("test", "test"),
