@@ -75,7 +75,23 @@ export function Mixer({ song, player, mutes, solos, clearSolos, mute, solo }: Mi
           </button>
           {clear}
         </div>
-        <div className="channels line">
+        <div
+          className="channels line"
+          onFocus={({ currentTarget: row, target }) => {
+            if (!target.matches("button:focus-visible")) return;
+            const style = getComputedStyle(target);
+            const gap = Math.max(
+              0,
+              parseFloat(style.outlineWidth) + parseFloat(style.outlineOffset),
+            );
+            const button = target.getBoundingClientRect();
+            const view = row.getBoundingClientRect();
+            const left = view.left + gap - button.left;
+            const right = button.right + gap - view.right;
+            if (left > 0) row.scrollLeft -= Math.ceil(left);
+            else if (right > 0) row.scrollLeft += Math.ceil(right);
+          }}
+        >
           {strips.map(({ address, style, title, instrument, controls, state }) => (
             <div key={address} className="channel line" style={style} title={title}>
               <i />
