@@ -10,7 +10,15 @@ import {
   quantizeTick,
   studioTempoMap,
 } from "./project";
-import { firstNote, gridWindow, measureAt, moveRuler, panPosition } from "./grid";
+import {
+  firstNote,
+  gridWindow,
+  measureAt,
+  moveRuler,
+  panPosition,
+  isNoteDeleteKey,
+  rightClickTarget,
+} from "./grid";
 
 it("keeps the lowest and highest MIDI keys visible at the octave limits", () => {
   const track = createDefaultStudioProject().tracks[0];
@@ -21,6 +29,24 @@ it("keeps the lowest and highest MIDI keys visible at the octave limits", () => 
     assert.equal(initialOctave(pitch), octave);
     assert.ok(keyRows(track, octave).some((row) => row.pitch === pitch));
   }
+});
+
+it("accepts Backspace and Delete only with focus on the grid", () => {
+  for (const key of ["Backspace", "Delete"]) {
+    assert.ok(isNoteDeleteKey(key, true));
+    assert.equal(isNoteDeleteKey(key, false), false);
+  }
+  assert.equal(isNoteDeleteKey("Enter", true), false);
+});
+
+it("records a context menu target only for a right mouse press", () => {
+  const target = new EventTarget();
+  const press = { target, pointerType: "mouse", button: 2 };
+  assert.equal(rightClickTarget(press), target);
+  assert.equal(rightClickTarget({ ...press, button: 0 }), null);
+  assert.equal(rightClickTarget({ ...press, button: 1 }), null);
+  assert.equal(rightClickTarget({ ...press, pointerType: "touch" }), null);
+  assert.equal(rightClickTarget({ ...press, pointerType: "pen" }), null);
 });
 
 it("keeps a grid drag scrolling even when the pointer returns to the press point", () => {

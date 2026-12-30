@@ -33,7 +33,7 @@ import { Toolbar, EditOptions, GridOptions } from "./_piano-roll/toolbar";
 import { StudioPianoRoll } from "./_piano-roll/piano-roll";
 import { NoteEditor, NoteTools, type NoteChange } from "./_piano-roll/note-editor";
 import { getTrackColor } from "@/components/ui/track-color";
-import { measureAt } from "@/lib/studio/grid";
+import { isNoteDeleteKey, measureAt } from "@/lib/studio/grid";
 import { loadTuneSong, playbackError } from "@/components/playback/tune-session";
 import { useCurrentUser } from "@/hooks/use-current-user";
 import { useLocale } from "@/hooks/use-preferences";
@@ -464,8 +464,11 @@ function StudioEditor({
         return;
       }
 
-      if (!selectedNoteId || !target.matches(".notes") || target !== document.activeElement) return;
-      if (e.key !== "Delete" && e.key !== "Backspace") return;
+      if (
+        !selectedNoteId ||
+        !isNoteDeleteKey(e.key, target.matches(".notes") && target === document.activeElement)
+      )
+        return;
 
       e.preventDefault();
       commitEdit({ type: "deleteNote", trackId: activeTrack.id, id: selectedNoteId });

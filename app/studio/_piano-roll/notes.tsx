@@ -9,7 +9,7 @@ import {
 import { getTrackColor } from "@/components/ui/track-color";
 import { useLocale } from "@/hooks/use-preferences";
 import { t } from "@/lib/i18n";
-import { panPosition, type GridPan } from "@/lib/studio/grid";
+import { panPosition, rightClickTarget, type GridPan } from "@/lib/studio/grid";
 import type { StudioNote, StudioTrack } from "@/lib/studio/project";
 import type { KeyRow } from "./keyboard";
 import { moveByCells, type RollGrid } from "./ruler";
@@ -140,7 +140,7 @@ export function Notes({
   }
 
   function beginPan(event: PointerEvent<HTMLDivElement>) {
-    rightClick.current = event.pointerType === "mouse" && event.button === 2 ? event.target : null;
+    rightClick.current = rightClickTarget(event);
     if (!event.isPrimary || event.button !== 0) return;
     allowClick.current = false;
     if ((event.target as Element).closest(".block")) return;

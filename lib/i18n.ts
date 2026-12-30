@@ -588,7 +588,7 @@ const MESSAGES = {
     trackMix: "ミュート・ソロ",
     done: "完了",
     gridHelp:
-      "編集面にTabで入ったら、矢印キーで移動し、Enterで追加・選択します。DeleteまたはBackspaceで選択した音符を削除します。音符を右クリックすると、その音符だけを削除します。",
+      "編集面にTabで入ったら、矢印キーで移動し、Enterで追加・選択します。DeleteまたはBackspaceで選択したノートを削除します。ノートを右クリックすると、そのノートだけを削除します。",
     keyboardHelp: "キーボード",
     deleteNote: "ノートを削除",
     tagHint: "1件32文字まで。候補を選ぶか、入力してEnterで追加。",

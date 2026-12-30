@@ -2,6 +2,14 @@ import type { StudioNote, StudioProject } from "./project";
 import { getStepTicks, getTotalTicks } from "./project";
 import { intervalCount, barAt, sectionAt, tickAtBar } from "./meter";
 
+export function isNoteDeleteKey(key: string, gridFocused: boolean) {
+  return gridFocused && (key === "Delete" || key === "Backspace");
+}
+
+export function rightClickTarget(event: Pick<PointerEvent, "pointerType" | "button" | "target">) {
+  return event.pointerType === "mouse" && event.button === 2 ? event.target : null;
+}
+
 export interface GridPan {
   x: number;
   y: number;
