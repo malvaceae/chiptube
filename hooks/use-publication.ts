@@ -13,7 +13,7 @@ const reservations = new Map<string, string | null>();
 function pending(accountId: string) {
   if (reservations.has(accountId)) return reservations.get(accountId) ?? null;
   try {
-    const id = sessionStorage.getItem("chiptube-publication:" + accountId);
+    const id = sessionStorage.getItem("chiptube:publication:" + accountId);
     return id && UPLOAD_ID_PATTERN.test(id) ? id : null;
   } catch {
     return null;
@@ -27,7 +27,7 @@ function warnBeforeLeaving(event: BeforeUnloadEvent) {
 function remember(accountId: string, id: string | null) {
   reservations.set(accountId, id);
   try {
-    const key = "chiptube-publication:" + accountId;
+    const key = "chiptube:publication:" + accountId;
     if (id) sessionStorage.setItem(key, id);
     else sessionStorage.removeItem(key);
     reservations.delete(accountId);
