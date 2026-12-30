@@ -4,6 +4,33 @@ import { audibleStudioTracks, createDefaultStudioProject } from "./project";
 import { editorReducer, openProject, type StudioEdit } from "./editor";
 import { gridWindow } from "./grid";
 
+it("restores only a valid selection on return without creating an edit or carrying it to another project", () => {
+  const project = createDefaultStudioProject();
+  const [first, second] = project.tracks;
+  const selection = { activeTrackId: second.id, selectedNoteId: second.notes[0].id };
+  const restored = openProject(project, selection);
+  assert.equal(restored.activeTrackId, second.id);
+  assert.equal(restored.selectedNoteId, selection.selectedNoteId);
+  assert.equal(restored.project, project);
+  assert.deepEqual(restored.past, []);
+  assert.deepEqual(restored.future, []);
+  const switched = editorReducer(restored, { type: "open", project: createDefaultStudioProject() });
+  assert.equal(switched.activeTrackId, first.id);
+  assert.equal(switched.selectedNoteId, null);
+
+  const missing = openProject(project, {
+    activeTrackId: "missing",
+    selectedNoteId: first.notes[0].id,
+  });
+  assert.equal(missing.activeTrackId, first.id);
+  assert.equal(missing.selectedNoteId, null);
+  const wrongTrack = openProject(project, { ...selection, selectedNoteId: first.notes[0].id });
+  assert.equal(wrongTrack.activeTrackId, second.id);
+  assert.equal(wrongTrack.selectedNoteId, null);
+  second.notes[0].startTick = project.ppq * project.beatsPerBar * project.bars;
+  assert.equal(openProject(project, selection).selectedNoteId, null);
+});
+
 it("clears every solo as one edit and restores the latest mutes without rebuilding playback", () => {
   const project = createDefaultStudioProject();
   const [first, second, third] = project.tracks;

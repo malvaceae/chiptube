@@ -46,11 +46,17 @@ type Action =
   | { type: "undo" | "redo" | "endGroup" }
   | { type: "edit"; edit: StudioEdit; group?: string | symbol };
 
-export function openProject(project: StudioProject): EditorState {
+export function openProject(
+  project: StudioProject,
+  selection?: Pick<Frame, "activeTrackId" | "selectedNoteId">,
+): EditorState {
+  const track = selection && project.tracks.find((t) => t.id === selection.activeTrackId);
+  const note =
+    selection?.selectedNoteId && track?.notes.find((n) => n.id === selection.selectedNoteId);
   return {
     project,
-    activeTrackId: project.tracks[0].id,
-    selectedNoteId: null,
+    activeTrackId: (track ?? project.tracks[0]).id,
+    selectedNoteId: note && note.startTick < getTotalTicks(project) ? note.id : null,
     performance: { project, manualRevision: 0 },
     past: [],
     future: [],

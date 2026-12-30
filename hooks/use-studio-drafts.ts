@@ -2,9 +2,9 @@
 
 import { useEffectEvent, useState, useLayoutEffect, useEffect, useRef, useCallback } from "react";
 import type { StudioProject } from "@/lib/studio/project";
+import type { WorkspaceDrafts } from "@/lib/studio/entry";
 import {
   StudioDraft,
-  type StudioLibrary,
   type DraftInfo,
   listStudioDrafts,
   loadStudioLibrary,
@@ -15,10 +15,6 @@ interface PendingSave {
   draft: StudioDraft;
   writable: boolean;
   request?: Promise<boolean>;
-}
-
-export interface WorkspaceDrafts extends StudioLibrary {
-  recovery?: StudioDraft;
 }
 
 // アプリ内の別画面から戻ったとき、書けなかった最後の編集を同じタブ内で再試行する。

@@ -53,24 +53,32 @@ import {
   type StudioTrack,
 } from "@/lib/studio/project";
 import { loadStudioLibrary, type DraftInfo } from "@/lib/studio/storage";
-import { restoreWorkspace, useStudioDrafts, type WorkspaceDrafts } from "@/hooks/use-studio-drafts";
+import {
+  rememberStudioPosition,
+  takeStudioEntry,
+  type StudioEntry,
+  type WorkspaceDrafts,
+} from "@/lib/studio/entry";
+import { restoreWorkspace, useStudioDrafts } from "@/hooks/use-studio-drafts";
 import { editorReducer, openProject, type StudioEdit, type TrackFields } from "@/lib/studio/editor";
 import type { StudioRecorder } from "@/lib/studio/recorder";
 import { useWebMidi } from "@/hooks/use-web-midi";
 import { limitTitle } from "@/lib/validation/schemas";
 
-interface StudioWorkspaceProps {
-  initialTuneId?: string | null;
-}
-
-function clearStudioParameter(key: "tune" | "resume") {
+function clearStudioParameter(key: "tune" | "resume", expectedTune?: string) {
   const url = new URL(window.location.href);
   if (url.pathname !== "/studio" || !url.searchParams.has(key)) return;
+  if (
+    expectedTune &&
+    (url.searchParams.getAll(key).length !== 1 ||
+      url.searchParams.get(key)?.trim() !== expectedTune)
+  )
+    return;
   url.searchParams.delete(key);
   window.history.replaceState(null, "", url);
 }
 
-export function StudioWorkspace({ initialTuneId }: StudioWorkspaceProps) {
+export function StudioWorkspace() {
   const { user } = useCurrentUser();
   const [privateOwner, setPrivateOwner] = useState<string | null>(null);
   const [revoked, setRevoked] = useState(false);
@@ -79,12 +87,15 @@ export function StudioWorkspace({ initialTuneId }: StudioWorkspaceProps) {
     if (revoked) clearStudioParameter("tune");
   }, [revoked]);
   const [library, setLibrary] = useState<WorkspaceDrafts | null>();
+  const [entry, setEntry] = useState<StudioEntry>({ initialTuneId: null });
   const [publishTarget, setPublishTarget] = useState<string | null>(null);
   useEffect(() => {
     let active = true;
     const restored = (saved: WorkspaceDrafts | null) => {
       if (!active) return;
-      const target = takePublishTarget(new URL(window.location.href));
+      const url = new URL(window.location.href);
+      const target = takePublishTarget(url);
+      setEntry(takeStudioEntry(url, saved, window.navigation?.currentEntry?.key));
       clearStudioParameter("resume");
       if (saved) setPublishTarget(target);
       setLibrary(saved);
@@ -105,8 +116,10 @@ export function StudioWorkspace({ initialTuneId }: StudioWorkspaceProps) {
   return (
     <StudioEditor
       key={String(revoked)}
-      initialTuneId={revoked ? null : initialTuneId}
+      initialTuneId={revoked ? null : entry.initialTuneId}
+      historyKey={entry.historyKey}
       library={library}
+      initialPosition={revoked ? undefined : entry.initialPosition}
       publishTarget={revoked ? null : publishTarget}
       setPrivateOwner={setPrivateOwner}
     />
@@ -115,15 +128,17 @@ export function StudioWorkspace({ initialTuneId }: StudioWorkspaceProps) {
 
 function StudioEditor({
   initialTuneId,
+  historyKey,
+  initialPosition,
   library,
   publishTarget,
   setPrivateOwner,
-}: StudioWorkspaceProps & {
+}: StudioEntry & {
   library: WorkspaceDrafts | null;
   publishTarget: string | null;
   setPrivateOwner: (owner: string | null) => void;
 }) {
-  const { user, loading: accountLoading, refresh } = useCurrentUser();
+  const { user, loading: accountLoading, problem, refresh } = useCurrentUser();
   const locale = useLocale();
   const [panel, setPanel] = useState<
     | { name: "projects" | "import" | "add" }
@@ -140,7 +155,16 @@ function StudioEditor({
   const switchTool = (name: Tool) => setTool((current) => current && { ...current, name });
   const { incoming, setIncoming } = useMidiImport();
   const [soundId, setSoundId] = useState<string | null>(null);
-  const [cursor, setCursor] = useState<{ tick: number; reveal?: boolean }>({ tick: 0 });
+  const viewerId = user?.deleting ? null : (user?.id ?? null);
+  const knownViewer = !accountLoading && !problem && !user?.deleting;
+  const [resumePosition] = useState(
+    knownViewer && !incoming && initialPosition?.viewerId === viewerId
+      ? initialPosition
+      : undefined,
+  );
+  const [cursor, setCursor] = useState<{ tick: number; reveal?: boolean }>({
+    tick: resumePosition?.tick ?? 0,
+  });
   const initialLoad = useRef<AbortController | null>(null);
   const fileLoad = useRef<AbortController | null>(null);
   const cancelImport = useCallback(() => {
@@ -151,7 +175,7 @@ function StudioEditor({
   const [recording, setRecording] = useState(false);
   const [quantize, setQuantize] = useState(true);
   const [editor, dispatch] = useReducer(editorReducer, library, (initial) =>
-    openProject(initial?.project ?? createDefaultStudioProject()),
+    openProject(initial?.project ?? createDefaultStudioProject(), resumePosition),
   );
   const { project, past, future, activeTrackId, selectedNoteId } = editor;
   const [edited, setEdited] = useState(Boolean(library?.recovery));
@@ -171,14 +195,19 @@ function StudioEditor({
   }
   const status = usePlaybackStatus(player);
   const playing = status.playing || status.starting;
-  const [loadingTune, setLoadingTune] = useState(Boolean(initialTuneId && !library?.recovery));
+  const [loadingTune, setLoadingTune] = useState(
+    Boolean(initialTuneId && !library?.recovery && !resumePosition),
+  );
   const [source, setSource] = useState<string | null>(null);
   const [tuneLoadError, setTuneLoadError] = useState<MessageKey | null>(null);
   const [previewError, setPreviewError] = useState<Error | null>(null);
   const soundError = previewError ?? status.error;
   useEffect(() => {
-    if (initialTuneId && edited && saved) clearStudioParameter("tune");
-  }, [initialTuneId, edited, saved]);
+    if (!initialTuneId || !saved) return;
+    if (!resumePosition && (!edited || (library?.recovery && editorKey === 0))) return;
+    if (historyKey && historyKey !== window.navigation?.currentEntry?.key) return;
+    clearStudioParameter("tune", initialTuneId);
+  }, [initialTuneId, edited, saved, resumePosition, historyKey, library?.recovery, editorKey]);
   const noteVelocity = 92;
   const noteDurationTicks = Math.round(getStepTicks(project.ppq, project.gridDivision) * 1.8);
   const [showGhostNotes, setShowGhostNotes] = useState<boolean>(true);
@@ -202,6 +231,20 @@ function StudioEditor({
     : Math.min(cursor.tick, totalTicks);
   const position = measureAt(project, playheadTick);
   const seconds = playing ? status.currentTime : tempoMap.tickToSeconds(playheadTick);
+
+  const rememberPosition = useEffectEvent(() => {
+    const tick = Math.min(playheadTick, totalTicks);
+    const imported =
+      initialTuneId && historyKey && (source !== null || (resumePosition && editorKey === 0))
+        ? { tuneId: initialTuneId, historyKey }
+        : undefined;
+    rememberStudioPosition(
+      draft,
+      knownViewer ? { activeTrackId, selectedNoteId, tick, viewerId, imported } : null,
+    );
+  });
+  useLayoutEffect(() => () => rememberPosition(), []);
+
   const canAdd = useMemo(
     () => !!(nextStudioChannel(project) ?? nextStudioChannel(project, true)),
     [project],
@@ -297,7 +340,6 @@ function StudioEditor({
   }, [beginEdit, future.length, stopRecording]);
 
   useLayoutEffect(() => () => fileLoad.current?.abort(), []);
-  const viewerId = user?.deleting ? null : (user?.id ?? null);
 
   useLayoutEffect(() => {
     if (!loadingTune || accountLoading) return;

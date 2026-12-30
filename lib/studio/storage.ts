@@ -169,6 +169,15 @@ export class StudioDraft {
     return this.id !== this.originalId;
   }
 
+  matches({ project, revision }: StudioLibrary) {
+    return (
+      this.entry !== undefined &&
+      this.entry.id === project?.id &&
+      this.entry.revision === revision &&
+      this.entry.updatedAt === project.updatedAt
+    );
+  }
+
   save(project: StudioProject) {
     return enqueue(async () => {
       if (project.id !== this.originalId) throw new Error("Different Studio project.");
