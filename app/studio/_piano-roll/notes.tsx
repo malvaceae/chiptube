@@ -106,7 +106,7 @@ export function Notes({
     if (!touchTarget) return;
     // Reactのtouchmoveはpassiveなので、直後のタップを奪うChromiumの慣性スクロールを直接止める。
     function preventFling(event: TouchEvent) {
-      if (event.cancelable && event.touches.length === 1) event.preventDefault();
+      if (event.cancelable) event.preventDefault();
     }
     touchTarget.addEventListener("touchmove", preventFling, { passive: false });
     return () => touchTarget.removeEventListener("touchmove", preventFling);
