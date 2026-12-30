@@ -34,8 +34,8 @@ const defaultSettings: DeckSettings = { frameRate: 30, loop: false, rate: 1 };
 interface TunePageData {
   id: string;
   initialTune: TuneListItem | null;
-  comments: Page<TuneCommentItem> | null;
-  related: TuneListItem[];
+  comments: Page<TuneCommentItem> | "failed" | null;
+  related: TuneListItem[] | null;
 }
 
 export function TunePlayer(data: TunePageData) {
@@ -251,7 +251,7 @@ function TuneView({
         )}
         {problem && <AccountProblem />}
       </div>
-      {tune?.status === "published" && <Related tunes={related} />}
+      {tune?.status === "published" && <Related id={id} initial={related} />}
     </main>
   );
 }

@@ -17,7 +17,7 @@ export function Comments({
   initial,
 }: {
   tune: TuneListItem;
-  initial: Page<TuneCommentItem> | null;
+  initial: Page<TuneCommentItem> | "failed" | null;
 }) {
   const locale = useLocale();
   const { user, problem, recheckAccount } = useCurrentUser();

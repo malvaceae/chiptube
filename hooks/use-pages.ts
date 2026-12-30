@@ -6,12 +6,13 @@ import type { Page } from "cdk-blocks";
 import { useCurrentUser } from "./use-current-user";
 import type { PageCursor } from "@/lib/validation/schemas";
 export function usePages<T extends { id: string }>(
-  initial: Page<T> | null,
+  initial: Page<T> | "failed" | null,
   fetchPage: (cursor?: PageCursor) => Promise<Page<T>>,
   enabled = true,
 ) {
   const { recheckAccount } = useCurrentUser();
-  const [page, setPage] = useState<LoadedPage<T> | null>(initial);
+  const first = initial === "failed" ? null : initial;
+  const [page, setPage] = useState<LoadedPage<T> | null>(first);
   const revision = useRef(0);
   const [reset, setReset] = useState(0);
   const reload = () => {
@@ -21,13 +22,13 @@ export function usePages<T extends { id: string }>(
     setLoading(true);
     setReset((value) => value + 1);
   };
-  const [failed, setFailed] = useState(false);
+  const [failed, setFailed] = useState(initial === "failed");
   const [loading, setLoading] = useState(!initial);
   const [source, setSource] = useState(initial);
   if (source !== initial) {
     setSource(initial);
-    setPage(initial);
-    setFailed(false);
+    setPage(first);
+    setFailed(initial === "failed");
     setLoading(!initial);
     setReset(0);
   }
@@ -39,21 +40,23 @@ export function usePages<T extends { id: string }>(
     if ((initial && !reset) || !enabled) return;
     const request = revision.current;
     let active = true;
-    fetchFirst().then(
-      (result) => {
-        if (active && request === revision.current) {
-          setPage(result);
-          setLoading(false);
-        }
-      },
-      (error) => {
-        if (active && request === revision.current) {
-          recheckAccount(error);
-          setFailed(true);
-          setLoading(false);
-        }
-      },
-    );
+    const current = () => active && request === revision.current;
+    async function load() {
+      // Strict Modeで直後に破棄されるEffectからは取得しない。
+      await Promise.resolve();
+      if (!current()) return;
+      try {
+        const result = await fetchFirst();
+        if (current()) setPage(result);
+      } catch (error) {
+        if (!current()) return;
+        recheckAccount(error);
+        setFailed(true);
+      } finally {
+        if (current()) setLoading(false);
+      }
+    }
+    void load();
     return () => {
       active = false;
     };

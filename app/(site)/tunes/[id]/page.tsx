@@ -5,6 +5,7 @@ import { notFound } from "next/navigation";
 import { withAuth } from "aws-cdk-blocks/server";
 import { tunes } from "cdk-blocks";
 import { formatBpm, formatDurationMs } from "@/lib/format";
+import { loadTuneSections } from "@/lib/tune-access";
 import { idSchema } from "@/lib/validation/schemas";
 import { TunePlayer } from "./player";
 
@@ -39,8 +40,8 @@ export default async function TunePage({ params }: Route) {
   if (!result) notFound();
 
   // 下書きの情報とコメントはブラウザでアカウントを確認した後にだけ取得する。
-  const [comments, related] = result.tune
-    ? await Promise.all([tunes.listComments(id, null), tunes.listRelated(id, 6)])
-    : [null, []];
-  return <TunePlayer id={id} initialTune={result.tune} comments={comments} related={related} />;
+  const sections = result.tune
+    ? await loadTuneSections(tunes.listComments(id, null), tunes.listRelated(id))
+    : { comments: null, related: [] };
+  return <TunePlayer id={id} initialTune={result.tune} {...sections} />;
 }
