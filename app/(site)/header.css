@@ -37,6 +37,16 @@ nav :is(button, a) {
   font-weight: 600;
   gap: 6px;
 }
+.gotoStudio:focus-visible {
+  outline: none;
+}
+.gotoStudio:focus-visible::before {
+  content: "";
+  position: absolute;
+  inset: 7px -3px;
+  pointer-events: none;
+  outline: 2.5px solid var(--a);
+}
 nav :is(button, a)[aria-current] {
   color: var(--fg);
 }

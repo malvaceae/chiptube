@@ -30,6 +30,10 @@
 .narrow {
   width: min(100%, 560px);
 }
+.subpage > .narrow > a.primary:focus-visible {
+  outline-color: var(--aText);
+  outline-offset: -9px;
+}
 .subpage > .narrow > .file {
   flex-wrap: wrap;
 }

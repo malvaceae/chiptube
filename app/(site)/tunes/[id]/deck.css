@@ -84,6 +84,9 @@
   .deck {
     padding-inline: 4px;
   }
+  .deck :is(.transport, .expBtn):focus-visible {
+    outline-offset: -3px;
+  }
 }
 @container (width < 368px) {
   .deck .clock span.dim {

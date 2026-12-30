@@ -208,6 +208,9 @@ body:has(.view.full) {
   .dockSeek .mono {
     font-size: 11px;
   }
+  .dockSeek input:focus-visible {
+    outline-offset: 0;
+  }
   .view {
     padding-top: 14px;
     gap: 24px;
@@ -323,6 +326,19 @@ body:has(.view.full) {
     margin-inline: calc(var(--pad) * -1);
     border-width: 0 0 1px 0;
     border-radius: 0;
+  }
+  .viewer:focus-visible {
+    position: relative;
+    outline: none;
+  }
+  /* 再生画面が内向きの輪郭を覆うため、最前面に描く。 */
+  .viewer:focus-visible::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: 2;
+    pointer-events: none;
+    border: 2.5px solid var(--a);
   }
   .stage {
     border-radius: 0;

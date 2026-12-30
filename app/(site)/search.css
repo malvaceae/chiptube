@@ -49,7 +49,7 @@
 @media (max-width: 759px) {
   .top > .frame {
     gap: clamp(6px, calc(10vw - 26px), 16px);
-    padding-inline: clamp(8px, calc(16vw - 43px), 16px);
+    padding-inline: clamp(8px, calc(16vw - 43px), var(--pad));
   }
   /* ロゴを縮める前にStudio手前の追加分だけを詰める。 */
   .top nav {
