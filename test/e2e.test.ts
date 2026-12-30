@@ -142,6 +142,17 @@ test("tunes.list returns public list and users.me returns null when signed out",
   assert.equal(await api.users.me(), null);
 });
 
+test("unknown routes render the site navigation and a way home in the 404 response", async () => {
+  const response = await fetch(new URL("/missing-" + crypto.randomUUID(), baseUrl));
+  assert.equal(response.status, 404);
+  const html = await response.text();
+  assert.match(html, /<meta name="robots" content="noindex"/);
+  const header = html.match(/<header\b[^>]*>[\s\S]*?<\/header>/)?.[0];
+  assert.ok(header);
+  assert.match(header, /<form\b[^>]*role="search"/);
+  assert.match(html, /<main\b[^>]*>[\s\S]*?<a\b[^>]*href="\/"/);
+});
+
 test("anonymous detail pages consistently reject missing and invalid ids without requiring cookies", async () => {
   const id = "missing-" + crypto.randomUUID();
   const { tunes } = api;
