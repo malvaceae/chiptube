@@ -181,12 +181,20 @@ export function NoteTools({
   return (
     <form
       className="noteFields"
+      aria-label={t(locale, "noteProperties")}
+      tabIndex={-1}
       noValidate
       onSubmit={(event) => {
         event.preventDefault();
         if (!dirty) return;
-        if (candidate) apply(candidate);
-        else setSubmitted(true);
+        if (!candidate) {
+          setSubmitted(true);
+          return;
+        }
+        // 反映でボタンが無効になっても、Escで音名へ戻れるようにする。
+        const form = event.currentTarget;
+        if (form.querySelector('button[type="submit"]:focus')) form.focus({ preventScroll: true });
+        apply(candidate);
       }}
     >
       {adjustment("pitch", "lowerPitch", "raisePitch", 0, 127, input("pitch", 0, 127))}
