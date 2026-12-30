@@ -16,6 +16,7 @@ import { moveByCells, type RollGrid } from "./ruler";
 
 interface Drag {
   pointer: number;
+  touchTarget: HTMLDivElement | null;
   original: StudioNote;
   preview: StudioNote;
   row: number;
@@ -100,6 +101,17 @@ export function Notes({
     caret.current?.scrollIntoView({ block: "nearest", inline: "nearest" });
   }, [column, row, grid.pageIndex]);
 
+  const touchTarget = drag?.touchTarget;
+  useLayoutEffect(() => {
+    if (!touchTarget) return;
+    // Reactのtouchmoveはpassiveなので、直後のタップを奪うChromiumの慣性スクロールを直接止める。
+    function preventFling(event: TouchEvent) {
+      if (event.cancelable && event.touches.length === 1) event.preventDefault();
+    }
+    touchTarget.addEventListener("touchmove", preventFling, { passive: false });
+    return () => touchTarget.removeEventListener("touchmove", preventFling);
+  }, [touchTarget]);
+
   function activate(r: number, c: number) {
     const start = Math.round(grid.startTick + c * grid.step);
     if (!rows[r] || start >= Math.max(1, total) || c < 0 || c > last) return;
@@ -130,6 +142,7 @@ export function Notes({
     onSelect(note.id);
     setDrag({
       pointer: event.pointerId,
+      touchTarget: event.pointerType === "touch" ? el : null,
       original: note,
       preview: note,
       row: r,
