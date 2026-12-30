@@ -34,6 +34,7 @@ export function PageControls({
     <div className="line pageControls">
       {failed && <p role="alert">{t(locale, "errorHeading")}</p>}
       <button
+        key={retryHeading ? "retry" : "more"}
         ref={retryHeading ? retryButton : undefined}
         type="button"
         className="minor"
