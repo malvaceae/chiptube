@@ -260,8 +260,10 @@ export function Notes({
           } as CSSProperties
         }
         onPointerDown={active ? (event) => begin(event, note, r) : undefined}
-        // 選択後に指の下に現れた編集欄へ、タップ由来のマウス操作を送らない。
-        onTouchEnd={active ? (event) => event.preventDefault() : undefined}
+        onTouchEnd={(event) => {
+          // 選択後に指の下に現れた編集欄へ、タップ由来のマウス操作を送らない。
+          if (active && event.cancelable) event.preventDefault();
+        }}
       >
         {active ? rows[r].label : null}
       </div>
