@@ -28,6 +28,20 @@
   z-index: 50;
   background: #070a12;
 }
+.view.full .viewer:focus-visible {
+  outline: none;
+}
+.view.full .viewer:focus-visible::after {
+  content: "";
+}
+/* 全画面と狭幅では再生画面が内向きの輪郭を覆うため、最前面に描く。 */
+.viewer:focus-visible::after {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  pointer-events: none;
+  border: 2.5px solid var(--a);
+}
 .view.full .stage {
   width: min(100%, calc((100dvh - 74px) * 16 / 9));
   margin: 0 auto;
@@ -331,14 +345,8 @@ body:has(.view.full) {
     position: relative;
     outline: none;
   }
-  /* 再生画面が内向きの輪郭を覆うため、最前面に描く。 */
   .viewer:focus-visible::after {
     content: "";
-    position: absolute;
-    inset: 0;
-    z-index: 2;
-    pointer-events: none;
-    border: 2.5px solid var(--a);
   }
   .stage {
     border-radius: 0;
