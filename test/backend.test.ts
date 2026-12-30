@@ -17,6 +17,7 @@ import { createKysely } from "../cdk-blocks/db";
 import {
   describeTune,
   openTune,
+  likedByMe,
   downloadTune,
   hydrateTunes,
   tuneQuery,
@@ -365,6 +366,23 @@ test("an imported account keeps its owner and key across email changes", async (
   assert.equal(key, "imported-key");
   assert.equal((await lookupAccount(db, owner.userSub, key))?.id, "imported");
   await assert.rejects(signInAccount(db, other), { status: 409 });
+});
+
+test("like lookup checks visibility and viewer without changing counts", async () => {
+  const { id } = await finishUpload(db, files, "author", await upload());
+  assert.equal(await likedByMe(db, "missing", "listener"), null);
+  assert.equal(await likedByMe(db, id, "listener"), false);
+  await setLike(db, "listener", { tuneId: id, liked: true });
+  assert.equal(await likedByMe(db, id, "listener"), true);
+  assert.equal(await likedByMe(db, id, "author"), false);
+  assert.equal((await openTune(db, files, id, "listener"))?.likedByMe, true);
+  assert.equal((await openTune(db, files, id))?.likedByMe, false);
+  await updateTune(db, "author", { id, status: "draft" });
+  assert.equal(await likedByMe(db, id, "listener"), null);
+  assert.equal(await likedByMe(db, id, "author"), false);
+  const row = await read(id);
+  assert.equal(Number(row.play_count), 0);
+  assert.equal(Number(row.like_count), 1);
 });
 
 test("likes express a target state and comment IDs survive lost responses", async () => {

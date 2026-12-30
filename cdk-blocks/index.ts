@@ -42,7 +42,7 @@ import {
 } from "./api";
 import { listTunes, relatedTunes, listComments } from "./lists";
 export type { Page } from "./lists";
-import { describeTune, openTune, downloadTune, readableTune } from "./catalog";
+import { describeTune, likedByMe, openTune, downloadTune, readableTune } from "./catalog";
 export type {
   UserProfile,
   TuneAuthor,
@@ -288,6 +288,11 @@ export const tunes = new ApiNamespace(scope, "tunes", (context) => ({
     const me = await requireAccount(context, accountId);
     const tuneId = parseOrThrow(idSchema, id);
     return resumeRemoval(() => removeTune(kysely, midiFiles, me.id, tuneId));
+  },
+
+  async isLiked(accountId: string, tuneId: string) {
+    const me = await requireAccount(context, accountId);
+    return likedByMe(kysely, parseOrThrow(idSchema, tuneId), me.id);
   },
 
   async setLike(accountId: string, input: { tuneId: string; liked: boolean }) {

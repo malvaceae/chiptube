@@ -128,22 +128,36 @@ export async function describeTune(db: AppDatabase, id: string, viewer?: string)
   return { tune: row.status === "published" ? (await hydrateTunes(db, [row]))[0] : null };
 }
 
+function tuneWithLike(db: AppDatabase, id: string, viewer: string) {
+  return readableTune(db, id, viewer).leftJoin("tune_likes", (join) =>
+    join.onRef("tune_likes.tune_id", "=", "tunes.id").on("tune_likes.user_id", "=", viewer),
+  );
+}
+
+export async function likedByMe(db: AppDatabase, id: string, viewer: string) {
+  const row = await tuneWithLike(db, id, viewer)
+    .clearSelect()
+    .select("tune_likes.tune_id")
+    .executeTakeFirst();
+  return row ? row.tune_id !== null : null;
+}
+
 export async function openTune(db: AppDatabase, files: MidiFiles, id: string, viewer?: string) {
-  const row = await readableTune(db, id, viewer).select("tunes.midi_file_key").executeTakeFirst();
+  const query = viewer
+    ? tuneWithLike(db, id, viewer).select("tune_likes.tune_id as likedId")
+    : readableTune(db, id);
+  const row = await query.select("tunes.midi_file_key").executeTakeFirst();
   if (!row) return null;
-  const [[tune], liked, midiFileHandle] = await Promise.all([
+  const [[tune], midiFileHandle] = await Promise.all([
     hydrateTunes(db, [row]),
-    viewer
-      ? db
-          .selectFrom("tune_likes")
-          .select("tune_id")
-          .where("tune_id", "=", id)
-          .where("user_id", "=", viewer)
-          .executeTakeFirst()
-      : undefined,
     files.getFileHandle(row.midi_file_key, { expiresIn: 60 }),
   ]);
-  return { tune, likedByMe: Boolean(liked), isOwner: viewer === row.author_id, midiFileHandle };
+  return {
+    tune,
+    likedByMe: "likedId" in row && row.likedId !== null,
+    isOwner: viewer === row.author_id,
+    midiFileHandle,
+  };
 }
 
 export async function downloadTune(db: AppDatabase, files: MidiFiles, id: string, viewer?: string) {

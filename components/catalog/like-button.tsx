@@ -33,14 +33,14 @@ export function LikeButton({
   useEffect(() => {
     if (!account || count !== undefined) return;
     let alive = true;
-    void tunes.open(id, account).then(
-      (detail) => {
+    void tunes.isLiked(account, id).then(
+      (result) => {
         if (!alive) return;
-        if (!detail) {
+        if (result === null) {
           setFailed(true);
           return;
         }
-        setLiked(detail.likedByMe);
+        setLiked(result);
       },
       (error) => {
         if (alive) {
