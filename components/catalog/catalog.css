@@ -62,7 +62,27 @@
   bottom: 0;
 }
 .song {
+  position: relative;
   min-width: 0;
+}
+.navigationStatus {
+  pointer-events: none;
+  font-size: 12px;
+  line-height: 1.5;
+  font-weight: 600;
+  color: var(--a);
+}
+.navigationStatus > span {
+  display: block;
+  width: fit-content;
+  padding: 2px 8px;
+  background: var(--s);
+  border-radius: var(--r);
+}
+.song .navigationStatus {
+  position: absolute;
+  top: 8px;
+  left: 8px;
 }
 .songInfo {
   display: flex;

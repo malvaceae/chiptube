@@ -11,6 +11,7 @@ import { useLocale } from "@/hooks/use-preferences";
 import { usePages } from "@/hooks/use-pages";
 import { Icon } from "@/components/ui/icon";
 import { TuneCard } from "@/components/catalog/tune-card";
+import { NavigationStatus } from "@/components/catalog/navigation-status";
 import { PageControls } from "@/components/catalog/page-controls";
 import { TagFilter } from "./tag-filter";
 
@@ -121,8 +122,10 @@ export function Feed({ popularTags, ...props }: ResultsProps & { popularTags: Po
           )}
         </fieldset>
       )}
+      <NavigationStatus pending={!!pending} message={t(locale, "updatingResults")} />
       <Results
         key={feedHref(props.filters)}
+        busy={!!pending}
         {...props}
         selected={tags}
         onTag={(tag, card) => apply({ tags: toggleTag(tags, tag) }, { card })}
@@ -136,6 +139,7 @@ export function Feed({ popularTags, ...props }: ResultsProps & { popularTags: Po
 const expanded = new WeakMap<Page<TuneListItem>, Page<TuneListItem>>();
 
 function Results({
+  busy,
   initialPage,
   filters,
   invalidSearch,
@@ -143,6 +147,7 @@ function Results({
   selected,
   onTag,
 }: ResultsProps & {
+  busy: boolean;
   onClear: () => void;
   selected: string[];
   onTag: (tag: string, card: string) => void;
@@ -158,7 +163,7 @@ function Results({
   if (!items.length) {
     const filtered = !!filters.query || filters.tags.length > 0;
     return (
-      <div className="empty">
+      <div className="empty" aria-busy={busy}>
         <h2>
           {t(
             locale,
@@ -186,7 +191,7 @@ function Results({
   }
   return (
     <>
-      <div className="cards">
+      <div className="cards" aria-busy={busy}>
         {items.map((tune) => (
           <TuneCard
             key={tune.id}

@@ -73,6 +73,17 @@
   padding-bottom: 42px;
   container-type: inline-size;
 }
+.feed > .navigationStatus {
+  display: block;
+  position: sticky;
+  top: calc(var(--h) + 12px);
+  z-index: 1;
+  height: 0;
+}
+.feed > .navigationStatus > span {
+  margin-inline: auto;
+  transform: translateY(-75%);
+}
 .empty .actions {
   justify-content: center;
 }
