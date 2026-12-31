@@ -16,6 +16,7 @@ import {
   zoomScroll,
   zoomValue,
   noteSpan,
+  playheadLeft,
   gridWindow,
   measureAt,
   moveRuler,
@@ -48,6 +49,20 @@ it("preserves a fractional point across zooms and clamps at the viewport edges",
   assert.deepEqual([zoomValue("pitch", 10), zoomValue("pitch", 800)], [75, 200]);
 });
 
+it("keeps a note ending at the last tick resizable and the playhead on screen", () => {
+  const project = createDefaultStudioProject();
+  const end = getTotalTicks(project);
+  const note = { ...project.tracks[0].notes[0], startTick: end - 480, durationTicks: 480 };
+  for (const zoom of [50, 100, 400]) {
+    const grid = gridWindow(project, 0, 0, 962, 12, zoom);
+    assert.equal(noteSpan(note, grid).resize, true);
+    assert.equal(noteSpan({ ...note, durationTicks: 479 }, grid).resize, true);
+    assert.equal(playheadLeft(end, grid), grid.width - 2);
+    assert.equal(playheadLeft(end + 1, grid), null);
+    assert.ok(Math.abs(playheadLeft(end / 2, grid)! - grid.width / 2) < 0.01);
+  }
+});
+
 it("clips notes that span many pages without exposing a false resize handle", () => {
   const project = createDefaultStudioProject();
   project.bars = 10000000;
@@ -61,6 +76,14 @@ it("clips notes that span many pages without exposing a false resize handle", ()
   assert.equal(page.width, 1835008);
   assert.ok(page.cells.length < 10);
   assert.deepEqual(noteSpan(note, page), { left: 0, width: page.width - 1, resize: false });
+  const boundary = 13 * 8192 * project.ppq;
+  assert.equal(noteSpan({ ...note, durationTicks: boundary }, page).resize, true);
+  assert.equal(noteSpan({ ...note, durationTicks: boundary + 1 }, page).resize, false);
+  assert.equal(playheadLeft(boundary, page), page.width - 2);
+  assert.equal(playheadLeft(boundary + 1, page), null);
+  const next = gridWindow(project, 13, 0, 320, 14, 400);
+  assert.equal(playheadLeft(boundary - 1, next), null);
+  assert.equal(playheadLeft(boundary, next), 0);
   const last = gridWindow(project, page.pages - 1, 0, 320, 14, 400);
   assert.equal(noteSpan(note, last).resize, true);
 });

@@ -40,13 +40,19 @@ export function zoomScroll(scroll: number, center: number, ratio: number, limit:
 
 export function noteSpan(note: StudioNote, grid: ReturnType<typeof gridWindow>) {
   const start = (note.startTick - grid.startTick) * grid.scale;
-  const end = (note.startTick + note.durationTicks - grid.startTick) * grid.scale;
+  const endTick = note.startTick + note.durationTicks;
+  const end = (endTick - grid.startTick) * grid.scale;
   const left = Math.max(0, start);
   return {
     left,
     width: Math.max(1, Math.min(grid.width, end) - left - 1),
-    resize: end <= grid.width,
+    resize: endTick <= grid.endTick,
   };
+}
+
+export function playheadLeft(tick: number, grid: ReturnType<typeof gridWindow>) {
+  if (tick < grid.startTick || tick > grid.endTick) return null;
+  return Math.min((tick - grid.startTick) * grid.scale, Math.max(0, grid.width - 2));
 }
 
 export function firstNote(notes: readonly StudioNote[], from = 0, to = Infinity) {
@@ -179,6 +185,8 @@ export function gridWindow(
     pageIndex,
     scale,
     startTick,
+    // ピクセルに換算すると丸め誤差で曲末がページ外になることがある。
+    endTick: pageIndex === pages - 1 ? end : (first + count) * step,
     firstTick: from * step,
     lastTick: Math.min(end, to * step),
     width: count * pixels,

@@ -3,7 +3,7 @@ import { useLocale } from "@/hooks/use-preferences";
 import { t } from "@/lib/i18n";
 import { getTotalTicks, type StudioProject, type StudioTrack } from "@/lib/studio/project";
 import { useRollZoom } from "./use-roll-zoom";
-import { firstNote, type RollZoom } from "@/lib/studio/grid";
+import { firstNote, playheadLeft, type RollZoom } from "@/lib/studio/grid";
 import { initialOctave, Keyboard, keyRows } from "./keyboard";
 import { Ruler, columnAt, rollGrid } from "./ruler";
 import { Notes } from "./notes";
@@ -90,11 +90,7 @@ export function StudioPianoRoll({
   const rows = useMemo(() => keyRows(activeTrack, octaveOffset), [activeTrack, octaveOffset]);
   const placeCursor = (row: number, column: number, page = grid.pageIndex) =>
     setCursor({ row, column, page, target: seekTarget });
-  const playheadOffset = (playheadTick - grid.startTick) * grid.scale;
-  const playheadX =
-    playheadOffset >= 0 && playheadOffset <= grid.width
-      ? Math.min(playheadOffset, Math.max(0, grid.width - 2))
-      : null;
+  const playheadX = playheadLeft(playheadTick, grid);
   const rememberScroll = useRollZoom(pane, keys, zoom, onZoom);
   const lastSeek = useRef<typeof seekTarget | null>(null);
   useLayoutEffect(() => {
