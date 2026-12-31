@@ -364,7 +364,6 @@ dialog:has(.trackSettings) .dialogHead h2 {
 }
 .mixControl input[role="spinbutton"] {
   padding-inline: 8px;
-  text-align: right;
 }
 @media (max-width: 480px) {
   .mixControl .line {
@@ -408,6 +407,20 @@ dialog:has(.trackSettings) .dialogHead h2 {
 }
 .rollPage input {
   width: 10ch;
+}
+.studioViewport :is(.selectionTools, .noteFields, .rollPage) input,
+.studioViewport input[role="spinbutton"] {
+  text-align: center;
+}
+:is(.noteFields, .rollPage) input[type="number"] {
+  position: relative;
+  padding-inline: 0.9em;
+}
+/* 増減ボタンが右側の文字領域だけを狭めないように、入力の余白に置く。 */
+:is(.noteFields, .rollPage) input::-webkit-inner-spin-button {
+  position: absolute;
+  inset-block: 0.4em;
+  inset-inline-end: 0;
 }
 @media (pointer: coarse), (max-width: 959px) {
   .mixLevel input,
