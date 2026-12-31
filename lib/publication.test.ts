@@ -1,6 +1,12 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { hasUploadEdits, preventRepeatPress, publish, UnknownPublication } from "./publication";
+import {
+  hasTuneEdits,
+  hasUploadEdits,
+  preventRepeatPress,
+  publish,
+  UnknownPublication,
+} from "./publication";
 import { addTags, tagListPlacement } from "./tune-tags";
 import { limitTitle, publishFields, splitTags } from "./validation/schemas";
 
@@ -14,6 +20,22 @@ test("the suggested Studio title alone does not require confirmation when closin
   assert.equal(hasUploadEdits("Test", { ...fields, tags: ["Chip"] }, ""), true);
   assert.equal(hasUploadEdits("Test", fields, "unfinished"), true);
   assert.equal(hasUploadEdits("Test", { ...fields, status: "published" }, ""), true);
+});
+
+test("tune editing detects unsaved changes against the initial values", () => {
+  const initial = {
+    title: "Existing",
+    description: "Memo",
+    tags: ["chiptune", "8bit"],
+    status: "published" as const,
+  };
+  assert.equal(hasTuneEdits(initial, { ...initial, tags: ["chiptune", "8bit"] }, ""), false);
+  assert.equal(hasTuneEdits(initial, { ...initial, title: "Updated" }, ""), true);
+  assert.equal(hasTuneEdits(initial, { ...initial, description: "" }, ""), true);
+  assert.equal(hasTuneEdits(initial, { ...initial, tags: ["8bit", "chiptune"] }, ""), true);
+  assert.equal(hasTuneEdits(initial, { ...initial, tags: ["chiptune"] }, ""), true);
+  assert.equal(hasTuneEdits(initial, initial, "draft"), true);
+  assert.equal(hasTuneEdits(initial, { ...initial, status: "draft" }, ""), true);
 });
 
 function discard(detail = 1) {

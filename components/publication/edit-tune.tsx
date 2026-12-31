@@ -1,19 +1,23 @@
 import Link from "next/link";
-import { useState } from "react";
+import { useRouter } from "next/navigation";
+import { useId, useRef, useState } from "react";
 import { tunes, type TuneListItem } from "cdk-blocks";
 import { Dialog } from "@/components/ui/dialog";
 import { Icon } from "@/components/ui/icon";
 import { DeleteButton } from "@/components/ui/delete-button";
+import { panelActivation } from "@/components/ui/panel-activation";
 import { useCurrentUser } from "@/hooks/use-current-user";
 import { useLocale } from "@/hooks/use-preferences";
-import { t } from "@/lib/i18n";
+import { usePublicationExit } from "@/hooks/use-publication";
+import { t, type MessageKey } from "@/lib/i18n";
 import { updateTuneInputSchema } from "@/lib/validation/schemas";
 import { TuneFields, type TuneFieldsValue } from "./tune-fields";
 
 interface Props {
   tune: TuneListItem;
   onSaved: (updated: TuneListItem) => void;
-  onDelete?: () => Promise<void>;
+  onDelete?: () => Promise<MessageKey | void>;
+  deleteBlocked?: MessageKey;
 }
 
 function fieldsOf(tune: TuneListItem): TuneFieldsValue {
@@ -71,9 +75,8 @@ function useTuneEdit({ tune, onSaved }: Props) {
   }
   return {
     show: () => setEdit({ initial: fieldsOf(tune), state: "opened" }),
-    dismiss: () => {
+    back: () => {
       if (edit?.confirmation) setEdit({ initial: edit.initial, state: "opened" });
-      else close();
     },
     close,
     submit,
@@ -85,10 +88,9 @@ function useTuneEdit({ tune, onSaved }: Props) {
   };
 }
 
-export function EditTune({ tune, onSaved, onDelete }: Props) {
+export function EditTune({ tune, onSaved, onDelete, deleteBlocked }: Props) {
   const locale = useLocale();
   const edit = useTuneEdit({ tune, onSaved });
-  const { confirmation } = edit;
   return (
     <>
       <button
@@ -97,52 +99,160 @@ export function EditTune({ tune, onSaved, onDelete }: Props) {
         className="minor"
         aria-label={onDelete ? t(locale, "edit") + " " + tune.title : undefined}
         title={t(locale, "editTuneHeading")}
+        {...panelActivation}
         onClick={edit.show}
       >
         <Icon name="pencil" size={16} />
         {t(locale, "edit")}
       </button>
       {edit.initial && (
-        <Dialog
-          title={t(locale, confirmation ? "changeVisibility" : "editTuneHeading")}
-          onDismiss={edit.dismiss}
-          locked={edit.saving}
-        >
-          <TuneFields
-            initial={edit.initial}
-            hidden={!!confirmation}
-            onSubmit={edit.submit}
-            saving={edit.saving}
-            error={edit.failed ? "updateFailed" : undefined}
-          />
-          {confirmation && (
-            <VisibilityConfirmation
-              title={confirmation.title}
-              status={confirmation.status}
-              saving={edit.saving}
-              failed={edit.failed}
-              onConfirm={() => void edit.save(confirmation)}
-            />
-          )}
-          {!confirmation && onDelete && !edit.saving && (
-            <div className="line">
-              <Link className="minor grow" href={"/tunes/" + tune.id}>
-                {t(locale, "openTune")}
-              </Link>
-              <DeleteButton
-                locale={locale}
-                subject={edit.initial.title}
-                prompt={t(locale, "confirmDeleteTune")}
-                onDelete={async () => {
-                  await onDelete();
-                  edit.close();
-                }}
-              />
-            </div>
-          )}
-        </Dialog>
+        <EditTuneDialog
+          tuneId={tune.id}
+          initial={edit.initial}
+          confirmation={edit.confirmation}
+          saving={edit.saving}
+          failed={edit.failed}
+          onSubmit={edit.submit}
+          onConfirm={() => {
+            if (edit.confirmation) void edit.save(edit.confirmation);
+          }}
+          onBack={edit.back}
+          onClose={edit.close}
+          onDelete={onDelete}
+          deleteBlocked={deleteBlocked}
+        />
       )}
     </>
+  );
+}
+
+function EditTuneDialog({
+  tuneId,
+  initial,
+  confirmation,
+  saving,
+  failed,
+  onSubmit,
+  onConfirm,
+  onBack,
+  onClose,
+  onDelete,
+  deleteBlocked,
+}: {
+  tuneId: string;
+  initial: TuneFieldsValue;
+  confirmation?: TuneFieldsValue;
+  saving: boolean;
+  failed: boolean;
+  onSubmit: (fields: TuneFieldsValue) => void;
+  onConfirm: () => void;
+  onBack: () => void;
+  onClose: () => void;
+  onDelete?: () => Promise<MessageKey | void>;
+  deleteBlocked?: MessageKey;
+}) {
+  const locale = useLocale();
+  const router = useRouter();
+  const [edited, setEdited] = useState(false);
+  const keepEditing = useRef<HTMLButtonElement>(null);
+  const deleteNoticeId = useId();
+  const exit = usePublicationExit(edited, saving, true, onClose);
+
+  function dismiss() {
+    if (saving) return;
+    if (confirmation) onBack();
+    else exit.dismiss();
+  }
+
+  if (exit.leaving) return null;
+  return (
+    <Dialog
+      title={t(locale, confirmation ? "changeVisibility" : "editTuneHeading")}
+      deferCloseEnter
+      onDismiss={dismiss}
+      locked={saving}
+    >
+      <TuneFields
+        initial={initial}
+        hidden={!!confirmation}
+        onEditedChange={setEdited}
+        onSubmit={onSubmit}
+        saving={saving}
+        error={failed ? "updateFailed" : undefined}
+      />
+      {confirmation && (
+        <VisibilityConfirmation
+          title={confirmation.title}
+          status={confirmation.status}
+          saving={saving}
+          failed={failed}
+          onConfirm={onConfirm}
+        />
+      )}
+      {!confirmation && onDelete && !saving && (
+        <>
+          <div className="line">
+            <Link
+              className="minor grow"
+              href={"/tunes/" + tuneId}
+              onNavigate={(event) => {
+                if (saving) {
+                  event.preventDefault();
+                  return;
+                }
+                if (!edited) return;
+                event.preventDefault();
+                exit.confirm(() => router.push("/tunes/" + tuneId));
+              }}
+            >
+              {t(locale, "openTune")}
+            </Link>
+            <DeleteButton
+              locale={locale}
+              subject={initial.title}
+              prompt={t(locale, "confirmDeleteTune")}
+              blockedReason={deleteBlocked ? t(locale, deleteBlocked) : undefined}
+              describedBy={deleteBlocked ? deleteNoticeId : undefined}
+              onDelete={async () => {
+                const failure = await onDelete();
+                if (failure) return t(locale, failure);
+              }}
+              onDeleted={onClose}
+            />
+          </div>
+          {deleteBlocked && <output id={deleteNoticeId}>{t(locale, deleteBlocked)}</output>}
+        </>
+      )}
+      {exit.confirming && (
+        <Dialog
+          title={t(locale, "discardEdit")}
+          deferCloseEnter
+          onDismiss={exit.resume}
+          initialFocus={keepEditing}
+        >
+          <p>{t(locale, "discardEditHint")}</p>
+          <div className="actions">
+            <button
+              ref={keepEditing}
+              type="button"
+              className="primary grow"
+              {...panelActivation}
+              onClick={exit.resume}
+            >
+              {t(locale, "keepEditing")}
+            </button>
+            <button
+              type="button"
+              className="minor danger"
+              {...panelActivation}
+              onClick={exit.discard}
+            >
+              {t(locale, "discard")}
+            </button>
+          </div>
+        </Dialog>
+      )}
+    </Dialog>
   );
 }
 
@@ -157,6 +267,7 @@ export function ChangeVisibility({ tune, onSaved }: Props) {
         className="minor"
         aria-haspopup="dialog"
         aria-label={t(locale, "changeVisibility") + " " + tune.title}
+        {...panelActivation}
         onClick={edit.show}
       >
         {t(locale, "changeVisibility")}

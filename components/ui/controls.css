@@ -136,7 +136,8 @@ svg {
   flex: none;
   display: block;
 }
-button:disabled {
+button:disabled,
+button[aria-disabled="true"] {
   opacity: 0.42;
   cursor: default;
 }

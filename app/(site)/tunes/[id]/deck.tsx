@@ -1,6 +1,7 @@
 import { useLayoutEffect, useRef, useState } from "react";
 import { PlayButton, SeekBar, VolumeControl } from "@/components/playback/controls";
 import { Icon } from "@/components/ui/icon";
+import { panelActivation } from "@/components/ui/panel-activation";
 import { useLocale } from "@/hooks/use-preferences";
 import { useMiniPlayer, type LastTune } from "@/hooks/use-mini-player";
 import { usePlaybackStatus } from "@/hooks/use-playback";
@@ -141,6 +142,7 @@ export function Deck({
             className="ib frameBtn"
             ref={gear}
             popoverTarget="ratePanel"
+            {...panelActivation}
             onClick={(event) => {
               // toggle通知は初回描画より遅れるため、開閉した操作の中で配置を確定する。
               event.preventDefault();

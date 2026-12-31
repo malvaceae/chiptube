@@ -204,6 +204,8 @@ const MESSAGES = {
     discardUpload: "Discard upload details?",
     discardUploadHint: "Your file selection and anything you entered will be lost.",
     discardStudioUploadHint: "Your upload details will be lost. Your Studio project won’t change.",
+    discardEdit: "Discard changes?",
+    discardEditHint: "Your unsaved changes will be lost.",
     keepEditing: "Keep editing",
     discard: "Discard",
     reviewDraft: "Draft · Only you can view it",
@@ -507,6 +509,7 @@ const MESSAGES = {
       "Delete your account, all tunes and drafts, MIDI files, likes and comments? This cannot be undone.",
     deletePending: "Deleting...",
     removalPending: "Deletion is still in progress.",
+    removalInProgress: "Another deletion is in progress. Try again after it finishes.",
     removalFailure: "Could not check the deletion status.",
     resumeRemoval: "Resume deletion",
 
@@ -716,6 +719,8 @@ const MESSAGES = {
     discardUpload: "投稿内容を破棄しますか？",
     discardUploadHint: "ファイルの選択と入力した内容が失われます。",
     discardStudioUploadHint: "投稿用に入力した内容が失われます。Studioの制作データは残ります。",
+    discardEdit: "変更を破棄しますか？",
+    discardEditHint: "保存していない変更が失われます。",
     keepEditing: "編集を続ける",
     discard: "破棄する",
     reviewDraft: "下書き · 本人だけが閲覧可能",
@@ -1013,6 +1018,7 @@ const MESSAGES = {
       "アカウントとすべての投稿、下書き、MIDIファイル、いいね、コメントを削除しますか？この操作は取り消せません。",
     deletePending: "削除中...",
     removalPending: "削除が完了していません。",
+    removalInProgress: "別の削除が進行中です。完了してからもう一度お試しください。",
     removalFailure: "削除状況を確認できませんでした。",
     resumeRemoval: "削除を再開",
 

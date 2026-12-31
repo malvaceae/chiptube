@@ -1,6 +1,5 @@
 import Link from "next/link";
-import { usePathname } from "next/navigation";
-import { useContext, useEffect, useState } from "react";
+import { useContext, useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
 import { tunes, users, type TuneListItem } from "cdk-blocks";
 import { PageControls } from "@/components/catalog/page-controls";
 import { EditTune, ChangeVisibility } from "@/components/publication/edit-tune";
@@ -9,6 +8,7 @@ import { Notify } from "@/components/ui/notifications";
 import { useCurrentUser } from "@/hooks/use-current-user";
 import { usePages } from "@/hooks/use-pages";
 import { useLocale } from "@/hooks/use-preferences";
+import { onTunePublished } from "@/hooks/use-publication";
 import { t, type MessageKey } from "@/lib/i18n";
 import { finishRemoval } from "@/lib/removal";
 
@@ -16,17 +16,43 @@ export function Uploads({ id }: { id: string }) {
   const locale = useLocale();
   const notify = useContext(Notify);
   const { recheckAccount } = useCurrentUser();
-  const current = usePathname() === "/settings";
-  const { items, controls, loading, failed, update } = usePages(
-    null,
-    (cursor) => users.listMyTunes(id, { cursor }),
-    current,
+  const { items, controls, loading, failed, update, reload } = usePages(null, (cursor) =>
+    users.listMyTunes(id, { cursor }),
   );
   const [pending, setPending] = useState<string[]>([]);
-  const [removing, setRemoving] = useState(false);
+  const [removingId, setRemovingId] = useState<string | null>(null);
+  const removingRef = useRef(false);
+  const listRef = useRef<HTMLDivElement>(null);
+  const focusAfterRemove = useRef<string | null>(null);
   const [retry, setRetry] = useState(0);
   const [error, setError] = useState<MessageKey | null>(null);
   const [unavailable, setUnavailable] = useState(false);
+  const removing = removingId !== null;
+
+  const reloadUploads = useEffectEvent(() => reload());
+  useEffect(
+    () =>
+      onTunePublished((accountId) => {
+        if (accountId === id) reloadUploads();
+      }),
+    [id],
+  );
+
+  useLayoutEffect(() => {
+    const target = focusAfterRemove.current;
+    if (!target) return;
+    focusAfterRemove.current = null;
+    if (target !== "__empty__") {
+      const nextButton = listRef.current?.querySelector<HTMLButtonElement>(
+        `[data-tune-id="${CSS.escape(target)}"] .actions button`,
+      );
+      if (nextButton) {
+        nextButton.focus({ preventScroll: true });
+        return;
+      }
+    }
+    document.getElementById("body")?.focus({ preventScroll: true });
+  }, [items]);
 
   useEffect(() => {
     let live = true;
@@ -49,19 +75,30 @@ export function Uploads({ id }: { id: string }) {
     };
   }, [id, retry, recheckAccount]);
 
-  async function remove(tuneId: string) {
-    if (removing) return;
-    setRemoving(true);
-    setError(null);
+  async function remove(tuneId: string, fromDialog = false): Promise<MessageKey | void> {
+    if (removingRef.current) return fromDialog ? "removalInProgress" : undefined;
+    removingRef.current = true;
+    setRemovingId(tuneId);
+    if (!fromDialog) setError(null);
     try {
       const done = await finishRemoval(() => tunes.remove(id, tuneId));
+      if (fromDialog) {
+        const index = items.findIndex((tune) => tune.id === tuneId);
+        const next = index >= 0 ? (items[index + 1]?.id ?? items[index - 1]?.id) : undefined;
+        focusAfterRemove.current = next ?? "__empty__";
+      }
       update((tunes) => tunes.filter((tune) => tune.id !== tuneId));
-      if (!done) setError("removalPending");
+      if (!done) {
+        setError("removalPending");
+        if (fromDialog) notify("removalPending");
+      }
     } catch (failure) {
       recheckAccount(failure);
+      if (fromDialog) return "deleteFailed";
       setError("deleteFailed");
     } finally {
-      setRemoving(false);
+      removingRef.current = false;
+      setRemovingId(null);
       setRetry((n) => n + 1);
     }
   }
@@ -72,7 +109,7 @@ export function Uploads({ id }: { id: string }) {
   }
 
   return (
-    <div className="narrow stack">
+    <div className="narrow stack" ref={listRef}>
       <div className="info">
         <strong>{t(locale, "siteTunes")}</strong>
         <p>{t(locale, "siteTunesHint")}</p>
@@ -86,15 +123,15 @@ export function Uploads({ id }: { id: string }) {
         <button
           type="button"
           className="minor danger"
-          disabled={removing}
+          aria-disabled={removing || undefined}
           onClick={() => void remove(pending[0])}
         >
-          {t(locale, "resumeRemoval")} ({pending.length})
+          {t(locale, removing ? "deletePending" : "resumeRemoval")} ({pending.length})
         </button>
       )}
       {error && <p role="alert">{t(locale, error)}</p>}
       {items.map((tune) => (
-        <div className="file line" key={tune.id}>
+        <div className="file line" key={tune.id} data-tune-id={tune.id}>
           <Icon name="waves" size={24} />
           <div className="grow">
             <b>{tune.title}</b>
@@ -103,7 +140,12 @@ export function Uploads({ id }: { id: string }) {
             </small>
           </div>
           <div className="actions">
-            <EditTune tune={tune} onSaved={updated} onDelete={() => remove(tune.id)} />
+            <EditTune
+              tune={tune}
+              onSaved={updated}
+              onDelete={() => remove(tune.id, true)}
+              deleteBlocked={removingId && removingId !== tune.id ? "removalInProgress" : undefined}
+            />
             <ChangeVisibility tune={tune} onSaved={updated} />
           </div>
         </div>

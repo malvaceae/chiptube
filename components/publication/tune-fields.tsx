@@ -1,7 +1,7 @@
 import { useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { useLocale } from "@/hooks/use-preferences";
 import { t, type MessageKey } from "@/lib/i18n";
-import { hasUploadEdits } from "@/lib/publication";
+import { hasTuneEdits, hasUploadEdits } from "@/lib/publication";
 import { addTags } from "@/lib/tune-tags";
 import {
   MAX_DESCRIPTION_LENGTH,
@@ -57,11 +57,13 @@ export function TuneFields({
     !publishFields.shape.title.safeParse(name).success &&
     (name.trim() ? "checkTuneTitle" : "titleRequired");
   const message = invalid === "description" ? "checkTuneDescription" : error;
-  const edited = hasUploadEdits(
-    suggestedTitle,
-    { title: name, description, tags: tags.selected, status },
-    tags.draft,
-  );
+  const edited = initial
+    ? hasTuneEdits(initial, { title: name, description, tags: tags.selected, status }, tags.draft)
+    : hasUploadEdits(
+        suggestedTitle,
+        { title: name, description, tags: tags.selected, status },
+        tags.draft,
+      );
   useLayoutEffect(() => {
     onEditedChange?.(edited);
   }, [edited, onEditedChange]);

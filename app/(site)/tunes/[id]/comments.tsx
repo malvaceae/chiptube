@@ -6,6 +6,7 @@ import { PublishedDate } from "@/components/catalog/published-date";
 import { openAccount } from "@/components/shell/account-menu";
 import { DeleteButton } from "@/components/ui/delete-button";
 import { Dialog } from "@/components/ui/dialog";
+import { panelActivation } from "@/components/ui/panel-activation";
 import { useCurrentUser } from "@/hooks/use-current-user";
 import { usePages } from "@/hooks/use-pages";
 import { useLocale } from "@/hooks/use-preferences";
@@ -83,6 +84,7 @@ export function Comments({
           type="button"
           className="commentBox"
           aria-haspopup={accountId ? "dialog" : undefined}
+          {...panelActivation}
           onClick={() => {
             if (!accountId) return openAccount();
             setDraft({ ...draft, open: true });

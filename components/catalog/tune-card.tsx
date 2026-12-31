@@ -7,6 +7,7 @@ import type { TuneListItem } from "cdk-blocks";
 import { Icon } from "@/components/ui/icon";
 import { Avatar } from "@/components/ui/avatar";
 import { Dialog } from "@/components/ui/dialog";
+import { panelActivation } from "@/components/ui/panel-activation";
 import { PlayButton } from "@/components/playback/controls";
 import { useCurrentUser } from "@/hooks/use-current-user";
 import { FeedNavigation } from "@/hooks/use-feed-navigation";
@@ -163,7 +164,13 @@ export function TuneCard({ tune, compact = false, selected, onTag, onUnlike }: T
           </div>
         </div>
         {!compact && (
-          <button type="button" className="ib more" title={actions} onClick={() => setMenu(true)}>
+          <button
+            type="button"
+            className="ib more"
+            title={actions}
+            {...panelActivation}
+            onClick={() => setMenu(true)}
+          >
             <span className="sr">{actions}</span>
             <Icon name="dot" />
           </button>

@@ -1,6 +1,7 @@
 import { Icon } from "@/components/ui/icon";
 import { Fragment, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Dialog } from "@/components/ui/dialog";
+import { panelActivation } from "@/components/ui/panel-activation";
 import { useLocale } from "@/hooks/use-preferences";
 import { usePlaybackSession } from "@/hooks/use-playback";
 import type { MidiImport } from "@/hooks/use-midi-import";
@@ -247,7 +248,11 @@ export default function MidiPreview({
       <p>{t(locale, "smptePreview")}</p>
     ));
   return (
-    <Dialog title={t(locale, listen ? "previewOriginal" : "openMidi")} onDismiss={onDismiss}>
+    <Dialog
+      title={t(locale, listen ? "previewOriginal" : "openMidi")}
+      deferCloseEnter
+      onDismiss={onDismiss}
+    >
       <div className="stack">
         {listen ? (
           <>
@@ -291,6 +296,7 @@ export default function MidiPreview({
               <button
                 type="button"
                 className="minor"
+                {...panelActivation}
                 onClick={() => {
                   setListen(true);
                   void player.play();

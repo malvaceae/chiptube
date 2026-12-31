@@ -7,6 +7,7 @@ import { formatSpokenTime, formatTuneAction } from "@/lib/format";
 import { t } from "@/lib/i18n";
 import { Dialog } from "@/components/ui/dialog";
 import { Icon } from "@/components/ui/icon";
+import { panelActivation } from "@/components/ui/panel-activation";
 import { Slider } from "@/components/ui/slider";
 
 interface PlayButtonProps {
@@ -103,6 +104,7 @@ export function VolumeControl({ control }: { control: ReturnType<typeof useVolum
           className="ib volBtn"
           title={label}
           aria-haspopup={collapsed ? "dialog" : undefined}
+          {...(collapsed && panelActivation)}
           onClick={collapsed ? () => setOpen(true) : control.toggle}
         >
           <span className="sr">{label}</span>
