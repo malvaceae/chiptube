@@ -241,13 +241,13 @@
 .feed:has(+ .dock) > .pageControls {
   /* 通知の上下と操作との間を同じ余白にし、一覧の下余白で足りない分だけ増やす。 */
   --notice-space: calc(var(--dock-clearance) + 2lh + 3 * var(--toast-padding));
-  /* 低い画面ではボタンと輪郭がヘッダーの下に残る範囲に抑える。 */
-  --footer-space: calc(
-    100dvh - var(--h) - max(var(--button), var(--target)) - var(--toast-padding)
-  );
-  margin-bottom: max(
-    var(--page-gap),
-    min(var(--notice-space), var(--footer-space)) - var(--dock-padding)
+  --footer-space: max(var(--notice-space), var(--dock-padding) + var(--page-gap));
+  /* ボタンの上下に余白が取れないときはヘッダーとドックの間に文字を残す。 */
+  --room: calc(100dvh - var(--h) - max(var(--button), var(--target)));
+  --headroom: min(var(--toast-padding), (var(--room) - var(--dock-height, 0px)) / 2);
+  /* 一覧の下余白も含めて制限するため、狭いときはその一部を相殺する。 */
+  margin-bottom: calc(
+    min(var(--footer-space), var(--room) - var(--headroom)) - var(--dock-padding)
   );
 }
 .tagIn,
