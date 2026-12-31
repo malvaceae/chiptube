@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import Link from "next/link";
+import Link, { useLinkStatus } from "next/link";
 import { useRouter } from "next/navigation";
 import type { TuneListItem } from "cdk-blocks";
 import { Icon } from "@/components/ui/icon";
@@ -25,6 +25,13 @@ import { CardLike } from "@/lib/card-like";
 import { LikeButton } from "./like-button";
 import { PublishedDate } from "./published-date";
 import { Thumbnail } from "./thumbnail";
+import { NavigationStatus } from "./navigation-status";
+
+function OpeningTune() {
+  const { pending } = useLinkStatus();
+  const locale = useLocale();
+  return <NavigationStatus pending={pending} message={t(locale, "openingTune")} />;
+}
 
 // 履歴で同じ一覧が復元されたときだけ、作品を開いた操作にフォーカスを戻す。
 const returnFocus = new WeakMap<TuneListItem, { entry: string; selector: string }>();
@@ -76,6 +83,7 @@ export function TuneCard({ tune, compact = false, selected, onTag, onUnlike }: T
           aria-description={formatSpokenTime(tune.durationMs / 1000, locale)}
         >
           <Thumbnail notes={tune.thumbnail} />
+          <OpeningTune />
           <span className="duration" aria-hidden="true">
             {formatDurationMs(tune.durationMs)}
           </span>
@@ -106,8 +114,9 @@ export function TuneCard({ tune, compact = false, selected, onTag, onUnlike }: T
           </Link>
         )}
         <div className="grow">
-          <Link className="name" href={url} onNavigate={remember(".name")}>
+          <Link className="name" href={url} onNavigate={remember(".name")} aria-label={title}>
             {title}
+            <OpeningTune />
           </Link>
           <div className="credit">
             <Link className="artist" href={profile} onNavigate={remember(".artist")}>

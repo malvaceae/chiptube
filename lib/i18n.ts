@@ -310,6 +310,8 @@ const MESSAGES = {
     invalidSearch:
       "Check the search term (up to 100 characters) and tags (up to 32 characters each).",
     loading: "Loading...",
+    openingTune: "Opening tune...",
+    updatingResults: "Updating results...",
     save: "Save",
     saving: "Saving...",
     cancel: "Cancel",
@@ -779,6 +781,8 @@ const MESSAGES = {
     loadMore: "もっと読み込む",
     invalidSearch: "検索語 (100文字以内) とタグ (各32文字以内) を確認してください。",
     loading: "読み込み中...",
+    openingTune: "作品を開いています",
+    updatingResults: "一覧を更新中",
     save: "保存",
     saving: "保存中...",
     cancel: "キャンセル",
