@@ -29,7 +29,6 @@
   color: var(--muted);
 }
 .tools .smProject,
-.pickPart,
 .footline [popovertarget="toolPanel"] {
   --face: var(--dense);
 }
@@ -96,11 +95,15 @@
   min-width: 0;
   width: 4ch;
   font-size: 16px;
-  line-height: 1.1;
   font-weight: 600;
-  height: var(--field-height);
   appearance: textfield;
   box-sizing: content-box;
+}
+.metrics :is(input, span:where(.fieldSpace)),
+.pageField input {
+  line-height: 1.1;
+  height: var(--field-height);
+  min-height: calc(1lh + 16px);
 }
 .metrics .fieldSpace {
   align-self: center;
@@ -434,6 +437,15 @@
   .workTop:not(.expanded) + .workspace .clockField {
     container-type: inline-size;
   }
+  .workTop:not(.expanded) + .workspace:not([data-wrap-clock]) #stamp {
+    flex: none;
+    max-width: none;
+  }
+  .workspace[data-wrap-clock] .metrics .clockField {
+    grid-column: 1/-1;
+    grid-row: 2;
+    margin-top: 8px;
+  }
   /* 長い時刻は等幅13桁分 (約8em) を欄内に収める。 */
   .metrics #stamp.long {
     font-size: clamp(12px, 12.5cqi, 16px);
@@ -444,7 +456,7 @@
   .tools .numbers {
     display: flex;
     grid-column: 1/-1;
-    grid-row: 2;
+    grid-row: 3;
     align-items: center;
     column-gap: var(--tool-gap);
     min-width: 0;
@@ -507,7 +519,6 @@
   display: none;
 }
 .workTop.expanded + .workspace {
-  height: calc(100% - 61px);
   min-height: 0;
 }
 .workTop.expanded + .workspace .tools {
@@ -558,8 +569,8 @@
     grid-template-columns: var(--edge) var(--play-width) var(--tool-gap) minmax(0, 1fr) var(
         --tool-gap
       ) var(--action) var(--edge);
-    grid-template-rows: var(--fixed-top) repeat(4, max-content) minmax(min-content, 1fr);
-    --fixed-top: calc(var(--action) + 4px);
+    grid-template-rows: var(--fixed-top) repeat(5, max-content) minmax(min-content, 1fr);
+    --fixed-top: calc(max(var(--action), var(--clock-height, 0px)) + 4px);
 
     .tools {
       display: contents;
@@ -586,6 +597,15 @@
     .clockField {
       grid-column: 4;
     }
+    &[data-wrap-clock] .clockField {
+      position: relative;
+      top: auto;
+      z-index: auto;
+      grid-column: 2/-2;
+      margin-top: 0;
+      scroll-snap-align: start;
+      scroll-snap-stop: always;
+    }
     .tools > .smProject {
       grid-column: 6;
     }
@@ -602,16 +622,16 @@
       box-shadow: inset 0 -1px var(--bd);
     }
     .studioNotices {
-      grid-row: 3;
-    }
-    .pTools {
       grid-row: 4;
     }
-    .rollPage {
+    .pTools {
       grid-row: 5;
     }
-    .rollEditor {
+    .rollPage {
       grid-row: 6;
+    }
+    .rollEditor {
+      grid-row: 7;
       min-height: var(--editor-basis, auto);
     }
   }
@@ -624,6 +644,11 @@
   }
 }
 @media (min-width: 760px) {
+  .workTop:not(.expanded) + .workspace .metrics {
+    flex: 0 1 auto;
+    flex-wrap: wrap;
+    min-width: 0;
+  }
   .numbers {
     display: contents;
   }
@@ -656,7 +681,6 @@
   .workTop.expanded + .workspace {
     --fixed-top: var(--transport-height);
     background: var(--s);
-    height: 100%;
     margin-top: -61px;
   }
 
@@ -779,7 +803,7 @@
     --control-row: calc(var(--action) + 12px);
   }
   .workspace .pTools {
-    min-height: var(--control-row, var(--toolbar-height, 57px));
+    min-height: max(var(--control-row, var(--toolbar-height, 57px)), var(--page-height, 0px));
     padding-block: 0;
   }
   .workspace .studioNotice {

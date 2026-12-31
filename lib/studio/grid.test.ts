@@ -42,6 +42,8 @@ it("fits whole controls above the ruler and scrolls oversized groups", () => {
   assert.equal(visibleControlsHeight(112, [56, 56, 56]), 112);
   assert.equal(visibleControlsHeight(130, [56, 56]), 112);
   assert.equal(visibleControlsHeight(40, [56]), 40);
+  assert.equal(visibleControlsHeight(96, [56, 180, 56]), 96);
+  assert.equal(visibleControlsHeight(96, [56, 56, 92]), 92);
 });
 
 it("offers more room only on short landscape touch screens", () => {

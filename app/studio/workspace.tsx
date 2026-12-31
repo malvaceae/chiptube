@@ -1063,7 +1063,7 @@ function StudioEditor({
         <div className="studioNotices">
           {storageNotice && (
             <p role="alert" className="studioNotice warn">
-              {t(locale, storageNotice)}
+              <span>{t(locale, storageNotice)}</span>
               {storageNotice === "studioSaveFailed" && (
                 <button
                   ref={retryRef}
@@ -1083,7 +1083,7 @@ function StudioEditor({
           )}
           {tuneLoadError && tuneLoadError !== storageNotice && (
             <p role="alert" className="studioNotice warn">
-              {t(locale, tuneLoadError)}
+              <span>{t(locale, tuneLoadError)}</span>
               {initialTuneId &&
                 !edited &&
                 !recording &&
