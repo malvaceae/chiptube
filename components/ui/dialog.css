@@ -46,6 +46,11 @@ dialog::backdrop {
   gap: 6px;
   font-weight: 600;
 }
+/* 見出しや説明と縦に並ぶ欄は、枠の外の操作域も行間に含める。 */
+:is(.stack, .dialogIn) > label > .fieldFrame,
+.tagEditor > .tagAnchor {
+  margin-block: calc((var(--button) - var(--field-height)) / 2);
+}
 .menu {
   gap: 1px;
 }
