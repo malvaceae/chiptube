@@ -87,6 +87,14 @@
   opacity: 0.42;
   cursor: default;
 }
+/* 上の行を送っても編集座標を変えず、目盛りの直前の1pxを区切りにする。 */
+.rollEditor::before {
+  content: "";
+  position: relative;
+  margin-top: -1px;
+  border-top: 1px solid var(--bd);
+  pointer-events: none;
+}
 .matrix {
   overflow-anchor: none;
   min-height: 0;
@@ -120,19 +128,25 @@
   display: flex;
   align-items: center;
   font-size: 11px;
-  padding-left: 9px;
-  color: var(--muted);
-  border-left: 1px solid var(--line);
 }
 .corner {
   z-index: 3;
   position: sticky;
   left: 0;
   justify-content: center;
-  padding: 0;
+  color: var(--muted);
   background: var(--s);
 }
+.corner::after {
+  content: "";
+  position: absolute;
+  inset: 0 -1px 0 auto;
+  border-right: 1px solid var(--line);
+  pointer-events: none;
+}
 .rulerBar {
+  padding-left: 9px;
+  border-left: 1px solid var(--line);
   color: var(--fg);
   background: repeating-linear-gradient(90deg, var(--track) 0 1px, transparent 1px 6.25%) left
     bottom/100% 5px no-repeat;
