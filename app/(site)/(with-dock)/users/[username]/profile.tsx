@@ -29,24 +29,24 @@ export function UserProfileView({
     <>
       <div className="byline line">
         <Avatar username={profile.username} />
-        <h1>{profile.displayName}</h1>
-      </div>
-      {(profile.bio || owner) && (
-        <div className="stack profileActions">
-          {profile.bio && <p>{profile.bio}</p>}
+        <div className="profileHeading line grow">
+          <h1>{profile.displayName}</h1>
           {owner && (
-            <div className="line">
-              <Link className="minor" href="/settings?tab=profile">
-                {t(locale, "profileEditLink")}
-              </Link>
-              <Link className="minor" href="/settings?tab=tunes">
-                {t(locale, "tabMyTunes")}
-              </Link>
-            </div>
+            <Link className="minor" href="/settings?tab=profile">
+              {t(locale, "profileEditLink")}
+            </Link>
           )}
         </div>
-      )}
-      <h2>{t(locale, "publishedTunesHeading")}</h2>
+      </div>
+      {profile.bio && <p className="profileBio">{profile.bio}</p>}
+      <div className="profileHeading line">
+        <h2>{t(locale, "publishedTunesHeading")}</h2>
+        {owner && (
+          <Link className="minor" href="/settings?tab=tunes">
+            {t(locale, "tabMyTunes")}
+          </Link>
+        )}
+      </div>
       <div className="cards">
         {items.map((tune) => (
           <TuneCard key={tune.id} tune={tune} />

@@ -4,18 +4,38 @@
 }
 .subpage > h1,
 .subpage > h2,
+.subpage > .profileHeading,
 .subpage > .narrow > h2,
 .stabs,
 .subpage .byline {
   margin-bottom: 22px;
 }
+.subpage .byline {
+  align-items: flex-start;
+}
 .subpage .byline h1 {
   margin-block: 0;
 }
-.profileActions {
-  margin-bottom: 16px;
+.byline .profileHeading {
+  min-height: 32px;
 }
-.profileActions p {
+.profileHeading.line {
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 16px;
+}
+@container (width >= 550px) {
+  .profileHeading.line {
+    justify-content: flex-start;
+  }
+}
+.profileHeading .minor {
+  /* 高さ44pxの操作範囲を見出しの上下の余白に収め、本人確認後も作品を動かさない。 */
+  min-height: 44px;
+  margin-block: -10px;
+}
+.profileBio {
+  margin-bottom: 16px;
   overflow-wrap: anywhere;
   white-space: pre-wrap;
 }
@@ -40,7 +60,6 @@
 .subpage > .narrow > .file > .grow {
   flex-basis: 120px;
 }
-.subpage .byline,
 .subpage .narrow > .line {
   flex-wrap: wrap;
 }
