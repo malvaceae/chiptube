@@ -161,7 +161,7 @@ body:has(.view.full) {
   .top .search,
   .end > .minor span,
   .wideOnly,
-  .vol input,
+  .dock .vol input,
   .desktop {
     display: none;
   }
@@ -419,9 +419,6 @@ body:has(.view.full) {
   .strip .line {
     gap: 4px;
   }
-  .deck > .line {
-    gap: 2px;
-  }
   .channel {
     padding-block: 1px;
   }
@@ -437,7 +434,6 @@ body:has(.view.full) {
   :root {
     --pad: clamp(10px, 16vw - 43px, 16px);
   }
-  .deck .clock span.dim,
   .footline .guideBtn {
     display: none;
   }
