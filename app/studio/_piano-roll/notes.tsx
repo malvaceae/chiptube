@@ -104,12 +104,21 @@ export function Notes({
   const touchTarget = drag?.touchTarget;
   useLayoutEffect(() => {
     if (!touchTarget) return;
-    // Reactのtouchstartはpassiveなので、音符から始まるタッチでChromiumが慣性を開始するのを直接防ぐ。
-    function preventFling(event: TouchEvent) {
-      if (event.cancelable && event.touches.length === 1) event.preventDefault();
-    }
+    // Reactのタッチイベントはpassiveなので、直後のタップを奪うChromiumの慣性を直接防ぐ。
+    const preventFling = (event: TouchEvent) => {
+      if (event.type === "touchstart") {
+        if (event.touches.length !== 1) return;
+        // 慣性スクロール中は開始も最初の移動も取り消せないことがある。
+        if (!event.cancelable)
+          touchTarget.addEventListener("touchmove", preventFling, { passive: false });
+      }
+      if (event.cancelable) event.preventDefault();
+    };
     touchTarget.addEventListener("touchstart", preventFling, { passive: false, once: true });
-    return () => touchTarget.removeEventListener("touchstart", preventFling);
+    return () => {
+      touchTarget.removeEventListener("touchstart", preventFling);
+      touchTarget.removeEventListener("touchmove", preventFling);
+    };
   }, [touchTarget]);
 
   function activate(r: number, c: number) {
