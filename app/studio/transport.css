@@ -224,12 +224,6 @@
   overflow: hidden;
 }
 
-.tools {
-  height: auto;
-  min-height: 64px;
-  padding-block: 9px;
-  gap: 16px;
-}
 .tools .pack {
   gap: 6px;
 }
@@ -292,7 +286,7 @@
 }
 @media (pointer: coarse), (max-width: 959px) {
   .workspace {
-    --action: var(--target, 44px);
+    --action: var(--target);
   }
   .pageField {
     display: flex;
@@ -367,13 +361,18 @@
     outline-offset: -2px;
   }
 }
+#toolPanel .addToRack,
+#toolPanel .narrowSound {
+  display: none;
+}
 @media (max-width: 959px) {
+  #toolPanel .addToRack,
+  body:has(.footline .remove, .selectionBar) #toolPanel .narrowSound {
+    display: inline-flex;
+  }
   .roll {
     --unit: 10px;
     --bar: 34px;
-  }
-  .tools > .grow {
-    min-width: 0;
   }
   .metrics #stamp,
   .metrics .fieldSpace.stamp {
@@ -382,6 +381,11 @@
   .tools {
     padding-block: 8px;
     min-height: 61px;
+  }
+}
+@media (max-width: 959px) and (max-height: 560px) {
+  #toolPanel .narrowSound {
+    display: inline-flex;
   }
 }
 @media (max-width: 879px) {
@@ -396,11 +400,6 @@
     color: var(--muted);
     font-weight: 600;
     min-height: 0;
-  }
-}
-@media (min-width: 760px) {
-  .numbers {
-    display: contents;
   }
 }
 @media (max-width: 759px) {
@@ -490,12 +489,10 @@
     padding: 0 1px;
   }
   .roll {
+    --left: 42px;
     --unit: 14px;
     --bar: 36px;
     --rh: 26px;
-  }
-  .footline {
-    flex: none;
   }
 }
 @container studio (width < 420px) {
@@ -510,22 +507,6 @@
   .workspace {
     --edge: 8px;
     --play-gap: 2px;
-  }
-}
-
-#toolPanel .addToRack,
-#toolPanel .narrowSound {
-  display: none;
-}
-@media (max-width: 959px) {
-  #toolPanel .addToRack,
-  body:has(.footline .remove, .selectionBar) #toolPanel .narrowSound {
-    display: inline-flex;
-  }
-}
-@media (max-width: 959px) and (max-height: 560px) {
-  #toolPanel .narrowSound {
-    display: inline-flex;
   }
 }
 
@@ -663,6 +644,9 @@
   }
 }
 @media (min-width: 760px) {
+  .numbers {
+    display: contents;
+  }
   @container studio (width < 880px) and (width < 100vw) {
     .tools,
     .metrics {

@@ -22,7 +22,7 @@
   gap: 4px;
 }
 .pTools :is(button, a, span:where(.placeholder)) {
-  min-height: 32px;
+  min-height: max(var(--dense), var(--target));
 }
 .pTools .pickPart {
   min-width: 0;
@@ -59,7 +59,7 @@
   font-size: 11px;
 }
 .pTools .editTrigger {
-  min-width: 32px;
+  min-width: max(var(--dense), var(--target));
   display: none;
 }
 @media (min-width: 960px) {
@@ -380,6 +380,7 @@ body:has(#toolPanel:popover-open :is(.gridOptions, .selectionTools, .noteFields)
   flex: 1;
   padding-inline: 4px;
   min-width: 44px;
+  min-height: var(--target);
 }
 .gridOptions .chip[aria-pressed="true"] {
   --stroke: 1px solid var(--a);
@@ -387,6 +388,7 @@ body:has(#toolPanel:popover-open :is(.gridOptions, .selectionTools, .noteFields)
 .gridOptions input[type="range"] {
   flex: 1;
   width: 0;
+  min-height: max(var(--slider-height), var(--target));
 }
 .gridOptions input[role="spinbutton"] {
   width: 64px;
@@ -394,14 +396,6 @@ body:has(#toolPanel:popover-open :is(.gridOptions, .selectionTools, .noteFields)
 }
 .gridOptions input[aria-invalid="true"] {
   border-color: var(--red);
-}
-@media (pointer: coarse), (max-width: 959px) {
-  .gridOptions :is(.chip, select, input) {
-    min-height: 44px;
-  }
-  .gridOptions input[role="spinbutton"] {
-    font-size: 16px;
-  }
 }
 .noteAdjustment {
   container-type: inline-size;

@@ -2,8 +2,8 @@
   position: relative;
 }
 .filter .tags {
+  gap: 8px;
   padding: 4px 0;
-  margin: 0;
   overflow-x: auto;
   overflow-y: hidden;
   scrollbar-width: none;
@@ -64,6 +64,8 @@
   font-size: 13px;
 }
 .chosenFilter {
+  min-height: var(--target);
+  min-width: var(--target);
   max-width: 100%;
   gap: 8px;
   color: var(--a);
@@ -93,21 +95,12 @@
   background: var(--e);
 }
 .clearGenres {
-  min-height: var(--button);
+  min-height: max(var(--button), var(--target));
   color: var(--a);
   font-size: 13px;
   padding: 7px 10px;
   text-decoration: underline;
   text-underline-offset: 3px;
-}
-@media (pointer: coarse), (max-width: 959px) {
-  .tagsWrap .tagArrow {
-    height: 44px;
-    width: 44px;
-  }
-  .clearGenres {
-    min-height: 44px;
-  }
 }
 @media (max-width: 959px) {
   .filter {

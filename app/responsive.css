@@ -18,49 +18,6 @@
   height: var(--row-height, var(--rh));
   z-index: 3;
 }
-.view.full .viewer {
-  position: fixed;
-  inset: 0;
-  border: none;
-  display: flex;
-  justify-content: center;
-  flex-direction: column;
-  z-index: 50;
-  background: #070a12;
-}
-.view.full .viewer:focus-visible {
-  outline: none;
-}
-.view.full .viewer:focus-visible::after {
-  content: "";
-}
-/* 全画面と狭幅では再生画面が内向きの輪郭を覆うため、最前面に描く。 */
-.viewer:focus-visible::after {
-  position: absolute;
-  inset: 0;
-  z-index: 2;
-  pointer-events: none;
-  border: 2.5px solid var(--a);
-}
-.view.full .stage {
-  width: min(100%, calc((100dvh - 74px) * 16 / 9));
-  margin: 0 auto;
-  flex-shrink: 0;
-}
-.view.full .deck {
-  background: var(--s);
-  width: min(100%, calc((100dvh - 74px) * 16 / 9));
-  margin: 0 auto;
-}
-body:has(.view.full) {
-  overflow: hidden;
-}
-.comments p,
-.desc p {
-  overflow-wrap: anywhere;
-  white-space: pre-wrap;
-}
-
 @media (max-width: 480px) {
   .mixbar .clearSolos {
     display: none;
@@ -123,7 +80,7 @@ body:has(.view.full) {
     gap: 12px;
   }
   .workTop {
-    gap: 10px;
+    gap: 7px;
   }
   .outputs {
     display: none;
@@ -136,12 +93,20 @@ body:has(.view.full) {
   }
   .workTop .logo {
     padding-right: 10px;
+    margin-right: 3px;
   }
   .project {
     gap: 10px;
   }
   .projname {
-    max-width: 50vw;
+    max-width: 100%;
+    justify-content: start;
+  }
+  .dialogHead h2 {
+    line-height: 1.3;
+  }
+  .mixOpen {
+    gap: 5px;
   }
 }
 @media (max-width: 759px) {
@@ -166,14 +131,11 @@ body:has(.view.full) {
   }
   nav .gotoStudio {
     gap: clamp(4px, 20vw - 69px, 6px);
-    font-size: 14px;
-    color: var(--fg);
   }
   .filter {
     gap: 12px;
   }
   .sort :is(button, a) {
-    font-size: 12px;
     padding-inline: 10px;
   }
   .sort {
@@ -241,7 +203,7 @@ body:has(.view.full) {
   }
   .mixbar {
     gap: 9px;
-    padding-block: 9px;
+    padding-block: 6px;
   }
   .mixOpen {
     font-size: 12px;
@@ -256,10 +218,6 @@ body:has(.view.full) {
   .detailActions .author {
     flex: 1 1 100%;
   }
-  .tools .ib {
-    width: 36px;
-    height: 38px;
-  }
   .project {
     display: block;
   }
@@ -268,18 +226,20 @@ body:has(.view.full) {
     font-size: 11px;
   }
   .projname {
-    max-width: 100%;
     min-height: 24px;
   }
   .workTop {
+    gap: 5px;
     padding-inline: 12px;
+  }
+  .workTop .smProject {
+    margin-left: auto;
   }
   .pTools .octave {
     display: none;
   }
-  .roll {
-    --left: 42px;
-    --rh: 26px;
+  .pTools .pickPart {
+    max-width: 50%;
   }
   .keyrow {
     font-size: 10px;
@@ -315,8 +275,10 @@ body:has(.view.full) {
   .view {
     padding-top: 0;
   }
-  .viewer {
+  .view:not(.full) .viewer {
     margin-inline: calc(var(--pad) * -1);
+  }
+  .viewer {
     border-width: 0 0 1px 0;
     border-radius: 0;
   }
@@ -340,45 +302,11 @@ body:has(.view.full) {
     --field-font-size: 16px;
     --search-font-size: var(--field-font-size);
   }
-  .ib {
-    min-height: 40px;
-    min-width: 40px;
-  }
-  .dialogHead .ib,
-  .who .ib,
-  .systemTheme,
-  .commentBox,
-  .author .byline,
-  .dialogIn .ib,
-  .dialogTracks .ms,
-  .dialogTracks .partBtn,
-  .rack .ib,
-  .file .chip,
-  .info .chip,
-  .stabs .chip,
-  .clearSolos,
-  .chosenFilter,
-  .ms,
-  .txtBtn,
-  .logo,
-  .deck .speed,
-  nav :is(button, a),
-  .user,
-  .smSearch,
-  .dock .ib,
-  .deck .ib,
-  .coverPlay,
-  .sort :is(button, a),
-  .tags :is(button, a),
-  .tools :is(button, a, span:where(.placeholder)),
-  .pTools :is(button, a, span:where(.placeholder)),
-  .smProject,
-  .mixOpen,
-  .pickPart,
-  .roll .footline button.mono,
-  .more,
+  .primary,
   .minor,
-  .primary {
+  .txtBtn,
+  .ms,
+  .deck .speed {
     min-height: var(--target);
     min-width: var(--target);
   }
@@ -404,20 +332,56 @@ body:has(.view.full) {
   .strip .line {
     gap: 4px;
   }
+  .strip .partBtn {
+    min-height: var(--target);
+  }
   .channel {
     padding-block: 1px;
   }
   .mixbar::before {
     /* M・Sの操作範囲にチャンネルの枠と余白、横列の余白を足す。 */
-    padding-top: calc(44px + 4px + 6px);
+    padding-top: calc(var(--target) + 4px + 6px);
   }
-  .feed .tags {
-    padding: 1px;
+  .channels {
+    padding-block: 3px;
+  }
+  .rackTitle,
+  .pTools {
+    height: auto;
+    min-height: 57px;
+    padding-block: 6px;
+  }
+  .strip .mixLevel {
+    padding-left: 0;
+  }
+  .rackTitle :is(button, a),
+  .pTools :is(button, a, span:where(.placeholder)) {
+    flex-shrink: 0;
+  }
+  .dialogTracks .partBtn,
+  .pTools :is(button, a, span:where(.placeholder)),
+  .roll .footline button.mono {
+    min-width: var(--target);
+  }
+  .roll .footline :is(button, input) {
+    min-height: var(--target);
+    margin-block: -4px;
+  }
+  .filter :is(button, a):focus-visible,
+  .channels :is(button, a):focus-visible {
+    outline-offset: -2px;
   }
 }
 @media (max-width: 369px) {
   :root {
     --pad: clamp(10px, 16vw - 43px, 16px);
+  }
+  .workTop {
+    gap: 2px;
+    padding-inline: 8px;
+  }
+  .workTop .logo {
+    margin-right: 6px;
   }
   .footline .guideBtn {
     display: none;
@@ -438,59 +402,12 @@ body:has(.view.full) {
     display: none;
   }
   .workspace {
+    height: calc(100% - 46px);
     min-height: calc(260px - var(--studio-bottom));
   }
   .workTop {
     height: 46px;
   }
-  .workspace {
-    height: calc(100% - 46px);
-  }
-}
-
-@media (pointer: coarse), (max-width: 959px) {
-  .strip .partBtn {
-    min-height: 44px;
-  }
-  .tags,
-  .channels {
-    padding-block: 3px;
-  }
-  .rackTitle,
-  .pTools {
-    height: auto;
-    min-height: 57px;
-    padding-block: 6px;
-  }
-  .strip .mixLevel {
-    padding-left: 0;
-  }
-  .rackTitle :is(button, a),
-  .pTools :is(button, a, span:where(.placeholder)) {
-    flex-shrink: 0;
-  }
-  .filter :is(button, a):focus-visible,
-  .channels :is(button, a):focus-visible {
-    outline-offset: -2px;
-  }
-}
-@media (max-width: 959px) {
-  .dialogHead h2 {
-    line-height: 1.3;
-  }
-  .mixOpen {
-    gap: 5px;
-  }
-}
-@media (max-width: 759px) {
-  .pTools .pickPart {
-    max-width: 50%;
-  }
-  .mixbar {
-    padding-block: 6px;
-  }
-}
-@media (max-height: 560px) {
   .footline:has(.remove) {
     display: flex;
     min-height: 44px;
@@ -498,34 +415,4 @@ body:has(.view.full) {
 }
 main[tabindex="-1"]:focus {
   outline: none;
-}
-.view.full .viewer {
-  margin-inline: 0;
-}
-.workspace .projname b {
-  min-width: 0;
-}
-
-.logo {
-  display: inline-flex;
-  flex: none;
-  align-items: center;
-  justify-content: center;
-  color: var(--fg);
-  text-decoration: none;
-  border-radius: 4px;
-  line-height: 1.3;
-}
-.logo:hover {
-  color: var(--a);
-}
-.top nav .gotoStudio {
-  color: var(--fg);
-}
-.top nav .gotoStudio:hover {
-  color: var(--a);
-}
-.user[aria-expanded="true"] {
-  outline: 2px solid var(--a);
-  outline-offset: 1px;
 }

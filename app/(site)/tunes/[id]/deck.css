@@ -43,18 +43,13 @@
 }
 #ratePanel .chip {
   flex: 1;
-  min-height: var(--button);
+  min-height: max(var(--button), var(--target));
   min-width: 60px;
   padding-inline: 10px;
 }
 #ratePanel .chip[aria-pressed="true"] {
   --fill: var(--fg);
   color: var(--bg);
-}
-@media (pointer: coarse), (max-width: 959px) {
-  #ratePanel .chip {
-    min-height: 44px;
-  }
 }
 /* タップ後も残る押下時の移動をパネルの位置に反映させない。 */
 .frameBtn:active:not(:disabled) {
@@ -75,8 +70,7 @@
     background: #070a12;
   }
   .view:not(.full) .stage {
-    /* 操作欄63px、境界線3pxと下の余白8pxを残し、全画面と同じ比率で縮める。 */
-    --stage-height: calc(100dvh - var(--h) - 74px - env(safe-area-inset-bottom));
+    --stage-height: calc(100dvh - var(--h) - var(--stage-clearance) - env(safe-area-inset-bottom));
     width: min(100%, max(96px, var(--stage-height)) * 16 / 9);
     margin-inline: auto;
   }
@@ -103,7 +97,6 @@
   }
   .deck .speed {
     font-size: 12px;
-    padding: 0;
   }
   .deck :is(.transport, .expBtn):focus-visible {
     outline-offset: -3px;

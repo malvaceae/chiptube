@@ -10,17 +10,11 @@
   margin: 24px 0 22px;
   gap: 24px;
 }
-.tags {
-  gap: 8px;
-  overflow: auto;
-  scrollbar-width: thin;
-  padding: 3px;
-  margin: -3px;
-  min-width: 0;
-}
 .tags :is(button, a),
 .sort :is(button, a) {
   flex: none;
+  min-height: var(--target);
+  min-width: var(--target);
   line-height: 1;
   font-size: 13px;
 }
@@ -56,7 +50,6 @@
   --fill: transparent;
   --stroke: none;
   padding: 0 15px;
-  min-height: 28px;
   font-size: 12px;
   color: var(--muted);
   font-weight: 600;

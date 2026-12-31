@@ -84,12 +84,12 @@
   --rack: 254px;
 }
 .tools {
-  height: 58px;
+  min-height: 64px;
   flex: none;
   background: var(--s);
   border-bottom: 1px solid var(--bd);
-  gap: 15px;
-  padding: 0 18px;
+  gap: 16px;
+  padding: 9px 18px;
 }
 .placeholder {
   vertical-align: middle;
@@ -248,6 +248,8 @@
   padding: 0 15px;
   flex: none;
   border-bottom: 1px solid var(--bd);
+}
+.rackTitle {
   justify-content: space-between;
 }
 @media (min-width: 960px) and (pointer: fine) {
@@ -321,6 +323,10 @@
   flex: 1;
   max-width: 135px;
   --level: var(--ink);
+}
+.mixLevel input,
+.mixControl input[type="range"] {
+  min-height: max(var(--slider-height), var(--target));
 }
 .mixLevel :is(button, a) {
   margin-left: auto;
@@ -421,17 +427,6 @@ dialog:has(.trackSettings) .dialogHead h2 {
   position: absolute;
   inset-block: 0.4em;
   inset-inline-end: 0;
-}
-@media (pointer: coarse), (max-width: 959px) {
-  .mixLevel input,
-  .mixControl input[type="range"],
-  .roll .footline :is(button, input),
-  .studioNotice button {
-    min-height: var(--target, 44px);
-  }
-  .roll .footline :is(button, input) {
-    margin-block: -4px;
-  }
 }
 input[data-wheel-scroll]::-webkit-inner-spin-button {
   display: none;

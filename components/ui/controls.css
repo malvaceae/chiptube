@@ -279,6 +279,14 @@ kbd {
   padding: 0;
   flex: none;
 }
+.ib,
+.file .chip,
+.info .chip,
+.stabs .chip,
+.clearSolos {
+  min-width: var(--target);
+  min-height: var(--target);
+}
 .ib:not(.primary, .coverPlay, .tagArrow, :where(.search .ib)):hover {
   background: var(--e);
 }

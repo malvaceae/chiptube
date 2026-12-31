@@ -137,8 +137,8 @@ small,
   padding-block: 9px;
 }
 .dialogTracks .ms {
-  min-width: 36px;
-  min-height: 36px;
+  min-width: max(var(--button), var(--target));
+  min-height: max(var(--button), var(--target));
 }
 #toast {
   position: fixed;
