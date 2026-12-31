@@ -68,6 +68,7 @@ export function AccountMenu({
   const { setIncoming } = useMidiImport();
   const router = useRouter();
   const portrait = user && <Avatar username={user.username} />;
+  const fallbackName = problem === "sessionFailed" ? "signInStatusUnknown" : "guest";
   const light = color === "light";
   const close = () => document.getElementById("accountPanel")?.hidePopover();
   return (
@@ -81,7 +82,7 @@ export function AccountMenu({
         <div className="who line">
           {portrait ?? <Icon name="person" size={22} />}
           <div className="grow">
-            <b>{loading ? t(locale, "loading") : (user?.displayName ?? t(locale, "guest"))}</b>
+            <b>{loading ? t(locale, "loading") : (user?.displayName ?? t(locale, fallbackName))}</b>
             <small>{t(locale, user ? "postingAs" : "guestStudio")}</small>
           </div>
           <button
