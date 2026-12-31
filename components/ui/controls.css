@@ -349,7 +349,13 @@ kbd {
 [popovertarget="toolPanel"][aria-expanded="true"] {
   color: var(--a);
   --fill: var(--soft);
-  @media (forced-colors: active) {
+}
+@media (forced-colors: active) {
+  :is(button, a):is(.primary, .ms) {
+    --stroke: 1px solid ButtonText;
+  }
+  :is(.ib, .chip, .tag, .sort button)[aria-pressed="true"]::before,
+  :is(.frameBtn, [popovertarget="toolPanel"])[aria-expanded="true"]::before {
     --stroke: 2px solid Highlight;
   }
 }
@@ -386,7 +392,9 @@ kbd {
 }
 input[type="range"]:disabled {
   cursor: default;
-  opacity: 0.5;
+  @media not (forced-colors: active) {
+    opacity: 0.5;
+  }
 }
 @media (prefers-reduced-motion: reduce) {
   *,
