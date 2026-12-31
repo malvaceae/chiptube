@@ -128,7 +128,7 @@ export function ToolPanel({
     }
     anchor.setAttribute("aria-expanded", "true");
     // メニューの差し替えで起点を失うとEscで元のボタンに戻れない。
-    if (name === "zoom") anchor.focus({ preventScroll: true });
+    anchor.focus({ preventScroll: true });
     el.showPopover({ source: anchor });
     place();
     el.scrollTop = 0;
