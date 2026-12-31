@@ -5,6 +5,7 @@ import { ChannelButtons, ClearSolos } from "@/components/playback/controls";
 import { Slider } from "@/components/ui/slider";
 import { Dialog } from "@/components/ui/dialog";
 import { DeleteButton } from "@/components/ui/delete-button";
+import { panelActivation } from "@/components/ui/panel-activation";
 import { useLocale } from "@/hooks/use-preferences";
 import { t } from "@/lib/i18n";
 import { getGmInstrumentName } from "@/lib/midi";
@@ -128,7 +129,7 @@ export function TrackSettings({
           <strong>{t(locale, "chooseInstrument")}</strong>
           <p>{instrument}</p>
         </div>
-        <button type="button" className="minor" onClick={onList}>
+        <button type="button" className="minor" {...panelActivation} onClick={onList}>
           {t(locale, "studioTrackList")}
         </button>
       </Dialog>
@@ -195,6 +196,7 @@ export function TrackSettings({
         </button>
         {project.tracks.length > 1 && (
           <DeleteButton
+            deferEnter
             locale={locale}
             subject={track.name}
             label={t(locale, "removeTrack")}

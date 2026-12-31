@@ -1,14 +1,16 @@
 import { useState, type ReactNode } from "react";
+import { panelActivation } from "@/components/ui/panel-activation";
 
 interface PopoverProps {
   id: string;
   label: string;
   className: string;
   button: ReactNode;
+  deferEnter?: boolean;
   children: ReactNode;
 }
 
-export function Popover({ id, label, button, className, children }: PopoverProps) {
+export function Popover({ id, label, button, className, deferEnter, children }: PopoverProps) {
   const [open, setOpen] = useState(false);
   return (
     <>
@@ -20,6 +22,7 @@ export function Popover({ id, label, button, className, children }: PopoverProps
         aria-controls={id}
         aria-expanded={open}
         popoverTarget={id}
+        {...(deferEnter && panelActivation)}
       >
         {button}
       </button>

@@ -4,6 +4,7 @@ import { ChannelButtons, ClearSolos } from "@/components/playback/controls";
 import { Icon } from "@/components/ui/icon";
 import { Slider } from "@/components/ui/slider";
 import { getTrackColor } from "@/components/ui/track-color";
+import { panelActivation } from "@/components/ui/panel-activation";
 import { useLocale } from "@/hooks/use-preferences";
 import { t } from "@/lib/i18n";
 import { formatChannel } from "@/lib/format";
@@ -96,6 +97,7 @@ export function TrackRack({
               className="ib narrowSound"
               aria-label={sound + " " + name}
               title={sound}
+              {...panelActivation}
               onClick={() => onSettings(track.id)}
             >
               <Icon name="mixer" size={15} />
@@ -116,6 +118,7 @@ export function TrackRack({
               className="ib small"
               aria-label={sound + " " + name}
               title={sound}
+              {...panelActivation}
               onClick={() => onSettings(track.id)}
             >
               <Icon name="mixer" size={15} />
@@ -132,7 +135,13 @@ export function TrackRack({
         <p>
           {t(locale, "trackHelp")} {t(locale, "soloHelp")}
         </p>
-        <button type="button" className="minor addToRack" onClick={onAdd} disabled={!canAdd}>
+        <button
+          type="button"
+          className="minor addToRack"
+          {...panelActivation}
+          onClick={onAdd}
+          disabled={!canAdd}
+        >
           <Icon name="plus" size={16} />
           {add}
         </button>
@@ -151,6 +160,7 @@ export function TrackRack({
           aria-label={add}
           title={add}
           disabled={!canAdd}
+          {...panelActivation}
           onClick={onAdd}
         >
           <Icon name="plus" />

@@ -1,6 +1,7 @@
 import { Dialog } from "@/components/ui/dialog";
 import { Icon } from "@/components/ui/icon";
 import { Publication } from "@/components/publication/publication";
+import { panelActivation } from "@/components/ui/panel-activation";
 import { useLocale } from "@/hooks/use-preferences";
 import { usePublicationDraft } from "@/hooks/use-publication";
 import { t } from "@/lib/i18n";
@@ -33,7 +34,7 @@ export function ResumePublish({
           <button type="button" className="minor" onClick={onDismiss}>
             {t(locale, "studioBackToEdit")}
           </button>
-          <button type="button" className="primary" onClick={onContinue}>
+          <button type="button" className="primary" {...panelActivation} onClick={onContinue}>
             {t(locale, "continueUpload")}
           </button>
         </div>

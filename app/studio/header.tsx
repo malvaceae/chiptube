@@ -3,6 +3,7 @@ import { canExpandRoll, studioViewport } from "@/lib/studio/grid";
 import { Logo } from "@/components/shell/logo";
 import { AccountMenu } from "@/components/shell/account-menu";
 import { Icon } from "@/components/ui/icon";
+import { panelActivation } from "@/components/ui/panel-activation";
 import { useLocale } from "@/hooks/use-preferences";
 import { t } from "@/lib/i18n";
 import { focusOtherEditTrigger, ToolItem, toolTrigger, type OpenTool } from "./tool-panel";
@@ -107,6 +108,7 @@ export function StudioHeader({
           className="projname"
           aria-label={t(locale, "studioProjects")}
           title={t(locale, "studioProjects")}
+          {...panelActivation}
           onClick={onProjects}
         >
           <b>{title || t(locale, "studioUntitled")}</b>
@@ -128,15 +130,27 @@ export function StudioHeader({
         </span>
       </div>
       <div className="outputs line">
-        <button type="button" className="txtBtn" onClick={onImport}>
+        <button type="button" className="txtBtn" {...panelActivation} onClick={onImport}>
           <Icon name="folder" />
           {t(locale, "importMid")}
         </button>
-        <button type="button" className="minor" disabled={loading} onClick={onExport}>
+        <button
+          type="button"
+          className="minor"
+          disabled={loading}
+          {...panelActivation}
+          onClick={onExport}
+        >
           <Icon name="download" />
           {t(locale, "exportMid")}
         </button>
-        <button type="button" className="primary" disabled={loading} onClick={onPublish}>
+        <button
+          type="button"
+          className="primary"
+          disabled={loading}
+          {...panelActivation}
+          onClick={onPublish}
+        >
           <Icon name="up" />
           {t(locale, "navUpload")}
         </button>
@@ -182,15 +196,22 @@ export function ProjectActionsMenu({
   const locale = useLocale();
   return (
     <div className="menu">
-      <ToolItem icon="folder" label={t(locale, "studioProjects")} onClick={onProjects} />
-      <ToolItem icon="folder" label={t(locale, "importMid")} onClick={onImport} />
+      <ToolItem opensPanel icon="folder" label={t(locale, "studioProjects")} onClick={onProjects} />
+      <ToolItem opensPanel icon="folder" label={t(locale, "importMid")} onClick={onImport} />
       <ToolItem
+        opensPanel
         icon="download"
         label={t(locale, "writeMidi")}
         onClick={onExport}
         disabled={loading}
       />
-      <ToolItem icon="up" label={t(locale, "navUpload")} onClick={onPublish} disabled={loading} />
+      <ToolItem
+        opensPanel
+        icon="up"
+        label={t(locale, "navUpload")}
+        onClick={onPublish}
+        disabled={loading}
+      />
       <ToolItem opensPanel icon="waves" label={t(locale, "howTo")} onClick={onHelp} />
     </div>
   );

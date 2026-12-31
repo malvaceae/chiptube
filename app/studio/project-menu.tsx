@@ -86,7 +86,13 @@ export function ProjectMenu({
           onClick={onNew}
           disabled={busy}
         />
-        <ToolItem icon="folder" label={t(locale, "openMidi")} onClick={onImport} disabled={busy} />
+        <ToolItem
+          opensPanel
+          icon="folder"
+          label={t(locale, "openMidi")}
+          onClick={onImport}
+          disabled={busy}
+        />
         {entries.map((entry) => (
           <ToolItem
             key={entry.id}
@@ -110,6 +116,7 @@ export function ProjectMenu({
         />
         {canDelete && (
           <DeleteButton
+            deferEnter
             subject={title}
             locale={locale}
             prompt={t(locale, "studioConfirmDelete")}

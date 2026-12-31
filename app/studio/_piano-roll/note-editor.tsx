@@ -1,6 +1,7 @@
 import { useId, useState, type ReactNode } from "react";
 import { Icon } from "@/components/ui/icon";
 import { Slider } from "@/components/ui/slider";
+import { panelActivation } from "@/components/ui/panel-activation";
 import { useLocale } from "@/hooks/use-preferences";
 import { t } from "@/lib/i18n";
 import { parseMidiValue } from "@/lib/studio/editor";
@@ -68,7 +69,7 @@ export function NoteEditor({
       ) : (
         <>
           <span className="dim">{t(locale, "placeNote")}</span>
-          <button type="button" className="chip" onClick={onSettings}>
+          <button type="button" className="chip" {...panelActivation} onClick={onSettings}>
             {t(locale, "soundLevels")}
           </button>
         </>

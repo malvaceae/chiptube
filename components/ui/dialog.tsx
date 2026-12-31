@@ -1,6 +1,7 @@
 import { useId, useLayoutEffect, useRef, type ReactNode, type RefObject } from "react";
 import { useLocale } from "@/hooks/use-preferences";
 import { t } from "@/lib/i18n";
+import { panelActivation } from "@/components/ui/panel-activation";
 import { Icon } from "./icon";
 import { handleDialogKey } from "./dialog-key";
 
@@ -13,6 +14,7 @@ interface DialogProps {
   children: ReactNode;
   onDismiss: () => void;
   locked?: boolean;
+  deferCloseEnter?: boolean;
   initialFocus?: RefObject<HTMLElement | null>;
 }
 export function Dialog({
@@ -21,6 +23,7 @@ export function Dialog({
   children,
   onDismiss,
   locked = false,
+  deferCloseEnter,
   initialFocus,
 }: DialogProps) {
   const modal = useRef<HTMLDialogElement>(null);
@@ -86,6 +89,7 @@ export function Dialog({
           className="ib"
           aria-label={close}
           title={close}
+          {...(deferCloseEnter && panelActivation)}
           onClick={onDismiss}
           disabled={locked}
         >
