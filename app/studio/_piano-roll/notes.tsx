@@ -116,7 +116,7 @@ export function Notes({
     // Reactのタッチイベントはpassiveなので、直後のタップを奪うChromiumの慣性を直接防ぐ。
     const preventFling = (event: TouchEvent) => {
       if (remaining) {
-        // 音符を離した後に空白に残った同じ指の移動でも、慣性が始まる。
+        // 音符を離した後に残った指の移動でも、慣性が始まる。
         if (event.touches.length !== 1 || event.touches[0].identifier !== remaining.identifier)
           return setRemaining(null);
       } else if (event.type === "touchstart") {
@@ -342,7 +342,11 @@ export function Notes({
         const touch = fallback.current;
         if (!touch || event.touches.length !== 2) return;
         const other = event.nativeEvent.changedTouches[0];
-        if (other.target instanceof HTMLElement && other.target.matches(".lane"))
+        if (
+          other.target instanceof HTMLElement &&
+          other.target !== touchTarget &&
+          other.target.matches(".lane, [data-note]")
+        )
           touch.companion = other;
       }}
       onTouchCancel={clearTouches}
