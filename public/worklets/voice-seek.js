@@ -133,9 +133,10 @@ function skipRelease(v, available, budget) {
   const blocks = Math.min(256, budget.left - 2, Math.floor(available / BLOCK_SIZE) - 3);
   if (blocks < 2 || v.endFrame !== Infinity || v.volume.stage !== "release") return 0;
 
-  // 照合と復元には8区間分を計上し、その倍以上の区間でだけ試す。
+  // 全候補を最後まで照合して外れても、区間の再計算と直後の2単位を残り予算に収める。
   if (
     blocks >= 16 &&
+    budget.left >= blocks + 2 + 1 + RELEASE_PROBES &&
     v.sampleData &&
     !v.pitchFollower &&
     v.fadeFactor === 1 &&
@@ -164,20 +165,20 @@ function advanceRelease(v, blocks, budget) {
   return blocks * BLOCK_SIZE;
 }
 
+const RELEASE_PROBES = 4;
+
 // 音程・包絡・LFOの丸めを保つため、同じシーク内で計算した区間の終値だけを再利用する。
 class ReleaseCache {
   /** @type {ReleaseResult[]} */
   slots = [];
   /** @type {number[]} */
   input = [];
+  turn = 0;
 
   /** @param {Voice} v @param {number} blocks @param {Budget} budget */
   advance(v, blocks, budget) {
     const age = v.nextControlFrame - v.startFrame;
-    // 同時押鍵は鍵番号、同じ鍵の連打は経過区間数で256枠に分散し、衝突時は上書きする。
-    const index = (v.keynum + 53 * Math.floor(age / BLOCK_SIZE)) & 255;
-    const slot = (this.slots[index] ??= new ReleaseResult());
-    // 波形を読まない区間なのでPCMには依存しない。レガートで音色定義をまたぐ値も照合する。
+    // 波形を読まず、次の制御境界で各声のtargetGainから利得と傾きを再計算してから命令や出力に戻る。
     const key = this.input;
     let i = 0;
     key[i++] = blocks;
@@ -190,8 +191,6 @@ class ReleaseCache {
     key[i++] = v.loopStart;
     key[i++] = v.loopEnd;
     key[i++] = +(v.sampleMode === "loop-continuous");
-    key[i++] = v.gain;
-    key[i++] = v.gainStep;
     key[i++] = v.keynum;
     key[i++] = v.rootKey;
     key[i++] = v.scaleTuning;
@@ -216,9 +215,25 @@ class ReleaseCache {
     key[i++] = v.modLfo.freqHz;
     key[i++] = v.modLfo.direction;
     key[i++] = v.modLfo.val;
-    if (slot.matches(key)) {
-      budget.left -= 8;
-      return slot.restore(v);
+    // 同じ鍵の複数層が互いを追い出さないよう、隣の鍵と重なりにくい間隔で256枠を探す。
+    const index = v.keynum + 53 * Math.floor(age / BLOCK_SIZE);
+    let slot;
+    for (let n = 0; n < RELEASE_PROBES; n++) {
+      const at = (index + n * 61) & 255;
+      const candidate = this.slots[at];
+      if (!candidate) {
+        slot = this.slots[at] = new ReleaseResult();
+        break;
+      }
+      if (candidate.matches(key, budget)) {
+        budget.left -= 8;
+        return candidate.restore(v);
+      }
+    }
+    budget.left--;
+    if (!slot) {
+      slot = this.slots[(index + this.turn * 61) & 255];
+      this.turn = (this.turn + 1) % RELEASE_PROBES;
     }
     this.input = slot.input;
     slot.input = key;
@@ -236,7 +251,6 @@ class ReleaseResult {
   phase = 0;
   step = 0;
   hasLooped = false;
-  gain = 0;
   volume = 0;
   modulation = 0;
   vib = 0;
@@ -244,9 +258,14 @@ class ReleaseResult {
   mod = 0;
   modDirection = 0;
 
-  /** @param {number[]} key */
-  matches(key) {
-    for (let i = 0; i < key.length; i++) if (!Object.is(key[i], this.input[i])) return false;
+  /** @param {number[]} key @param {Budget} budget */
+  matches(key, budget) {
+    for (let i = 0; i < key.length; i++) {
+      if (Object.is(key[i], this.input[i])) continue;
+      // 先頭8項目までは4候補で全照合1回分以内。それを超えた不一致だけ個別に計上する。
+      if (i >= 8) budget.left--;
+      return false;
+    }
     return true;
   }
 
@@ -257,7 +276,6 @@ class ReleaseResult {
     this.phase = v.phase;
     this.step = v.step;
     this.hasLooped = v.hasLooped;
-    this.gain = v.gain;
     this.volume = v.volume.value;
     this.modulation = v.modulation.value;
     this.vib = v.vibLfo.val;
@@ -274,7 +292,6 @@ class ReleaseResult {
     v.phase = this.phase;
     v.step = this.step;
     v.hasLooped = this.hasLooped;
-    v.gain = this.gain;
     v.volume.ticks += this.frames / BLOCK_SIZE;
     v.volume.value = this.volume;
     v.modulation.ticks += this.frames / BLOCK_SIZE;
