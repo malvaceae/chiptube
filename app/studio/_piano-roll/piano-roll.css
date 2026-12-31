@@ -348,6 +348,10 @@ fieldset.keys {
 .keys .keyrow:focus-visible {
   outline-offset: -2px;
 }
+.keyrow.black:focus-visible::after {
+  inset-inline-start: 3px;
+  height: calc(100% - 6px);
+}
 .keys .keyrow:hover:not(:disabled) {
   color: #0c1320;
 }
@@ -577,10 +581,6 @@ body:has(#toolPanel:popover-open :is(.gridOptions, .selectionTools, .noteFields)
   }
   .velocity i {
     min-height: 1px;
-  }
-  .keyrow.black:focus-visible::after {
-    inset-inline-start: 3px;
-    height: calc(100% - 6px);
   }
   .notes .block {
     forced-color-adjust: none;
