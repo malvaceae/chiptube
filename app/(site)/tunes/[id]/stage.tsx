@@ -92,9 +92,10 @@ export function Stage({
   useLayoutEffect(() => {
     const el = viewer.current!;
     function adapt() {
+      const bottom = full ? parseFloat(getComputedStyle(el).getPropertyValue("--safe-bottom")) : 0;
       el.classList.toggle(
         "over",
-        full && window.innerHeight < (window.innerWidth * 9) / 16 + stageClearance,
+        full && window.innerHeight < (window.innerWidth * 9) / 16 + stageClearance + bottom,
       );
       wake();
     }

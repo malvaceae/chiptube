@@ -50,10 +50,17 @@ export function Deck({
     const settings = panel.current!;
     const button = gear.current!;
     function align() {
+      const style = getComputedStyle(settings);
       const { left, top } = framePanelPosition(
         button.getBoundingClientRect(),
         settings.getBoundingClientRect(),
-        { width: document.documentElement.clientWidth, height: window.innerHeight },
+        {
+          width: document.documentElement.clientWidth,
+          height: window.innerHeight,
+          safeLeft: parseFloat(style.getPropertyValue("--site-left")),
+          safeRight: parseFloat(style.getPropertyValue("--site-right")),
+          safeBottom: parseFloat(style.getPropertyValue("--safe-bottom")),
+        },
       );
       settings.style.left = left + "px";
       settings.style.top = top + "px";
@@ -65,6 +72,7 @@ export function Deck({
     const resize = new ResizeObserver(align);
     resize.observe(settings);
     resize.observe(button);
+    resize.observe(settings.parentElement!);
     window.addEventListener("resize", align);
     window.addEventListener("scroll", align, { capture: true, passive: true });
     return () => {
