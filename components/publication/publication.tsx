@@ -35,7 +35,7 @@ export function Publication(props: PublicationProps) {
         onDismiss={props.onDismiss}
       >
         {problem ? (
-          <AccountProblem />
+          <AccountProblem inModal />
         ) : (
           <output>{t(locale, loading ? "loading" : "removalPending")}</output>
         )}
@@ -173,7 +173,7 @@ function SubmissionDialog({
       </TuneFields>
       {!owner ? (
         <div ref={accountProblem} tabIndex={-1}>
-          <AccountProblem />
+          <AccountProblem inModal />
         </div>
       ) : checking ? (
         <>
