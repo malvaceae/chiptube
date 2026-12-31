@@ -1,6 +1,6 @@
 "use client";
 
-import { lazy, Suspense, useState } from "react";
+import { lazy, Suspense, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Icon, type IconName } from "@/components/ui/icon";
@@ -63,6 +63,7 @@ export function AccountMenu({
 }) {
   const { locale, color, theme, setTheme, setLocale } = usePreferences();
   const { user, loading, problem, signIn, signOut } = useCurrentUser();
+  const closeButton = useRef<HTMLButtonElement>(null);
   const [preview, setPreview] = useState(false);
   const { setIncoming } = useMidiImport();
   const router = useRouter();
@@ -88,6 +89,7 @@ export function AccountMenu({
             className="ib"
             aria-label={t(locale, "close")}
             title={t(locale, "close")}
+            ref={closeButton}
             popoverTarget="accountPanel"
             popoverTargetAction="hide"
           >
@@ -96,7 +98,7 @@ export function AccountMenu({
         </div>
         <div className="menu">
           {problem ? (
-            <AccountProblem />
+            <AccountProblem retryTarget={closeButton} />
           ) : user ? (
             <>
               {!user.deleting && (

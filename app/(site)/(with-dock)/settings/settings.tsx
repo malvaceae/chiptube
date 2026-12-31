@@ -29,10 +29,10 @@ export function SettingsPanel({ tab }: { tab: (typeof tabs)[number][0] }) {
   return (
     <main id="body" className="frame subpage" tabIndex={-1} ref={body}>
       <h1>{t(locale, "navSettings")}</h1>
-      {loading ? (
+      {problem ? (
+        <AccountProblem retryTarget={body} />
+      ) : loading ? (
         <output>{t(locale, "loading")}</output>
-      ) : problem ? (
-        <AccountProblem />
       ) : !user ? (
         <div className="narrow stack">
           <p>{t(locale, "signInToSettings")}</p>

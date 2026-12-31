@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type ReactNode } from "react";
+import { useCallback, useState, type ReactNode, type RefObject } from "react";
 import { CurrentUser, useAccountSession, useCurrentUser } from "@/hooks/use-current-user";
 import {
   DisplayContext,
@@ -36,15 +36,30 @@ export function AppProviders({
   );
 }
 
-export function AccountProblem() {
+export function AccountProblem({ retryTarget }: { retryTarget?: RefObject<HTMLElement | null> }) {
   const locale = useLocale();
-  const { problem, retry, signOut } = useCurrentUser();
+  const { problem, loading, retry, signOut } = useCurrentUser();
+  const retryButton = useCallback(
+    (button: HTMLButtonElement | null) => {
+      if (!button) return;
+      return () => {
+        if (document.activeElement === button) retryTarget?.current?.focus({ preventScroll: true });
+      };
+    },
+    [retryTarget],
+  );
   if (!problem) return null;
   const reset = problem === "sessionExpired" || problem === "signOutFailed";
   return (
     <div className="info">
-      <p role="alert">{t(locale, problem)}</p>
-      <button type="button" className="minor" onClick={reset ? signOut : retry}>
+      {loading ? <output>{t(locale, "loading")}</output> : <p role="alert">{t(locale, problem)}</p>}
+      <button
+        ref={retryButton}
+        type="button"
+        className="minor"
+        aria-disabled={loading || undefined}
+        onClick={loading ? undefined : reset ? signOut : retry}
+      >
         {t(locale, reset ? "signOut" : "tryAgain")}
       </button>
     </div>
