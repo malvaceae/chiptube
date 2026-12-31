@@ -87,6 +87,28 @@ export function selectedNoteScroll(top: number, height: number, available: numbe
   return Math.max(0, Math.ceil(top + height + 2 - available));
 }
 
+export interface NoteViewport {
+  left: number;
+  top: number;
+  available: number;
+}
+
+export function coveredNoteScroll(
+  top: number,
+  height: number,
+  before: NoteViewport,
+  after: NoteViewport,
+) {
+  if (
+    before.left !== after.left ||
+    before.top !== after.top ||
+    top >= before.available ||
+    top < after.available
+  )
+    return 0;
+  return selectedNoteScroll(top, height, after.available);
+}
+
 export const normalZoom = { time: 100, pitch: 100 };
 export type RollZoom = typeof normalZoom;
 

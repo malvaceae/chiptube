@@ -17,6 +17,7 @@ import {
   studioViewport,
   visibleControlsHeight,
   selectedNoteScroll,
+  coveredNoteScroll,
   selectionBox,
   selectionView,
   createZoomWheel,
@@ -81,6 +82,18 @@ it("reveals only the clipped part of a selected note on layout changes", () => {
   assert.equal(selectedNoteScroll(2, 16, 20), 0);
   assert.equal(selectedNoteScroll(94, 22, 20), 95);
   assert.equal(selectedNoteScroll(94, 22, 0), 0);
+});
+
+it("reveals a note only when the new footer completely covers it without manual scrolling", () => {
+  const before = { left: 14, top: 576, available: 74 };
+  const after = { ...before, available: 26 };
+  assert.equal(coveredNoteScroll(50, 22, before, after), 48);
+  assert.equal(coveredNoteScroll(26, 22, before, after), 24);
+  assert.equal(coveredNoteScroll(25, 22, before, after), 0);
+  assert.equal(coveredNoteScroll(74, 22, before, after), 0);
+  assert.equal(coveredNoteScroll(50, 22, before, before), 0);
+  assert.equal(coveredNoteScroll(50, 22, before, { ...after, top: 575 }), 0);
+  assert.equal(coveredNoteScroll(50, 22, before, { ...after, left: 15 }), 0);
 });
 
 it("clips a marquee at the visible keys, ruler and footer after scrolling", () => {
