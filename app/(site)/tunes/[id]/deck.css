@@ -55,10 +55,6 @@
 .frameBtn:active:not(:disabled) {
   transform: none;
 }
-.frameBtn[aria-expanded="true"] {
-  background: var(--soft);
-  color: var(--a);
-}
 @media (orientation: landscape) and (max-height: 560px) {
   .view:not(.full) {
     padding-top: 0;

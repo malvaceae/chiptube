@@ -45,6 +45,9 @@
   padding-right: 18px;
   border-right: 1px solid var(--bd);
 }
+.workTop :is(.ib, .user):focus-visible {
+  outline-offset: -3px;
+}
 .project {
   gap: 16px;
 }

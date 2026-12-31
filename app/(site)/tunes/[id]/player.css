@@ -149,14 +149,6 @@ body:has(.view.full) {
 .deck .vol {
   padding-right: 10px;
 }
-.ib[aria-pressed="true"] {
-  color: var(--a);
-  background: var(--soft);
-}
-.chip[aria-pressed="true"] {
-  color: var(--a);
-  --fill: var(--soft);
-}
 .mixbar {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr);
@@ -244,6 +236,7 @@ body:has(.view.full) {
   min-height: 32px;
 }
 .ms {
+  --face: var(--dense);
   --stroke: none;
   color: var(--muted);
   font: 600 14px var(--mono);

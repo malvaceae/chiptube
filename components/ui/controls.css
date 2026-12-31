@@ -149,19 +149,23 @@ button:disabled {
 :where(
   .primary,
   .minor,
+  .txtBtn,
   .chip,
   .ms,
   .tag,
   .sort,
   .sort button,
-  .coverPlay,
-  .tagArrow,
-  .search .ib,
+  .ib,
+  .user,
+  .clearGenres,
+  [popovertarget="toolPanel"],
   .chosenFilter,
   .token
 ) {
   position: relative;
   isolation: isolate;
+  /* ブラウザーのタップ表示は内側の背景を越えて操作範囲全体を塗る。 */
+  -webkit-tap-highlight-color: transparent;
   --face: var(--button);
   --fill: var(--e);
   --stroke: 1px solid var(--bd);
@@ -178,7 +182,11 @@ button:disabled {
     background: var(--fill);
   }
 }
-:is(.ms, .ib.primary, .coverPlay, .tagArrow, .search .ib):not(.placeholder)::before {
+:where(.ib, .user, .txtBtn, .clearGenres, [popovertarget="toolPanel"]:not(.minor, .chip)) {
+  --fill: transparent;
+  --stroke: none;
+}
+:is(.ms, .ib, .user):not(.placeholder)::before {
   inset-inline: max(0px, 50% - var(--face) / 2);
 }
 :is(button, a, span:where(.placeholder)).primary,
@@ -327,8 +335,23 @@ kbd {
   min-width: var(--target);
   min-height: var(--target);
 }
-.ib:not(.primary, .coverPlay, .tagArrow, :where(.search .ib)):hover {
-  background: var(--e);
+:where(.ib.small, .ib.more, .tagToggle, .noteAdjustment .ib, .zoomOptions .ib) {
+  --face: var(--dense);
+}
+:where(.ib:not(:disabled, [aria-disabled="true"])):is(:hover, :active),
+.clearGenres:is(:hover, :active),
+.txtBtn:active:not(:disabled) {
+  --fill: var(--e);
+}
+.ib[aria-pressed="true"],
+.chip[aria-pressed="true"],
+.frameBtn[aria-expanded="true"],
+[popovertarget="toolPanel"][aria-expanded="true"] {
+  color: var(--a);
+  --fill: var(--soft);
+  @media (forced-colors: active) {
+    --stroke: 2px solid Highlight;
+  }
 }
 .sr,
 .skip:not(:focus) {
