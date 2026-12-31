@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useContext, useEffect, useRef, useState } from "react";
 import Link, { useLinkStatus } from "next/link";
 import { useRouter } from "next/navigation";
 import type { TuneListItem } from "cdk-blocks";
@@ -9,6 +9,7 @@ import { Avatar } from "@/components/ui/avatar";
 import { Dialog } from "@/components/ui/dialog";
 import { PlayButton } from "@/components/playback/controls";
 import { useCurrentUser } from "@/hooks/use-current-user";
+import { FeedNavigation } from "@/hooks/use-feed-navigation";
 import { useMiniPlayer } from "@/hooks/use-mini-player";
 import { usePlaybackStatus } from "@/hooks/use-playback";
 import { useLocale } from "@/hooks/use-preferences";
@@ -46,9 +47,11 @@ interface TuneCardProps {
 export function TuneCard({ tune, compact = false, selected, onTag, onUnlike }: TuneCardProps) {
   const locale = useLocale();
   const router = useRouter();
+  const navigation = useContext(FeedNavigation);
   const card = useRef<HTMLElement>(null);
   const entry = router.bfcacheId;
   const remember = (selector: string) => () => {
+    navigation?.interrupt();
     returnFocus.set(tune, { entry, selector });
   };
   useEffect(() => {

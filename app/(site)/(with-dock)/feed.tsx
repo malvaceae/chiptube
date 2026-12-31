@@ -39,7 +39,7 @@ interface ResultsProps {
 type FilterFocus = "search" | number | { card: string };
 export function Feed({ popularTags, ...props }: ResultsProps & { popularTags: PopularTagItem[] }) {
   const locale = useLocale();
-  const { pending, navigate } = useContext(FeedNavigation)!;
+  const { pending, updating, navigate } = useContext(FeedNavigation)!;
   const selected = pending ?? props.filters;
   const { tags, query, sort = "latest" } = selected;
   const nextFocus = useRef<FilterFocus | null>(null);
@@ -122,10 +122,10 @@ export function Feed({ popularTags, ...props }: ResultsProps & { popularTags: Po
           )}
         </fieldset>
       )}
-      <NavigationStatus pending={!!pending} message={t(locale, "updatingResults")} />
+      <NavigationStatus pending={updating} message={t(locale, "updatingResults")} />
       <Results
         key={feedHref(props.filters)}
-        busy={!!pending}
+        busy={updating}
         {...props}
         selected={tags}
         onTag={(tag, card) => apply({ tags: toggleTag(tags, tag) }, { card })}
