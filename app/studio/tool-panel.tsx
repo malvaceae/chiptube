@@ -194,6 +194,7 @@ export function Help() {
         <div className="info" key={title}>
           <strong>{t(locale, title)}</strong>
           <p>{t(locale, details)}</p>
+          {title === "noteProperties" && <p>{t(locale, "notePositionHelp")}</p>}
           {title === "studioNotes" && (
             <>
               <p>{t(locale, "dragOrTap")}</p>

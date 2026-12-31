@@ -2,7 +2,14 @@ import assert from "node:assert/strict";
 import { it } from "node:test";
 import { createMidiSong, timeSignatureEvent } from "@/lib/midi";
 import { editorReducer, openProject } from "./editor";
-import { DEFAULT_VELOCITY, manualNote, noteInput, resolveNoteInput } from "./note-input";
+import {
+  changeNoteInput,
+  DEFAULT_VELOCITY,
+  manualNote,
+  noteInput,
+  resolveNoteInput,
+  type NoteInput,
+} from "./note-input";
 import {
   createEmptyStudioProject,
   getTotalTicks,
@@ -90,9 +97,14 @@ it("uses adjacent rounded boundaries and clips manual notes at the imported end"
 it("round-trips each tick through a partial bar, a meter change and fractional beats", () => {
   const project = example();
   const original = project.tracks[0].notes[0];
+  const initial = noteInput(project, { ...original, durationTicks: 1 });
   for (let startTick = 0; startTick < 340; startTick++) {
     const note: StudioNote = { ...original, startTick, durationTicks: 1 };
     const values = noteInput(project, note);
+    const typed = changeNoteInput(project, initial, "startTick", String(startTick));
+    assert.deepEqual(typed, { ...values, startTick: String(startTick) });
+    const metric = changeNoteInput(project, typed, "offset", String(values.offset));
+    assert.equal(metric.startTick, startTick);
     assert.deepEqual(resolveNoteInput(project, note, values), {
       pitch: original.pitch,
       startTick,
@@ -100,6 +112,46 @@ it("round-trips each tick through a partial bar, a meter change and fractional b
       velocity: original.velocity,
     });
   }
+});
+
+it("keeps both start positions in sync without committing other drafts", () => {
+  const project = createEmptyStudioProject("Example");
+  const note = manualNote(project, 64, 240, 8, 104);
+  let input: NoteInput = noteInput(project, note);
+  function change(field: keyof NoteInput, text: string) {
+    input = changeNoteInput(project, input, field, text);
+    return resolveNoteInput(project, note, input);
+  }
+  change("pitch", "65");
+  change("velocity", "");
+  change("beat", "2");
+  assert.equal(input.startTick, 720);
+  change("startTick", "721");
+  assert.deepEqual([input.bar, input.beat, input.offset], [1, 2, 241]);
+  change("offset", "361");
+  assert.equal(input.startTick, 841);
+  change("offset", "480");
+  assert.deepEqual(change("startTick", "960"), { field: "offset", min: 0, max: 479 });
+  assert.equal(input.offset, "480");
+  change("offset", "001");
+  assert.equal(input.startTick, 481);
+  for (const text of ["", "-", "1.5", "1e2", "1e", "7680", "-1", "9".repeat(512)]) {
+    change("startTick", text);
+    assert.deepEqual(change("beat", "3"), { field: "startTick", min: 0, max: 7679 });
+    assert.equal(input.startTick, text);
+    assert.equal(input.offset, "001");
+  }
+  assert.deepEqual(change("startTick", "000"), { field: "velocity", min: 1, max: 127 });
+  assert.deepEqual([input.bar, input.beat, input.offset], [1, 1, 0]);
+  change("velocity", "100");
+  assert.deepEqual(change("startTick", "7679"), { field: "durationTicks", min: 1, max: 1 });
+  assert.deepEqual(change("durationTicks", "1"), {
+    pitch: 65,
+    startTick: 7679,
+    durationTicks: 1,
+    velocity: 100,
+  });
+  assert.equal(note.startTick, 240);
 });
 
 it("rejects invalid MIDI values, non-integers, unavailable beats and offsets beyond a cut", () => {
@@ -127,7 +179,7 @@ it("rejects invalid MIDI values, non-integers, unavailable beats and offsets bey
   assert.deepEqual(resolve({ beat: 3, offset: 36 }), { field: "offset", min: 0, max: 35 });
   assert.deepEqual(resolve({ bar: 2, beat: 4 }), { field: "beat", min: 1, max: 3 });
   assert.deepEqual(resolve({ bar: 2, beat: 3, offset: 13 }), { field: "offset", min: 0, max: 12 });
-  assert.deepEqual(resolve({ bar: 2, beat: 3, offset: 12, durationTicks: 2 }), {
+  assert.deepEqual(resolve({ startTick: 339, bar: 2, beat: 3, offset: 12, durationTicks: 2 }), {
     field: "durationTicks",
     min: 1,
     max: 1,
@@ -143,14 +195,19 @@ it("applies numeric fields as one undoable edit and preserves the original relea
     type: "selectNotes",
     ids: new Set([note.id]),
   });
-  const patch = resolveNoteInput(project, note, {
-    pitch: 127,
-    bar: 2,
-    beat: 2,
-    offset: 11,
-    durationTicks: 50,
-    velocity: 1,
-  });
+  const input = changeNoteInput(
+    project,
+    {
+      ...noteInput(project, note),
+      pitch: 127,
+      durationTicks: 50,
+      velocity: 1,
+    },
+    "startTick",
+    "290",
+  );
+  assert.deepEqual([input.bar, input.beat, input.offset], [2, 2, 11]);
+  const patch = resolveNoteInput(project, note, input);
   assert.ok("startTick" in patch);
   assert.equal(patch.startTick, 290);
   const updated = editorReducer(start, {

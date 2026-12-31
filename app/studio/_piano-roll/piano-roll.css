@@ -391,7 +391,18 @@ body:has(#toolPanel:popover-open :is(.gridOptions, .selectionTools, .noteFields)
   }
 }
 .noteAdjustment {
+  container-type: inline-size;
+  flex-wrap: wrap;
   gap: 4px;
+}
+.noteAdjustment .grow {
+  flex-basis: min-content;
+  overflow-wrap: normal;
+  word-break: keep-all;
+}
+.noteAdjustment .line {
+  gap: inherit;
+  margin-inline-start: auto;
 }
 .noteAdjustment output {
   min-width: 4ch;
@@ -404,7 +415,7 @@ body:has(#toolPanel:popover-open :is(.gridOptions, .selectionTools, .noteFields)
   gap: 8px;
 }
 .notePosition {
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: minmax(min-content, 1fr) repeat(2, minmax(0, 1fr));
   align-items: end;
 }
 .notePosition label {
@@ -416,10 +427,7 @@ body:has(#toolPanel:popover-open :is(.gridOptions, .selectionTools, .noteFields)
   text-align: center;
 }
 .noteAdjustment input {
-  width: min(30%, 11ch);
-}
-.noteAdjustment .ib + output {
-  max-width: 45%;
+  width: clamp(9.5ch, 30cqi, 11ch);
 }
 .noteFields .ib {
   min-width: 44px;
