@@ -1,15 +1,20 @@
 import Link from "next/link";
-import { useRef, useState, type ReactNode } from "react";
+import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { AccountProblem } from "@/components/shell/current-user";
 import { Dialog } from "@/components/ui/dialog";
 import { useCurrentUser } from "@/hooks/use-current-user";
 import { useLocale } from "@/hooks/use-preferences";
-import { usePublication, usePublicationExit } from "@/hooks/use-publication";
+import {
+  usePublication,
+  type usePublicationDraft,
+  usePublicationExit,
+} from "@/hooks/use-publication";
 import { t, type MessageKey } from "@/lib/i18n";
 import { Review, type Payload, type Submission } from "./review";
 import { TuneFields, type TuneFieldsValue } from "./tune-fields";
 
 interface PublicationProps {
+  draft: ReturnType<typeof usePublicationDraft>;
   children: ReactNode;
   filename?: string;
   preview?: ReactNode;
@@ -22,7 +27,8 @@ export function Publication(props: PublicationProps) {
   const { user, loading, problem, signIn } = useCurrentUser();
   const locale = useLocale();
   const [failed, setFailed] = useState(false);
-  if (loading || problem || user?.deleting) {
+  const { accountId } = props.draft;
+  if (!accountId && (loading || problem || user?.deleting)) {
     return (
       <Dialog
         title={t(locale, props.beforeSignIn ? "fromStudio" : "uploadMidiCta")}
@@ -36,7 +42,7 @@ export function Publication(props: PublicationProps) {
       </Dialog>
     );
   }
-  if (!user) {
+  if (!accountId) {
     return (
       <Dialog title={t(locale, "uploadLogin")} onDismiss={props.onDismiss}>
         {props.beforeSignIn && (
@@ -62,16 +68,17 @@ export function Publication(props: PublicationProps) {
   }
   return (
     <SubmissionDialog
-      key={user.id}
+      key={accountId}
       {...props}
-      accountId={user.id}
-      owner={user.displayName + " @" + user.username}
+      accountId={accountId}
+      owner={user ? user.displayName + " @" + user.username : undefined}
     />
   );
 }
 
 function SubmissionDialog({
   accountId,
+  draft: { setDraftOwner },
   owner,
   filename,
   preview,
@@ -79,16 +86,22 @@ function SubmissionDialog({
   prepare,
   beforeSignIn,
   onDismiss,
-}: PublicationProps & { accountId: string; owner: string }) {
+}: PublicationProps & { accountId: string; owner?: string }) {
   const publication = usePublication(accountId);
   const locale = useLocale();
   const [submission, setSubmission] = useState<Submission | null>(null);
   const [failed, setFailed] = useState(false);
   const { phase, busy, locked, memoryOnly, send, error } = publication;
+  useLayoutEffect(() => {
+    if (locked) return;
+    setDraftOwner(accountId);
+    return () => setDraftOwner(undefined);
+  }, [accountId, locked, setDraftOwner]);
   const studio = !!beforeSignIn;
   const checking = phase === "unknown" || (!submission && phase === "committing");
   const [edited, setEdited] = useState(false);
   const keepEditing = useRef<HTMLButtonElement>(null);
+  const accountProblem = useRef<HTMLDivElement>(null);
   const exit = usePublicationExit(
     phase === "idle" && (studio ? edited : filename !== undefined),
     busy,
@@ -97,7 +110,7 @@ function SubmissionDialog({
   );
 
   function review(fields: TuneFieldsValue) {
-    if (!prepare || locked) return;
+    if (!owner || !prepare || locked) return;
     try {
       setSubmission({ fields, ...prepare() });
       setFailed(false);
@@ -128,13 +141,21 @@ function SubmissionDialog({
     );
   }
   let heading: MessageKey = studio ? "fromStudio" : "uploadMidiCta";
-  if (checking) heading = "checkUpload";
-  else if (submission) heading = "reviewTitle";
-  else if (preview) heading = "previewOriginal";
+  if (owner) {
+    if (checking) heading = "checkUpload";
+    else if (submission) heading = "reviewTitle";
+    else if (preview) heading = "previewOriginal";
+  }
 
   return (
-    <Dialog title={t(locale, heading)} onDismiss={exit.dismiss} locked={busy}>
+    <Dialog
+      title={t(locale, heading)}
+      onDismiss={exit.dismiss}
+      locked={busy}
+      initialFocus={owner ? undefined : accountProblem}
+    >
       <TuneFields
+        suspended={!owner}
         filename={filename}
         ready={!!prepare}
         hidden={!!submission || !!preview || checking}
@@ -150,7 +171,11 @@ function SubmissionDialog({
       >
         {children}
       </TuneFields>
-      {checking ? (
+      {!owner ? (
+        <div ref={accountProblem} tabIndex={-1}>
+          <AccountProblem />
+        </div>
+      ) : checking ? (
         <>
           <p role="alert">{t(locale, "uploadUnknown")}</p>
           {memoryOnly && (

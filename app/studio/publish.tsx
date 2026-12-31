@@ -2,6 +2,7 @@ import { Dialog } from "@/components/ui/dialog";
 import { Icon } from "@/components/ui/icon";
 import { Publication } from "@/components/publication/publication";
 import { useLocale } from "@/hooks/use-preferences";
+import { usePublicationDraft } from "@/hooks/use-publication";
 import { t } from "@/lib/i18n";
 import { prepareStudioUpload } from "@/lib/studio/export";
 import { audibleStudioTracks, type StudioProject } from "@/lib/studio/project";
@@ -52,10 +53,12 @@ export function Publish({
 }) {
   const locale = useLocale();
   const filename = midiFilename(project.title, locale);
+  const draft = usePublicationDraft();
   const parts = audibleStudioTracks(project.tracks).length;
   const count = parts === project.tracks.length ? parts : parts + " / " + project.tracks.length;
   return (
     <Publication
+      draft={draft}
       filename={filename}
       prepare={() => ({ filename, ...prepareStudioUpload(project) })}
       beforeSignIn={beforeSignIn}

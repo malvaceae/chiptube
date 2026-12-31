@@ -42,6 +42,15 @@ function remember(accountId: string, id: string | null) {
 
 type Phase = "idle" | "sending" | "committing" | "unknown" | "complete";
 
+export function usePublicationDraft() {
+  const { user, problem } = useCurrentUser();
+  const [draftOwner, setDraftOwner] = useState<string>();
+  // 通信失敗とその再試行だけで未送信の入力を保つ。ログアウトや失効では引き継がない。
+  const accountId = user?.deleting ? undefined : user?.id;
+  if (problem === "sessionFailed") return { accountId: draftOwner, setDraftOwner };
+  return { accountId, setDraftOwner };
+}
+
 // 破棄の二度押しで背後の音符やボタンを操作しないよう、直後の同じ位置だけを止める。
 function preventRepeatPress({ detail, clientX, clientY }: MouseEvent) {
   if (!detail) return;
@@ -118,7 +127,7 @@ export function usePublicationExit(
 }
 
 export function usePublication(accountId: string) {
-  const { recheckAccount } = useCurrentUser();
+  const { user, isCurrentAccount, recheckAccount } = useCurrentUser();
   const locale = useLocale();
   const active = useRef<AbortController | null>(null);
   const [phase, displayPhase] = useState<Phase>(() => (pending(accountId) ? "unknown" : "idle"));
@@ -148,6 +157,7 @@ export function usePublication(accountId: string) {
   }
 
   async function send(...input: [] | [file: Blob, fields: Parameters<typeof publish>[3]]) {
+    if (user?.id !== accountId || !isCurrentAccount()) return;
     if (active.current || current.current !== (input.length ? "idle" : "unknown")) return;
     const previous = pending(accountId);
     if (previous && input.length) {

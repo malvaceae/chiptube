@@ -1,29 +1,41 @@
 "use client";
 
-import { useState } from "react";
+import { useLayoutEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Publication } from "@/components/publication/publication";
 import { useCurrentUser } from "@/hooks/use-current-user";
 import { usePlaybackSession } from "@/hooks/use-playback";
+import { usePublicationDraft } from "@/hooks/use-publication";
 import { parseSmfBlob } from "@/lib/midi";
 import { summarizeMidiUpload } from "@/lib/validation/schemas";
 import { FileInput, OriginalPreview, type SelectedMidi } from "./file-input";
 
 export function Upload({ intercepted = false }: { intercepted?: boolean }) {
-  const { user } = useCurrentUser();
+  const draft = usePublicationDraft();
   const router = useRouter();
   return (
     <UploadEditor
-      key={user?.id}
+      key={draft.accountId}
+      draft={draft}
       onDismiss={() => (intercepted ? router.back() : router.replace("/"))}
     />
   );
 }
 
-function UploadEditor({ onDismiss }: { onDismiss: () => void }) {
+function UploadEditor({
+  draft,
+  onDismiss,
+}: {
+  draft: ReturnType<typeof usePublicationDraft>;
+  onDismiss: () => void;
+}) {
+  const { user } = useCurrentUser();
   const player = usePlaybackSession();
   const [selected, setSelected] = useState<SelectedMidi | null>(null);
   const [previewing, setPreviewing] = useState(false);
+  useLayoutEffect(() => {
+    if (!user && previewing) player.pause();
+  }, [user, previewing, player]);
 
   function select(file: File) {
     setSelected({ file });
@@ -39,6 +51,7 @@ function UploadEditor({ onDismiss }: { onDismiss: () => void }) {
   const summary = selected?.summary;
   return (
     <Publication
+      draft={draft}
       filename={selected?.file.name}
       onDismiss={onDismiss}
       prepare={
