@@ -26,7 +26,8 @@
   position: fixed;
   margin: 0;
   inset: auto;
-  max-width: calc(100vw - 16px);
+  width: max-content;
+  max-width: calc(100% - 16px);
   padding: 12px 14px;
   max-height: calc(100dvh - 16px);
   overflow: auto;
@@ -54,6 +55,10 @@
   #ratePanel .chip {
     min-height: 44px;
   }
+}
+/* タップ後も残る押下時の移動をパネルの位置に反映させない。 */
+.frameBtn:active:not(:disabled) {
+  transform: none;
 }
 .frameBtn[aria-expanded="true"] {
   background: var(--soft);
