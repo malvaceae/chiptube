@@ -16,6 +16,7 @@ import type { NoteShift } from "@/lib/studio/selection";
 import { Notes } from "./notes";
 import { Velocity } from "./velocity";
 interface StudioPianoRollProps {
+  selectionKey: number;
   zoom: RollZoom;
   onZoom: (value: RollZoom) => void;
   project: StudioProject;
@@ -42,6 +43,7 @@ interface StudioPianoRollProps {
 }
 
 export function StudioPianoRoll({
+  selectionKey,
   zoom,
   onZoom,
   project,
@@ -250,7 +252,7 @@ export function StudioPianoRoll({
             onPreview={onPreviewPitch}
           />
           <Notes
-            key={activeTrack.id}
+            key={selectionKey + ":" + activeTrack.id}
             track={activeTrack}
             tracks={project.tracks}
             ghost={showGhostNotes}

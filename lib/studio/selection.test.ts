@@ -8,7 +8,14 @@ import {
   midiSongToStudioProject,
   studioProjectToMidiSong,
 } from "./project";
-import { copyNotes, pasteNotes, selectRectangle, shiftError, type NoteShift } from "./selection";
+import {
+  copyNotes,
+  pasteNotes,
+  selectionSession,
+  selectRectangle,
+  shiftError,
+  type NoteShift,
+} from "./selection";
 import { restoreProject, snapshotProject } from "./snapshot";
 import { StudioRecorder } from "./recorder";
 
@@ -21,6 +28,41 @@ function edit(state: EditorState, change: NoteShift | "delete") {
     edit: { type: "selection", trackId: state.activeTrackId, ids: state.selectedNoteIds, change },
   });
 }
+
+it("preserves the initial selection and remembers the confirmed viewer across failed checks", () => {
+  const pending = selectionSession(undefined, undefined, 0, false);
+  for (const viewer of [null, "viewer"]) {
+    const confirmed = selectionSession(pending, viewer, 0, false);
+    assert.equal(confirmed.key, pending.key);
+    const offline = selectionSession(confirmed, undefined, 0, false);
+    assert.equal(selectionSession(offline, viewer, 0, false).key, pending.key);
+    assert.notEqual(selectionSession(offline, "other", 0, false).key, pending.key);
+    assert.notEqual(selectionSession(offline, undefined, 1, false).key, pending.key);
+    assert.notEqual(selectionSession(offline, undefined, 0, true).key, pending.key);
+  }
+  const signedOut = selectionSession(pending, undefined, 1, false);
+  assert.notEqual(signedOut.key, pending.key);
+  assert.notEqual(selectionSession(signedOut, "viewer", 1, false).key, signedOut.key);
+});
+
+it("discards a previous viewer's selection in both history directions without losing edits", () => {
+  const project = createDefaultStudioProject();
+  const first = select(openProject(project), project.tracks[0].notes[0].id);
+  const second = edit(first, { ticks: 120, pitch: 0 });
+  const third = edit(second, { ticks: 120, pitch: 0 });
+  const current = editorReducer(third, { type: "undo" });
+  const cleared = editorReducer(current, { type: "resetSelection" });
+  assert.equal(cleared.selectedNoteIds.size, 0);
+  assert.equal(cleared.revealNotes, undefined);
+  for (const [type, expected] of [
+    ["undo", first],
+    ["redo", third],
+  ] as const) {
+    const next = editorReducer(cleared, { type });
+    assert.equal(next.project, expected.project);
+    assert.equal(next.selectedNoteIds.size, 0);
+  }
+});
 
 it("includes crossing notes, excludes touching edges and uses only the requested rows", () => {
   const [track] = createDefaultStudioProject().tracks;

@@ -56,7 +56,7 @@ type Action =
   | { type: "open"; project: StudioProject }
   | { type: "selectTrack"; id: string }
   | { type: "selectNotes"; ids: ReadonlySet<string> }
-  | { type: "undo" | "redo" | "endGroup" }
+  | { type: "undo" | "redo" | "endGroup" | "resetSelection" }
   | { type: "edit"; edit: StudioEdit; group?: string | symbol };
 
 export function openProject(
@@ -279,6 +279,19 @@ export function editorReducer(state: EditorState, action: Action): EditorState {
   switch (action.type) {
     case "open":
       return openProject(action.project);
+    case "resetSelection": {
+      const selectedNoteIds = new Set<string>();
+      const clear = (frame: Frame) =>
+        frame.selectedNoteIds.size ? { ...frame, selectedNoteIds } : frame;
+      return {
+        ...state,
+        selectedNoteIds,
+        past: state.past.map(clear),
+        future: state.future.map(clear),
+        revealNotes: undefined,
+        group: take,
+      };
+    }
     case "selectTrack":
       if (!state.project.tracks.some((t) => t.id === action.id)) return state;
       return {

@@ -22,6 +22,7 @@ interface Session {
 
 export const CurrentUser = createContext<
   | (Session & {
+      signOutVersion: number;
       retry: () => void;
       refresh: () => void;
       recheckAccount: (error: unknown) => void;
@@ -47,6 +48,7 @@ async function readSession(): Promise<Session> {
 
 export function useAccountSession() {
   const [session, setSession] = useState(waiting);
+  const [signOutVersion, setSignOutVersion] = useState(0);
   const pending = useRef<symbol | null>(null);
   const channel = useRef<BroadcastChannel | null>(null);
   const changing = useRef(false);
@@ -103,7 +105,11 @@ export function useAccountSession() {
     }
     channel.current = updates;
     if (updates)
-      updates.onmessage = (event) => (event.data === "signOut" ? resetSession() : refresh());
+      updates.onmessage = (event) => {
+        if (event.data !== "signOut") return refresh();
+        setSignOutVersion((version) => version + 1);
+        resetSession();
+      };
     const visible = () => {
       if (!document.hidden) refresh();
     };
@@ -132,6 +138,7 @@ export function useAccountSession() {
   const signOut = async () => {
     if (!isCurrentAccount()) return false;
     changing.current = true;
+    setSignOutVersion((version) => version + 1);
     pending.current = null;
     setSession(waiting);
     try {
@@ -192,6 +199,7 @@ export function useAccountSession() {
 
   return {
     ...session,
+    signOutVersion,
     profileSaved,
     signIn,
     signOut,
