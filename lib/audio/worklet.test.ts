@@ -59,7 +59,7 @@ function setup() {
     }
     assert.fail("seek not completed");
   }
-  return { send, process, finish, reports: worklet.reports };
+  return { send, process, finish, reports: worklet.reports, events };
 }
 
 describe("AudioWorklet status and silence", () => {
@@ -355,6 +355,52 @@ it("anchors continuous loop time to the end of the rendered quantum", () => {
 
 describe("updating the playing timeline", () => {
   const tempo = { ratio: 1, until: 4 };
+  it("restores a recorded update when another seek supersedes the first one", () => {
+    const { send, process, finish, reports, events } = setup();
+    const controls = events.filter((event) => event.type === "cc");
+    send({ type: "loadTimeline", playbackId: 2, timeline: prepareTimeline(controls, 4, 48000) });
+    send({ type: "play", playbackId: 3 });
+    reports.length = 0;
+    send({ type: "seek", playbackId: 4, time: 3 });
+    assert.ok(process().every((v) => v === 0));
+    send({
+      type: "updateTimeline",
+      playbackId: 4,
+      timeline: prepareTimeline(events, 4, 48000),
+      nextLoop: true,
+      tempo,
+    });
+    send({ type: "seek", playbackId: 5, time: 1 });
+    assert.ok(process().every((v) => v === 0));
+    assert.equal(reports.length, 0);
+    assert.ok(finish().some((v) => v !== 0));
+    assert.equal(reports.length, 1);
+    assert.equal(reports[0].playbackId, 5);
+    assert.equal(reports[0].currentTime, 1);
+    assert.equal(reports[0].activeVoices, 1);
+  });
+
+  it("restores a length-changing update that cannot be queued during a seek", () => {
+    const { send, process, finish, reports, events } = setup();
+    send({ type: "seek", playbackId: 2, time: 2 });
+    send({ type: "play", playbackId: 3 });
+    assert.ok(process().every((v) => v === 0));
+    send({
+      type: "updateTimeline",
+      playbackId: 3,
+      timeline: prepareTimeline(events, 5, 48000),
+      nextLoop: true,
+      tempo,
+    });
+    assert.ok(process().every((v) => v === 0));
+    assert.equal(reports.length, 0);
+    assert.ok(finish().some((v) => v !== 0));
+    assert.equal(reports.length, 1);
+    assert.equal(reports[0].currentTime, 2);
+    assert.equal(reports[0].durationSeconds, 5);
+    assert.equal(reports[0].activeVoices, 1);
+  });
+
   it("keeps the current loop intact and plays only the latest recorded version from the next sample boundary", () => {
     const { send, process } = setup();
     const duration = 512 / 48000;
