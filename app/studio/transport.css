@@ -574,7 +574,8 @@
   }
   .workTop.expanded + .workspace {
     --header-actions: calc(12px + 3 * (44px + 5px));
-    background: var(--s);
+    --editor-bg: var(--s);
+    background: var(--editor-bg);
     height: 100%;
     margin-top: -61px;
   }
@@ -590,6 +591,17 @@
     height: auto;
     padding-right: calc(var(--header-actions) + 44px + 4px);
     gap: 4px;
+  }
+  /* 固定した再生欄がヘッダーを覆うため、右の操作の下だけ元の境界線を描く。 */
+  .workTop.expanded + .workspace .tools::after {
+    content: "";
+    position: absolute;
+    top: 60px;
+    right: 0;
+    bottom: 0;
+    width: var(--header-actions);
+    max-height: 1px;
+    background: var(--bd);
   }
   .workTop.expanded + .workspace:has(.rollPage) .tools {
     row-gap: 0;
@@ -642,7 +654,7 @@
     display: flex;
     flex-direction: column;
     flex: 1 0 auto;
-    background: var(--bg);
+    background: var(--editor-bg, var(--bg));
   }
   .rollEditor .matrix {
     flex-basis: 0;
