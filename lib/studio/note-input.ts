@@ -58,6 +58,19 @@ export function noteInput(project: StudioProject, note: StudioNote) {
 
 export type NoteInput = Record<keyof ReturnType<typeof noteInput>, number | string>;
 
+export interface NoteDraft {
+  note: StudioNote;
+  values: NoteInput;
+  submitted: boolean;
+}
+
+export function noteDraft(project: StudioProject, note: StudioNote, pending: NoteDraft | null) {
+  // 履歴では同じIDの音符にも別の版があり、変更していない音符は参照を共有する。
+  return pending?.note === note
+    ? pending
+    : { note, values: noteInput(project, note), submitted: false };
+}
+
 function integer(value: number | string) {
   return typeof value === "number" ? value : /^\d+$/.test(value) ? Number(value) : NaN;
 }

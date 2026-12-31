@@ -7,8 +7,9 @@ import { parseMidiValue } from "@/lib/studio/editor";
 import type { StudioNote, StudioProject } from "@/lib/studio/project";
 import {
   changeNoteInput,
-  noteInput,
+  noteDraft,
   resolveNoteInput,
+  type NoteDraft,
   type NoteInput,
 } from "@/lib/studio/note-input";
 import { keepNumberOnWheel } from "../number-input";
@@ -105,18 +106,20 @@ export function NoteTools({
   onEdit: EditorProps["onEdit"];
 }) {
   const locale = useLocale();
-  const [draft, setDraft] = useState<NoteInput | null>(null);
-  const [submitted, setSubmitted] = useState(false);
+  const [pending, setPending] = useState<NoteDraft | null>(null);
   const errorId = useId();
   const positionId = useId();
   const pitchId = useId();
-  const values = draft ?? noteInput(project, note);
+  const draft = noteDraft(project, note, pending);
+  // やり直しで同じ参照に戻っても、失効した入力を復活させない。
+  if (pending && pending !== draft) setPending(null);
+  const { values, submitted } = draft;
   const pitch = parseMidiValue(String(values.pitch));
   const result = resolveNoteInput(project, note, values);
   const error = submitted && "field" in result ? result : null;
   const candidate = "field" in result ? null : result;
   const dirty =
-    draft !== null &&
+    pending !== null &&
     (!candidate ||
       candidate.pitch !== note.pitch ||
       candidate.startTick !== note.startTick ||
@@ -125,8 +128,7 @@ export function NoteTools({
 
   function apply(change: NoteChange) {
     onEdit(change);
-    setDraft(null);
-    setSubmitted(false);
+    setPending(null);
   }
 
   function input(field: keyof NoteInput, min: number, max?: number) {
@@ -153,10 +155,14 @@ export function NoteTools({
         aria-label={t(locale, fieldLabels[field])}
         aria-invalid={problem}
         aria-describedby={description || undefined}
-        value={values[field]}
+        // 数値を渡すとReactが「240.0」と240を同じ値とみなし、履歴を戻しても無効な表記が残る。
+        value={String(values[field])}
         onFocus={(event) => event.currentTarget.select()}
         onChange={(event) =>
-          setDraft(changeNoteInput(project, values, field, event.currentTarget.value))
+          setPending({
+            ...draft,
+            values: changeNoteInput(project, values, field, event.currentTarget.value),
+          })
         }
         onKeyDown={(event) => {
           if (
@@ -225,7 +231,7 @@ export function NoteTools({
         event.preventDefault();
         if (!dirty) return;
         if (!candidate) {
-          setSubmitted(true);
+          setPending({ ...draft, submitted: true });
           return;
         }
         // 反映でボタンが無効になっても、Escで音名へ戻れるようにする。

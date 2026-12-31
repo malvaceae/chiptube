@@ -6,11 +6,13 @@ import {
   changeNoteInput,
   DEFAULT_VELOCITY,
   manualNote,
+  noteDraft,
   noteInput,
   resolveNoteInput,
   type NoteInput,
 } from "./note-input";
 import {
+  createDefaultStudioProject,
   createEmptyStudioProject,
   getTotalTicks,
   midiSongToStudioProject,
@@ -152,6 +154,52 @@ it("keeps both start positions in sync without committing other drafts", () => {
     velocity: 100,
   });
   assert.equal(note.startTick, 240);
+});
+
+it("drops drafts and validation errors when history restores another note or version", () => {
+  const project = createDefaultStudioProject();
+  const track = project.tracks[0];
+  const [first, second] = track.notes;
+  for (const original of [first, second]) {
+    const start = openProject(project, {
+      activeTrackId: track.id,
+      selectedNoteIds: new Set([original.id]),
+    });
+    const edited = editorReducer(start, {
+      type: "edit",
+      edit: { type: "note", trackId: track.id, id: original.id, patch: { startTick: 360 } },
+    });
+    const selected = editorReducer(edited, { type: "selectNotes", ids: new Set([second.id]) });
+    const note = selected.project.tracks[0].notes[1];
+    const draft = noteDraft(selected.project, note, null);
+    draft.values = changeNoteInput(selected.project, draft.values, "velocity", "90");
+    const undone = editorReducer(selected, { type: "undo" });
+    assert.deepEqual(undone.selectedNoteIds, new Set([original.id]));
+    const restored = noteDraft(undone.project, original, draft);
+    assert.deepEqual(restored.values, noteInput(project, original));
+    const redone = editorReducer(undone, { type: "redo" });
+    assert.equal(redone.project.tracks[0].notes[1], note);
+    assert.deepEqual(
+      noteDraft(redone.project, note, restored).values,
+      noteInput(redone.project, note),
+    );
+
+    const invalid = { ...draft, values: { ...draft.values, startTick: "" }, submitted: true };
+    assert.deepEqual(noteDraft(undone.project, original, invalid), restored);
+  }
+});
+
+it("keeps unfinished input when another edit leaves the selected note untouched", () => {
+  const project = createDefaultStudioProject();
+  const track = project.tracks[0];
+  const note = track.notes[1];
+  const draft = noteDraft(project, note, null);
+  draft.values = changeNoteInput(project, draft.values, "offset", "");
+  const edited = editorReducer(openProject(project), {
+    type: "edit",
+    edit: { type: "note", trackId: track.id, id: track.notes[0].id, patch: { velocity: 60 } },
+  });
+  assert.equal(noteDraft(edited.project, edited.project.tracks[0].notes[1], draft), draft);
 });
 
 it("rejects invalid MIDI values, non-integers, unavailable beats and offsets beyond a cut", () => {
