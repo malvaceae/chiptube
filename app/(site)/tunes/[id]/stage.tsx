@@ -54,6 +54,13 @@ export function Stage({
   const playing = state === "pause";
   const disabled = state === null || state === "loading";
   const viewer = useRef<HTMLFieldSetElement>(null);
+  const scrollBeforeFull = useRef<number | null>(null);
+
+  function toggleFull() {
+    // 拡大すると文書が短くなり、描画前でもスクロール位置が詰まる。
+    if (!full) scrollBeforeFull.current = window.scrollY;
+    setFull(!full);
+  }
 
   const reveal = useRef(false);
   const timer = useRef<number>(undefined);
@@ -93,7 +100,13 @@ export function Stage({
   }, [wake, full]);
 
   useLayoutEffect(() => {
-    if (!full) return;
+    if (!full) {
+      if (scrollBeforeFull.current !== null) {
+        window.scrollTo({ top: scrollBeforeFull.current, behavior: "instant" });
+        scrollBeforeFull.current = null;
+      }
+      return;
+    }
     const el = viewer.current!;
     const disabled = document.querySelectorAll<HTMLElement>(
       ".skip:not([inert]),header.top:not([inert]),.view.full .focusCol > :not(.viewer,[inert]),.view.full .related:not([inert])",
@@ -143,7 +156,7 @@ export function Stage({
       player.seek(player.getSnapshot().currentTime + (key === "arrowright" ? 5 : -5));
     } else if (!event.repeat) {
       if (key === "m") volume.toggle();
-      else if (key === "f") setFull(!full);
+      else if (key === "f") toggleFull();
       else if (!disabled) onToggle();
       event.currentTarget.focus({ preventScroll: true });
     }
@@ -210,7 +223,7 @@ export function Stage({
         settings={settings}
         setSettings={setSettings}
         full={full}
-        toggleFull={() => setFull(!full)}
+        toggleFull={toggleFull}
         onToggle={() => {
           onToggle();
           viewer.current
