@@ -272,7 +272,7 @@
 }
 .pageField {
   display: flex;
-  min-width: 0;
+  flex: none;
 }
 .pageField input {
   background: transparent;

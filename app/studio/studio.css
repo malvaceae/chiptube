@@ -417,6 +417,7 @@ dialog:has(.trackSettings) .dialogHead h2 {
   visibility: hidden;
 }
 .rollPage {
+  flex-wrap: wrap;
   gap: 8px;
 }
 .rollPage input {
@@ -424,6 +425,7 @@ dialog:has(.trackSettings) .dialogHead h2 {
 }
 .studioViewport :is(.selectionTools, .noteFields, .rollPage) input,
 .studioViewport input[role="spinbutton"] {
+  font-weight: 400;
   text-align: center;
 }
 :is(.noteFields, .rollPage) input[type="number"] {

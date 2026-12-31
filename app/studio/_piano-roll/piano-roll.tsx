@@ -279,6 +279,8 @@ export function StudioPianoRoll({
               onWheel={keepNumberOnWheel}
               min={1}
               max={grid.pages}
+              className="mono"
+              style={{ minWidth: `calc(${String(grid.pages).length}ch + 2em)` }}
               key={grid.pageIndex}
               defaultValue={grid.pageIndex + 1}
               onKeyDown={(event) => {
