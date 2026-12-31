@@ -431,3 +431,64 @@ body:has(#toolPanel:popover-open .gridOptions) .matrix .notes {
 #toolPanel .noteFields [role="alert"] {
   color: var(--red);
 }
+
+@media (forced-colors: active) {
+  .lines,
+  .velocity > div,
+  .rulerBar {
+    forced-color-adjust: none;
+    --line: color-mix(in srgb, CanvasText 75%, transparent);
+    --bd: color-mix(in srgb, CanvasText 50%, transparent);
+    --track: CanvasText;
+    color: CanvasText;
+    border-color: CanvasText;
+  }
+  .matrix .rulerBar b:hover {
+    color: LinkText;
+  }
+  .matrix .rulerTrack:focus-visible {
+    outline: 2px solid Highlight;
+  }
+  .keyrow.black::after,
+  .velocity i,
+  .cursor,
+  .cursor::before {
+    forced-color-adjust: none;
+    background: CanvasText;
+    border-color: CanvasText;
+    opacity: 1;
+  }
+  .velocity i {
+    min-height: 1px;
+  }
+  .keyrow.black:focus-visible::after {
+    inset-inline-start: 3px;
+    height: calc(100% - 6px);
+  }
+  .notes .block {
+    forced-color-adjust: none;
+    color: CanvasText;
+    background: Canvas;
+    box-shadow:
+      inset 0 0 0 1px CanvasText,
+      0 0 0 1px Canvas;
+  }
+  .notes .block.chosen {
+    color: HighlightText;
+    background: Highlight;
+    outline-color: CanvasText;
+    box-shadow: none;
+  }
+  .notes .ghost {
+    opacity: 0.6;
+    outline: 1px dashed CanvasText;
+    outline-offset: -1px;
+    box-shadow: none;
+  }
+  .cursor {
+    box-shadow: 0 0 0 1px Canvas;
+  }
+  .matrix .notes:focus-visible .cellFocus {
+    outline: 2px dashed Highlight;
+  }
+}
