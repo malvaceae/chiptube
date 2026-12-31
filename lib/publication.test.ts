@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { hasUploadEdits, publish, UnknownPublication } from "./publication";
+import { hasUploadEdits, preventRepeatPress, publish, UnknownPublication } from "./publication";
 import { addTags, tagListPlacement } from "./tune-tags";
 import { limitTitle, publishFields, splitTags } from "./validation/schemas";
 
@@ -14,6 +14,62 @@ test("the suggested Studio title alone does not require confirmation when closin
   assert.equal(hasUploadEdits("Test", { ...fields, tags: ["Chip"] }, ""), true);
   assert.equal(hasUploadEdits("Test", fields, "unfinished"), true);
   assert.equal(hasUploadEdits("Test", { ...fields, status: "published" }, ""), true);
+});
+
+function discard(detail = 1) {
+  const view = new EventTarget();
+  preventRepeatPress({ view, detail, clientX: 100, clientY: 80, timeStamp: 0 } as MouseEvent);
+  return (type: string, time: number, props: Partial<MouseEvent> = {}) => {
+    const event = new Event(type, { cancelable: true });
+    Object.defineProperty(event, "timeStamp", { value: time });
+    Object.assign(event, { button: 0, detail: 1, clientX: 100, clientY: 80 }, props);
+    view.dispatchEvent(event);
+    return event.defaultPrevented;
+  };
+}
+
+test("discard blocks the entire nearby burst but never extends beyond two intervals", (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const press = discard();
+  for (const time of [50, 210, 610, 899]) {
+    assert.ok(press("pointerdown", time));
+    assert.ok(press("click", time + 10));
+  }
+  assert.equal(press("pointerdown", 910), false);
+  assert.equal(press("click", 911), false);
+  const held = discard();
+  for (let time = 50; time < 900; time += 50) assert.ok(held("pointerdown", time));
+  assert.equal(held("pointerdown", 900), false);
+});
+
+test("discard measures the gap from the last press and drift from the original tap", (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const press = discard();
+  assert.ok(press("pointerdown", 400, { clientX: 103, clientY: 82 }));
+  assert.ok(press("click", 409, { clientX: 104, clientY: 82 }));
+  assert.ok(press("pointerdown", 849, { clientX: 112 }));
+  assert.equal(press("pointerdown", 860, { clientX: 112, clientY: 81 }), false);
+  for (const gap of [450, 480]) {
+    assert.equal(discard()("pointerdown", gap), false);
+    const repeat = discard();
+    assert.ok(repeat("pointerdown", 100));
+    assert.equal(repeat("pointerdown", 100 + gap), false);
+  }
+});
+
+test("a new action ends the burst and keyboard clicks are never suppressed", (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  assert.equal(discard(0)("pointerdown", 10), false);
+  const press = discard();
+  assert.ok(press("pointerdown", 50));
+  assert.equal(press("click", 51, { detail: 0 }), false);
+  assert.ok(press("click", 52));
+  for (const type of ["keydown", "wheel", "pointercancel", "pointerdown"]) {
+    const next = discard();
+    assert.equal(next(type, 60, { clientX: 120 }), false);
+    assert.equal(next("pointerdown", 80), false);
+  }
+  assert.equal(discard()("pointerdown", 10, { button: 2 }), false);
 });
 
 function scenario() {
