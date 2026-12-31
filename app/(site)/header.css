@@ -6,8 +6,9 @@
   border-bottom: 1px solid var(--bd);
 }
 html {
+  --dock-clearance: max(110px, var(--dock-height, 0px) + 14px);
   scroll-padding-top: calc(var(--h) + 14px);
-  scroll-padding-bottom: 110px;
+  scroll-padding-bottom: var(--dock-clearance);
 }
 .top > .frame {
   height: var(--h);
