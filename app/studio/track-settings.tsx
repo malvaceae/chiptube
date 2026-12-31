@@ -1,3 +1,4 @@
+import { useId, useState } from "react";
 import { MidiValueInput } from "./midi-value-input";
 import { formatChannel } from "@/lib/format";
 import { mixState } from "@/lib/mix";
@@ -79,6 +80,14 @@ export function TrackSettings({
   onDismiss,
 }: TrackSettingsProps) {
   const locale = useLocale();
+  const selectId = useId();
+  const address = (drums: boolean) =>
+    track ? presetAddress(project, track, drums) : nextStudioChannel(project, drums);
+  const melody = address(false),
+    drums = address(true);
+  const [choice, setChoice] = useState(() =>
+    STUDIO_PRESET_OPTIONS.findIndex((option) => (option.isDrum ? !!drums : !!melody)),
+  );
   const selected = track
     ? STUDIO_PRESET_OPTIONS.findIndex(
         (option) =>
@@ -89,24 +98,25 @@ export function TrackSettings({
               track.isDrum === !!option.isDrum &&
               track.program === option.program),
       )
-    : -1;
-  const address = (drums: boolean) =>
-    track ? presetAddress(project, track, drums) : nextStudioChannel(project, drums);
-  const melody = address(false),
-    drums = address(true);
+    : choice;
+  const chosen = !track ? STUDIO_PRESET_OPTIONS[choice] : undefined;
+  const canAddChoice = !!chosen && (chosen.isDrum ? !!drums : !!melody);
+  function addSelected() {
+    if (!chosen || !canAddChoice) return;
+    commitEdit({ type: "addTrack", id: createStudioId("track"), preset: chosen });
+    onDismiss();
+  }
   const instrument = (
     <span className="fieldFrame">
       <select
-        aria-label={track ? undefined : t(locale, "chooseInstrument")}
+        id={track ? undefined : selectId}
         value={selected}
         onChange={(event) => {
-          const preset = STUDIO_PRESET_OPTIONS[Number(event.currentTarget.value)];
+          const index = Number(event.currentTarget.value);
+          const preset = STUDIO_PRESET_OPTIONS[index];
           if (!preset) return;
           if (track) commitEdit({ type: "instrument", trackId: track.id, preset });
-          else {
-            commitEdit({ type: "addTrack", id: createStudioId("track"), preset });
-            onDismiss();
-          }
+          else setChoice(index);
         }}
       >
         {selected < 0 && (
@@ -126,8 +136,20 @@ export function TrackSettings({
     return (
       <Dialog title={t(locale, "addTrack")} onDismiss={onDismiss}>
         <div className="info">
-          <strong>{t(locale, "chooseInstrument")}</strong>
-          <p>{instrument}</p>
+          <label htmlFor={selectId} className="addTrackLabel">
+            {t(locale, "chooseInstrument")}
+          </label>
+          <div className="addTrackRow">
+            {instrument}
+            <button
+              type="button"
+              className="primary"
+              disabled={!canAddChoice}
+              onClick={addSelected}
+            >
+              {t(locale, "add")}
+            </button>
+          </div>
         </div>
         <button type="button" className="minor" {...panelActivation} onClick={onList}>
           {t(locale, "studioTrackList")}
