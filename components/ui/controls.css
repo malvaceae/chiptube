@@ -126,6 +126,12 @@ button:disabled {
   opacity: 0.42;
   cursor: default;
 }
+.empty .retry {
+  min-width: 8em;
+}
+.empty .retry[aria-disabled="true"] {
+  cursor: progress;
+}
 :is(button, a):active:not(:disabled) {
   transform: translateY(1px);
 }
