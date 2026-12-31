@@ -287,6 +287,9 @@
   border-left-color: var(--ink);
   background: color-mix(in srgb, var(--ink) 9%, var(--s));
 }
+:where(.strip.sel .ms)[aria-pressed="false"] {
+  --stroke: 1px solid var(--outline);
+}
 .strip .line {
   gap: 6px;
 }
