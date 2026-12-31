@@ -93,8 +93,16 @@
   top: 100%;
   left: 0;
 }
-/* ミニプレイヤーの手前に収まらないときも、題名の上に出す。 */
 @supports (position-try-fallbacks: flip-block) and (anchor-scope: --tune-info) {
+  .cards .songInfo {
+    anchor-scope: --tune-menu, --credit-end;
+  }
+  .cards .songInfo .more {
+    anchor-name: --tune-menu;
+  }
+  .cards .credit > :last-child {
+    anchor-name: --credit-end;
+  }
   .cards .name .navigationStatus > span {
     position: fixed;
     position-anchor: --tune-info;
@@ -103,7 +111,21 @@
     left: anchor(left);
     height: fit-content;
     align-self: start;
-    position-try-fallbacks: flip-block;
+    position-try-fallbacks: --above-tune, --beside-credit;
+  }
+  /* 上側の境界にはミニプレイヤーの高さではなくヘッダーの下端を使う。 */
+  @position-try --above-tune {
+    top: calc(var(--h) + 1px);
+    bottom: anchor(top);
+    align-self: end;
+  }
+  /* 上下とも空きがなければ、作者・タグの右でメニューに重ならない余白だけを使う。 */
+  @position-try --beside-credit {
+    top: max(calc(var(--h) + 1px), anchor(--tune-menu bottom), anchor(--credit-end top));
+    bottom: max(var(--dock-height, 0px), anchor(--credit-end bottom));
+    left: anchor(--credit-end right);
+    right: anchor(--tune-menu right);
+    justify-self: end;
   }
 }
 .songInfo {
