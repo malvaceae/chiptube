@@ -14,6 +14,7 @@ import {
   dragPreview,
   selectedNoteScroll,
   noteSpan,
+  notesInView,
   panPosition,
   selectionBox,
   rightClickTarget,
@@ -531,6 +532,14 @@ export function Notes({
       </div>
     );
   }
+  const captured = drag?.group ? undefined : drag?.original;
+  const rendered = useMemo(
+    () =>
+      captured && !visible.includes(captured)
+        ? notesInView(track.notes, grid.firstTick, grid.lastTick, captured)
+        : visible,
+    [visible, captured, track.notes, grid.firstTick, grid.lastTick],
+  );
   return (
     <div
       className="notes"
@@ -691,7 +700,7 @@ export function Notes({
       />
       <div ref={box} className="selectionRect" hidden aria-hidden="true" />
       {shadows.map(({ part, note }) => block(part, note))}
-      {visible.map((note) => block(track, note))}
+      {rendered.map((note) => block(track, note))}
       {playhead !== null && <div className="cursor" style={{ left: playhead }} />}
     </div>
   );

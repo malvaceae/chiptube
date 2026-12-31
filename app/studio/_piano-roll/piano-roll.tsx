@@ -8,7 +8,13 @@ import {
   type StudioTrack,
 } from "@/lib/studio/project";
 import { useRollZoom } from "./use-roll-zoom";
-import { firstNote, playheadLeft, selectionView, type RollZoom } from "@/lib/studio/grid";
+import {
+  firstNote,
+  notesInView,
+  playheadLeft,
+  selectionView,
+  type RollZoom,
+} from "@/lib/studio/grid";
 import { keepNumberOnWheel } from "../number-input";
 import { initialOctave, Keyboard, keyRows } from "./keyboard";
 import { Ruler, columnAt, rollGrid } from "./ruler";
@@ -122,12 +128,7 @@ export function StudioPianoRoll({
     }
   }, [grid, seekTarget, totalTicks, viewport.width]);
   const visible = useMemo(
-    () =>
-      activeTrack.notes.filter(
-        (n) =>
-          n.startTick < grid.lastTick &&
-          n.startTick + Math.max(1, n.durationTicks) > grid.firstTick,
-      ),
+    () => notesInView(activeTrack.notes, grid.firstTick, grid.lastTick),
     [activeTrack.notes, grid.firstTick, grid.lastTick],
   );
   const openedTrack = useRef<string | null>(null);

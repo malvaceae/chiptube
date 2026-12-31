@@ -23,6 +23,7 @@ import {
   zoomScroll,
   zoomValue,
   noteSpan,
+  notesInView,
   playheadLeft,
   gridWindow,
   measureAt,
@@ -180,6 +181,15 @@ it("keeps a note ending at the last tick resizable and the playhead on screen", 
     assert.equal(playheadLeft(end + 1, grid), null);
     assert.ok(Math.abs(playheadLeft(end / 2, grid)! - grid.width / 2) < 0.01);
   }
+});
+
+it("keeps the captured note in track order when scrolling past its original position", () => {
+  const [a, b, c] = createDefaultStudioProject().tracks[0].notes;
+  const notes = [a, b, c];
+  assert.deepEqual(notesInView(notes, b.startTick, c.startTick + 1), [b, c]);
+  assert.deepEqual(notesInView(notes, b.startTick, c.startTick + 1, a), [a, b, c]);
+  assert.deepEqual(notesInView(notes, 0, b.startTick, c), [a, c]);
+  assert.deepEqual(notesInView(notes, 10000, 12000, b), [b]);
 });
 
 it("keeps the single note holding pointer capture across either page edge", () => {

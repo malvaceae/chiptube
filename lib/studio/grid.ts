@@ -105,6 +105,20 @@ export function createZoomWheel() {
   };
 }
 
+export function notesInView(
+  notes: StudioNote[],
+  firstTick: number,
+  lastTick: number,
+  captured?: StudioNote,
+) {
+  // 捕捉中の音符を別の位置に挿入し直しても捕捉が外れるため、元の並び順を保つ。
+  return notes.filter(
+    (note) =>
+      note === captured ||
+      (note.startTick < lastTick && note.startTick + Math.max(1, note.durationTicks) > firstTick),
+  );
+}
+
 export interface NoteDrag {
   original: StudioNote;
   preview: StudioNote;
