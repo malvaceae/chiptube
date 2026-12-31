@@ -13,6 +13,7 @@ import {
   canExpandRoll,
   dragPreview,
   selectedNoteScroll,
+  noteInView,
   noteSpan,
   notesInView,
   panPosition,
@@ -242,14 +243,16 @@ export function Notes({
     const pane = area.closest<HTMLElement>(".matrix");
     if (!pane) return false;
     const rect = area.getBoundingClientRect();
+    const viewLeft = pane.scrollLeft;
+    const viewRight = Math.min(rect.width, viewLeft + pane.clientWidth - area.offsetLeft);
     const { left, right, top, bottom, first, after } = selectionBox(
       start,
       event.clientX - rect.left,
       event.clientY - rect.top,
       {
-        left: pane.scrollLeft,
+        left: viewLeft,
         top: pane.scrollTop,
-        right: Math.min(rect.width, pane.scrollLeft + pane.clientWidth - area.offsetLeft),
+        right: viewRight,
         bottom: Math.min(rect.height, pane.scrollTop + pane.clientHeight - area.offsetTop),
         rowHeight: rect.height / rows.length,
       },
@@ -270,7 +273,7 @@ export function Notes({
         const pitches = new Set(rows.slice(first, after).map((r) => r.pitch));
         onSelect(
           selectRectangle(
-            track.notes,
+            visible.filter((note) => noteInView(note, grid, viewLeft, viewRight)),
             pitches,
             grid.startTick + left / grid.scale,
             Math.min(total, grid.startTick + right / grid.scale),

@@ -161,6 +161,16 @@ export function noteSpan(note: StudioNote, grid: ReturnType<typeof gridWindow>) 
   };
 }
 
+export function noteInView(
+  note: StudioNote,
+  grid: ReturnType<typeof gridWindow>,
+  left: number,
+  right: number,
+) {
+  const span = noteSpan(note, grid);
+  return span.left + span.width > left && span.left < right;
+}
+
 export function selectionView(
   notes: readonly StudioNote[],
   grid: ReturnType<typeof gridWindow>,
@@ -186,8 +196,7 @@ export function selectionView(
       (row + 1) * rowHeight - 2 <= top
     )
       continue;
-    const span = noteSpan(note, grid);
-    if (span.left + span.width > left && span.left < left + width) return;
+    if (noteInView(note, grid, left, left + width)) return;
   }
   // 1音でも見えていれば移動しない。別ページへ移るのは今のページに候補がないときだけ。
   const note = local ?? first;

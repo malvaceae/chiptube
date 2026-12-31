@@ -23,6 +23,7 @@ import {
   zoomScroll,
   zoomValue,
   noteSpan,
+  noteInView,
   notesInView,
   playheadLeft,
   gridWindow,
@@ -101,6 +102,16 @@ it("clips a marquee at the visible keys, ruler and footer after scrolling", () =
     first: 2,
     after: 3,
   });
+});
+
+it("excludes a note when only its trailing gap is visible beyond the keyboard", () => {
+  const project = createDefaultStudioProject();
+  project.bars = 600;
+  const grid = gridWindow(project, 0, 0, 1280);
+  const note = { ...project.tracks[0].notes[0], durationTicks: grid.step };
+  assert.equal(noteInView(note, grid, grid.pixels - 2, 1280), true);
+  assert.equal(noteInView(note, grid, grid.pixels - 1, 1280), false);
+  assert.equal(noteInView({ ...note, durationTicks: 0 }, grid, 0, 1280), true);
 });
 
 it("reveals offscreen results once without displacing visible notes or leaving their page", () => {
