@@ -72,6 +72,40 @@ it("clears every solo as one edit and restores the latest mutes without rebuildi
   assert.equal(editorReducer(undo, { type: "redo" }).project, after.project);
 });
 
+it("requests only the notes restored by history, not unchanged selections or manual input", () => {
+  const project = createDefaultStudioProject();
+  const { id: trackId, notes } = project.tracks[0];
+  const [a, b] = notes;
+  const selected = editorReducer(openProject(project), {
+    type: "selectNotes",
+    ids: new Set([a.id, b.id]),
+  });
+  const removed = editorReducer(selected, {
+    type: "edit",
+    edit: { type: "deleteNote", id: a.id, trackId },
+  });
+  const restored = editorReducer(removed, { type: "undo" });
+  assert.deepEqual(restored.revealNotes, [a]);
+  assert.equal(editorReducer(restored, { type: "redo" }).revealNotes, undefined);
+  const moved = editorReducer(restored, {
+    type: "edit",
+    edit: { type: "note", id: b.id, trackId, patch: { startTick: 1234 } },
+  });
+  const back = editorReducer(moved, { type: "undo" });
+  assert.deepEqual(back.revealNotes, [b]);
+  assert.equal(editorReducer(back, { type: "redo" }).revealNotes?.[0].startTick, 1234);
+  const insert = { type: "insert" as const, trackId, notes: [{ ...a, id: "new" }] };
+  const manual = editorReducer(selected, { type: "edit", edit: { ...insert, select: true } });
+  assert.equal(manual.revealNotes, undefined);
+  const paste = editorReducer(selected, { type: "edit", edit: { ...insert, select: "reveal" } });
+  assert.deepEqual(paste.revealNotes, insert.notes);
+  const tempo = editorReducer(paste, {
+    type: "edit",
+    edit: { type: "project", patch: { bpm: 95 } },
+  });
+  assert.equal(editorReducer(tempo, { type: "undo" }).revealNotes, undefined);
+});
+
 it("keeps notes beyond a shortened partial cell out of the selection but restores them on undo", () => {
   const project = createDefaultStudioProject();
   Object.assign(project, { ppq: 480, beatsPerBar: 3, beatUnit: 8, gridDivision: 4 });

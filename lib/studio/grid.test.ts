@@ -15,6 +15,7 @@ import {
   canExpandRoll,
   studioViewport,
   selectedNoteScroll,
+  selectionView,
   createZoomWheel,
   firstNote,
   zoomScroll,
@@ -66,6 +67,26 @@ it("reveals only the clipped part of a selected note on layout changes", () => {
   assert.equal(selectedNoteScroll(2, 16, 20), 0);
   assert.equal(selectedNoteScroll(94, 22, 20), 95);
   assert.equal(selectedNoteScroll(94, 22, 0), 0);
+});
+
+it("reveals offscreen results once without displacing visible notes or leaving their page", () => {
+  const project = createDefaultStudioProject();
+  project.bars = 1024;
+  const grid = gridWindow(project, 0, 1800, 720, 12, 125);
+  const a = { ...project.tracks[0].notes[0], startTick: 0, pitch: 60 };
+  const b = { ...a, startTick: 125 * grid.step };
+  const next = { ...a, startTick: grid.endTick };
+  const rows = [{ pitch: 61 }, { pitch: 60 }, { pitch: 59 }];
+  const view = { left: 1800, top: 20, width: 720, height: 20, rowHeight: 20 };
+  assert.equal(selectionView([a], grid, rows, view)?.left, 0);
+  assert.equal(selectionView([a, b], grid, rows, view), undefined);
+  assert.equal(selectionView([{ ...a, durationTicks: grid.endTick }], grid, rows, view), undefined);
+  assert.equal(selectionView([{ ...b, pitch: 59 }], grid, rows, view)?.top, 40);
+  assert.equal(selectionView([{ ...b, pitch: 61 }], grid, rows, view)?.left, 1800);
+  assert.equal(selectionView([next], grid, rows, view)?.page, 1);
+  assert.equal(selectionView([next, a], grid, rows, view)?.page, 0);
+  const high = { ...b, pitch: 127 };
+  assert.equal(selectionView([high], grid, rows, view)?.note, high);
 });
 
 it("zooms a fitted song without changing note timing or grid division", () => {

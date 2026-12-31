@@ -94,6 +94,59 @@ export function noteSpan(note: StudioNote, grid: ReturnType<typeof gridWindow>) 
   };
 }
 
+export function selectionView(
+  notes: readonly StudioNote[],
+  grid: ReturnType<typeof gridWindow>,
+  pitches: readonly { pitch: number }[],
+  view: { left: number; top: number; width: number; height: number; rowHeight: number },
+) {
+  const { left, top, width, height, rowHeight } = view;
+  const rows = new Map(pitches.map(({ pitch }, i) => [pitch, i]));
+  let first: StudioNote | undefined;
+  let local: StudioNote | undefined;
+  for (const note of notes) {
+    if (!first || note.startTick < first.startTick) first = note;
+    if (
+      note.startTick >= grid.endTick ||
+      note.startTick + Math.max(1, note.durationTicks) <= grid.startTick
+    )
+      continue;
+    if (!local || note.startTick < local.startTick) local = note;
+    const row = rows.get(note.pitch);
+    if (
+      row === undefined ||
+      row * rowHeight + 2 >= top + height ||
+      (row + 1) * rowHeight - 2 <= top
+    )
+      continue;
+    const span = noteSpan(note, grid);
+    if (span.left + span.width > left && span.left < left + width) return;
+  }
+  // 1音でも見えていれば移動しない。別ページへ移るのは今のページに候補がないときだけ。
+  const note = local ?? first;
+  if (!note) return;
+  const page = local ? grid.pageIndex : Math.floor(note.startTick / (PAGE_STEPS * grid.step));
+  const row = rows.get(note.pitch);
+  if (!local || row === undefined) return { note, page };
+  const span = noteSpan(note, grid);
+  const right = span.left + span.width;
+  const y = row * rowHeight;
+  return {
+    note,
+    page,
+    left:
+      right <= left
+        ? Math.max(0, Math.floor(span.left - 2))
+        : span.left >= left + width
+          ? Math.min(Math.floor(span.left), Math.ceil(right + 2 - width))
+          : left,
+    top:
+      y + rowHeight - 2 <= top || y + 2 >= top + height
+        ? top + selectedNoteScroll(y + 2 - top, rowHeight - 4, height)
+        : top,
+  };
+}
+
 export function playheadLeft(tick: number, grid: ReturnType<typeof gridWindow>) {
   if (tick < grid.startTick || tick > grid.endTick) return null;
   return Math.min((tick - grid.startTick) * grid.scale, Math.max(0, grid.width - 2));

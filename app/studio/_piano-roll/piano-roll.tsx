@@ -1,9 +1,14 @@
 import { useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { useLocale } from "@/hooks/use-preferences";
 import { t } from "@/lib/i18n";
-import { getTotalTicks, type StudioProject, type StudioTrack } from "@/lib/studio/project";
+import {
+  getTotalTicks,
+  type StudioNote,
+  type StudioProject,
+  type StudioTrack,
+} from "@/lib/studio/project";
 import { useRollZoom } from "./use-roll-zoom";
-import { firstNote, playheadLeft, type RollZoom } from "@/lib/studio/grid";
+import { firstNote, playheadLeft, selectionView, type RollZoom } from "@/lib/studio/grid";
 import { initialOctave, Keyboard, keyRows } from "./keyboard";
 import { Ruler, columnAt, rollGrid } from "./ruler";
 import type { NoteShift } from "@/lib/studio/selection";
@@ -15,6 +20,7 @@ interface StudioPianoRollProps {
   project: StudioProject;
   activeTrack: StudioTrack;
   selected: ReadonlySet<string>;
+  revealNotes?: readonly StudioNote[];
   selecting: boolean;
   onShift: (shift: NoteShift) => void;
   playheadTick: number;
@@ -40,6 +46,7 @@ export function StudioPianoRoll({
   project,
   activeTrack,
   selected,
+  revealNotes,
   selecting,
   onShift,
   playheadTick,
@@ -121,6 +128,43 @@ export function StudioPianoRoll({
     [activeTrack.notes, grid.firstTick, grid.lastTick],
   );
   const openedTrack = useRef<string | null>(null);
+  const shown = useRef<typeof revealNotes>(undefined);
+  useLayoutEffect(() => {
+    if (!revealNotes || shown.current === revealNotes) return;
+    const element = pane.current;
+    const keyboard = keys.current;
+    if (!element || !keyboard || !viewport.width) return;
+    openedTrack.current = activeTrack.id;
+    const target = selectionView(revealNotes, grid, rows, {
+      left: element.scrollLeft,
+      top: element.scrollTop,
+      width: element.clientWidth - keyboard.offsetWidth,
+      height: element.clientHeight - keyboard.offsetTop,
+      rowHeight: keyboard.getBoundingClientRect().height / rows.length,
+    });
+    if (target) {
+      const row = rows.findIndex((r) => r.pitch === target.note.pitch);
+      if (target.page !== grid.pageIndex || row < 0) {
+        if (row < 0) onOctave(initialOctave(target.note.pitch));
+        if (target.page !== grid.pageIndex)
+          setCursor({ row: Math.max(0, row), column: 0, page: target.page, target: seekTarget });
+        return;
+      }
+      element.scrollTo({ left: target.left, top: target.top });
+      // スクロール通知を待たず、描画前に仮想化した音符と目盛りを揃える。
+      rememberScroll(element);
+    }
+    shown.current = revealNotes;
+  }, [
+    activeTrack.id,
+    grid,
+    onOctave,
+    rememberScroll,
+    revealNotes,
+    rows,
+    seekTarget,
+    viewport.width,
+  ]);
   useLayoutEffect(() => {
     // 描画用に前後の音符も読み込むが、初期位置は実際に見える時間範囲から選ぶ。
     const element = pane.current;

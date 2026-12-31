@@ -545,7 +545,7 @@ function StudioEditor({
           command === "paste" ? Math.round(playheadTick) : contents.end,
         );
         if (typeof notes === "string") return fail(notes);
-        commitEdit({ type: "insert", trackId, notes, select: true });
+        commitEdit({ type: "insert", trackId, notes, select: "reveal" });
       }
       setFeedback({
         key: command === "copy" ? "selectionCopied" : "selectionPasted",
@@ -1059,6 +1059,7 @@ function StudioEditor({
               project={project}
               activeTrack={activeTrack}
               selected={selectedNoteIds}
+              revealNotes={editor.revealNotes}
               selecting={selecting}
               onShift={runCommand}
               playheadTick={playheadTick}

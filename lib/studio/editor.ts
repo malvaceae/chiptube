@@ -29,6 +29,7 @@ interface Frame {
 }
 
 export interface EditorState extends Frame {
+  revealNotes?: readonly StudioNote[];
   performance: { project: StudioProject; manualRevision: number };
   past: Frame[];
   future: Frame[];
@@ -46,7 +47,7 @@ export type StudioEdit =
   | { type: "deleteTrack"; trackId: string }
   | { type: "track"; trackId: string; patch: Partial<TrackFields> }
   | { type: "instrument"; trackId: string; preset: StudioPresetOption }
-  | { type: "insert"; trackId: string; notes: StudioNote[]; select?: boolean }
+  | { type: "insert"; trackId: string; notes: StudioNote[]; select?: boolean | "reveal" }
   | { type: "note"; trackId: string; id: string; patch: Partial<NoteFields> }
   | { type: "selection"; trackId: string; ids: ReadonlySet<string>; change: NoteShift | "delete" }
   | { type: "deleteNote"; trackId: string; id: string };
@@ -225,6 +226,20 @@ function editFrame(current: Frame, action: StudioEdit): Frame {
   return { project: { ...project, tracks: updated }, activeTrackId, selectedNoteIds };
 }
 
+// 既に選択されている同じ音は追わず、履歴で復元・変更された音だけを表示候補にする。
+function restoredNotes(before: Frame, after: Frame) {
+  const ids = after.selectedNoteIds;
+  if (!ids.size) return;
+  const current = before.project.tracks.find((t) => t.id === before.activeTrackId)!;
+  const target = after.project.tracks.find((t) => t.id === after.activeTrackId)!;
+  if (current.notes === target.notes && before.selectedNoteIds === ids) return;
+  const unchanged = new Set<StudioNote>();
+  if (current.id === target.id && before.selectedNoteIds.size)
+    for (const note of current.notes) if (before.selectedNoteIds.has(note.id)) unchanged.add(note);
+  const notes = target.notes.filter((note) => ids.has(note.id) && !unchanged.has(note));
+  return notes.length ? notes : undefined;
+}
+
 function samePerformance(a: StudioProject, b: StudioProject) {
   return (
     a === b ||
@@ -269,13 +284,14 @@ export function editorReducer(state: EditorState, action: Action): EditorState {
       return {
         ...state,
         activeTrackId: action.id,
+        revealNotes: undefined,
         selectedNoteIds: new Set<string>(),
         group: take,
       };
     case "selectNotes": {
       const track = state.project.tracks.find((t) => t.id === state.activeTrackId)!;
       const selectedNoteIds = validSelection(track, action.ids, getTotalTicks(state.project));
-      return { ...state, selectedNoteIds, group: take };
+      return { ...state, selectedNoteIds, revealNotes: undefined, group: take };
     }
     case "endGroup":
       return typeof state.group === "string" ? { ...state, group: undefined } : state;
@@ -284,6 +300,7 @@ export function editorReducer(state: EditorState, action: Action): EditorState {
       if (!previous) return state;
       return {
         ...previous,
+        revealNotes: restoredNotes(state, previous),
         performance: performanceAfter(state, previous.project),
         past: state.past.slice(0, -1),
         future: [...state.future, frame(state)],
@@ -294,6 +311,7 @@ export function editorReducer(state: EditorState, action: Action): EditorState {
       if (!next) return state;
       return {
         ...next,
+        revealNotes: restoredNotes(state, next),
         performance: performanceAfter(state, next.project),
         past: [...state.past, frame(state)],
         future: state.future.slice(0, -1),
@@ -306,6 +324,10 @@ export function editorReducer(state: EditorState, action: Action): EditorState {
       const merge = action.group !== undefined && action.group === state.group;
       return {
         ...next,
+        revealNotes:
+          action.edit.type === "insert" && action.edit.select === "reveal"
+            ? action.edit.notes
+            : undefined,
         performance: performanceAfter(state, next.project, typeof action.group === "symbol"),
         past: merge ? state.past : [...state.past.slice(1 - MAX_HISTORY), prev],
         future: [],
