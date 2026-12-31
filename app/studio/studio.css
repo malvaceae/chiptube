@@ -344,3 +344,6 @@ dialog:has(.trackSettings) .dialogHead h2 {
 .rollPage input {
   width: 10ch;
 }
+input[data-wheel-scroll]::-webkit-inner-spin-button {
+  display: none;
+}
