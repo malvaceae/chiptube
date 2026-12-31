@@ -316,7 +316,9 @@ body:has(.view.full) {
     padding-top: 0;
   }
   .viewer {
-    margin-inline: calc(var(--pad) * -1);
+    /* 本文の余白だけを使い、横向きの安全領域には広げない。 */
+    margin-left: min(0px, env(safe-area-inset-left) - var(--pad));
+    margin-right: min(0px, env(safe-area-inset-right) - var(--pad));
     border-width: 0 0 1px 0;
     border-radius: 0;
   }

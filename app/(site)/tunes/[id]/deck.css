@@ -71,7 +71,6 @@
     padding-right: max(var(--pad), env(safe-area-inset-right));
   }
   .view:not(.full) .viewer {
-    margin-inline: 0;
     background: #070a12;
   }
   .view:not(.full) .stage {
