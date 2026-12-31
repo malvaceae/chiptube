@@ -470,3 +470,69 @@
     display: inline-flex;
   }
 }
+
+.workTop .expandRoll {
+  width: 44px;
+  height: 44px;
+}
+.workTop.expanded {
+  height: 61px;
+  background: var(--s);
+  justify-content: flex-end;
+}
+.workTop.expanded .smProject {
+  margin-left: 0;
+}
+.workTop.expanded :is(.logo, .project),
+.workTop.expanded + .workspace .tools .numbers {
+  display: none;
+}
+.workTop.expanded + .workspace {
+  height: calc(100dvh - 61px);
+  min-height: 0;
+}
+.workTop.expanded + .workspace .tools {
+  position: absolute;
+  inset: 0 calc(18px + 3 * (44px + 7px)) auto 0;
+  padding-right: 0;
+  border: 0;
+  height: 60px;
+  min-height: 0;
+}
+.workTop.expanded + .workspace .corner .measureName {
+  display: none;
+}
+.workTop.expanded + .workspace .corner .meter {
+  display: inline-flex;
+  min-height: 0;
+}
+.workTop.expanded + .workspace .footline {
+  display: flex;
+}
+.workTop.expanded + .workspace .footline button,
+.workTop.expanded + .workspace .studioNotice button {
+  min-height: 44px;
+}
+.workTop.expanded + .workspace #stamp.long {
+  max-width: 15ch;
+  letter-spacing: 0;
+}
+@media (max-width: 759px) {
+  .workTop.expanded + .workspace .tools {
+    right: calc(12px + 3 * (44px + 5px));
+  }
+  .workTop.expanded + .workspace .metrics .clockField {
+    padding-inline: 4px;
+  }
+  .workTop.expanded + .workspace .footline button {
+    margin-block: -4px;
+  }
+}
+@media (max-width: 540px) {
+  .workTop.expanded + .workspace .tools {
+    column-gap: 4px;
+  }
+  .workTop.expanded + .workspace #stamp.long {
+    font-size: 12px;
+  }
+}

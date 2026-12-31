@@ -1,9 +1,11 @@
+import { useLayoutEffect, useState } from "react";
+import { canExpandRoll, studioViewport } from "@/lib/studio/grid";
 import { Logo } from "@/components/shell/logo";
 import { AccountMenu } from "@/components/shell/account-menu";
 import { Icon } from "@/components/ui/icon";
 import { useLocale } from "@/hooks/use-preferences";
 import { t } from "@/lib/i18n";
-import { ToolItem, toolTrigger, type OpenTool } from "./tool-panel";
+import { focusOtherEditTrigger, ToolItem, toolTrigger, type OpenTool } from "./tool-panel";
 
 interface ProjectActions {
   onProjects: () => void;
@@ -13,7 +15,57 @@ interface ProjectActions {
   loading: boolean;
 }
 
+function useRollExpansion(editorKey: number) {
+  const [available, setAvailable] = useState(false);
+  const [expandedFor, setExpandedFor] = useState<number | null>(null);
+  const requested = expandedFor === editorKey;
+  useLayoutEffect(() => {
+    const controller = new AbortController();
+    let frame = 0;
+    const pointer = matchMedia("(pointer: coarse)");
+    let viewport: ReturnType<typeof studioViewport> | undefined;
+    function measure() {
+      const active = document.activeElement;
+      viewport = studioViewport(
+        viewport,
+        innerWidth,
+        innerHeight,
+        !!active?.matches("input, textarea, select, [contenteditable=true]"),
+      );
+      const next = canExpandRoll(viewport, pointer.matches);
+      // 回転で拡大表示に戻るとき、入力中の欄を隠すと意図せず確定してしまう。
+      if (
+        next &&
+        requested &&
+        active?.closest(".tools .numbers, .workTop .project, .workTop .logo")
+      ) {
+        active.addEventListener("blur", afterBlur, { once: true, signal: controller.signal });
+        return;
+      }
+      if (!next && active?.matches(".expandRoll")) {
+        document.querySelector<HTMLElement>(".notes")?.focus({ preventScroll: true });
+      } else if (active instanceof HTMLButtonElement && !active.offsetWidth) {
+        focusOtherEditTrigger(active);
+      }
+      setAvailable(next);
+    }
+    function afterBlur() {
+      frame = requestAnimationFrame(measure);
+    }
+    measure();
+    window.addEventListener("resize", measure, { signal: controller.signal });
+    pointer.addEventListener("change", measure, { signal: controller.signal });
+    return () => {
+      controller.abort();
+      cancelAnimationFrame(frame);
+    };
+  }, [requested]);
+  const expanded = available && requested;
+  return { available, expanded, toggle: () => setExpandedFor(expanded ? null : editorKey) };
+}
+
 export function StudioHeader({
+  editorKey,
   title,
   saved,
   saving,
@@ -26,6 +78,7 @@ export function StudioHeader({
   beforeSignIn,
   openTool,
 }: ProjectActions & {
+  editorKey: number;
   title: string;
   saved: boolean | null;
   saving: boolean;
@@ -34,6 +87,8 @@ export function StudioHeader({
   openTool: OpenTool;
 }) {
   const locale = useLocale();
+  const { available, expanded, toggle } = useRollExpansion(editorKey);
+  const expandLabel = t(locale, expanded ? "restoreStudio" : "expandRoll");
   const state = loading
     ? "studioOpening"
     : saved
@@ -44,7 +99,7 @@ export function StudioHeader({
           ? "studioSource"
           : "studioUnsaved";
   return (
-    <header className="workTop line">
+    <header className={expanded ? "workTop line expanded" : "workTop line"}>
       <Logo />
       <div className="project line grow">
         <button
@@ -86,6 +141,22 @@ export function StudioHeader({
           {t(locale, "navUpload")}
         </button>
       </div>
+      {available && (
+        <button
+          type="button"
+          className="ib expandRoll"
+          title={expandLabel}
+          aria-label={expandLabel}
+          aria-expanded={expanded}
+          aria-controls="body"
+          onKeyDown={(event) => {
+            if (event.repeat && event.key === "Enter") event.preventDefault();
+          }}
+          onClick={toggle}
+        >
+          <Icon name={expanded ? "contract" : "expand"} />
+        </button>
+      )}
       <button
         type="button"
         className="ib smProject"

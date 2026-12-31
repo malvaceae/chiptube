@@ -25,6 +25,35 @@ export function panPosition(start: GridPan, x: number, y: number) {
   return { left: start.left - dx, top: start.top - dy };
 }
 
+interface StudioViewport {
+  width: number;
+  height: number;
+}
+
+// 数値入力中にソフトキーボードが開いても、回転などで幅が変わるまでは元の高さで判定する。
+export function studioViewport(
+  previous: StudioViewport | undefined,
+  width: number,
+  height: number,
+  typing: boolean,
+) {
+  return typing && previous?.width === width && height < previous.height
+    ? previous
+    : { width, height };
+}
+
+export function canExpandRoll({ width, height }: StudioViewport, coarse: boolean) {
+  return coarse && width >= 480 && width <= 959 && height <= 480 && width > height;
+}
+
+// 音符の上下2pxには選択枠を描く。1行入らないときは音符の中央を見せる。
+export function selectedNoteScroll(top: number, height: number, available: number) {
+  if (available <= 0) return 0;
+  if (height + 4 > available) return top + (height - available) / 2;
+  if (top < 2) return Math.floor(top - 2);
+  return Math.max(0, Math.ceil(top + height + 2 - available));
+}
+
 export const normalZoom = { time: 100, pitch: 100 };
 export type RollZoom = typeof normalZoom;
 

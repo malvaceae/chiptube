@@ -820,6 +820,7 @@ function StudioEditor({
   return (
     <>
       <StudioHeader
+        editorKey={editorKey}
         {...actions}
         title={project.title}
         saved={saved}

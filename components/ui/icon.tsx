@@ -19,6 +19,7 @@ const paths = {
   speaker: "M3 9h4l5-4v14l-5-4H3zM16 8a6 6 0 0 1 0 8m3-11a10 10 0 0 1 0 14",
   muted: "M3 9h4l5-4v14l-5-4H3zM16 9l6 6m0-6-6 6",
   loop: "M3 11V7a2 2 0 0 1 2-2h14m-3-3 3 3-3 3M21 13v4a2 2 0 0 1-2 2H5m3 3-3-3 3-3",
+  contract: "M3 9h6V3m6 0v6h6M3 15h6v6m6 0v-6h6",
   expand: "M3 9V4h6m6 0h6v5M3 15v5h6m6 0h6v-5",
   heart: "M12 21 3.5 12C-2 5.5 6 .5 10 5l2 2 2-2C18 .5 26 5.5 20.5 12z",
   share: "M8 8l4-5 4 5M12 3v12M6 11H4v10h16V11h-2",

@@ -9,7 +9,14 @@ import {
 import { getTrackColor } from "@/components/ui/track-color";
 import { useLocale } from "@/hooks/use-preferences";
 import { t } from "@/lib/i18n";
-import { noteSpan, panPosition, rightClickTarget, type GridPan } from "@/lib/studio/grid";
+import {
+  canExpandRoll,
+  selectedNoteScroll,
+  noteSpan,
+  panPosition,
+  rightClickTarget,
+  type GridPan,
+} from "@/lib/studio/grid";
 import type { StudioNote, StudioTrack } from "@/lib/studio/project";
 import type { KeyRow } from "./keyboard";
 import { moveByCells, type RollGrid } from "./ruler";
@@ -50,6 +57,59 @@ interface NotesProps {
 
 function clamp(n: number, min: number, max: number) {
   return Math.min(max, Math.max(min, n));
+}
+
+// 選択中の音符にだけ取り付け、ドラッグ中は外してポインターの基準を動かさない。
+function keepSelectionInView(note: HTMLDivElement | null) {
+  if (!note) return;
+  const pane = note.closest<HTMLElement>(".matrix");
+  const ruler = pane?.querySelector<HTMLElement>(".ruler");
+  const corner = ruler?.querySelector<HTMLElement>(".corner");
+  if (!pane || !ruler || !corner || !matchMedia("(pointer: coarse)").matches) return;
+
+  const layout = () => ({
+    expanded: !!document.querySelector(".workTop.expanded"),
+    landscape: innerWidth > innerHeight,
+    compact: canExpandRoll({ width: innerWidth, height: innerHeight }, true),
+    width: pane.clientWidth,
+    height: pane.clientHeight,
+  });
+  const visible = () => {
+    const rect = note.getBoundingClientRect();
+    const bounds = pane.getBoundingClientRect();
+    return (
+      rect.left < bounds.right &&
+      rect.right > bounds.left + corner.offsetWidth &&
+      rect.top < bounds.bottom &&
+      rect.bottom > bounds.top + ruler.offsetHeight
+    );
+  };
+  let previous = layout();
+  let wasVisible = visible();
+  const remember = () => {
+    if (pane.clientWidth === previous.width && pane.clientHeight === previous.height)
+      wasVisible = visible();
+  };
+  const observer = new ResizeObserver(() => {
+    const next = layout();
+    const turned =
+      previous.landscape !== next.landscape &&
+      previous.width !== next.width &&
+      (previous.compact || next.compact);
+    if (wasVisible && (turned || previous.expanded !== next.expanded)) {
+      const rect = note.getBoundingClientRect();
+      const top = rect.top - pane.getBoundingClientRect().top - ruler.offsetHeight;
+      pane.scrollTop += selectedNoteScroll(top, rect.height, next.height - ruler.offsetHeight);
+    }
+    previous = next;
+    remember();
+  });
+  observer.observe(pane);
+  pane.addEventListener("scroll", remember);
+  return () => {
+    observer.disconnect();
+    pane.removeEventListener("scroll", remember);
+  };
 }
 
 export function Notes({
@@ -304,6 +364,7 @@ export function Notes({
       <div
         key={part.id + ":" + note.id}
         className={classes + (span.resize ? "" : " continuing")}
+        ref={active && note.id === selected && !drag ? keepSelectionInView : undefined}
         data-note={active ? note.id : undefined}
         aria-hidden={!active}
         style={

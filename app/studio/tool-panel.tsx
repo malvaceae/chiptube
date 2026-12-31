@@ -22,6 +22,12 @@ export interface OpenPanel {
 }
 export type OpenTool = (panel: OpenPanel) => void;
 
+export function focusOtherEditTrigger(anchor: HTMLButtonElement) {
+  if (!anchor.matches(".tools .smProject, .pTools .editTrigger")) return;
+  const target = anchor.matches(".editTrigger") ? ".tools .smProject" : ".pTools .editTrigger";
+  document.querySelector<HTMLButtonElement>(target)?.focus({ preventScroll: true });
+}
+
 export function toolTrigger(name: Tool, open: OpenTool) {
   return {
     popoverTarget: "toolPanel",
@@ -61,7 +67,9 @@ export function ToolPanel({
     function place() {
       if (!el.matches(":popover-open")) return;
       if (!anchor.offsetWidth) {
+        const moveFocus = el.contains(document.activeElement);
         el.hidePopover();
+        if (moveFocus) focusOtherEditTrigger(anchor);
         return;
       }
       const rect = anchor.getBoundingClientRect();

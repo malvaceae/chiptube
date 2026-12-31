@@ -12,6 +12,9 @@ import {
   studioTempoMap,
 } from "./project";
 import {
+  canExpandRoll,
+  studioViewport,
+  selectedNoteScroll,
   createZoomWheel,
   firstNote,
   zoomScroll,
@@ -25,6 +28,45 @@ import {
   isNoteDeleteKey,
   rightClickTarget,
 } from "./grid";
+
+it("offers more room only on short landscape touch screens", () => {
+  for (const [width, height] of [
+    [480, 320],
+    [568, 320],
+    [820, 375],
+    [959, 480],
+  ] as const) {
+    assert.ok(canExpandRoll({ width, height }, true));
+    assert.ok(!canExpandRoll({ width, height }, false));
+  }
+  for (const [width, height] of [
+    [375, 812],
+    [479, 320],
+    [480, 480],
+    [820, 481],
+    [960, 375],
+  ] as const) {
+    assert.ok(!canExpandRoll({ width, height }, true));
+  }
+});
+
+it("keeps timing inputs visible when a keyboard shortens the viewport, but accepts rotation", () => {
+  const tall = studioViewport(undefined, 600, 820, false);
+  const typing = studioViewport(tall, 600, 364, true);
+  assert.ok(!canExpandRoll(typing, true));
+  const rotated = studioViewport(typing, 820, 375, true);
+  assert.ok(canExpandRoll(rotated, true));
+  assert.ok(!canExpandRoll(studioViewport(rotated, 820, 600, false), true));
+});
+
+it("reveals only the clipped part of a selected note on layout changes", () => {
+  assert.equal(selectedNoteScroll(159, 16, 177), 0);
+  assert.equal(selectedNoteScroll(159, 16, 131), 46);
+  assert.equal(selectedNoteScroll(-3.5, 16, 131), -6);
+  assert.equal(selectedNoteScroll(2, 16, 20), 0);
+  assert.equal(selectedNoteScroll(94, 22, 20), 95);
+  assert.equal(selectedNoteScroll(94, 22, 0), 0);
+});
 
 it("zooms a fitted song without changing note timing or grid division", () => {
   const project = createDefaultStudioProject();
