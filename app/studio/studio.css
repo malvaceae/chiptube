@@ -309,6 +309,9 @@ dialog:has(.trackSettings) .dialogHead h2 {
 .mixControl .line {
   grid-column: 1 / -1;
 }
+.mixControl strong {
+  font-weight: 600;
+}
 .mixControl .txtBtn {
   color: var(--a);
   padding-inline: 6px;

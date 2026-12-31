@@ -325,6 +325,9 @@ body:has(#toolPanel:popover-open .gridOptions) .matrix .notes {
   font-size: 13px;
   font-weight: 600;
 }
+.gridOptions > strong {
+  font-weight: inherit;
+}
 .gridOptions fieldset {
   margin: 0;
   padding: 0;
