@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useState, type ReactNode, type RefObject } from "react";
+import { useCallback, useId, useState, type ReactNode, type RefObject } from "react";
 import { CurrentUser, useAccountSession, useCurrentUser } from "@/hooks/use-current-user";
 import {
   DisplayContext,
@@ -49,6 +49,7 @@ export function AccountProblem({
 }) {
   const locale = useLocale();
   const { problem, loading, retry, signOut } = useCurrentUser();
+  const descriptionId = useId();
   const retryButton = useCallback(
     (button: HTMLButtonElement | null) => {
       if (!button) return;
@@ -63,9 +64,9 @@ export function AccountProblem({
   return (
     <div className="info">
       {loading ? (
-        <output>{t(locale, "loading")}</output>
+        <output id={descriptionId}>{t(locale, "loading")}</output>
       ) : (
-        <p role={problem === "signOutFailed" && !inModal ? undefined : "alert"}>
+        <p id={descriptionId} role={problem === "signOutFailed" && !inModal ? undefined : "alert"}>
           {t(locale, problem)}
         </p>
       )}
@@ -73,6 +74,7 @@ export function AccountProblem({
         ref={retryButton}
         type="button"
         className="minor"
+        aria-describedby={descriptionId}
         aria-disabled={loading || undefined}
         onClick={loading ? undefined : reset ? signOut : retry}
       >
