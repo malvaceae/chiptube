@@ -80,15 +80,19 @@
 }
 .tagIn {
   min-height: 24px;
+  text-underline-offset: 3px;
 }
-.tagIn:hover,
 .tagIn[aria-pressed="true"] {
   color: var(--a);
   text-decoration: underline;
-  text-underline-offset: 3px;
 }
-.chosenFilter:hover {
-  --fill: var(--e);
+@media (hover: hover) {
+  .tagIn:hover {
+    text-decoration: underline;
+  }
+  .chosenFilter:hover {
+    --fill: var(--e);
+  }
 }
 .clearGenres {
   min-height: max(var(--button), var(--target));

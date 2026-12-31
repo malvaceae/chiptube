@@ -46,13 +46,8 @@
 }
 .search .ib {
   --face: var(--dense);
-  --fill: transparent;
-  --stroke: none;
   width: max(40px, var(--target));
   height: auto;
-}
-.search .ib:hover {
-  --fill: var(--e);
 }
 .search .searchBack {
   display: none;
