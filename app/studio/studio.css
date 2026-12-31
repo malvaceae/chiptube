@@ -1,3 +1,39 @@
+.studioViewport {
+  --studio-left: 0px;
+  --studio-right: 0px;
+  --studio-bottom: 0px;
+  --studio-width: calc(100vw - var(--studio-left) - var(--studio-right));
+  --studio-height: calc(100dvh - var(--studio-bottom));
+  position: relative;
+  container: studio / inline-size;
+  margin-inline: var(--studio-left) var(--studio-right);
+  height: var(--studio-height);
+}
+@media (orientation: landscape) {
+  .studioViewport {
+    --studio-left: env(safe-area-inset-left, 0px);
+    --studio-right: env(safe-area-inset-right, 0px);
+    --studio-bottom: env(safe-area-inset-bottom, 0px);
+  }
+  .studioViewport dialog {
+    inset: 0 var(--studio-right) var(--studio-bottom) var(--studio-left);
+    max-inline-size: calc(var(--studio-width) - 20px);
+    max-height: calc(var(--studio-height) - 32px);
+  }
+}
+@media (orientation: landscape) and (max-width: 480px) {
+  .studioViewport dialog {
+    max-inline-size: var(--studio-width);
+    max-height: calc(var(--studio-height) - 16px);
+    padding-bottom: 0;
+  }
+}
+@media (orientation: landscape) and (max-width: 759px) {
+  .studioViewport .footline {
+    padding-bottom: 6px;
+  }
+}
+
 .workTop {
   background: var(--bg);
   height: 56px;
@@ -43,7 +79,7 @@
 .workspace {
   display: flex;
   flex-direction: column;
-  height: calc(100dvh - 56px);
+  height: calc(100% - 56px);
   min-height: 360px;
   --rack: 254px;
 }

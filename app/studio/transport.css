@@ -3,7 +3,8 @@
   inset: auto;
   margin: 0;
   padding: 0;
-  inline-size: min(360px, calc(100vw - 16px));
+  left: calc(var(--studio-left) + var(--panel-left, 0px));
+  inline-size: min(360px, calc(var(--studio-width) - 16px));
   max-height: calc(100dvh - 24px);
   overflow: auto;
   overscroll-behavior: contain;
@@ -488,7 +489,7 @@
   display: none;
 }
 .workTop.expanded + .workspace {
-  height: calc(100dvh - 61px);
+  height: calc(100% - 61px);
   min-height: 0;
 }
 .workTop.expanded + .workspace .tools {
@@ -534,5 +535,71 @@
   }
   .workTop.expanded + .workspace #stamp.long {
     font-size: 12px;
+  }
+}
+@media (max-width: 759px) and (max-height: 340px) {
+  /* 下端の安全領域で選択音が目盛りの裏に隠れないよう、再生欄の余白から先に引く。 */
+  .workTop:not(.expanded) + .workspace .tools {
+    padding-block: max(0px, 8px - var(--studio-bottom) / 2);
+  }
+  .tools .numbers > * {
+    margin-top: clamp(2px, 24px - var(--studio-bottom), 8px);
+  }
+}
+@media (min-width: 760px) {
+  @container studio (width < 880px) and (width < 100vw) {
+    .tools,
+    .metrics {
+      gap: 4px;
+    }
+    .metrics label {
+      padding-inline: 5px;
+    }
+  }
+}
+@media (min-width: 420px) {
+  @container studio (width < 420px) {
+    .tools .numbers {
+      font-size: 11px;
+    }
+    .metrics .numbers label {
+      padding-inline: 5px;
+      gap: 4px;
+    }
+  }
+}
+@container studio (width < 480px) {
+  .workTop.expanded + .workspace {
+    background: var(--s);
+  }
+  .workTop.expanded + .workspace .tools {
+    position: relative;
+    inset: auto;
+    margin: -61px calc(12px + 3 * (44px + 5px)) 0 0;
+    display: flex;
+    flex-wrap: wrap;
+    height: auto;
+    padding-right: calc(44px + 4px);
+    gap: 4px;
+  }
+  .workTop.expanded + .workspace:has(.rollPage) .tools {
+    row-gap: 0;
+    padding-bottom: 0;
+  }
+  .workTop.expanded + .workspace .rollPage {
+    padding-block: 0;
+  }
+  .workTop.expanded + .workspace .tools > .smProject {
+    position: absolute;
+    top: 8px;
+    right: 0;
+  }
+  .workTop.expanded + .workspace .metrics .clockField {
+    flex: 1 0 auto;
+    width: auto;
+  }
+  .workTop.expanded + .workspace #stamp {
+    font-size: 13px;
+    letter-spacing: 0;
   }
 }

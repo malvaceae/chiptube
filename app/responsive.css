@@ -460,13 +460,13 @@ body:has(.view.full) {
     display: none;
   }
   .workspace {
-    min-height: 260px;
+    min-height: calc(260px - var(--studio-bottom));
   }
   .workTop {
     height: 46px;
   }
   .workspace {
-    height: calc(100dvh - 46px);
+    height: calc(100% - 46px);
   }
 }
 

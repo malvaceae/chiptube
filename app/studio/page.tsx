@@ -9,5 +9,9 @@ export const metadata: Metadata = {
 
 export default async function StudioPage({ searchParams }: PageProps<"/studio">) {
   const { tune } = await searchParams;
-  return <StudioWorkspace key={typeof tune === "string" ? tune : null} />;
+  return (
+    <div className="studioViewport">
+      <StudioWorkspace key={typeof tune === "string" ? tune : null} />
+    </div>
+  );
 }

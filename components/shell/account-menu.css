@@ -15,7 +15,9 @@
 }
 body:has(.workTop) #accountPanel {
   top: 60px;
-  right: 14px;
+  right: calc(var(--studio-right) + 14px);
+  max-inline-size: calc(var(--studio-width) - 20px);
+  max-height: calc(var(--studio-height) - var(--h) - 18px);
 }
 .who {
   padding: 6px 2px 12px 9px;
