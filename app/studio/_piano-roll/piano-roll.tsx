@@ -9,6 +9,7 @@ import {
 } from "@/lib/studio/project";
 import { useRollZoom } from "./use-roll-zoom";
 import { firstNote, playheadLeft, selectionView, type RollZoom } from "@/lib/studio/grid";
+import { keepNumberOnWheel } from "../number-input";
 import { initialOctave, Keyboard, keyRows } from "./keyboard";
 import { Ruler, columnAt, rollGrid } from "./ruler";
 import type { NoteShift } from "@/lib/studio/selection";
@@ -200,6 +201,7 @@ export function StudioPianoRoll({
           {t(locale, "rollPage")}
           <input
             type="number"
+            onWheel={keepNumberOnWheel}
             min={1}
             max={grid.pages}
             key={grid.pageIndex}

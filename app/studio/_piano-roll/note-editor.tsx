@@ -5,6 +5,7 @@ import { useLocale } from "@/hooks/use-preferences";
 import { t } from "@/lib/i18n";
 import type { StudioNote, StudioProject } from "@/lib/studio/project";
 import { noteInput, resolveNoteInput, type NoteInput } from "@/lib/studio/note-input";
+import { keepNumberOnWheel } from "../number-input";
 import { toolTrigger, type OpenTool } from "../tool-panel";
 import { CopyButtons, type RunCommand } from "./selection-tools";
 import { pitchLabel } from "./keyboard";
@@ -124,6 +125,7 @@ export function NoteTools({
       <input
         className="mono"
         type="number"
+        onWheel={keepNumberOnWheel}
         inputMode="numeric"
         autoComplete="off"
         step={1}

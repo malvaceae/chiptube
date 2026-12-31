@@ -6,6 +6,7 @@ import { t, type MessageKey } from "@/lib/i18n";
 import type { StudioEdit } from "@/lib/studio/editor";
 import { moveRuler, type measureAt } from "@/lib/studio/grid";
 import { getTotalTicks, type StudioProject } from "@/lib/studio/project";
+import { keepNumberOnWheel } from "./number-input";
 
 const inputProblems = {
   stamp: "invalidPosition",
@@ -62,6 +63,7 @@ function Field({ id, label, value, min = 1, max, onCommit, onFinish }: FieldProp
       id={id}
       className={long ? "mono long" : "mono"}
       type={clock ? "text" : "number"}
+      onWheel={clock ? undefined : keepNumberOnWheel}
       inputMode={clock || tempo ? "decimal" : "numeric"}
       aria-label={t(locale, label)}
       min={clock ? undefined : min}
