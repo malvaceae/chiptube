@@ -91,7 +91,9 @@ export function StudioPianoRoll({
   const placeCursor = (row: number, column: number, page = grid.pageIndex) =>
     setCursor({ row, column, page, target: seekTarget });
   const playheadX = playheadLeft(playheadTick, grid);
-  const rememberScroll = useRollZoom(pane, keys, zoom, onZoom);
+  const rememberScroll = useRollZoom(pane, keys, zoom, onZoom, (left) => {
+    setViewport((state) => (state.left === left ? state : { ...state, left }));
+  });
   const lastSeek = useRef<typeof seekTarget | null>(null);
   useLayoutEffect(() => {
     const element = pane.current;
@@ -168,15 +170,7 @@ export function StudioPianoRoll({
           / {grid.pages}
         </label>
       )}
-      <div
-        className="matrix"
-        ref={pane}
-        onScroll={(event) => {
-          rememberScroll(event.currentTarget);
-          const left = event.currentTarget.scrollLeft;
-          setViewport((state) => (state.left === left ? state : { ...state, left }));
-        }}
-      >
+      <div className="matrix" ref={pane} onScroll={(event) => rememberScroll(event.currentTarget)}>
         <div
           className="paper"
           style={

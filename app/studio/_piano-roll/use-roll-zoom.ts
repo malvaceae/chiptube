@@ -11,6 +11,7 @@ export function useRollZoom(
   keys: RefObject<HTMLFieldSetElement | null>,
   zoom: RollZoom,
   onZoom: (value: RollZoom) => void,
+  onScrollLeft: (left: number) => void,
 ) {
   const previous = useRef(zoom);
   const center = useRef<Point | null>(null);
@@ -20,7 +21,9 @@ export function useRollZoom(
     if (scroll.current.x !== element.scrollLeft) residual.current.x = 0;
     if (scroll.current.y !== element.scrollTop) residual.current.y = 0;
     scroll.current = { x: element.scrollLeft, y: element.scrollTop };
+    onScrollLeft(element.scrollLeft);
   }
+  const syncScroll = useEffectEvent(rememberScroll);
 
   useLayoutEffect(() => {
     const element = pane.current;
@@ -51,7 +54,8 @@ export function useRollZoom(
       element.scrollHeight - element.clientHeight,
     );
     element.scrollTo(left, top);
-    rememberScroll(element);
+    // scrollイベントを待つと、拡縮直後の1フレームだけ古い範囲の音符と目盛りが描かれる。
+    syncScroll(element);
     // ブラウザーがスクロール位置を丸めても拡縮の往復で中心がずれないようにする。
     residual.current = { x: left - element.scrollLeft, y: top - element.scrollTop };
   }, [zoom, pane, keys]);
