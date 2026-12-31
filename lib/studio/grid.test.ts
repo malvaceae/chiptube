@@ -13,6 +13,7 @@ import {
 } from "./project";
 import {
   canExpandRoll,
+  dragPreview,
   studioViewport,
   selectedNoteScroll,
   selectionView,
@@ -146,6 +147,26 @@ it("keeps a note ending at the last tick resizable and the playhead on screen", 
     assert.equal(playheadLeft(end, grid), grid.width - 2);
     assert.equal(playheadLeft(end + 1, grid), null);
     assert.ok(Math.abs(playheadLeft(end / 2, grid)! - grid.width / 2) < 0.01);
+  }
+});
+
+it("keeps the single note holding pointer capture across either page edge", () => {
+  const project = createDefaultStudioProject();
+  project.bars = 600;
+  const first = gridWindow(project, 0, 0, 1280);
+  const second = gridWindow(project, 1, 0, 1280);
+  const note = project.tracks[0].notes[0];
+  const left = { ...note, startTick: first.endTick - 600 };
+  const right = { ...note, startTick: second.startTick + 240 };
+  for (const [grid, original, preview] of [
+    [first, left, right],
+    [second, right, left],
+  ] as const) {
+    assert.equal(dragPreview(original, { original, preview, group: null }, grid), preview);
+    const span = noteSpan(preview, grid);
+    assert.ok(span.left >= 0 && span.left + span.width <= grid.width);
+    const group = new Set([note.id, "other"]);
+    assert.equal(dragPreview(original, { original, preview, group }, grid), null);
   }
 });
 

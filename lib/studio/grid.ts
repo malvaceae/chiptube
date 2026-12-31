@@ -82,11 +82,41 @@ export function createZoomWheel() {
   };
 }
 
+export interface NoteDrag {
+  original: StudioNote;
+  preview: StudioNote;
+  group: ReadonlySet<string> | null;
+}
+
+export function dragPreview(
+  source: StudioNote,
+  { original, preview, group }: NoteDrag,
+  grid: ReturnType<typeof gridWindow>,
+) {
+  // 単音は音符自身がポインターを捕捉するため、ページ外でも離すまで要素を残す。
+  if (!group) return source === original ? preview : source;
+  if (!group.has(source.id)) return source;
+  const note =
+    source === original
+      ? preview
+      : {
+          ...source,
+          startTick: source.startTick + (preview.startTick - original.startTick),
+          pitch: source.pitch + (preview.pitch - original.pitch),
+        };
+  if (
+    note.startTick < grid.startTick - note.durationTicks ||
+    note.startTick >= grid.startTick + grid.width / grid.scale
+  )
+    return null;
+  return note;
+}
+
 export function noteSpan(note: StudioNote, grid: ReturnType<typeof gridWindow>) {
   const start = (note.startTick - grid.startTick) * grid.scale;
   const endTick = note.startTick + note.durationTicks;
   const end = (endTick - grid.startTick) * grid.scale;
-  const left = Math.max(0, start);
+  const left = Math.max(0, Math.min(grid.width - 1, start));
   return {
     left,
     width: Math.max(1, Math.min(grid.width, end) - left - 1),

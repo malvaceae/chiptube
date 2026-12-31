@@ -11,28 +11,27 @@ import { useLocale } from "@/hooks/use-preferences";
 import { t } from "@/lib/i18n";
 import {
   canExpandRoll,
+  dragPreview,
   selectedNoteScroll,
   noteSpan,
   panPosition,
   rightClickTarget,
   type GridPan,
+  type NoteDrag,
 } from "@/lib/studio/grid";
 import { selectRectangle, type NoteShift } from "@/lib/studio/selection";
 import type { StudioNote, StudioTrack } from "@/lib/studio/project";
 import type { KeyRow } from "./keyboard";
 import { moveByCells, type RollGrid } from "./ruler";
 
-interface Drag {
+interface Drag extends NoteDrag {
   pointer: number;
   touchTarget: HTMLDivElement | null;
-  original: StudioNote;
-  preview: StudioNote;
   row: number;
   x: number;
   y: number;
   resize: boolean;
   toggle: boolean;
-  group: ReadonlySet<string> | null;
   moved: boolean;
 }
 
@@ -487,19 +486,8 @@ export function Notes({
 
   function block(part: StudioTrack, source: StudioNote) {
     const active = part === track;
-    let note = source;
-    if (active && drag?.original === source) note = drag.preview;
-    else if (active && drag?.group?.has(source.id))
-      note = {
-        ...source,
-        startTick: source.startTick + (drag.preview.startTick - drag.original.startTick),
-        pitch: source.pitch + (drag.preview.pitch - drag.original.pitch),
-      };
-    if (
-      note.startTick < grid.startTick - note.durationTicks ||
-      note.startTick >= grid.startTick + grid.width / grid.scale
-    )
-      return null;
+    const note = active && drag ? dragPreview(source, drag, grid) : source;
+    if (!note) return null;
     const r = byPitch.get(note.pitch);
     if (r === undefined) return null;
     const span = noteSpan(note, grid);
