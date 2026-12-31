@@ -18,49 +18,6 @@
   height: var(--row-height, var(--rh));
   z-index: 3;
 }
-.view.full .viewer {
-  position: fixed;
-  inset: 0;
-  border: none;
-  display: flex;
-  justify-content: center;
-  flex-direction: column;
-  z-index: 50;
-  background: #070a12;
-}
-.view.full .viewer:focus-visible {
-  outline: none;
-}
-.view.full .viewer:focus-visible::after {
-  content: "";
-}
-/* 全画面と狭幅では再生画面が内向きの輪郭を覆うため、最前面に描く。 */
-.viewer:focus-visible::after {
-  position: absolute;
-  inset: 0;
-  z-index: 2;
-  pointer-events: none;
-  border: 2.5px solid var(--a);
-}
-.view.full .stage {
-  width: min(100%, calc((100dvh - 74px) * 16 / 9));
-  margin: 0 auto;
-  flex-shrink: 0;
-}
-.view.full .deck {
-  background: var(--s);
-  width: min(100%, calc((100dvh - 74px) * 16 / 9));
-  margin: 0 auto;
-}
-body:has(.view.full) {
-  overflow: hidden;
-}
-.comments p,
-.desc p {
-  overflow-wrap: anywhere;
-  white-space: pre-wrap;
-}
-
 @media (max-width: 480px) {
   .mixbar .clearSolos {
     display: none;
@@ -321,8 +278,10 @@ body:has(.view.full) {
   .view {
     padding-top: 0;
   }
-  .viewer {
+  .view:not(.full) .viewer {
     margin-inline: calc(var(--pad) * -1);
+  }
+  .viewer {
     border-width: 0 0 1px 0;
     border-radius: 0;
   }
@@ -459,9 +418,6 @@ body:has(.view.full) {
 }
 main[tabindex="-1"]:focus {
   outline: none;
-}
-.view.full .viewer {
-  margin-inline: 0;
 }
 
 .logo {

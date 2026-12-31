@@ -26,6 +26,44 @@
   overflow: hidden;
   border-radius: 5px 5px 0 0;
 }
+.view.full .viewer {
+  position: fixed;
+  inset: 0;
+  border: none;
+  display: flex;
+  justify-content: center;
+  flex-direction: column;
+  z-index: 50;
+  background: #070a12;
+}
+.view.full .viewer:focus-visible {
+  outline: none;
+}
+.view.full .viewer:focus-visible::after {
+  content: "";
+}
+/* 全画面と狭幅では再生画面が内向きの輪郭を覆うため、最前面に描く。 */
+.viewer:focus-visible::after {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  pointer-events: none;
+  border: 2.5px solid var(--a);
+}
+.view.full .stage,
+.view.full .deck {
+  width: min(100%, calc((100dvh - var(--stage-clearance)) * 16 / 9));
+  margin: 0 auto;
+}
+.view.full .stage {
+  flex-shrink: 0;
+}
+.view.full .deck {
+  background: var(--s);
+}
+body:has(.view.full) {
+  overflow: hidden;
+}
 .stageArt {
   width: 100%;
   height: 100%;
@@ -294,6 +332,11 @@ h2 {
   margin: 18px 0 24px;
   border-block: 1px solid var(--bd);
   padding: 12px 0 17px;
+}
+.comments p,
+.desc p {
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
 }
 .desc p {
   margin-top: 6px;

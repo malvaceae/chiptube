@@ -3,6 +3,7 @@ import {
   useLayoutEffect,
   useRef,
   useSyncExternalStore,
+  type CSSProperties,
   type KeyboardEvent,
   type ReactNode,
 } from "react";
@@ -14,6 +15,9 @@ import type { TuneDisplay } from "@/lib/audio/tune-display";
 import { t } from "@/lib/i18n";
 import { Deck, type DeckSettings } from "./deck";
 import { Visualizer } from "./visualizer";
+
+// 全画面の重ね表示の判定と高さの計算で、操作欄63px、境界線3px、余白8pxを共通に確保する。
+const stageClearance = 63 + 3 + 8;
 
 interface StageProps {
   player: PlaybackSession;
@@ -88,7 +92,10 @@ export function Stage({
   useLayoutEffect(() => {
     const el = viewer.current!;
     function adapt() {
-      el.classList.toggle("over", full && window.innerHeight < (window.innerWidth * 9) / 16 + 74);
+      el.classList.toggle(
+        "over",
+        full && window.innerHeight < (window.innerWidth * 9) / 16 + stageClearance,
+      );
       wake();
     }
     adapt();
@@ -167,6 +174,7 @@ export function Stage({
     // oxlint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- プレイヤー本体にフォーカスがあるときだけ再生用のキーを処理する。
     <fieldset
       className="viewer"
+      style={{ "--stage-clearance": stageClearance + "px" } as CSSProperties}
       ref={viewer}
       // oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- 各ボタンの標準操作と再生用のキー操作を別のTab位置にする。
       tabIndex={0}
