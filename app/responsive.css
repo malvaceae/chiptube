@@ -233,7 +233,7 @@
     display: none;
   }
   .pTools .pickPart {
-    max-width: 50%;
+    max-width: calc(50% + 2 * var(--part-padding));
   }
   .keyrow {
     font-size: 10px;

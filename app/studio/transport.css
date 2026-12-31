@@ -323,6 +323,10 @@
   .workspace {
     --action: var(--target);
   }
+  /* 固定行と譜面に挟まれても、操作域の内側なら輪郭の四辺が見える。 */
+  :is(.tools, .pTools) button:focus-visible {
+    outline-offset: calc(-1 * var(--focus-width));
+  }
   .metrics {
     --metric-edge: 0px;
   }

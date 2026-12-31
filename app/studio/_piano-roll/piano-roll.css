@@ -28,6 +28,9 @@
   min-width: 0;
   flex-shrink: 1;
   gap: 9px;
+  --part-padding: 6px;
+  margin-inline: calc(-1 * var(--part-padding));
+  padding-inline: var(--part-padding);
 }
 .pickPart strong[data-label] {
   display: grid;
