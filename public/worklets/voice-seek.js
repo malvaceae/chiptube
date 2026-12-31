@@ -8,6 +8,7 @@ import { SEEK_MIN_NOTE_SECONDS } from "./voice.js";
 /** @typedef {import("./voice.js").Voice} Voice */
 /** @typedef {import("./voice-renderer.js").VoiceRenderer} VoiceRenderer */
 /** @typedef {import("./midi-seek.js").Budget} Budget */
+/** @typedef {Budget & {releases: ReleaseCache}} SeekBudget */
 
 // シーク直前の8制御区間だけは実波形を通してフィルターの履歴を作る。
 const FILTER_PREROLL = BLOCK_SIZE * 8;
@@ -21,7 +22,7 @@ export function* restorePerformance(seq, midi, limit) {
   const { renderer, pool, ports } = midi;
   renderer.stopAllImmediate();
   ports.reset();
-  const budget = { limit, left: limit };
+  const budget = { limit, left: limit, releases: new ReleaseCache() };
   const end = seq.cursor;
   const start = yield* seq.seekStart(SEEK_MIN_NOTE_SECONDS, pool.maxVoices, budget);
   const frame = pool.frame;
@@ -57,7 +58,7 @@ export function* restorePerformance(seq, midi, limit) {
  * @param {VoiceRenderer} renderer
  * @param {number} frame
  * @param {number} warmFrom
- * @param {Budget} budget
+ * @param {SeekBudget} budget
  */
 function* skipTo(renderer, frame, warmFrom, budget) {
   const { pool } = renderer;
@@ -126,12 +127,30 @@ function skipSamples(v, start, end, warm) {
   return true;
 }
 
-/** @param {Voice} v @param {number} available @param {Budget} budget */
+/** @param {Voice} v @param {number} available @param {SeekBudget} budget */
 function skipRelease(v, available, budget) {
   // 残り2区間は通常どおり処理し、直前と現在の利得から補間を復元する。
   const blocks = Math.min(256, budget.left - 2, Math.floor(available / BLOCK_SIZE) - 3);
   if (blocks < 2 || v.endFrame !== Infinity || v.volume.stage !== "release") return 0;
 
+  // 全候補を最後まで照合して外れても、区間の再計算と直後の2単位を残り予算に収める。
+  if (
+    blocks >= 16 &&
+    budget.left >= blocks + 2 + 1 + RELEASE_PROBES &&
+    v.sampleData &&
+    !v.pitchFollower &&
+    v.fadeFactor === 1 &&
+    v.portaCents === 0 &&
+    !v.portaInitial &&
+    v.modulation.stage === "release"
+  ) {
+    return budget.releases.advance(v, blocks, budget);
+  }
+  return advanceRelease(v, blocks, budget);
+}
+
+/** @param {Voice} v @param {number} blocks @param {Budget} budget */
+function advanceRelease(v, blocks, budget) {
   // 音程変調と単精度の減算は1区間ずつ進め、波形を使わない区間の利得とフィルター係数は求めない。
   const rate = v.outputSampleRate;
   for (let i = 0; i < blocks; i++) {
@@ -144,6 +163,145 @@ function skipRelease(v, available, budget) {
     v.nextControlFrame += BLOCK_SIZE;
   }
   return blocks * BLOCK_SIZE;
+}
+
+const RELEASE_PROBES = 4;
+
+// 音程・包絡・LFOの丸めを保つため、同じシーク内で計算した区間の終値だけを再利用する。
+class ReleaseCache {
+  /** @type {ReleaseResult[]} */
+  slots = [];
+  /** @type {number[]} */
+  input = [];
+  turn = 0;
+
+  /** @param {Voice} v @param {number} blocks @param {Budget} budget */
+  advance(v, blocks, budget) {
+    const age = v.nextControlFrame - v.startFrame;
+    // 波形を読まず、次の制御境界で各声のtargetGainから利得と傾きを再計算してから命令や出力に戻る。
+    const key = this.input;
+    let i = 0;
+    key[i++] = blocks;
+    key[i++] = age;
+    key[i++] = v.pos;
+    key[i++] = v.phase;
+    key[i++] = v.step;
+    key[i++] = +v.hasLooped;
+    key[i++] = v.end;
+    key[i++] = v.loopStart;
+    key[i++] = v.loopEnd;
+    key[i++] = +(v.sampleMode === "loop-continuous");
+    key[i++] = v.keynum;
+    key[i++] = v.rootKey;
+    key[i++] = v.scaleTuning;
+    key[i++] = v.sampleRootHz;
+    key[i++] = v.coarseTune;
+    key[i++] = v.fineTuneCents;
+    key[i++] = v.targetPitchCents;
+    key[i++] = v.modEnvToPitchCents;
+    key[i++] = v.modLfoToPitchCents;
+    key[i++] = v.vibToPitchCents;
+    key[i++] = v.volume.release;
+    key[i++] = v.volume.ticks;
+    key[i++] = v.volume.value;
+    key[i++] = v.modulation.release;
+    key[i++] = v.modulation.ticks;
+    key[i++] = v.modulation.value;
+    key[i++] = v.vibLfo.delaySec;
+    key[i++] = v.vibLfo.freqHz;
+    key[i++] = v.vibLfo.direction;
+    key[i++] = v.vibLfo.val;
+    key[i++] = v.modLfo.delaySec;
+    key[i++] = v.modLfo.freqHz;
+    key[i++] = v.modLfo.direction;
+    key[i++] = v.modLfo.val;
+    // 同じ鍵の複数層が互いを追い出さないよう、隣の鍵と重なりにくい間隔で256枠を探す。
+    const index = v.keynum + 53 * Math.floor(age / BLOCK_SIZE);
+    let slot;
+    for (let n = 0; n < RELEASE_PROBES; n++) {
+      const at = (index + n * 61) & 255;
+      const candidate = this.slots[at];
+      if (!candidate) {
+        slot = this.slots[at] = new ReleaseResult();
+        break;
+      }
+      if (candidate.matches(key, budget)) {
+        budget.left -= 8;
+        return candidate.restore(v);
+      }
+    }
+    budget.left--;
+    if (!slot) {
+      slot = this.slots[(index + this.turn * 61) & 255];
+      this.turn = (this.turn + 1) % RELEASE_PROBES;
+    }
+    this.input = slot.input;
+    slot.input = key;
+    const frames = advanceRelease(v, blocks, budget);
+    slot.save(v, frames);
+    return frames;
+  }
+}
+
+class ReleaseResult {
+  /** @type {number[]} */
+  input = [];
+  frames = 0;
+  pos = 0;
+  phase = 0;
+  step = 0;
+  hasLooped = false;
+  volume = 0;
+  modulation = 0;
+  vib = 0;
+  vibDirection = 0;
+  mod = 0;
+  modDirection = 0;
+
+  /** @param {number[]} key @param {Budget} budget */
+  matches(key, budget) {
+    for (let i = 0; i < key.length; i++) {
+      if (Object.is(key[i], this.input[i])) continue;
+      // 先頭8項目までは4候補で全照合1回分以内。それを超えた不一致だけ個別に計上する。
+      if (i >= 8) budget.left--;
+      return false;
+    }
+    return true;
+  }
+
+  /** @param {Voice} v @param {number} frames */
+  save(v, frames) {
+    this.frames = frames;
+    this.pos = v.pos;
+    this.phase = v.phase;
+    this.step = v.step;
+    this.hasLooped = v.hasLooped;
+    this.volume = v.volume.value;
+    this.modulation = v.modulation.value;
+    this.vib = v.vibLfo.val;
+    this.vibDirection = v.vibLfo.direction;
+    this.mod = v.modLfo.val;
+    this.modDirection = v.modLfo.direction;
+  }
+
+  /** @param {Voice} v */
+  restore(v) {
+    if (this.frames < 0) return -1;
+    v.nextControlFrame += this.frames;
+    v.pos = this.pos;
+    v.phase = this.phase;
+    v.step = this.step;
+    v.hasLooped = this.hasLooped;
+    v.volume.ticks += this.frames / BLOCK_SIZE;
+    v.volume.value = this.volume;
+    v.modulation.ticks += this.frames / BLOCK_SIZE;
+    v.modEnvValue = v.modulation.value = this.modulation;
+    v.vibLfo.val = this.vib;
+    v.vibLfo.direction = this.vibDirection;
+    v.modLfo.val = this.mod;
+    v.modLfo.direction = this.modDirection;
+    return this.frames;
+  }
 }
 
 /**

@@ -544,6 +544,197 @@ describe("transport boundaries", () => {
 });
 
 describe("voices affected by earlier MIDI events", () => {
+  it("keeps both layers gliding when seeking into a portamento release", () => {
+    const { engine, specs, render } = sample([[G.ReleaseVolEnv, 0]], [], rate);
+    const [voice] = specs();
+    // CC5とCC37で移動時間を512msにし、離鍵後も音程が鍵48から60へ移る途中でシークする。
+    loadTimeline(
+      engine,
+      [cc(0, 5, 4), cc(0, 37, 0), cc(0, 84, 48), { ...on(), voices: [voice, voice] }, off(1 / 16)],
+      1,
+    );
+    engine.play();
+    render(rate / 4);
+    const expected = render(1024);
+    assert.ok(rms(expected) > 1e-6);
+    engine.seek(0.25);
+    assert.equal(engine.voices.length, 2);
+    const resumed = render(1024);
+    assert.ok(resumed.every((v, i) => Math.abs(v - expected[i]) < 1e-6));
+  });
+
+  it("distinguishes equal sample positions that diverge after release", () => {
+    const { engine, specs } = sample(
+      [
+        [G.DelayVibLfo, -3600],
+        [G.DelayModLfo, -3600],
+        [G.ReleaseVolEnv, 0],
+      ],
+      [],
+      rate,
+    );
+    const voice = specs()[0];
+    const vibrato = { ...voice, vibLfoToPitchCents: 80 };
+    const mod = { ...voice, modLfoToPitchCents: 80 };
+    const low = { ...voice, coarseTune: -60 };
+    function timing(id: number, value: number) {
+      const timingGenerators = voice.timingGenerators.slice();
+      timingGenerators[id - G.DelayModLfo] = value;
+      return timingGenerators;
+    }
+    const positions = () => engine.voices.map((v) => [v.pos, v.phase, v.step]);
+    for (const [name, left, right, bend] of [
+      ["vibrato depth", voice, vibrato],
+      ["modulation depth", voice, mod],
+      ["vibrato delay", vibrato, { ...vibrato, timingGenerators: timing(G.DelayVibLfo, -3000) }],
+      ["vibrato frequency", vibrato, { ...vibrato, timingGenerators: timing(G.FreqVibLfo, 1200) }],
+      ["modulation delay", mod, { ...mod, timingGenerators: timing(G.DelayModLfo, -3000) }],
+      ["modulation frequency", mod, { ...mod, timingGenerators: timing(G.FreqModLfo, 1200) }],
+      ["sub-cent bend", vibrato, vibrato, true],
+      ["loop until release", low, { ...low, sampleMode: "loop-until-release" }],
+    ] as const) {
+      const events: TimelineEvent[] = [
+        { ...on(), voices: [left] },
+        { ...on(0, 60, 2, 1), voices: [right] },
+      ];
+      if (bend)
+        events.push(
+          { type: "pitchBend", time: 0, channel: 0, value: 8 },
+          { type: "pitchBend", time: 0, channel: 1, value: 30 },
+        );
+      events.push(off(1 / 16), off(1 / 16, 60, 2, 1));
+      loadTimeline(engine, events, 1);
+      engine.play();
+      render(engine, rate / 4);
+      const expected = positions();
+      assert.notDeepEqual(expected[0], expected[1], name);
+      engine.seek(0.25);
+      assert.deepEqual(positions(), expected, name);
+    }
+  });
+
+  it("restores the first loop and both LFO reversals across unequal channel gains", () => {
+    const { engine, specs } = sample(
+      [
+        [G.DelayVibLfo, -3600],
+        [G.DelayModLfo, -3600],
+        [G.FreqVibLfo, -1200],
+        [G.FreqModLfo, -1200],
+        [G.ReleaseVolEnv, 0],
+      ],
+      [],
+      rate,
+    );
+    // 最初の折り返しが離鍵後、フィルター履歴の復元より前に来るようにする。
+    const voices = specs().map((v) => ({ ...v, coarseTune: -84 }));
+    loadTimeline(
+      engine,
+      [
+        cc(0, 7, 42, 1),
+        { ...on(), voices },
+        { ...on(0, 60, 2, 1), voices },
+        off(1 / 16),
+        off(1 / 16, 60, 2, 1),
+      ],
+      1,
+    );
+    engine.play();
+    engine.seek(0.25);
+    assert.equal(engine.voices.length, 2);
+    for (const v of engine.voices) {
+      assert.ok(v.hasLooped);
+      assert.equal(v.vibLfo.direction, -1);
+      assert.equal(v.modLfo.direction, -1);
+    }
+    assert.ok(engine.voices[0].gain > engine.voices[1].gain);
+  });
+
+  it("charges repeated releases and unsuccessful searches to the seek budget", () => {
+    const { engine, specs } = sample([[G.ReleaseVolEnv, 0]], [], rate);
+    const voice = specs()[0];
+    // 照合の計上を省くと2048単位の中断が1回減る境界。後者は同じ鍵の全候補が外れる。
+    for (const [layers, release, different, slices] of [
+      [9, 0.01, false, 1],
+      [23, 0.025, true, 4],
+    ] as const) {
+      const voices = Array.from({ length: layers }, (_, i) => ({
+        ...voice,
+        coarseTune: -84,
+        fineTuneCents: different ? i : 0,
+      }));
+      loadTimeline(engine, [{ ...on(), voices }, off(release)], 1);
+      engine.play();
+      const job = engine.beginSeek(0.25, 2048)!;
+      for (let i = 0; i < slices; i++) assert.ok(!job.next().done);
+      assert.ok(job.next().done);
+      assert.equal(engine.voices.length, layers);
+    }
+  });
+
+  for (const layered of [false, true]) {
+    const scenario = layered ? "two layers, varying velocity" : "one layer";
+    it(`shortens dense seeks without changing stolen voices or boundary audio (${scenario})`, () => {
+      const { engine, specs } = sample(
+        [
+          [G.ReleaseVolEnv, 0],
+          [G.ReleaseModEnv, 0],
+          [G.VibLfoToPitch, 12],
+          [G.ModLfoToPitch, 5],
+          [G.ModLfoToVolume, 30],
+        ],
+        [],
+        rate,
+      );
+      const events: TimelineEvent[] = [];
+      const keys = layered ? 4 : 8;
+      const layers = Array.from({ length: keys }, (_, j) => specs(60 + j));
+      for (let i = 0; i <= 32; i++) {
+        const time = i / 8;
+        if (i === 24) events.push(cc(time, 1, 67), cc(time, 64, 127));
+        if (i === 26) events.push(cc(time, 64, 0));
+        for (const [j, layer] of layers.entries()) {
+          const note = on(time, 60 + j, i * 8 + j);
+          if (layered) {
+            note.velocity = 60 + i;
+            const voice = specs(note.pitch, note.velocity)[0];
+            note.voices = [-4, 4].map((fineTuneCents) => ({ ...voice, fineTuneCents }));
+          } else note.voices = layer;
+          events.push(note);
+        }
+        for (let j = 0; j < keys; j++) events.push(off(time + 3 / 32, 60 + j, i * 8 + j));
+      }
+      loadTimeline(engine, events, 5);
+      engine.play();
+      function restore(limit: number) {
+        const job = engine.beginSeek(4, limit)!;
+        let slices = 0;
+        while (!job.next().done) assert.ok(++slices < 30000);
+        const voices = engine.voices.map((v) => [
+          v.noteId,
+          v.pos,
+          v.phase,
+          v.volume.value,
+          v.modulation.value,
+          v.modLfo.val,
+          v.vibLfo.val,
+          v.gain,
+        ]);
+        assert.equal(voices.length, 64);
+        assert.ok(voices.every(([id]) => id !== undefined && id < 256));
+        const pcm = render(engine, 1024);
+        assert.ok(rms(pcm.left) > 0);
+        assert.equal(engine.voices.filter((v) => v.noteId! >= 256).length, 8);
+        return { slices, voices, pcm };
+      }
+      // 小さい予算では再利用の対象になる長さまで区間をまとめられない。
+      const reference = restore(16);
+      const actual = restore(2048);
+      assert.deepEqual(actual.voices, reference.voices);
+      assert.deepEqual(actual.pcm, reference.pcm);
+      assert.ok(actual.slices < 100, String(actual.slices));
+    });
+  }
+
   it("ignores pedal changes received while the channel is disabled during a seek", () => {
     const engine = new SynthEngine(rate);
     loadTimeline(
