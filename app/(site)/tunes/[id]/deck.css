@@ -113,14 +113,19 @@
     letter-spacing: -0.025em;
   }
 }
-.deck :is(.transport, .expBtn):focus-visible {
+.deck > .line button:focus-visible,
+.dock .ib:focus-visible {
   outline: none;
   &::after {
     content: "";
     position: absolute;
-    inset: 2px;
-    border: 2.5px solid var(--a);
+    inset: 1px;
+    border: var(--focus-width) solid var(--a);
     border-radius: inherit;
     pointer-events: none;
   }
+}
+/* 再生ボタンは塗りと輪郭が同色なので内側に境界を残す。 */
+.dock .primary:focus-visible::after {
+  box-shadow: inset 0 0 0 2px var(--aText);
 }
