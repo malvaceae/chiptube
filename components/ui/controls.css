@@ -147,6 +147,7 @@ button:disabled {
 :where(
   .primary,
   .minor,
+  .txtBtn,
   .chip,
   .ms,
   .tag,
@@ -161,6 +162,8 @@ button:disabled {
 ) {
   position: relative;
   isolation: isolate;
+  /* ブラウザーのタップ表示は内側の背景を越えて操作範囲全体を塗る。 */
+  -webkit-tap-highlight-color: transparent;
   --face: var(--button);
   --fill: var(--e);
   --stroke: 1px solid var(--bd);
@@ -177,7 +180,7 @@ button:disabled {
     background: var(--fill);
   }
 }
-:where(.ib, .user, .clearGenres, [popovertarget="toolPanel"]:not(.minor, .chip)) {
+:where(.ib, .user, .txtBtn, .clearGenres, [popovertarget="toolPanel"]:not(.minor, .chip)) {
   --fill: transparent;
   --stroke: none;
 }
@@ -295,8 +298,9 @@ kbd {
 :where(.ib.small, .ib.more, .tagToggle, .noteAdjustment .ib, .zoomOptions .ib) {
   --face: var(--dense);
 }
-.ib:where(:not(.primary, .coverPlay, .tagArrow, :disabled, [aria-disabled="true"])):hover,
-.clearGenres:hover {
+:where(.ib:not(:disabled, [aria-disabled="true"])):is(:hover, :active),
+.clearGenres:is(:hover, :active),
+.txtBtn:active:not(:disabled) {
   --fill: var(--e);
 }
 .ib[aria-pressed="true"],
