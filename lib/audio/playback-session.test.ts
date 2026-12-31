@@ -223,6 +223,63 @@ describe("shared playback", { timeout: 5000 }, () => {
     assertSeekAndPlay(messages, 0.4);
   });
 
+  it("keeps the last requested tick across tempo edits while the first bank is loading", async (t) => {
+    const { preview, messages, fetching, data, counts } = setup(t);
+    const song = (tempo: number) =>
+      createMidiSong({
+        format: 0,
+        division: 480,
+        tracks: [
+          {
+            endTick: 7680,
+            events: [
+              tempoEvent(0, tempo),
+              { type: "noteOn", tick: 0, ...key },
+              tempoEvent(1920, 750000),
+            ],
+          },
+        ],
+      });
+    const edit = { autoplay: true, keepStartTick: true };
+    const first = preview.load(song(500000), autoplay);
+    preview.seek(1);
+    await fetching.promise;
+    const second = preview.load(song(1000000), edit);
+    assert.equal(preview.getSnapshot().currentTime, 2);
+    preview.seek(7);
+    const latest = preview.load(song(250000), edit);
+    assert.equal(preview.getSnapshot().currentTime, 4);
+    data.resolve();
+    assert.deepEqual(await Promise.all([first, second, latest]), [false, false, true]);
+    assert.equal(counts.requests, 1);
+    assert.equal(messages.filter((m) => m.type === "play").length, 1);
+    assertSeekAndPlay(messages, 4);
+  });
+
+  it("discards a pending start after stopping or selecting another song", async (t) => {
+    for (const operation of ["stop", "replace"]) {
+      await t.test(operation, async (t) => {
+        const { preview, messages, fetching, data } = setup(t);
+        const first = preview.load(oneNote(1920), autoplay);
+        preview.seek(1);
+        await fetching.promise;
+        const changed = preview.load(oneNote(1920), { ...autoplay, keepStartTick: true });
+        if (operation === "stop") preview.stop();
+        else assert.ok(await preview.load(oneNote(960), psg));
+        data.resolve();
+        assert.deepEqual(await Promise.all([first, changed]), [false, false]);
+        assert.equal(await preview.load(oneNote(1920), { ...psg, keepStartTick: true }), false);
+        assert.equal(preview.getSnapshot().currentTime, 0);
+        assert.equal(preview.getSnapshot().durationSeconds, operation === "stop" ? 0 : 1);
+        assert.equal(
+          messages.filter((m) => m.type === "play").length,
+          operation === "stop" ? 0 : 1,
+        );
+        assert.ok(!messages.some((m) => m.type === "seek"));
+      });
+    }
+  });
+
   it("discards metadata that arrives after another selection, a pause, or an unmount", async (t) => {
     const { mini, preview, messages, counts } = setup(t);
     for (const action of ["replace", "pause", "stop", "switch"] as const) {
