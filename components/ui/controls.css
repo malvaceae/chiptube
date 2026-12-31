@@ -14,6 +14,7 @@
   --r: 4px;
   --button: 36px;
   --dense: 32px;
+  --focus-width: 2.5px;
   --target: 28px;
   --field-height: max(40px, var(--target));
   --field-font-size: 14px;
@@ -30,6 +31,7 @@
   --track-text: #0b0d12;
   --note-fade: 0.2;
   --outline: #75839b;
+  --body-line-height: 1.55;
   --body-font:
     var(--font-inter), "Segoe UI", var(--font-ibm-plex-sans-jp), "Yu Gothic UI", Meiryo, system-ui,
     sans-serif;
@@ -87,7 +89,7 @@ p {
   margin: 0;
 }
 body {
-  font: 14px/1.55 var(--body-font);
+  font: 14px / var(--body-line-height) var(--body-font);
   background: var(--bg);
   color: var(--fg);
   -webkit-font-smoothing: antialiased;
@@ -205,9 +207,9 @@ button:disabled {
   font-size: 12px;
 }
 :focus-visible,
-:where(.tagBox:has(input:focus-visible)),
-:where(.search:has(input:focus-visible))::before {
-  outline: 2.5px solid var(--a);
+:where(.tagBox .token:focus-visible)::before,
+:where(.fieldFrame, .tagBox, .search):has(:is(input, select):focus-visible)::before {
+  outline: var(--focus-width) solid var(--a);
 }
 :focus-visible {
   outline-offset: 3px;
@@ -233,6 +235,44 @@ select:not([multiple]):is(:not([size]), [size="1"]) {
   font-size: var(--field-font-size);
   outline-offset: 0;
 }
+/* 入力本体は上下の端まで操作できるようにし、見える枠だけボタンの高さにそろえる。 */
+.fieldFrame,
+.tagBox,
+.search {
+  position: relative;
+  isolation: isolate;
+  min-width: 0;
+}
+.fieldFrame {
+  display: grid;
+  line-height: var(--body-line-height);
+}
+/* 欄内の操作の輪郭は外枠に重ねず、小型ボタンの面に収める。 */
+:is(.tagBox, .search) .ib {
+  outline-offset: calc((var(--dense) - var(--field-height)) / 2 - var(--focus-width));
+}
+.fieldFrame::before,
+.tagBox::before,
+.search::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  pointer-events: none;
+  inset: calc((var(--field-height) - var(--button)) / 2) 0;
+  background: var(--bg);
+  border: 1px solid var(--outline);
+  border-radius: var(--r);
+}
+:is(.fieldFrame, .tagBox):has([aria-invalid="true"])::before {
+  border-color: var(--red);
+}
+.fieldFrame > :is(input, select) {
+  width: 100%;
+  background-color: transparent;
+  border: 0;
+  padding: 9px 13px;
+  outline: none;
+}
 .stack input:not([type="radio"], [type="range"]),
 .stack textarea,
 select {
@@ -243,11 +283,11 @@ select {
   select:not([multiple]):is(:not([size]), [size="1"]) {
     appearance: none;
     /* 標準の矢印と一緒に消える左4pxを補い、右は矢印と文字の間を空ける。 */
-    padding-inline: 16px 30px;
+    padding-inline: 17px 31px;
     background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' style='color-scheme:light dark' fill='none' stroke='CanvasText' stroke-width='1.8' stroke-linejoin='round' stroke-linecap='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E");
     background-repeat: no-repeat;
     background-size: 14px 14px;
-    background-position: right 8px center;
+    background-position: right 9px center;
   }
 }
 input::placeholder,

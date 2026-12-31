@@ -85,30 +85,34 @@ function TextViewer({ lists }: { lists: ReturnType<typeof midiTexts> }) {
       <p>{t(locale, "midiLocalText")}</p>
       <label>
         {t(locale, "midiTextKind")}
-        <select
-          value={kind}
-          onChange={(event) => {
-            setKind(kinds[event.currentTarget.selectedIndex]);
-            setPage(0);
-          }}
-        >
-          {kinds.map((item) => (
-            <option key={item} value={item}>
-              {t(locale, kindLabels[item])} ({lists[item].count})
-            </option>
-          ))}
-        </select>
+        <span className="fieldFrame">
+          <select
+            value={kind}
+            onChange={(event) => {
+              setKind(kinds[event.currentTarget.selectedIndex]);
+              setPage(0);
+            }}
+          >
+            {kinds.map((item) => (
+              <option key={item} value={item}>
+                {t(locale, kindLabels[item])} ({lists[item].count})
+              </option>
+            ))}
+          </select>
+        </span>
       </label>
       <label>
         {t(locale, "midiTextEncoding")}
-        <select
-          value={encoding}
-          onChange={(event) => setEncoding(textEncodings[event.currentTarget.selectedIndex])}
-        >
-          {textEncodings.map((value) => (
-            <option key={value}>{value}</option>
-          ))}
-        </select>
+        <span className="fieldFrame">
+          <select
+            value={encoding}
+            onChange={(event) => setEncoding(textEncodings[event.currentTarget.selectedIndex])}
+          >
+            {textEncodings.map((value) => (
+              <option key={value}>{value}</option>
+            ))}
+          </select>
+        </span>
       </label>
       <Pages page={page} pages={Math.ceil(list.count / TEXT_PAGE_SIZE)} onPage={setPage} />
       {midiTextPage(list, page).map(({ track, event }, i) => (
@@ -261,19 +265,21 @@ export default function MidiPreview({
             {patterns && file && (
               <label>
                 {t(locale, "midiChoosePattern")}
-                <select
-                  value={input?.song.tracks[0]?.index ?? ""}
-                  onChange={(event) => preview(patterns, file, Number(event.currentTarget.value))}
-                >
-                  <option value="" disabled>
-                    {t(locale, "midiChoosePattern")}
-                  </option>
-                  {patterns.tracks.map((_, i) => (
-                    <option key={i} value={i}>
-                      {t(locale, "midiPattern")} {i + 1}
+                <span className="fieldFrame">
+                  <select
+                    value={input?.song.tracks[0]?.index ?? ""}
+                    onChange={(event) => preview(patterns, file, Number(event.currentTarget.value))}
+                  >
+                    <option value="" disabled>
+                      {t(locale, "midiChoosePattern")}
                     </option>
-                  ))}
-                </select>
+                    {patterns.tracks.map((_, i) => (
+                      <option key={i} value={i}>
+                        {t(locale, "midiPattern")} {i + 1}
+                      </option>
+                    ))}
+                  </select>
+                </span>
               </label>
             )}
             {error ? (

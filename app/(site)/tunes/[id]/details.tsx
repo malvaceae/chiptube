@@ -170,13 +170,15 @@ function Share({ tune, close }: { tune: TuneListItem; close: () => void }) {
         </p>
       </div>
       {result === "manual" && (
-        <input
-          type="url"
-          readOnly
-          aria-label={t(locale, "linkLabel")}
-          value={url}
-          onFocus={(event) => event.currentTarget.select()}
-        />
+        <span className="fieldFrame">
+          <input
+            type="url"
+            readOnly
+            aria-label={t(locale, "linkLabel")}
+            value={url}
+            onFocus={(event) => event.currentTarget.select()}
+          />
+        </span>
       )}
       {result === "ready" || result === "copying" ? (
         <button

@@ -126,21 +126,23 @@ export function TuneFields({
         <>
           <label>
             <span id="titleLabel">{t(locale, "fieldTitle")}</span>
-            <input
-              id="titleField"
-              aria-labelledby="titleLabel"
-              aria-invalid={titleError ? true : undefined}
-              aria-describedby={titleError ? "titleError" : undefined}
-              ref={titleField}
-              required
-              disabled={saving}
-              maxLength={MAX_TITLE_LENGTH}
-              value={name}
-              onChange={(event) => {
-                setTitle(event.target.value);
-                if (titleError && event.target.value.trim()) setInvalid(null);
-              }}
-            />
+            <span className="fieldFrame">
+              <input
+                id="titleField"
+                aria-labelledby="titleLabel"
+                aria-invalid={titleError ? true : undefined}
+                aria-describedby={titleError ? "titleError" : undefined}
+                ref={titleField}
+                required
+                disabled={saving}
+                maxLength={MAX_TITLE_LENGTH}
+                value={name}
+                onChange={(event) => {
+                  setTitle(event.target.value);
+                  if (titleError && event.target.value.trim()) setInvalid(null);
+                }}
+              />
+            </span>
             {titleError && (
               <span id="titleError" role="alert">
                 {t(locale, titleError)}

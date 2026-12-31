@@ -33,7 +33,7 @@ dialog::backdrop {
 .stack,
 .menu,
 .stack > label,
-.dialogIn > label:has(> select),
+.dialogIn > label:has(select),
 .file > .grow {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -41,7 +41,7 @@ dialog::backdrop {
   overflow-wrap: anywhere;
 }
 .stack > label,
-.dialogIn > label:has(> select),
+.dialogIn > label:has(select),
 .file > .grow {
   gap: 6px;
   font-weight: 600;

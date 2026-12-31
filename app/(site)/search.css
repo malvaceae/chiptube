@@ -14,24 +14,17 @@
   white-space: nowrap;
 }
 .search {
-  position: relative;
-  isolation: isolate;
+  --field-height: max(var(--button), var(--target));
   margin-inline: auto;
   display: flex;
   max-width: 460px;
   min-width: 130px;
   width: 39%;
-  min-height: max(var(--button), var(--target));
+  min-height: var(--field-height);
   color: var(--muted);
 }
 .search::before {
-  content: "";
-  position: absolute;
-  inset: clamp(0px, 50% - var(--button) / 2, 4px) 0;
   background: var(--s);
-  border: 1px solid var(--outline);
-  border-radius: 5px;
-  z-index: -1;
 }
 .search input {
   flex: 1;
@@ -57,7 +50,6 @@
   --stroke: none;
   width: max(40px, var(--target));
   height: auto;
-  outline-offset: -4px;
 }
 .search .ib:hover {
   --fill: var(--e);
@@ -128,7 +120,7 @@
     color: var(--fg);
   }
   .top.searching .search::before {
-    inset: 1px 0 1px 48px;
+    left: 48px;
   }
   .top.searching .search input {
     padding: 0 0 0 15px;
