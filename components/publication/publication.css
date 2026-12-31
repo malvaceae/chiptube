@@ -31,15 +31,18 @@
   min-width: 0;
   padding-left: 8px;
 }
-#tokens,
-.tagInput {
+/* 折り返し時だけ上端に余白を足し、1行時の枠36pxを保ちつつ左余白 (内枠から7px) とそろえる。 */
+.tagEntry[data-wrapped] {
+  padding-top: 6px;
+}
+#tokens {
   display: contents;
 }
 /* 欄内の空き部分も入力に関連付け、タップが近くのタグ削除に補正されるのを防ぐ。 */
-.tagInput::before {
-  content: "";
+.tagInput {
   position: absolute;
   inset: 0;
+  cursor: text;
 }
 .tagBox :is(input, button) {
   z-index: 1;
@@ -104,7 +107,7 @@
   display: block;
   line-height: 1.5;
 }
-#tagChoices {
+.tagPopup {
   position: absolute;
   inset: calc(100% + 4px) 0 auto;
   max-height: 195px;
@@ -116,7 +119,7 @@
   background: var(--s);
   box-shadow: 0 8px 26px #0104114d;
 }
-#tagChoices.above {
+.tagPopup.above {
   inset: auto 0 calc(100% + 4px);
 }
 #tagChoices [role="option"] {
@@ -156,6 +159,7 @@
   outline-offset: -1px;
 }
 .tagEmpty {
+  display: block;
   padding: 12px;
   color: var(--muted);
 }
