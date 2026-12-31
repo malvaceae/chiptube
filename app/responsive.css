@@ -340,45 +340,11 @@ body:has(.view.full) {
     --field-font-size: 16px;
     --search-font-size: var(--field-font-size);
   }
-  .ib {
-    min-height: 40px;
-    min-width: 40px;
-  }
-  .dialogHead .ib,
-  .who .ib,
-  .systemTheme,
-  .commentBox,
-  .author .byline,
-  .dialogIn .ib,
-  .dialogTracks .ms,
-  .dialogTracks .partBtn,
-  .rack .ib,
-  .file .chip,
-  .info .chip,
-  .stabs .chip,
-  .clearSolos,
-  .chosenFilter,
-  .ms,
-  .txtBtn,
-  .logo,
-  .deck .speed,
-  nav :is(button, a),
-  .user,
-  .smSearch,
-  .dock .ib,
-  .deck .ib,
-  .coverPlay,
-  .sort :is(button, a),
-  .tags :is(button, a),
-  .tools :is(button, a, span:where(.placeholder)),
-  .pTools :is(button, a, span:where(.placeholder)),
-  .smProject,
-  .mixOpen,
-  .pickPart,
-  .roll .footline button.mono,
-  .more,
+  .primary,
   .minor,
-  .primary {
+  .txtBtn,
+  .ms,
+  .deck .speed {
     min-height: var(--target);
     min-width: var(--target);
   }
@@ -404,15 +370,44 @@ body:has(.view.full) {
   .strip .line {
     gap: 4px;
   }
+  .strip .partBtn {
+    min-height: var(--target);
+  }
   .channel {
     padding-block: 1px;
   }
   .mixbar::before {
     /* M・Sの操作範囲にチャンネルの枠と余白、横列の余白を足す。 */
-    padding-top: calc(44px + 4px + 6px);
+    padding-top: calc(var(--target) + 4px + 6px);
   }
-  .feed .tags {
-    padding: 1px;
+  .channels {
+    padding-block: 3px;
+  }
+  .rackTitle,
+  .pTools {
+    height: auto;
+    min-height: 57px;
+    padding-block: 6px;
+  }
+  .strip .mixLevel {
+    padding-left: 0;
+  }
+  .rackTitle :is(button, a),
+  .pTools :is(button, a, span:where(.placeholder)) {
+    flex-shrink: 0;
+  }
+  .dialogTracks .partBtn,
+  .pTools :is(button, a, span:where(.placeholder)),
+  .roll .footline button.mono {
+    min-width: var(--target);
+  }
+  .roll .footline :is(button, input) {
+    min-height: var(--target);
+    margin-block: -4px;
+  }
+  .filter :is(button, a):focus-visible,
+  .channels :is(button, a):focus-visible {
+    outline-offset: -2px;
   }
 }
 @media (max-width: 369px) {
@@ -448,32 +443,6 @@ body:has(.view.full) {
   }
 }
 
-@media (pointer: coarse), (max-width: 959px) {
-  .strip .partBtn {
-    min-height: 44px;
-  }
-  .tags,
-  .channels {
-    padding-block: 3px;
-  }
-  .rackTitle,
-  .pTools {
-    height: auto;
-    min-height: 57px;
-    padding-block: 6px;
-  }
-  .strip .mixLevel {
-    padding-left: 0;
-  }
-  .rackTitle :is(button, a),
-  .pTools :is(button, a, span:where(.placeholder)) {
-    flex-shrink: 0;
-  }
-  .filter :is(button, a):focus-visible,
-  .channels :is(button, a):focus-visible {
-    outline-offset: -2px;
-  }
-}
 @media (max-width: 959px) {
   .dialogHead h2 {
     line-height: 1.3;

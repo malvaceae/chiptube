@@ -164,6 +164,11 @@
 .mixOpen span {
   color: var(--muted);
 }
+.mixOpen,
+.commentBox,
+.author .byline {
+  min-height: var(--target);
+}
 .channels {
   grid-area: 1 / 2;
   overflow: auto;

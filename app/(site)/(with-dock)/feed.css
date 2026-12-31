@@ -21,6 +21,8 @@
 .tags :is(button, a),
 .sort :is(button, a) {
   flex: none;
+  min-height: var(--target);
+  min-width: var(--target);
   line-height: 1;
   font-size: 13px;
 }
@@ -56,7 +58,6 @@
   --fill: transparent;
   --stroke: none;
   padding: 0 15px;
-  min-height: 28px;
   font-size: 12px;
   color: var(--muted);
   font-weight: 600;

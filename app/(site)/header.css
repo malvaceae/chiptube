@@ -20,6 +20,11 @@ html {
   letter-spacing: -0.04em;
   font-weight: 850;
 }
+.logo,
+nav :is(button, a) {
+  min-width: var(--target);
+  min-height: var(--target);
+}
 .logo span {
   font-family: var(--mono);
   font-size: 21px;
@@ -83,8 +88,8 @@ kbd {
   flex: none;
 }
 .user {
-  min-width: 36px;
-  min-height: 36px;
+  min-width: max(var(--button), var(--target));
+  min-height: max(var(--button), var(--target));
   border-radius: 50%;
 }
 .smSearch,

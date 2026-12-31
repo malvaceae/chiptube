@@ -322,6 +322,10 @@
   max-width: 135px;
   --level: var(--ink);
 }
+.mixLevel input,
+.mixControl input[type="range"] {
+  min-height: max(var(--slider-height), var(--target));
+}
 .mixLevel :is(button, a) {
   margin-left: auto;
   color: var(--muted);
@@ -408,17 +412,6 @@ dialog:has(.trackSettings) .dialogHead h2 {
 }
 .rollPage input {
   width: 10ch;
-}
-@media (pointer: coarse), (max-width: 959px) {
-  .mixLevel input,
-  .mixControl input[type="range"],
-  .roll .footline :is(button, input),
-  .studioNotice button {
-    min-height: var(--target, 44px);
-  }
-  .roll .footline :is(button, input) {
-    margin-block: -4px;
-  }
 }
 input[data-wheel-scroll]::-webkit-inner-spin-button {
   display: none;

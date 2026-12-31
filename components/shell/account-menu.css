@@ -70,6 +70,7 @@ body:has(.workTop) #accountPanel {
 #accountPanel .systemTheme {
   display: flex;
   width: 100%;
+  min-height: var(--target);
   border-top: 1px solid var(--bd);
   margin-top: 6px;
   padding: 10px 8px 3px;
