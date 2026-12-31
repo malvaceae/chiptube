@@ -544,6 +544,25 @@ describe("transport boundaries", () => {
 });
 
 describe("voices affected by earlier MIDI events", () => {
+  it("keeps both layers gliding when seeking into a portamento release", () => {
+    const { engine, specs, render } = sample([[G.ReleaseVolEnv, 0]], [], rate);
+    const [voice] = specs();
+    // CC5とCC37で移動時間を512msにし、離鍵後も音程が鍵48から60へ移る途中でシークする。
+    loadTimeline(
+      engine,
+      [cc(0, 5, 4), cc(0, 37, 0), cc(0, 84, 48), { ...on(), voices: [voice, voice] }, off(1 / 16)],
+      1,
+    );
+    engine.play();
+    render(rate / 4);
+    const expected = render(1024);
+    assert.ok(rms(expected) > 1e-6);
+    engine.seek(0.25);
+    assert.equal(engine.voices.length, 2);
+    const resumed = render(1024);
+    assert.ok(resumed.every((v, i) => Math.abs(v - expected[i]) < 1e-6));
+  });
+
   it("distinguishes equal sample positions that diverge after release", () => {
     const { engine, specs } = sample(
       [
