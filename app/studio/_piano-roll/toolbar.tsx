@@ -294,9 +294,9 @@ export function EditOptions({
   };
   return (
     <div className="menu">
-      <ToolItem icon="folder" label={t(locale, "studioProjects")} onClick={onProjects} />
-      <ToolItem icon="studio" label={t(locale, "gridInput")} onClick={onGrid} />
-      <ToolItem icon="search" label={t(locale, "rollZoom")} onClick={onZoom} />
+      <ToolItem opensPanel icon="folder" label={t(locale, "studioProjects")} onClick={onProjects} />
+      <ToolItem opensPanel icon="studio" label={t(locale, "gridInput")} onClick={onGrid} />
+      <ToolItem opensPanel icon="search" label={t(locale, "rollZoom")} onClick={onZoom} />
       <ToolItem
         immediate
         icon={selecting ? "check" : "track"}
@@ -310,7 +310,7 @@ export function EditOptions({
         disabled={!copied}
         onClick={onPaste}
       />
-      <ToolItem icon="waves" label={t(locale, "webMidiInput")} onClick={onMidi} />
+      <ToolItem opensPanel icon="waves" label={t(locale, "webMidiInput")} onClick={onMidi} />
       <ToolItem
         immediate
         icon="track"
@@ -339,7 +339,7 @@ export function EditOptions({
         onClick={run(tools.onRedo)}
       />
       <ToolItem immediate icon="back" label={t(locale, "beginning")} onClick={run(onRewind)} />
-      <ToolItem icon="dot" label={t(locale, "howTo")} onClick={onHelp} />
+      <ToolItem opensPanel icon="dot" label={t(locale, "howTo")} onClick={onHelp} />
     </div>
   );
 }
