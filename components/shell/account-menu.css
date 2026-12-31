@@ -32,40 +32,6 @@ body:has(.workTop) #accountPanel {
 .who b {
   font-size: 15px;
 }
-@media (max-width: 959px) {
-  .workTop {
-    gap: 7px;
-  }
-  .workTop .logo {
-    margin-right: 3px;
-  }
-  .workTop .project {
-    flex: 1;
-    min-width: 0;
-  }
-  .workTop .projname {
-    width: auto;
-    max-width: 100%;
-    justify-content: start;
-  }
-}
-@media (max-width: 759px) {
-  .workTop {
-    gap: 5px;
-  }
-  .workTop .smProject {
-    margin-left: auto;
-  }
-}
-@media (max-width: 369px) {
-  .workTop {
-    gap: 2px;
-    padding: 0 8px;
-  }
-  .workTop .logo {
-    margin-right: 6px;
-  }
-}
 
 #accountPanel .systemTheme {
   display: flex;
