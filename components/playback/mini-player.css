@@ -1,3 +1,7 @@
+.viewer,
+.dock {
+  --seek-gap: 11px;
+}
 .dock {
   position: fixed;
   bottom: 0;
@@ -68,6 +72,10 @@ input[type="range"] {
 }
 .seek input {
   width: 100%;
+}
+.deck .seek input:focus-visible,
+.dockSeek input:focus-visible {
+  outline-offset: -3px;
 }
 input[type="range"]::-webkit-slider-thumb {
   appearance: none;

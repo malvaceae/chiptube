@@ -117,8 +117,8 @@ body:has(.view.full) {
   position: relative;
   /* 横長の全画面ではステージ下端の操作欄が.viewerより狭くなる。 */
   container-type: inline-size;
-  /* 境界に置いたシーク欄の下半分がボタンに重ならないようにする。 */
-  padding: calc(var(--slider-height) / 2) 0 5px;
+  /* タッチの押下先が隣のボタンに補正されないよう、シーク下端から間隔を取る。 */
+  padding: calc(var(--slider-height) / 2 + var(--seek-gap)) 0 5px;
 }
 .deck > .seek {
   position: absolute;

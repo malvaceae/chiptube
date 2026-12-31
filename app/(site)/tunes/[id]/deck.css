@@ -69,7 +69,10 @@
     background: #070a12;
   }
   .view:not(.full) .stage {
-    --stage-height: calc(100dvh - var(--h) - var(--stage-clearance) - env(safe-area-inset-bottom));
+    /* 全画面と同じ操作欄74pxに加え、ヘッダーと再生領域の境界線を残す。 */
+    --stage-height: calc(
+      100dvh - var(--h) - var(--stage-clearance) - 3px - env(safe-area-inset-bottom)
+    );
     width: min(100%, max(96px, var(--stage-height)) * 16 / 9);
     margin-inline: auto;
   }

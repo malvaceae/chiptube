@@ -16,8 +16,8 @@ import { t } from "@/lib/i18n";
 import { Deck, type DeckSettings } from "./deck";
 import { Visualizer } from "./visualizer";
 
-// 全画面の重ね表示の判定と高さの計算で、操作欄63px、境界線3px、余白8pxを共通に確保する。
-const stageClearance = 63 + 3 + 8;
+// 全画面の重ね表示の判定と高さの計算で、操作欄74pxを共通に確保する。
+const stageClearance = 74;
 
 interface StageProps {
   player: PlaybackSession;
