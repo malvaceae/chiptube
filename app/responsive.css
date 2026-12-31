@@ -280,11 +280,10 @@
     border-radius: 0;
   }
   .viewer:focus-visible {
-    position: relative;
     outline: none;
   }
   .viewer:focus-visible::after {
-    content: "";
+    visibility: visible;
   }
   .stage {
     border-radius: 0;

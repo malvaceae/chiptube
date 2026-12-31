@@ -16,6 +16,7 @@
 }
 .viewer {
   --safe-bottom: env(safe-area-inset-bottom);
+  position: relative;
   border-radius: 6px;
   background: var(--s);
   border: 1px solid var(--bd);
@@ -43,15 +44,18 @@
   outline: none;
 }
 .view.full .viewer:focus-visible::after {
-  content: "";
+  visibility: visible;
 }
 /* 全画面と狭幅では再生画面が内向きの輪郭を覆うため、最前面に描く。 */
-.viewer:focus-visible::after {
+/* Chromiumでは疑似要素を動的に生成すると.deckの子寸法が0になるため常に置き、表示だけを切り替える。 */
+.viewer::after {
+  content: "";
   position: absolute;
   inset: 0;
   z-index: 2;
   pointer-events: none;
   border: 2.5px solid var(--a);
+  visibility: hidden;
 }
 .view.full .viewer:not(.over) {
   padding-bottom: var(--safe-bottom);
