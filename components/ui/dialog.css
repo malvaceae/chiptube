@@ -108,13 +108,6 @@ small,
   font-weight: 600;
   margin-bottom: 4px;
 }
-.stack input:not([type="radio"]):not([type="range"]),
-.stack textarea,
-select {
-  width: 100%;
-  font-weight: 400;
-  outline-offset: 0;
-}
 .radio {
   display: flex;
   align-items: center;

@@ -19,6 +19,7 @@ export function Search({ home, searching, input, onOpen, onClose }: SearchProps)
   const uploading = usePathname() === "/upload";
   const { pending, navigate } = useContext(FeedNavigation)!;
   const query = home ? (pending?.query ?? params.get("q") ?? "") : "";
+  const back = useRef<HTMLButtonElement>(null);
   const composing = useRef(false);
   const [lastQuery, setLastQuery] = useState(query);
   const [lastSelection, setLastSelection] = useState(pending);
@@ -45,7 +46,7 @@ export function Search({ home, searching, input, onOpen, onClose }: SearchProps)
         event.defaultPrevented ||
         event.isComposing ||
         composing.current ||
-        !window.matchMedia("(max-width:759px)").matches ||
+        !back.current?.offsetWidth ||
         document.querySelector("dialog[open], :popover-open")
       )
         return;
@@ -67,10 +68,7 @@ export function Search({ home, searching, input, onOpen, onClose }: SearchProps)
         onClose(false);
       }}
       onBlurCapture={(event) => {
-        if (
-          !event.currentTarget.contains(event.relatedTarget) &&
-          window.matchMedia("(min-width:760px)").matches
-        )
+        if (!event.currentTarget.contains(event.relatedTarget) && !back.current?.offsetWidth)
           onClose(false);
       }}
       onSubmit={(event) => {
@@ -99,6 +97,7 @@ export function Search({ home, searching, input, onOpen, onClose }: SearchProps)
     >
       <button
         type="button"
+        ref={back}
         className="ib searchBack"
         aria-label={t(locale, "closeSearch")}
         title={t(locale, "closeSearch")}
