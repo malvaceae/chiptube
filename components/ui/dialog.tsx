@@ -4,6 +4,7 @@ import { t } from "@/lib/i18n";
 import { Icon } from "./icon";
 
 let openModals = 0;
+let modalScrollY = 0;
 
 interface DialogProps {
   title: string;
@@ -27,14 +28,18 @@ export function Dialog({
   useLayoutEffect(() => {
     const panel = modal.current!;
     if (openModals++ === 0) {
+      modalScrollY = window.scrollY;
       const scrollbarWidth = window.innerWidth - document.documentElement.clientWidth;
       document.documentElement.style.setProperty("--dialog-scrollbar-width", `${scrollbarWidth}px`);
     }
     panel.showModal();
+    window.scrollTo(0, modalScrollY);
     return () => {
       panel.close();
-      if (--openModals === 0)
+      if (--openModals === 0) {
         document.documentElement.style.removeProperty("--dialog-scrollbar-width");
+        window.scrollTo(0, modalScrollY);
+      }
     };
   }, []);
   useLayoutEffect(() => {
