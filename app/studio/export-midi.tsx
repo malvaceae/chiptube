@@ -43,17 +43,19 @@ export function ExportMidi({
       {active < project.tracks.length && (
         <label>
           {t(locale, "midiScope")}
-          <select
-            value={all ? "all" : "mix"}
-            onChange={(event) => setAll(event.currentTarget.value === "all")}
-          >
-            <option value="mix">
-              {t(locale, "midiMix")} ({active} / {project.tracks.length})
-            </option>
-            <option value="all">
-              {t(locale, "midiAll")} ({project.tracks.length})
-            </option>
-          </select>
+          <span className="fieldFrame">
+            <select
+              value={all ? "all" : "mix"}
+              onChange={(event) => setAll(event.currentTarget.value === "all")}
+            >
+              <option value="mix">
+                {t(locale, "midiMix")} ({active} / {project.tracks.length})
+              </option>
+              <option value="all">
+                {t(locale, "midiAll")} ({project.tracks.length})
+              </option>
+            </select>
+          </span>
         </label>
       )}
       {output ? (

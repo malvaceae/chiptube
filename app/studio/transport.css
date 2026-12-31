@@ -40,6 +40,8 @@
   align-items: center;
 }
 .metrics {
+  --metric-padding: 12px;
+  --metric-edge: 1px;
   gap: 12px;
   font: 500 12px/1.15 var(--body-font);
   white-space: nowrap;
@@ -50,16 +52,13 @@
 .metrics :is(label, span:where(.metricSpace)),
 .where,
 .meter {
-  border: 1px solid var(--outline);
-  background: var(--bg);
-  border-radius: 4px;
-  min-height: 40px;
+  min-height: var(--field-height);
   gap: 6px;
   justify-content: center;
 }
 .metrics :is(label, span:where(.metricSpace)) {
   cursor: text;
-  padding: 0 12px;
+  padding: 0 calc(var(--metric-padding) + var(--metric-edge));
 }
 .metrics .numbers :is(label, span:where(.metricSpace)) {
   display: grid;
@@ -77,17 +76,14 @@
 }
 .where {
   gap: 0;
-  overflow: hidden;
   align-self: stretch;
 }
 .where :is(label, span:where(.metricSpace)) {
-  border: none;
-  border-radius: 0;
-  min-height: 38px;
-  padding: 0 10px;
+  min-width: var(--target);
 }
-.where :is(label, span:where(.metricSpace)) + :is(label, span:where(.metricSpace)) {
-  border-left: 1px solid var(--line);
+/* 小節と拍の間は拍側だけに区切り線の幅を取る。 */
+.where :is(label, span:where(.metricSpace)):where(:first-child) {
+  padding-inline-end: var(--metric-padding);
 }
 .metrics :is(input, span:where(.fieldSpace)) {
   background: transparent;
@@ -101,7 +97,7 @@
   font-size: 16px;
   line-height: 1.1;
   font-weight: 600;
-  height: 34px;
+  height: var(--field-height);
   appearance: textfield;
   box-sizing: content-box;
 }
@@ -114,8 +110,9 @@
   -webkit-appearance: none;
   margin: 0;
 }
+.where,
 .metrics .clockField {
-  padding: 0 10px;
+  --metric-padding: 10px;
 }
 .metrics #stamp,
 .metrics .fieldSpace.stamp {
@@ -154,12 +151,6 @@
 }
 .metrics .tempoField input:focus {
   cursor: text;
-}
-.metrics :is(label, span:where(.metricSpace)):focus-within,
-.metrics :is(label, span:where(.metricSpace)):hover,
-.metrics .tempoField.adjusting {
-  background: var(--soft);
-  box-shadow: inset 0 0 0 1.5px var(--a);
 }
 .meter {
   display: inline-flex;
@@ -265,7 +256,7 @@
     gap: 10px;
   }
   .metrics :is(label, span:where(.metricSpace)) {
-    padding-inline: 9px;
+    --metric-padding: 9px;
   }
   .meter {
     min-width: 34px;
@@ -278,86 +269,70 @@
     gap: 10px;
   }
   .metrics :is(label, span:where(.metricSpace)) {
-    padding-inline: 8px;
+    --metric-padding: 8px;
   }
   .metrics {
     font-size: 11px;
   }
 }
-@media (forced-colors: active) {
-  .metrics label:focus-within {
-    outline: 2px solid Highlight;
-    outline-offset: -2px;
-  }
+.pageField {
+  display: flex;
+  min-width: 0;
+}
+.pageField input {
+  background: transparent;
+  border: 0;
+  outline: none;
+  padding-block: 0;
+}
+/* 操作域は入力本体に持たせ、単位と一緒に囲む枠だけボタンの面とそろえる。 */
+.metrics label,
+.pageField {
+  position: relative;
+  isolation: isolate;
+}
+.metrics label::before,
+.pageField::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: calc((var(--field-height) - var(--button)) / 2) 0;
+  border: 1px solid var(--outline);
+  border-radius: var(--r);
+  background: var(--bg);
+  pointer-events: none;
+}
+.where label:first-child::before {
+  border-right: 0;
+  border-radius: var(--r) 0 0 var(--r);
+}
+.where label + label::before {
+  border-left-color: var(--line);
+  border-radius: 0 var(--r) var(--r) 0;
+}
+.metrics label:is(:hover, .adjusting):not(:focus-within)::before,
+.pageField:hover:not(:focus-within)::before {
+  background: var(--soft);
+  box-shadow: inset 0 0 0 1.5px var(--a);
+  border-color: var(--a);
+}
+.metrics label:focus-within::before,
+.pageField:focus-within::before {
+  outline: var(--focus-width) solid var(--a);
+}
+/* 隣の入力の背景と重ならないよう、連結した枠では内側に輪を描く。 */
+.where label:focus-within::before {
+  outline-offset: calc(-1 * var(--focus-width));
 }
 @media (pointer: coarse), (max-width: 959px) {
   .workspace {
-    --action: var(--target, 44px);
+    --action: var(--target);
+  }
+  .metrics {
+    --metric-edge: 0px;
   }
   .pageField {
-    display: flex;
-    min-width: 0;
     padding-inline: 1px;
-  }
-  .pageField input {
-    background: transparent;
-    border: 0;
-    outline: none;
-    padding-block: 0;
-    min-width: 0;
-    font-size: var(--field-font-size, 16px);
-  }
-  .metrics :is(input, span:where(.fieldSpace)),
-  .pageField input {
-    height: var(--action);
-  }
-  .where {
-    overflow: visible;
-  }
-  .where :is(label, span:where(.metricSpace)) {
-    min-width: var(--action);
-  }
-  /* 上下の操作域は実際の入力に持たせ、枠だけボタンの面と揃える。 */
-  .metrics :is(label, .metricSpace, .where),
-  .pageField {
-    position: relative;
-    isolation: isolate;
-    min-height: var(--action);
-    border: 0;
-    background: transparent;
-  }
-  .metrics label::before,
-  .pageField::before {
-    content: "";
-    position: absolute;
-    z-index: -1;
-    inset: calc((var(--action) - var(--button)) / 2) 0;
-    border: 1px solid var(--outline);
-    border-radius: var(--r);
-    background: var(--bg);
-    pointer-events: none;
-  }
-  .where label:first-child::before {
-    border-right: 0;
-    border-radius: var(--r) 0 0 var(--r);
-  }
-  .metrics .where label + label {
-    border-left: 0;
-  }
-  .where label + label::before {
-    border-left-color: var(--line);
-    border-radius: 0 var(--r) var(--r) 0;
-  }
-  .metrics label:is(:hover, :focus-within, .adjusting) {
-    outline: none;
-    background: transparent;
-    box-shadow: none;
-  }
-  .metrics label:is(:hover, :focus-within, .adjusting)::before,
-  .pageField:is(:hover, :focus-within)::before {
-    background: var(--soft);
-    box-shadow: inset 0 0 0 1.5px var(--a);
-    border-color: var(--a);
   }
 }
 @media (forced-colors: active) {

@@ -94,30 +94,32 @@ export function TrackSettings({
   const melody = address(false),
     drums = address(true);
   const instrument = (
-    <select
-      aria-label={track ? undefined : t(locale, "chooseInstrument")}
-      value={selected}
-      onChange={(event) => {
-        const preset = STUDIO_PRESET_OPTIONS[Number(event.currentTarget.value)];
-        if (!preset) return;
-        if (track) commitEdit({ type: "instrument", trackId: track.id, preset });
-        else {
-          commitEdit({ type: "addTrack", id: createStudioId("track"), preset });
-          onDismiss();
-        }
-      }}
-    >
-      {selected < 0 && (
-        <option value={-1} disabled>
-          {track ? getGmInstrumentName(track.program, track.isDrum) : t(locale, "instrument")}
-        </option>
-      )}
-      {STUDIO_PRESET_OPTIONS.map((option, i) => (
-        <option key={i} value={i} disabled={option.isDrum ? !drums : !melody}>
-          {option.synthMode.toUpperCase()} · {option.label}
-        </option>
-      ))}
-    </select>
+    <span className="fieldFrame">
+      <select
+        aria-label={track ? undefined : t(locale, "chooseInstrument")}
+        value={selected}
+        onChange={(event) => {
+          const preset = STUDIO_PRESET_OPTIONS[Number(event.currentTarget.value)];
+          if (!preset) return;
+          if (track) commitEdit({ type: "instrument", trackId: track.id, preset });
+          else {
+            commitEdit({ type: "addTrack", id: createStudioId("track"), preset });
+            onDismiss();
+          }
+        }}
+      >
+        {selected < 0 && (
+          <option value={-1} disabled>
+            {track ? getGmInstrumentName(track.program, track.isDrum) : t(locale, "instrument")}
+          </option>
+        )}
+        {STUDIO_PRESET_OPTIONS.map((option, i) => (
+          <option key={i} value={i} disabled={option.isDrum ? !drums : !melody}>
+            {option.synthMode.toUpperCase()} · {option.label}
+          </option>
+        ))}
+      </select>
+    </span>
   );
   if (!track)
     return (

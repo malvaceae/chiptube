@@ -128,34 +128,27 @@ export function SelectionTools({
       <p>{t(locale, "selectionInfo")}</p>
       <label>
         {t(locale, "moveTicks")}
-        <input
-          onKeyDown={guardEnter}
-          name="ticks"
-          className="mono"
-          defaultValue="0"
-          autoComplete="off"
-        />
+        <span className="fieldFrame mono">
+          <input onKeyDown={guardEnter} name="ticks" defaultValue="0" autoComplete="off" />
+        </span>
       </label>
       <label>
         {t(locale, drums ? "moveDrums" : "transposeNotes")}
-        <input
-          onKeyDown={guardEnter}
-          name="pitch"
-          className="mono"
-          defaultValue="0"
-          autoComplete="off"
-        />
+        <span className="fieldFrame mono">
+          <input onKeyDown={guardEnter} name="pitch" defaultValue="0" autoComplete="off" />
+        </span>
       </label>
       <label>
         {t(locale, "velocity")}
-        <input
-          onKeyDown={guardEnter}
-          name="velocity"
-          className="mono"
-          inputMode="numeric"
-          placeholder={t(locale, "keepVelocity")}
-          autoComplete="off"
-        />
+        <span className="fieldFrame mono">
+          <input
+            onKeyDown={guardEnter}
+            name="velocity"
+            inputMode="numeric"
+            placeholder={t(locale, "keepVelocity")}
+            autoComplete="off"
+          />
+        </span>
       </label>
       {error && <p role="alert">{t(locale, error)}</p>}
       <button className="primary" type="submit">

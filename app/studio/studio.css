@@ -363,9 +363,14 @@ dialog:has(.trackSettings) .dialogHead h2 {
   width: 100%;
 }
 .mixControl input[role="spinbutton"] {
-  padding-inline: 8px;
+  padding-inline: 9px;
 }
 @media (max-width: 480px) {
+  /* 数値欄の端のタップが下のスライダーに補正されないよう、横並びと同じ間隔を取る。 */
+  .stack.trackSettings,
+  .mixControl {
+    row-gap: 12px;
+  }
   .mixControl .line {
     grid-column: 1;
   }
@@ -414,13 +419,13 @@ dialog:has(.trackSettings) .dialogHead h2 {
 }
 :is(.noteFields, .rollPage) input[type="number"] {
   position: relative;
-  padding-inline: 0.9em;
+  padding-inline: calc(0.9em + 1px);
 }
-/* 増減ボタンが右側の文字領域だけを狭めないように、入力の余白に置く。 */
+/* 数字を中央に保ち、外枠の1pxを覆わないように増減ボタンを余白に置く。 */
 :is(.noteFields, .rollPage) input::-webkit-inner-spin-button {
   position: absolute;
   inset-block: 0.4em;
-  inset-inline-end: 0;
+  inset-inline-end: 1px;
 }
 @media (pointer: coarse), (max-width: 959px) {
   .mixLevel input,
