@@ -15,6 +15,7 @@ import {
   selectedNoteScroll,
   noteSpan,
   panPosition,
+  selectionBox,
   rightClickTarget,
   type GridPan,
   type NoteDrag,
@@ -236,13 +237,22 @@ export function Notes({
   function updateBox(event: PointerEvent<HTMLDivElement>, finish = false) {
     const start = range.current;
     if (!start || event.pointerId !== start.pointer || !box.current) return false;
-    const rect = event.currentTarget.getBoundingClientRect();
-    const x = clamp(event.clientX - rect.left, 0, rect.width);
-    const y = clamp(event.clientY - rect.top, 0, rect.height);
-    const left = Math.min(x, start.left),
-      right = Math.max(x, start.left);
-    const top = Math.min(y, start.top),
-      bottom = Math.max(y, start.top);
+    const area = event.currentTarget;
+    const pane = area.closest<HTMLElement>(".matrix");
+    if (!pane) return false;
+    const rect = area.getBoundingClientRect();
+    const { left, right, top, bottom, first, after } = selectionBox(
+      start,
+      event.clientX - rect.left,
+      event.clientY - rect.top,
+      {
+        left: pane.scrollLeft,
+        top: pane.scrollTop,
+        right: Math.min(rect.width, pane.scrollLeft + pane.clientWidth - area.offsetLeft),
+        bottom: Math.min(rect.height, pane.scrollTop + pane.clientHeight - area.offsetTop),
+        rowHeight: rect.height / rows.length,
+      },
+    );
     start.active ||= Math.hypot(event.clientX - start.x, event.clientY - start.y) >= 6;
     if (start.active) {
       box.current.hidden = false;
@@ -256,15 +266,13 @@ export function Notes({
     if (finish) {
       cancelBox();
       if (start.active) {
-        const first = Math.floor((top * rows.length) / rect.height);
-        const after = Math.max(first + 1, Math.ceil((bottom * rows.length) / rect.height));
         const pitches = new Set(rows.slice(first, after).map((r) => r.pitch));
         onSelect(
           selectRectangle(
             track.notes,
             pitches,
             grid.startTick + left / grid.scale,
-            Math.min(total, grid.startTick + Math.max(right, left + 1) / grid.scale),
+            Math.min(total, grid.startTick + right / grid.scale),
             start.extend ? selected : undefined,
           ),
         );

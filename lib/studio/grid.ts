@@ -25,6 +25,29 @@ export function panPosition(start: GridPan, x: number, y: number) {
   return { left: start.left - dx, top: start.top - dy };
 }
 
+export function selectionBox(
+  start: { left: number; top: number },
+  x: number,
+  y: number,
+  view: { left: number; top: number; right: number; bottom: number; rowHeight: number },
+) {
+  const { rowHeight } = view;
+  const left = Math.max(view.left, Math.min(start.left, x));
+  const right = Math.min(view.right, Math.max(start.left, x, left + 1));
+  const top = Math.max(view.top, Math.min(start.top, y));
+  const bottom = Math.min(view.bottom, Math.max(start.top, y));
+  // 行の上下2pxの余白しか見えないときは、隠れた音符を選ばない。
+  const first = Math.floor(Math.max(top, view.top + 2) / rowHeight);
+  const after = Math.max(
+    0,
+    Math.min(
+      Math.ceil((view.bottom - 2) / rowHeight),
+      Math.max(Math.floor(top / rowHeight) + 1, Math.ceil(bottom / rowHeight)),
+    ),
+  );
+  return { left, right, top, bottom, first, after };
+}
+
 interface StudioViewport {
   width: number;
   height: number;
