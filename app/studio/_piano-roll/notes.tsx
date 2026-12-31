@@ -1,16 +1,19 @@
 import {
+  useCallback,
   useLayoutEffect,
   useMemo,
   useRef,
   useState,
   type CSSProperties,
   type PointerEvent,
+  type RefObject,
 } from "react";
 import { getTrackColor } from "@/components/ui/track-color";
 import { useLocale } from "@/hooks/use-preferences";
 import { t } from "@/lib/i18n";
 import {
   canExpandRoll,
+  coveredNoteScroll,
   dragPreview,
   selectedNoteScroll,
   noteInView,
@@ -21,6 +24,7 @@ import {
   rightClickTarget,
   type GridPan,
   type NoteDrag,
+  type NoteViewport,
 } from "@/lib/studio/grid";
 import { selectRectangle, type NoteShift } from "@/lib/studio/selection";
 import type { StudioNote, StudioTrack } from "@/lib/studio/project";
@@ -67,13 +71,21 @@ function clamp(n: number, min: number, max: number) {
   return Math.min(max, Math.max(min, n));
 }
 
+function noteViewport(pane: HTMLElement, ruler: HTMLElement): NoteViewport {
+  return {
+    left: pane.scrollLeft,
+    top: pane.scrollTop,
+    available: pane.clientHeight - ruler.offsetHeight,
+  };
+}
+
 // 選択中の音符にだけ取り付け、ドラッグ中は外してポインターの基準を動かさない。
-function keepSelectionInView(note: HTMLDivElement | null) {
-  if (!note) return;
+function keepSelectionInView(note: HTMLDivElement, pending: RefObject<NoteViewport | null>) {
   const pane = note.closest<HTMLElement>(".matrix");
   const ruler = pane?.querySelector<HTMLElement>(".ruler");
   const corner = ruler?.querySelector<HTMLElement>(".corner");
-  if (!pane || !ruler || !corner || !matchMedia("(pointer: coarse)").matches) return;
+  const coarse = matchMedia("(pointer: coarse)").matches;
+  if (!pane || !ruler || !corner || (!coarse && !pending.current)) return;
 
   const layout = () => ({
     expanded: !!document.querySelector(".workTop.expanded"),
@@ -104,16 +116,29 @@ function keepSelectionInView(note: HTMLDivElement | null) {
       previous.landscape !== next.landscape &&
       previous.width !== next.width &&
       (previous.compact || next.compact);
-    if (wasVisible && (turned || previous.expanded !== next.expanded)) {
+    // 上欄の行数が変わることがあるので、編集面の再計測後の高さで一度だけ判定する。
+    const before = pending.current;
+    pending.current = null;
+    if (before || (wasVisible && (turned || previous.expanded !== next.expanded))) {
       const rect = note.getBoundingClientRect();
-      const top = rect.top - pane.getBoundingClientRect().top - ruler.offsetHeight;
-      pane.scrollTop += selectedNoteScroll(top, rect.height, next.height - ruler.offsetHeight);
+      const bounds = pane.getBoundingClientRect();
+      const top = rect.top - bounds.top - ruler.offsetHeight;
+      if (!before)
+        pane.scrollTop += selectedNoteScroll(top, rect.height, next.height - ruler.offsetHeight);
+      else if (
+        rect.left < bounds.left + next.width &&
+        rect.right > bounds.left + corner.offsetWidth
+      ) {
+        const delta = coveredNoteScroll(top, rect.height, before, noteViewport(pane, ruler));
+        if (delta) pane.scrollTop += delta;
+      }
     }
+    if (!coarse) return observer.disconnect();
     previous = next;
     remember();
   });
   observer.observe(pane);
-  pane.addEventListener("scroll", remember);
+  if (coarse) pane.addEventListener("scroll", remember);
   return () => {
     observer.disconnect();
     pane.removeEventListener("scroll", remember);
@@ -148,6 +173,22 @@ export function Notes({
   const allowClick = useRef(false);
   const reveal = useRef(false);
   const [drag, setDrag] = useState<Drag | null>(null);
+  const beforeSelection = useRef<NoteViewport | null>(null);
+  function rememberSelection() {
+    if (selected.size || selecting || pan.current) return;
+    const pane = caret.current?.closest<HTMLElement>(".matrix");
+    const ruler = pane?.querySelector<HTMLElement>(".ruler");
+    if (
+      pane &&
+      ruler &&
+      pane.parentElement?.querySelector<HTMLElement>(".footline")?.offsetHeight === 0
+    )
+      beforeSelection.current = noteViewport(pane, ruler);
+  }
+  const keepSelected = useCallback((note: HTMLDivElement | null) => {
+    if (!note) return;
+    return keepSelectionInView(note, beforeSelection);
+  }, []);
   const last = Math.round(grid.width / grid.pixels) - 1;
   const byPitch = useMemo(() => new Map(rows.map(({ pitch }, i) => [pitch, i])), [rows]);
   const shadows = useMemo(() => {
@@ -285,14 +326,25 @@ export function Notes({
     return true;
   }
   function abortGesture() {
+    beforeSelection.current = null;
     cancelBox();
     pan.current = null;
     allowClick.current = false;
     setDrag(null);
   }
   useLayoutEffect(() => {
+    const cancelReveal = () => {
+      beforeSelection.current = null;
+    };
+    // 2本目の指が編集面の外に置かれた場合も補正を取り消す。
+    window.addEventListener("pointerdown", cancelReveal, true);
+    window.addEventListener("resize", cancelReveal);
     window.addEventListener("blur", abortGesture);
-    return () => window.removeEventListener("blur", abortGesture);
+    return () => {
+      window.removeEventListener("pointerdown", cancelReveal, true);
+      window.removeEventListener("resize", cancelReveal);
+      window.removeEventListener("blur", abortGesture);
+    };
   }, []);
   function activate(r: number, c: number, extend = selecting) {
     const start = Math.round(grid.startTick + c * grid.step);
@@ -306,6 +358,7 @@ export function Notes({
         note.startTick + Math.max(1, note.durationTicks) > start,
     );
     place(r, c);
+    if (hit) rememberSelection();
     if (extend) {
       if (hit) toggle(hit.id);
       return;
@@ -326,6 +379,7 @@ export function Notes({
 
     area.focus({ preventScroll: true });
     place(r, column);
+    rememberSelection();
     const toggle = selecting || event.ctrlKey || event.metaKey;
     const group = selected.has(note.id) && (selected.size > 1 || toggle) ? selected : null;
     (group ? area : el).setPointerCapture(event.pointerId);
@@ -410,7 +464,10 @@ export function Notes({
   function cancel(event: PointerEvent<HTMLDivElement>) {
     if (range.current?.pointer === event.pointerId) cancelBox();
     if (pan.current?.pointer === event.pointerId) pan.current = null;
-    if (drag?.pointer === event.pointerId) setDrag(null);
+    if (drag?.pointer === event.pointerId) {
+      beforeSelection.current = null;
+      setDrag(null);
+    }
   }
 
   function move(event: PointerEvent<HTMLDivElement>) {
@@ -480,6 +537,7 @@ export function Notes({
       else if (drag.group) onSelect(new Set([drag.original.id]));
       return;
     }
+    beforeSelection.current = null;
     const {
       original,
       preview: { pitch, startTick, durationTicks },
@@ -509,9 +567,7 @@ export function Notes({
         key={part.id + ":" + note.id}
         className={classes + (span.resize ? "" : " continuing")}
         ref={
-          active && selected.size === 1 && selected.has(note.id) && !drag
-            ? keepSelectionInView
-            : undefined
+          active && selected.size === 1 && selected.has(note.id) && !drag ? keepSelected : undefined
         }
         data-note={active ? note.id : undefined}
         aria-hidden={!active}
