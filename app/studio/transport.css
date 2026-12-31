@@ -444,7 +444,7 @@
   .workTop:not(.expanded) + .workspace .clockField {
     container-type: inline-size;
   }
-  .workTop:not(.expanded) + .workspace:not([data-wrap-clock]) #stamp {
+  .workspace:not([data-wrap-clock]) #stamp {
     flex: none;
     max-width: none;
   }
@@ -549,17 +549,6 @@
 .workTop.expanded + .workspace #stamp.long {
   max-width: 15ch;
   letter-spacing: 0;
-}
-@media (max-width: 759px) {
-  .workTop.expanded + .workspace {
-    --header-actions: calc(12px + 3 * (var(--action) + 5px));
-  }
-  .workTop.expanded + .workspace .tools {
-    right: var(--header-actions);
-  }
-  .workTop.expanded + .workspace .metrics .clockField {
-    padding-inline: 5px;
-  }
 }
 @media (max-width: 540px) {
   .workTop.expanded + .workspace .tools {
@@ -682,52 +671,53 @@
   }
 }
 @container studio (width < 480px) {
-  .workTop.expanded > button {
-    z-index: 2;
-  }
-  .workTop.expanded + .workspace {
-    --fixed-top: var(--transport-height);
-    background: var(--s);
-    margin-top: -61px;
-  }
-
   .workTop.expanded + .workspace .tools {
-    position: sticky;
-    inset: 0 auto auto;
-    z-index: 1;
-    display: flow-root;
-    height: auto;
-    padding: 8px var(--edge) 4px;
-    min-height: 61px;
-    border-bottom: 1px solid var(--bd);
-  }
-  /* 左右の操作がある行だけを避け、時刻が次の行に回れば両端まで使う。 */
-  .workTop.expanded + .workspace .tools::before {
-    content: "";
-    float: right;
-    width: min(
-      calc(var(--header-actions) - var(--edge) + var(--action) + 4px),
-      100% - var(--play-width) - 4px
-    );
-    height: var(--action);
-  }
-  .workTop.expanded + .workspace .tools > .pack {
-    float: left;
-    margin-right: 4px;
-  }
-  .workTop.expanded + .workspace .tools > .smProject {
-    position: absolute;
-    top: 8px;
-    right: var(--header-actions);
-  }
-  .workTop.expanded + .workspace .metrics .clockField {
-    min-width: max-content;
-    justify-self: stretch;
-    width: auto;
+    column-gap: 4px;
   }
   .workTop.expanded + .workspace #stamp {
     font-size: 13px;
     letter-spacing: 0;
+  }
+}
+@media (max-width: 759px) {
+  .workTop.expanded + .workspace {
+    --header-actions: calc(12px + 3 * (var(--action) + 5px));
+  }
+  .workTop.expanded + .workspace .tools {
+    right: var(--header-actions);
+  }
+  .workTop.expanded + .workspace .metrics .clockField {
+    padding-inline: 5px;
+  }
+  .workTop.expanded > button {
+    z-index: 2;
+  }
+  .workTop.expanded + .workspace[data-wrap-clock] {
+    --fixed-top: var(--transport-height);
+    background: var(--s);
+    margin-top: -61px;
+
+    /* 先頭行だけヘッダーの操作を避け、次の行では時刻に全幅を使う。 */
+    .tools {
+      position: sticky;
+      inset: 0 auto auto;
+      z-index: 1;
+      grid-template-rows: var(--action) auto;
+      height: auto;
+      padding: 8px var(--edge) 4px;
+      border-bottom: 1px solid var(--bd);
+    }
+    .tools > .smProject {
+      position: absolute;
+      grid-area: auto;
+      top: 8px;
+      right: var(--header-actions);
+    }
+    .clockField {
+      margin-top: 0;
+      scroll-snap-align: start;
+      scroll-snap-stop: always;
+    }
   }
   /* 時刻も送る場合は停止と設定の位置だけを上端に残す。 */
   .workTop.expanded + .workspace[data-scroll-clock] {
@@ -755,16 +745,6 @@
     }
     .tools > .smProject {
       right: calc(var(--studio-right) + var(--header-actions));
-    }
-    .tools > .metrics::before {
-      content: "";
-      width: calc(var(--play-width) + 4px);
-      height: var(--action);
-      float: left;
-    }
-    .clockField {
-      scroll-snap-align: start;
-      scroll-snap-stop: always;
     }
   }
 }
@@ -824,7 +804,8 @@
     z-index: 1;
     display: flex;
     flex-direction: column;
-    flex: 1 0 var(--editor-basis, auto);
+    /* 再計測の前に譜面が一瞬広がると、鍵盤のスクロール位置が末尾に丸められる。 */
+    flex: 0 0 var(--editor-basis, auto);
     background: var(--bg);
   }
   .rollEditor .matrix {

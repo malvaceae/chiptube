@@ -113,16 +113,14 @@ export function StudioPianoRoll({
     const measure = () => {
       // 折り返した後も、先頭行の操作間に時刻を戻せるかを同じ幅で判定する。
       const separateClock =
-        numbers.offsetHeight > 0 &&
+        (numbers.offsetHeight > 0 || getComputedStyle(transport).display === "grid") &&
         stamp.offsetWidth +
           2 *
             (parseFloat(getComputedStyle(clock).paddingLeft) +
               parseFloat(getComputedStyle(transport).columnGap)) >
           settings.offsetLeft - pack.offsetLeft - pack.offsetWidth;
-      const revealClock =
-        separateClock &&
-        !workspace.hasAttribute("data-wrap-clock") &&
-        (!workspace.scrollTop || stamp === document.activeElement);
+      const atStart = !workspace.scrollTop;
+      const newRow = separateClock && !workspace.hasAttribute("data-wrap-clock");
       workspace.toggleAttribute("data-wrap-clock", separateClock);
       const style = getComputedStyle(element);
       if (getComputedStyle(editor).position === "sticky") {
@@ -133,9 +131,10 @@ export function StudioPianoRoll({
         // ページ欄が複数行でも、音色に止めた位置から番号欄の一部だけが覗かないようにする。
         toolbar.style.setProperty("--page-height", (page?.offsetHeight ?? 0) + "px");
         const controlsHeight = transport.offsetHeight;
-        const expandedWrap = clock.offsetTop >= clock.offsetHeight && !numbers.offsetHeight;
+        const expandedWrap = separateClock && !numbers.offsetHeight;
         const scrollClock =
           expandedWrap && controlsHeight + minimum + toolbar.offsetHeight > available;
+        const startsScrolling = scrollClock && !workspace.hasAttribute("data-scroll-clock");
         workspace.toggleAttribute("data-scroll-clock", scrollClock);
         workspace.style.setProperty("--transport-height", controlsHeight + "px");
         workspace.style.setProperty(
@@ -169,7 +168,14 @@ export function StudioPianoRoll({
         editor.style.setProperty("--editor-basis", height - fixed - visible + "px");
         // Tabで移動した操作が、上下に固定した再生欄や編集面の裏に隠れないようにする。
         workspace.style.setProperty("--editor-height", editor.offsetHeight + "px");
-        if (revealClock) workspace.scrollTop = 0;
+        // 高さの再計測で時刻も送れるようになると、ブラウザーが音色行に吸着する。
+        if ((newRow || startsScrolling) && (atStart || stamp === document.activeElement)) {
+          const focused = workspace.querySelector(
+            ".pTools :focus, .rollPage :focus, .studioNotice :focus",
+          );
+          if (focused) focused.scrollIntoView({ block: "nearest", inline: "nearest" });
+          else workspace.scrollTop = 0;
+        }
         if (
           notices.offsetHeight &&
           noticeTop !== fixed &&
