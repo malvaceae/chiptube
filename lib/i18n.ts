@@ -36,7 +36,9 @@ const MESSAGES = {
     studioNoteHelp:
       "Select a cell to add a note. Select a note to change its velocity or delete it.",
     studioNoteInputHelp:
-      "Choose the note name below the roll to enter a MIDI pitch, bar, beat, tick within the beat, length and velocity. Press Enter to apply all fields. Esc discards unconfirmed input.",
+      "Choose the note name below the roll to edit MIDI pitch, start, length and velocity. Press Enter or Apply changes to apply all fields. Esc discards unconfirmed input.",
+    notePositionHelp:
+      "Enter the start in whole ticks from the beginning of the song (0), or use bar, beat and tick in beat. The − and + buttons beside Start move the note by one grid cell and apply all fields.",
     studioKeysHelp:
       "Use ↑ and ↓ on the piano keys and press Enter to audition. Space toggles playback on the roll. Ctrl or ⌘ + Z undoes an edit. Add Shift to redo.",
     studioRecordingHelp:
@@ -226,15 +228,15 @@ const MESSAGES = {
       "This tab could not save the upload ID. Check My uploads before submitting again if you leave this tab.",
     noteProperties: "Edit note",
     notePitch: "Pitch",
-    noteStart: "Start",
+    noteStart: "Start (ticks)",
     noteOffset: "Tick in beat",
     noteDuration: "Length (ticks)",
     noteApply: "Apply changes",
     noteRange: "Enter a whole number from {min} to {max} for {field}.",
     noteWeaker: "Decrease velocity",
     noteStronger: "Increase velocity",
-    moveEarlier: "Move earlier",
-    moveLater: "Move later",
+    moveEarlier: "Move one grid cell earlier",
+    moveLater: "Move one grid cell later",
     lowerPitch: "Lower pitch",
     raisePitch: "Raise pitch",
     editProfile: "Edit profile",
@@ -547,7 +549,9 @@ const MESSAGES = {
     studioNotes: "ノート",
     studioNoteHelp: "マスを選ぶと追加します。ノートを選ぶと強さの変更と削除ができます。",
     studioNoteInputHelp:
-      "下の音名を押すとMIDI音高、小節、拍、拍内tick、長さ、ベロシティを入力できます。Enterでまとめて反映し、Escで未確定の入力を取り消します。",
+      "下の音名を押すとMIDI音高、開始位置、長さ、ベロシティを入力できます。Enterまたは「変更を反映」でまとめて反映し、Escで未確定の入力を取り消します。",
+    notePositionHelp:
+      "開始位置は曲頭を0とする通算tickを整数で入力するか、小節・拍・拍内tickで指定します。開始位置の左右の−と＋でグリッド1マス分移動し、ほかの入力もまとめて反映します。",
     studioKeysHelp:
       "鍵盤では上下キーで音を選び、Enterで試奏します。編集面ではSpaceで再生・一時停止、Ctrlまたは⌘とZで取り消し、Shiftも押すとやり直しができます。",
     studioRecordingHelp:
@@ -736,15 +740,15 @@ const MESSAGES = {
       "受付IDを保存できませんでした。このタブを閉じた場合は、再投稿の前に「投稿管理」を確認してください。",
     noteProperties: "ノートを編集",
     notePitch: "音高",
-    noteStart: "開始位置",
+    noteStart: "開始位置 (tick)",
     noteOffset: "拍内tick",
     noteDuration: "長さ (tick)",
     noteApply: "変更を反映",
     noteRange: "{field}は{min} ~ {max}の整数で入力してください。",
     noteWeaker: "ベロシティを下げる",
     noteStronger: "ベロシティを上げる",
-    moveEarlier: "前に移動",
-    moveLater: "後ろに移動",
+    moveEarlier: "グリッド1マス前に移動",
+    moveLater: "グリッド1マス後ろに移動",
     lowerPitch: "音高を下げる",
     raisePitch: "音高を上げる",
     editProfile: "プロフィール設定",

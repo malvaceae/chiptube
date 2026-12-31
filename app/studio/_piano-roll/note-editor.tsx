@@ -3,8 +3,14 @@ import { Icon } from "@/components/ui/icon";
 import { Slider } from "@/components/ui/slider";
 import { useLocale } from "@/hooks/use-preferences";
 import { t } from "@/lib/i18n";
+import { parseMidiValue } from "@/lib/studio/editor";
 import type { StudioNote, StudioProject } from "@/lib/studio/project";
-import { noteInput, resolveNoteInput, type NoteInput } from "@/lib/studio/note-input";
+import {
+  changeNoteInput,
+  noteInput,
+  resolveNoteInput,
+  type NoteInput,
+} from "@/lib/studio/note-input";
 import { keepNumberOnWheel } from "../number-input";
 import { toolTrigger, type OpenTool } from "../tool-panel";
 import { CopyButtons, type RunCommand } from "./selection-tools";
@@ -75,6 +81,7 @@ export function NoteEditor({
 
 const fieldLabels = {
   pitch: "notePitch",
+  startTick: "noteStart",
   bar: "metricBar",
   beat: "metricBeat",
   offset: "noteOffset",
@@ -98,32 +105,44 @@ export function NoteTools({
   onEdit: EditorProps["onEdit"];
 }) {
   const locale = useLocale();
-  const [draft, setDraft] = useState<Partial<Record<keyof NoteInput, string>>>({});
+  const [draft, setDraft] = useState<NoteInput | null>(null);
   const [submitted, setSubmitted] = useState(false);
   const errorId = useId();
-  const values = noteInput(project, note);
-  let dirty = false;
-  for (const field of Object.keys(draft) as (keyof NoteInput)[]) {
-    const value = draft[field];
-    const number = value ? Number(value) : NaN;
-    if (number !== values[field]) dirty = true;
-    values[field] = number;
-  }
+  const positionId = useId();
+  const pitchId = useId();
+  const values = draft ?? noteInput(project, note);
+  const pitch = parseMidiValue(String(values.pitch));
   const result = resolveNoteInput(project, note, values);
   const error = submitted && "field" in result ? result : null;
   const candidate = "field" in result ? null : result;
+  const dirty =
+    draft !== null &&
+    (!candidate ||
+      candidate.pitch !== note.pitch ||
+      candidate.startTick !== note.startTick ||
+      candidate.durationTicks !== note.durationTicks ||
+      candidate.velocity !== note.velocity);
 
   function apply(change: NoteChange) {
     onEdit(change);
-    setDraft({});
+    setDraft(null);
     setSubmitted(false);
   }
 
   function input(field: keyof NoteInput, min: number, max?: number) {
     const problem = error?.field === field;
+    const position =
+      field === "startTick" || field === "bar" || field === "beat" || field === "offset";
+    const description = [problem && errorId, position && positionId].filter(Boolean).join(" ");
+    // 入力中に欄を動かさないよう、上限の桁数と増減ボタンを含む両端の余白を確保する。
+    const limit = field === "durationTicks" ? Math.max(end, note.durationTicks) : max;
     return (
       <input
+        id={field === "pitch" ? pitchId : undefined}
         className="mono"
+        style={
+          limit === undefined ? undefined : { minWidth: `calc(${String(limit).length}ch + 2em)` }
+        }
         type="number"
         onWheel={keepNumberOnWheel}
         inputMode="numeric"
@@ -133,10 +152,19 @@ export function NoteTools({
         max={max}
         aria-label={t(locale, fieldLabels[field])}
         aria-invalid={problem}
-        aria-describedby={problem ? errorId : undefined}
-        value={draft[field] ?? values[field]}
+        aria-describedby={description || undefined}
+        value={values[field]}
         onFocus={(event) => event.currentTarget.select()}
-        onChange={(event) => setDraft({ ...draft, [field]: event.currentTarget.value })}
+        onChange={(event) =>
+          setDraft(changeNoteInput(project, values, field, event.currentTarget.value))
+        }
+        onKeyDown={(event) => {
+          if (
+            event.key === "Enter" &&
+            (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229 || event.repeat)
+          )
+            event.preventDefault();
+        }}
       />
     );
   }
@@ -155,29 +183,33 @@ export function NoteTools({
     const move = (direction: number) => moveByCells(origin + value, increment, direction) - origin;
     return (
       <div className="line noteAdjustment">
-        <span className="grow">
-          {t(locale, field === "startTick" ? "noteStart" : fieldLabels[field])}
-        </span>
-        {field === "pitch" && <output className="mono">{pitchLabel(value)}</output>}
-        <button
-          type="button"
-          className="ib"
-          aria-label={t(locale, minus)}
-          disabled={!candidate || value <= min}
-          onClick={() => apply({ ...candidate, [field]: Math.max(min, move(-1)) })}
-        >
-          <Icon name="minus" size={15} />
-        </button>
-        {content}
-        <button
-          type="button"
-          className="ib"
-          aria-label={t(locale, plus)}
-          disabled={!candidate || value >= max}
-          onClick={() => apply({ ...candidate, [field]: Math.min(max, move(1)) })}
-        >
-          <Icon name="plus" size={15} />
-        </button>
+        <span className="grow">{t(locale, fieldLabels[field])}</span>
+        {field === "pitch" && (
+          <output className="mono" htmlFor={pitchId}>
+            {pitch === null ? null : pitchLabel(pitch)}
+          </output>
+        )}
+        <div className="line">
+          <button
+            type="button"
+            className="ib"
+            aria-label={t(locale, minus)}
+            disabled={!candidate || value <= min}
+            onClick={() => apply({ ...candidate, [field]: Math.max(min, move(-1)) })}
+          >
+            <Icon name="minus" size={15} />
+          </button>
+          {content}
+          <button
+            type="button"
+            className="ib"
+            aria-label={t(locale, plus)}
+            disabled={!candidate || value >= max}
+            onClick={() => apply({ ...candidate, [field]: Math.min(max, move(1)) })}
+          >
+            <Icon name="plus" size={15} />
+          </button>
+        </div>
       </div>
     );
   }
@@ -203,13 +235,16 @@ export function NoteTools({
       }}
     >
       {adjustment("pitch", "lowerPitch", "raisePitch", 0, 127, input("pitch", 0, 127))}
+      <span className="sr" id={positionId}>
+        {t(locale, "notePositionHelp")}
+      </span>
       {adjustment(
         "startTick",
         "moveEarlier",
         "moveLater",
         0,
         end - Math.max(1, current.durationTicks),
-        <output className="mono">{current.startTick} tick</output>,
+        input("startTick", 0, end - 1),
       )}
       <div className="notePosition">
         <label>
