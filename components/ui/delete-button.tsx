@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { t, type Locale } from "@/lib/i18n";
+import { panelActivation } from "@/components/ui/panel-activation";
 import { Dialog } from "./dialog";
 
 interface DeleteButtonProps {
@@ -7,6 +8,7 @@ interface DeleteButtonProps {
   subject: string;
   prompt: string;
   label?: string;
+  deferEnter?: boolean;
   disabled?: boolean;
   onDelete: () => Promise<void>;
 }
@@ -16,6 +18,7 @@ export function DeleteButton({
   subject,
   prompt,
   label = t(locale, "delete"),
+  deferEnter,
   disabled,
   onDelete,
 }: DeleteButtonProps) {
@@ -37,6 +40,7 @@ export function DeleteButton({
         type="button"
         className="minor danger"
         disabled={disabled}
+        {...(deferEnter && panelActivation)}
         onClick={() => setState("confirm")}
       >
         {label}

@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef, type MouseEvent, type ReactNode } from "react";
 import { ClearSolos } from "@/components/playback/controls";
+import { panelActivation } from "@/components/ui/panel-activation";
 import { Icon, type IconName } from "@/components/ui/icon";
 import { useLocale } from "@/hooks/use-preferences";
 import { t } from "@/lib/i18n";
@@ -29,41 +30,11 @@ export function focusOtherEditTrigger(anchor: HTMLButtonElement) {
   document.querySelector<HTMLButtonElement>(target)?.focus({ preventScroll: true });
 }
 
-const enterTriggers = new WeakSet<HTMLButtonElement>();
-
-type ToolKeyEvent = Pick<KeyboardEvent, "key"> & {
-  currentTarget: HTMLButtonElement;
-  nativeEvent: Pick<KeyboardEvent, "isComposing" | "keyCode">;
-};
-
-const enterActivation = {
-  onKeyDown(event: ToolKeyEvent & Pick<KeyboardEvent, "repeat" | "preventDefault">) {
-    if (event.key !== "Enter") return;
-    // フォーカスを移す前に、パネルを開くEnterの反復を起点で受け切る。
-    event.preventDefault();
-    if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229)
-      enterTriggers.delete(event.currentTarget);
-    else if (!event.repeat) enterTriggers.add(event.currentTarget);
-  },
-  onBlur(event: { currentTarget: HTMLButtonElement }) {
-    enterTriggers.delete(event.currentTarget);
-  },
-  onKeyUp(event: ToolKeyEvent) {
-    if (
-      event.key === "Enter" &&
-      enterTriggers.delete(event.currentTarget) &&
-      !event.nativeEvent.isComposing &&
-      event.nativeEvent.keyCode !== 229
-    )
-      event.currentTarget.click();
-  },
-};
-
 export function toolTrigger(name: Tool, open: OpenTool) {
   return {
     popoverTarget: "toolPanel",
     "aria-expanded": false,
-    ...enterActivation,
+    ...panelActivation,
     onClick(event: MouseEvent<HTMLButtonElement>) {
       event.preventDefault();
       event.currentTarget.focus({ preventScroll: true });
@@ -199,7 +170,7 @@ export function ToolItem({
     <button
       type="button"
       className="row"
-      {...(opensPanel && enterActivation)}
+      {...(opensPanel && panelActivation)}
       disabled={disabled}
       onClick={onClick}
     >

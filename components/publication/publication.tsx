@@ -102,12 +102,8 @@ function SubmissionDialog({
   const [edited, setEdited] = useState(false);
   const keepEditing = useRef<HTMLButtonElement>(null);
   const accountProblem = useRef<HTMLDivElement>(null);
-  const exit = usePublicationExit(
-    phase === "idle" && (studio ? edited : filename !== undefined),
-    busy,
-    studio,
-    onDismiss,
-  );
+  const confirmExit = phase === "idle" && (studio ? edited : filename !== undefined);
+  const exit = usePublicationExit(confirmExit, busy, studio, onDismiss);
 
   function review(fields: TuneFieldsValue) {
     if (!owner || !prepare || locked) return;
@@ -151,6 +147,7 @@ function SubmissionDialog({
     <Dialog
       title={t(locale, heading)}
       onDismiss={exit.dismiss}
+      closeOpensDialog={studio && confirmExit}
       locked={busy}
       initialFocus={owner ? undefined : accountProblem}
     >
