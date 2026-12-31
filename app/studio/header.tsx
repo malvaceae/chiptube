@@ -191,7 +191,7 @@ export function ProjectActionsMenu({
         disabled={loading}
       />
       <ToolItem icon="up" label={t(locale, "navUpload")} onClick={onPublish} disabled={loading} />
-      <ToolItem icon="waves" label={t(locale, "howTo")} onClick={onHelp} />
+      <ToolItem opensPanel icon="waves" label={t(locale, "howTo")} onClick={onHelp} />
     </div>
   );
 }

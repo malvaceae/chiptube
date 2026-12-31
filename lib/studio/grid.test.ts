@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { it } from "node:test";
-import { toolTrigger } from "@/app/studio/tool-panel";
+import { ToolItem, toolTrigger } from "@/app/studio/tool-panel";
 import { initialOctave, keyRows } from "@/app/studio/_piano-roll/keyboard";
 import { createMidiSong, timeSignatureEvent, tempoEvent } from "@/lib/midi";
 import {
@@ -273,12 +273,19 @@ it("activates a tool once on Enter release while the trigger keeps focus", () =>
   let clicks = 0;
   const currentTarget = { click: () => clicks++ } as unknown as HTMLButtonElement;
   const trigger = toolTrigger("note", () => assert.fail("unexpected activation"));
+  const nativeEvent = { isComposing: false, keyCode: 13 };
   function down(key: string, repeat = false) {
     const event = new Event("keydown", { cancelable: true });
-    trigger.onKeyDown({ key, repeat, currentTarget, preventDefault: () => event.preventDefault() });
+    trigger.onKeyDown({
+      key,
+      repeat,
+      currentTarget,
+      nativeEvent,
+      preventDefault: () => event.preventDefault(),
+    });
     return event.defaultPrevented;
   }
-  const release = () => trigger.onKeyUp({ key: "Enter", currentTarget });
+  const release = () => trigger.onKeyUp({ key: "Enter", currentTarget, nativeEvent });
   assert.ok(down("Enter"));
   for (let i = 0; i < 3; i++) assert.ok(down("Enter", true));
   assert.equal(clicks, 0);
@@ -290,6 +297,39 @@ it("activates a tool once on Enter release while the trigger keeps focus", () =>
   release();
   assert.equal(clicks, 1);
   for (const key of [" ", "Escape", "Tab", "ArrowDown"]) assert.equal(down(key), false);
+});
+it("shares Enter release activation only with menu rows that open a panel", () => {
+  let clicks = 0;
+  const item = { icon: "search", label: "Zoom", onClick: () => clicks++ } as const;
+  const button = ToolItem({ ...item, opensPanel: true });
+  const { onKeyDown, onKeyUp, onBlur } = button.props;
+  assert.equal(ToolItem(item).props.onKeyDown, undefined);
+  const event = {
+    key: "Enter",
+    repeat: false,
+    currentTarget: { click: item.onClick } as unknown as HTMLButtonElement,
+    preventDefault() {},
+    nativeEvent: { isComposing: false, keyCode: 13 },
+  };
+  for (const nativeEvent of [
+    { isComposing: true, keyCode: 13 },
+    { isComposing: false, keyCode: 229 },
+  ]) {
+    onKeyDown({ ...event, nativeEvent });
+    onKeyUp(event);
+    onKeyDown(event);
+    onKeyUp({ ...event, nativeEvent });
+  }
+  onKeyDown(event);
+  onBlur(event);
+  onKeyDown({ ...event, repeat: true });
+  onKeyUp(event);
+  onKeyDown(event);
+  onKeyDown({ ...event, repeat: true });
+  assert.equal(clicks, 0);
+  onKeyUp(event);
+  onKeyUp(event);
+  assert.equal(clicks, 1);
 });
 it("accepts Backspace and Delete only with focus on the grid", () => {
   for (const key of ["Backspace", "Delete"]) {

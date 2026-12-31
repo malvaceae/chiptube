@@ -31,27 +31,39 @@ export function focusOtherEditTrigger(anchor: HTMLButtonElement) {
 
 const enterTriggers = new WeakSet<HTMLButtonElement>();
 
+type ToolKeyEvent = Pick<KeyboardEvent, "key"> & {
+  currentTarget: HTMLButtonElement;
+  nativeEvent: Pick<KeyboardEvent, "isComposing" | "keyCode">;
+};
+
+const enterActivation = {
+  onKeyDown(event: ToolKeyEvent & Pick<KeyboardEvent, "repeat" | "preventDefault">) {
+    if (event.key !== "Enter") return;
+    // フォーカスを移す前に、パネルを開くEnterの反復を起点で受け切る。
+    event.preventDefault();
+    if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229)
+      enterTriggers.delete(event.currentTarget);
+    else if (!event.repeat) enterTriggers.add(event.currentTarget);
+  },
+  onBlur(event: { currentTarget: HTMLButtonElement }) {
+    enterTriggers.delete(event.currentTarget);
+  },
+  onKeyUp(event: ToolKeyEvent) {
+    if (
+      event.key === "Enter" &&
+      enterTriggers.delete(event.currentTarget) &&
+      !event.nativeEvent.isComposing &&
+      event.nativeEvent.keyCode !== 229
+    )
+      event.currentTarget.click();
+  },
+};
+
 export function toolTrigger(name: Tool, open: OpenTool) {
   return {
     popoverTarget: "toolPanel",
     "aria-expanded": false,
-    onKeyDown(
-      event: Pick<KeyboardEvent, "key" | "repeat" | "preventDefault"> & {
-        currentTarget: HTMLButtonElement;
-      },
-    ) {
-      if (event.key !== "Enter") return;
-      // フォーカスを移す前に、パネルを開くEnterの反復を起点で受け切る。
-      event.preventDefault();
-      if (!event.repeat) enterTriggers.add(event.currentTarget);
-    },
-    onBlur(event: { currentTarget: HTMLButtonElement }) {
-      enterTriggers.delete(event.currentTarget);
-    },
-    onKeyUp(event: { key: string; currentTarget: HTMLButtonElement }) {
-      if (event.key === "Enter" && enterTriggers.delete(event.currentTarget))
-        event.currentTarget.click();
-    },
+    ...enterActivation,
     onClick(event: MouseEvent<HTMLButtonElement>) {
       event.preventDefault();
       event.currentTarget.focus({ preventScroll: true });
@@ -172,17 +184,25 @@ export function ToolItem({
   icon,
   label,
   immediate,
+  opensPanel,
   disabled,
   onClick,
 }: {
   icon: IconName;
   label: string;
   immediate?: boolean;
+  opensPanel?: boolean;
   disabled?: boolean;
   onClick: () => void;
 }) {
   return (
-    <button type="button" className="row" disabled={disabled} onClick={onClick}>
+    <button
+      type="button"
+      className="row"
+      {...(opensPanel && enterActivation)}
+      disabled={disabled}
+      onClick={onClick}
+    >
       <Icon name={icon} />
       {label}
       {!immediate && <Icon name="next" size={15} />}
