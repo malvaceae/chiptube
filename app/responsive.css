@@ -311,7 +311,6 @@
     min-width: var(--target);
   }
   .ms {
-    --face: var(--dense);
     font-size: 16px;
   }
   .sort {
