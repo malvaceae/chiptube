@@ -377,6 +377,17 @@ dialog:has(.trackSettings) .dialogHead h2 {
 .studioNotice button {
   margin-left: 8px;
 }
+.studioNotice .saveRetry {
+  display: inline-grid;
+}
+.saveRetry span {
+  grid-area: 1 / 1;
+  text-align: center;
+}
+.saveRetry[aria-busy="true"] span:first-child,
+.saveRetry[aria-busy="false"] span:last-child {
+  visibility: hidden;
+}
 .rollPage {
   gap: 8px;
 }

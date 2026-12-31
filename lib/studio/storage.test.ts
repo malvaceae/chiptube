@@ -1,7 +1,27 @@
 import assert from "node:assert/strict";
 import { it } from "node:test";
 import { createDefaultStudioProject } from "./project";
-import { loadStudioLibrary, StudioDraft } from "./storage";
+import { draftSaveStatus, loadStudioLibrary, StudioDraft } from "./storage";
+
+it("keeps a failed save visible across retries and edits until the current draft is saved", () => {
+  const project = createDefaultStudioProject();
+  const edit = { ...project, title: "Edited" };
+  const saving = { saved: null, saveWarning: false };
+  const retrying = { saved: null, saveWarning: true };
+  assert.deepEqual(draftSaveStatus(project, null), saving);
+  assert.deepEqual(draftSaveStatus(edit, { project, status: "saved" }), saving);
+  assert.deepEqual(draftSaveStatus(project, { project, status: "failed" }), {
+    saved: false,
+    saveWarning: true,
+  });
+  assert.deepEqual(draftSaveStatus(project, { project, status: "retrying" }), retrying);
+  assert.deepEqual(draftSaveStatus(edit, { project, status: "retrying" }), retrying);
+  assert.deepEqual(draftSaveStatus(edit, { project, status: "failed" }), retrying);
+  assert.deepEqual(draftSaveStatus(edit, { project: edit, status: "saved" }), {
+    saved: true,
+    saveWarning: false,
+  });
+});
 
 it("orders Studio saves and handles failures and conflicts", { timeout: 5000 }, async (t) => {
   const previous = Object.getOwnPropertyDescriptor(globalThis, "indexedDB");
