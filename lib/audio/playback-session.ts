@@ -9,6 +9,13 @@ import { timeAfterEdit } from "../../public/worklets/midi-timeline.js";
 type StartCheck = (signal: AbortSignal) => Promise<boolean>;
 type SongSource = MidiSong | ((signal: AbortSignal) => Promise<MidiSong>);
 
+function tempoChange(previous: MidiSong, song: MidiSong) {
+  return {
+    ratio: song.tempos[0].microsecondsPerQuarter / previous.tempos[0].microsecondsPerQuarter,
+    until: previous.tempos[1]?.time ?? previous.durationSeconds,
+  };
+}
+
 interface PlaybackSnapshot extends PlaybackStatus {
   tempos: MidiSong["tempos"] | null;
   ready: boolean;
@@ -102,16 +109,25 @@ export class PlaybackSession {
     source: SongSource,
     options?: {
       autoplay?: boolean;
+      keepStartTick?: boolean;
       reportKeys?: boolean;
       psgByChannel?: ReadonlyMap<number, PsgWaveform>;
     },
   ) {
     const autoplay = options?.autoplay ?? false;
+    let startTime = 0;
+    if (options?.keepStartTick) {
+      if (!autoplay || typeof source === "function" || !this.snapshot.starting || !this.song)
+        return Promise.resolve(false);
+      startTime = timeAfterEdit(this.snapshot.currentTime, tempoChange(this.song, source));
+    }
     // 同じ画面で試奏から用意済みの曲へ移るときは取得中の音源も使い回す。
     this.reset(!autoplay || typeof source === "function");
     this.psgByChannel = options?.psgByChannel;
     this.reportKeys = options?.reportKeys ?? false;
-    return this.run(source, autoplay);
+    const started = this.run(source, autoplay);
+    if (startTime > 0) this.seek(startTime);
+    return started;
   }
 
   play(check?: StartCheck): Promise<boolean> {
@@ -223,10 +239,8 @@ export class PlaybackSession {
       ? AbortSignal.any([request.signal, options.signal])
       : request.signal;
     const previous = this.song;
-    const ratio = song.tempos[0].microsecondsPerQuarter / previous.tempos[0].microsecondsPerQuarter;
-    const until = previous.tempos[1]?.time ?? previous.durationSeconds;
-    const timingChanged = song.durationSeconds !== previous.durationSeconds || ratio !== 1;
-    const tempo = { ratio, until };
+    const tempo = tempoChange(previous, song);
+    const timingChanged = song.durationSeconds !== previous.durationSeconds || tempo.ratio !== 1;
     try {
       const updated = await this.player.updateSong(song, {
         signal,

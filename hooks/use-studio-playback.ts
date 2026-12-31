@@ -47,15 +47,19 @@ export function useStudioPlayback(
   }, [player, project.tracks]);
 
   const play = useCallback(
-    (seconds = 0) => {
+    (position: number | "pending" = 0) => {
       setError(null);
       try {
         // 全パートを用意しておき、ミュートやソロの切り替えでは再生を中断しない。
         const song = studioProjectToMidiSong(version.project, "all");
         sent.current = version;
         player.setLoop(loop);
-        void player.load(song, { psgByChannel: waveforms(version.project), autoplay: true });
-        if (seconds > 0) player.seek(seconds);
+        void player.load(song, {
+          psgByChannel: waveforms(version.project),
+          autoplay: true,
+          keepStartTick: position === "pending",
+        });
+        if (position !== "pending" && position > 0) player.seek(position);
       } catch (error) {
         player.stop();
         setError(error instanceof Error ? error : new Error("Failed to prepare playback."));
@@ -80,7 +84,7 @@ export function useStudioPlayback(
     if (!sent.current || sent.current === version || pending.current) return;
     const nextLoop = version.manualRevision === sent.current.manualRevision;
     if (starting) {
-      if (!nextLoop) play(player.getSnapshot().currentTime);
+      if (!nextLoop) play("pending");
       return;
     }
     const delay = Math.min(
