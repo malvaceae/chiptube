@@ -1,4 +1,11 @@
-import { useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import {
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type CSSProperties,
+  type ReactNode,
+} from "react";
 import { useLocale } from "@/hooks/use-preferences";
 import { t } from "@/lib/i18n";
 import {
@@ -16,6 +23,7 @@ import type { NoteShift } from "@/lib/studio/selection";
 import { Notes } from "./notes";
 import { Velocity } from "./velocity";
 interface StudioPianoRollProps {
+  children: ReactNode;
   zoom: RollZoom;
   onZoom: (value: RollZoom) => void;
   project: StudioProject;
@@ -42,6 +50,7 @@ interface StudioPianoRollProps {
 }
 
 export function StudioPianoRoll({
+  children,
   zoom,
   onZoom,
   project,
@@ -81,7 +90,13 @@ export function StudioPianoRoll({
     const element = pane.current;
     const keyboard = keys.current;
     if (!element || !keyboard) return;
+    const editor = element.parentElement!;
+    const workspace = element.closest<HTMLElement>(".workspace")!;
+    const transport = workspace.querySelector<HTMLElement>(".tools")!;
     const measure = () => {
+      // Tabで移動した操作が、上下に固定した再生欄や編集面の裏に隠れないようにする。
+      workspace.style.setProperty("--editor-height", editor.offsetHeight + "px");
+      workspace.style.setProperty("--transport-height", transport.offsetHeight + "px");
       const unit = Number.parseFloat(getComputedStyle(element).getPropertyValue("--unit")) || 12;
       setViewport({
         left: element.scrollLeft,
@@ -90,6 +105,8 @@ export function StudioPianoRoll({
       });
     };
     const observer = new ResizeObserver(measure);
+    observer.observe(editor);
+    observer.observe(transport);
     observer.observe(element);
     observer.observe(keyboard);
     measure();
@@ -223,57 +240,59 @@ export function StudioPianoRoll({
           / {grid.pages}
         </label>
       )}
-      <div className="matrix" ref={pane} onScroll={(event) => rememberScroll(event.currentTarget)}>
+      <div
+        className="rollEditor"
+        style={{ "--row-height": "calc(var(--rh) * " + zoom.pitch / 100 + ")" } as CSSProperties}
+      >
         <div
-          className="paper"
-          style={
-            {
-              width: "calc(var(--left) + " + grid.width + "px)",
-              "--row-height": "calc(var(--rh) * " + zoom.pitch / 100 + ")",
-            } as CSSProperties
-          }
+          className="matrix"
+          ref={pane}
+          onScroll={(event) => rememberScroll(event.currentTarget)}
         >
-          <Ruler
-            project={project}
-            grid={grid}
-            playhead={playheadX}
-            tick={playheadTick}
-            seconds={seconds}
-            onSeek={onSeek}
-          />
-          <Keyboard
-            ref={keys}
-            rows={rows}
-            current={rowIndex}
-            drums={isDrumTrack}
-            onFocus={(r) => placeCursor(r, column)}
-            onPreview={onPreviewPitch}
-          />
-          <Notes
-            key={activeTrack.id}
-            track={activeTrack}
-            tracks={project.tracks}
-            ghost={showGhostNotes}
-            rows={rows}
-            grid={grid}
-            row={rowIndex}
-            column={column}
-            total={totalTicks}
-            playhead={playheadX}
-            visible={visible}
-            selected={selected}
-            selecting={selecting}
-            onShift={onShift}
-            place={placeCursor}
-            onSelect={onSelectNote}
-            onAdd={onAddNote}
-            onRemove={onRemoveNote}
-            onPreview={onPreviewPitch}
-            onChange={onMoveOrResizeNote}
-          />
+          <div className="paper" style={{ width: "calc(var(--left) + " + grid.width + "px)" }}>
+            <Ruler
+              project={project}
+              grid={grid}
+              playhead={playheadX}
+              tick={playheadTick}
+              seconds={seconds}
+              onSeek={onSeek}
+            />
+            <Keyboard
+              ref={keys}
+              rows={rows}
+              current={rowIndex}
+              drums={isDrumTrack}
+              onFocus={(r) => placeCursor(r, column)}
+              onPreview={onPreviewPitch}
+            />
+            <Notes
+              key={activeTrack.id}
+              track={activeTrack}
+              tracks={project.tracks}
+              ghost={showGhostNotes}
+              rows={rows}
+              grid={grid}
+              row={rowIndex}
+              column={column}
+              total={totalTicks}
+              playhead={playheadX}
+              visible={visible}
+              selected={selected}
+              selecting={selecting}
+              onShift={onShift}
+              place={placeCursor}
+              onSelect={onSelectNote}
+              onAdd={onAddNote}
+              onRemove={onRemoveNote}
+              onPreview={onPreviewPitch}
+              onChange={onMoveOrResizeNote}
+            />
+          </div>
         </div>
+        <Velocity notes={visible} grid={grid} scrollLeft={viewport.left} />
+        {children}
       </div>
-      <Velocity notes={visible} grid={grid} scrollLeft={viewport.left} />
     </>
   );
 }

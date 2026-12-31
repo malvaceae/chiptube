@@ -1109,33 +1109,34 @@ function StudioEditor({
               onRemoveNote={handleRemoveNote}
               onMoveOrResizeNote={handleMoveOrResizeNote}
               onPreviewPitch={(pitch) => auditionNote(activeTrack, pitch, DEFAULT_VELOCITY)}
-            />
-            {selecting || selectedNoteIds.size > 1 ? (
-              <SelectionBar
-                feedback={
-                  feedback && !feedback.error && feedback.count === selectedNoteIds.size
-                    ? t(locale, feedback.key === "selectionCopied" ? "copiedNotes" : "addedNotes")
-                    : undefined
-                }
-                count={selectedNoteIds.size}
-                selecting={selecting}
-                onClear={() => {
-                  selectNotes(new Set());
-                  focusGrid();
-                }}
-                onDone={toggleSelection}
-                openTool={openTool}
-              />
-            ) : (
-              <NoteEditor
-                note={selectedNote}
-                onEdit={handleUpdateSelectedNote}
-                onRemove={handleRemoveNote}
-                endGroup={endGroup}
-                openTool={openTool}
-                onSettings={() => setSoundId(activeTrack.id)}
-              />
-            )}
+            >
+              {selecting || selectedNoteIds.size > 1 ? (
+                <SelectionBar
+                  feedback={
+                    feedback && !feedback.error && feedback.count === selectedNoteIds.size
+                      ? t(locale, feedback.key === "selectionCopied" ? "copiedNotes" : "addedNotes")
+                      : undefined
+                  }
+                  count={selectedNoteIds.size}
+                  selecting={selecting}
+                  onClear={() => {
+                    selectNotes(new Set());
+                    focusGrid();
+                  }}
+                  onDone={toggleSelection}
+                  openTool={openTool}
+                />
+              ) : (
+                <NoteEditor
+                  note={selectedNote}
+                  onEdit={handleUpdateSelectedNote}
+                  onRemove={handleRemoveNote}
+                  endGroup={endGroup}
+                  openTool={openTool}
+                  onSettings={() => setSoundId(activeTrack.id)}
+                />
+              )}
+            </StudioPianoRoll>
           </section>
         </div>
       </main>
