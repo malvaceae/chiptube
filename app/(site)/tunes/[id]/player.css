@@ -178,9 +178,6 @@ body:has(.view.full) {
 .deck .clock > span:first-child {
   display: inline-block;
 }
-.deck .vol {
-  padding-right: 10px;
-}
 .mixbar {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr);
