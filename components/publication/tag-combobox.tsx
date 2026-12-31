@@ -12,7 +12,7 @@ import { tunes } from "cdk-blocks";
 import { Icon } from "@/components/ui/icon";
 import { useLocale } from "@/hooks/use-preferences";
 import { t, type MessageKey } from "@/lib/i18n";
-import { addTags, tagName } from "@/lib/tune-tags";
+import { addTags, tagListPlacement, tagName } from "@/lib/tune-tags";
 import { MAX_TAGS_PER_TUNE, normalizeTagSlug, tagInputSchema } from "@/lib/validation/schemas";
 
 export interface TagValue {
@@ -77,14 +77,20 @@ export function TagCombobox({ field, value, onChange, active, setActive, disable
     const dialog = anchor?.closest("dialog");
     if (!open || !choices || !anchor || !dialog) return;
     const head = dialog.querySelector(".dialogHead");
+    const submit = field.current?.form?.querySelector('button[type="submit"]');
+    const viewport = window.visualViewport;
     const locate = () => {
       const box = anchor.getBoundingClientRect();
       const bounds = dialog.getBoundingClientRect();
-      const below = bounds.bottom - box.bottom - 10;
-      const above = box.top - (head?.getBoundingClientRect().bottom ?? bounds.top) - 10;
-      const up = below < 165 && above > below;
+      const top = viewport?.offsetTop ?? 0;
+      const bottom = top + (viewport?.height ?? window.innerHeight);
+      const { up, height } = tagListPlacement(
+        box.top - Math.max(top, head?.getBoundingClientRect().bottom ?? bounds.top),
+        Math.min(bounds.bottom, bottom) - box.bottom,
+        (submit?.getBoundingClientRect().top ?? bounds.bottom) - box.bottom,
+      );
       choices.classList.toggle("above", up);
-      choices.style.maxHeight = Math.max(62, Math.min(195, up ? above : below)) + "px";
+      choices.style.maxHeight = height + "px";
     };
     const outside = (event: PointerEvent) => {
       if (event.target instanceof Element && !event.target.closest(".tagEditor")) setActive(null);
@@ -105,12 +111,16 @@ export function TagCombobox({ field, value, onChange, active, setActive, disable
     dialog.addEventListener("keydown", escape);
     dialog.addEventListener("scroll", locate, { passive: true });
     window.addEventListener("resize", locate);
+    viewport?.addEventListener("resize", locate);
+    viewport?.addEventListener("scroll", locate);
     return () => {
       observer.disconnect();
       dialog.removeEventListener("pointerdown", outside);
       dialog.removeEventListener("keydown", escape);
       dialog.removeEventListener("scroll", locate);
       window.removeEventListener("resize", locate);
+      viewport?.removeEventListener("resize", locate);
+      viewport?.removeEventListener("scroll", locate);
     };
   }, [open, field, setActive]);
 

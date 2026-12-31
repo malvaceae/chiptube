@@ -39,6 +39,7 @@ export function TuneFields({
 }: Props) {
   const locale = useLocale();
   const titleField = useRef<HTMLInputElement>(null);
+  const descriptionField = useRef<HTMLTextAreaElement>(null);
   const tagField = useRef<HTMLInputElement>(null);
   const composing = useRef(false);
   const [title, setTitle] = useState(initial?.title);
@@ -46,10 +47,14 @@ export function TuneFields({
   const [tags, setTags] = useState<TagValue>({ selected: initial?.tags ?? [], draft: "" });
   const [activeTag, setActiveTag] = useState<number | null>(null);
   const [status, setStatus] = useState(initial?.status ?? "draft");
-  const [invalid, setInvalid] = useState(false);
+  const [invalid, setInvalid] = useState<"title" | "description" | null>(null);
   const suggestedTitle = limitTitle((filename ?? "").replace(/\.midi?$/i, ""));
   const name = title ?? suggestedTitle;
-  const message = invalid ? (name.trim() ? "checkTuneTitle" : "titleRequired") : error;
+  const titleError =
+    invalid === "title" &&
+    !publishFields.shape.title.safeParse(name).success &&
+    (name.trim() ? "checkTuneTitle" : "titleRequired");
+  const message = invalid === "description" ? "checkTuneDescription" : error;
   const edited = hasUploadEdits(
     suggestedTitle,
     { title: name, description, tags: tags.selected, status },
@@ -77,11 +82,20 @@ export function TuneFields({
       tags: result.tags,
       status,
     });
-    setInvalid(!checked.success);
     if (!checked.success) {
-      titleField.current?.focus();
+      const field = checked.error.issues[0].path[0];
+      if (field !== "title" && field !== "description") {
+        setTags({ selected: result.tags, draft: "", error: "checkTuneTags" });
+        tagField.current?.focus();
+        return;
+      }
+      setInvalid(field);
+      const input = field === "title" ? titleField.current : descriptionField.current;
+      input?.focus({ preventScroll: true });
+      input?.scrollIntoView({ block: "center" });
       return;
     }
+    setInvalid(null);
     onSubmit(checked.data);
   }
 
@@ -102,9 +116,12 @@ export function TuneFields({
       {ready && (
         <>
           <label>
-            {t(locale, "fieldTitle")}
+            <span id="titleLabel">{t(locale, "fieldTitle")}</span>
             <input
               id="titleField"
+              aria-labelledby="titleLabel"
+              aria-invalid={titleError ? true : undefined}
+              aria-describedby={titleError ? "titleError" : undefined}
               ref={titleField}
               required
               disabled={saving}
@@ -112,21 +129,29 @@ export function TuneFields({
               value={name}
               onChange={(event) => {
                 setTitle(event.target.value);
-                setInvalid(false);
+                if (titleError && event.target.value.trim()) setInvalid(null);
               }}
             />
+            {titleError && (
+              <span id="titleError" role="alert">
+                {t(locale, titleError)}
+              </span>
+            )}
           </label>
           <label>
             {t(locale, "fieldDescription")}
             <textarea
               id="desc"
+              ref={descriptionField}
+              aria-invalid={invalid === "description" ? true : undefined}
+              aria-describedby={invalid === "description" ? "descriptionError" : undefined}
               rows={2}
               maxLength={MAX_DESCRIPTION_LENGTH}
               disabled={saving}
               value={description}
               onChange={(event) => {
                 setDescription(event.target.value);
-                setInvalid(false);
+                if (invalid === "description") setInvalid(null);
               }}
             />
           </label>
@@ -141,7 +166,11 @@ export function TuneFields({
           <Visibility status={status} onChange={setStatus} disabled={saving} />
         </>
       )}
-      {message && <p role="alert">{t(locale, message)}</p>}
+      {message && (
+        <p role="alert" id={invalid === "description" ? "descriptionError" : undefined}>
+          {t(locale, message)}
+        </p>
+      )}
       {ready && (
         <button type="submit" className="primary" disabled={saving}>
           {t(locale, saving ? "saving" : initial ? "save" : "reviewButton")}

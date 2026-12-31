@@ -423,7 +423,8 @@ const MESSAGES = {
     noMidiDevice: "No MIDI device found. You can keep editing in the piano roll.",
     webMidiUnsupported:
       "Web MIDI API is not supported in this browser — piano roll editing and playback remain fully available.",
-    checkTuneTitle: "Check the title and description. A non-empty title is required.",
+    checkTuneTitle: "Check the characters and length of the title.",
+    checkTuneDescription: "Check the characters and length of the description.",
     titleRequired: "Enter a title.",
     checkTuneTags: "Enter a tag containing letters or numbers.",
     studioRecord: "Record MIDI during playback",
@@ -894,7 +895,8 @@ const MESSAGES = {
     noMidiDevice: "機器が見つかりません。ピアノロールでの編集は継続できます。",
     webMidiUnsupported:
       "このブラウザはWeb MIDI API非対応です — ピアノロール編集と音源再生はそのまま利用できます。",
-    checkTuneTitle: "曲名は必須です。曲名と説明の文字数を確認してください。",
+    checkTuneTitle: "タイトルの文字と長さを確認してください。",
+    checkTuneDescription: "説明の文字と長さを確認してください。",
     titleRequired: "タイトルを入力してください",
     checkTuneTags: "文字や数字を含むタグを入力してください。",
     studioRecord: "再生しながらMIDIを録音",
