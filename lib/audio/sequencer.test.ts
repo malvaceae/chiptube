@@ -544,6 +544,90 @@ describe("transport boundaries", () => {
 });
 
 describe("voices affected by earlier MIDI events", () => {
+  it("distinguishes equal sample positions when vibrato starts after release", () => {
+    const { engine, specs } = sample(
+      [
+        [G.DelayVibLfo, -3600],
+        [G.DelayModLfo, -3600],
+        [G.ReleaseVolEnv, 0],
+      ],
+      [],
+      rate,
+    );
+    const voices = specs();
+    const vibrato = voices.map((v) => ({ ...v, vibLfoToPitchCents: 80 }));
+    loadTimeline(
+      engine,
+      [
+        { ...on(), voices },
+        { ...on(0, 60, 2, 1), voices: vibrato },
+        off(1 / 16),
+        off(1 / 16, 60, 2, 1),
+      ],
+      1,
+    );
+    engine.play();
+    const positions = () => engine.voices.map((v) => [v.pos, v.phase, v.step]);
+    render(engine, rate / 4);
+    const expected = positions();
+    assert.notDeepEqual(expected[0], expected[1]);
+    engine.seek(0.25);
+    assert.deepEqual(positions(), expected);
+  });
+
+  it("shortens dense seeks without changing stolen voices, release modulation or boundary audio", () => {
+    const { engine, specs } = sample(
+      [
+        [G.ReleaseVolEnv, 0],
+        [G.ReleaseModEnv, 0],
+        [G.VibLfoToPitch, 12],
+        [G.ModLfoToPitch, 5],
+        [G.ModLfoToVolume, 30],
+      ],
+      [],
+      rate,
+    );
+    const events: TimelineEvent[] = [];
+    const layers = Array.from({ length: 8 }, (_, j) => specs(60 + j));
+    for (let i = 0; i <= 32; i++) {
+      const time = i / 8;
+      if (i === 24) events.push(cc(time, 1, 67), cc(time, 64, 127));
+      if (i === 26) events.push(cc(time, 64, 0));
+      for (const [j, voices] of layers.entries())
+        events.push({ ...on(time, 60 + j, i * 8 + j), voices });
+      for (let j = 0; j < 8; j++) events.push(off(time + 3 / 32, 60 + j, i * 8 + j));
+    }
+    loadTimeline(engine, events, 5);
+    engine.play();
+    function restore(limit: number) {
+      const job = engine.beginSeek(4, limit)!;
+      let slices = 0;
+      while (!job.next().done) assert.ok(++slices < 30000);
+      const voices = engine.voices.map((v) => [
+        v.noteId,
+        v.pos,
+        v.phase,
+        v.volume.value,
+        v.modulation.value,
+        v.modLfo.val,
+        v.vibLfo.val,
+        v.gain,
+      ]);
+      assert.equal(voices.length, 64);
+      assert.ok(voices.every(([id]) => id !== undefined && id < 256));
+      const pcm = render(engine, 1024);
+      assert.ok(rms(pcm.left) > 0);
+      assert.equal(engine.voices.filter((v) => v.noteId! >= 256).length, 8);
+      return { slices, voices, pcm };
+    }
+    // 小さい予算では再利用の対象になる長さまで区間をまとめられない。
+    const reference = restore(16);
+    const actual = restore(2048);
+    assert.deepEqual(actual.voices, reference.voices);
+    assert.deepEqual(actual.pcm, reference.pcm);
+    assert.ok(actual.slices < 100, String(actual.slices));
+  });
+
   it("ignores pedal changes received while the channel is disabled during a seek", () => {
     const engine = new SynthEngine(rate);
     loadTimeline(
