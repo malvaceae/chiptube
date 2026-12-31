@@ -8,8 +8,20 @@ export const Notify = createContext<(key: MessageKey, max?: number) => void>(() 
   throw new Error("Missing notifications provider");
 });
 
-export function Notifications({ children }: { children: ReactNode }) {
+export function Notifications({
+  children,
+  failedSignOut,
+}: {
+  children: ReactNode;
+  failedSignOut: number | null;
+}) {
   const [notice, setNotice] = useState<{ key: MessageKey; max?: number } | null>(null);
+  const [previousFailure, setPreviousFailure] = useState<number | null>(null);
+  if (failedSignOut !== previousFailure) {
+    setPreviousFailure(failedSignOut);
+    if (failedSignOut !== null) setNotice({ key: "signOutFailed" });
+    else if (notice?.key === "signOutFailed") setNotice(null);
+  }
   const locale = useLocale();
   useEffect(() => {
     if (!notice) return;

@@ -29,14 +29,24 @@ export function AppProviders({
           <a className="skip" href="#body">
             {t(display.locale, "skipContent")}
           </a>
-          <Notifications>{children}</Notifications>
+          <Notifications
+            failedSignOut={session.problem === "signOutFailed" ? session.signOutVersion : null}
+          >
+            {children}
+          </Notifications>
         </MidiImportContext>
       </DisplayContext>
     </CurrentUser>
   );
 }
 
-export function AccountProblem({ retryTarget }: { retryTarget?: RefObject<HTMLElement | null> }) {
+export function AccountProblem({
+  retryTarget,
+  inModal,
+}: {
+  retryTarget?: RefObject<HTMLElement | null>;
+  inModal?: boolean;
+}) {
   const locale = useLocale();
   const { problem, loading, retry, signOut } = useCurrentUser();
   const retryButton = useCallback(
@@ -52,7 +62,13 @@ export function AccountProblem({ retryTarget }: { retryTarget?: RefObject<HTMLEl
   const reset = problem === "sessionExpired" || problem === "signOutFailed";
   return (
     <div className="info">
-      {loading ? <output>{t(locale, "loading")}</output> : <p role="alert">{t(locale, problem)}</p>}
+      {loading ? (
+        <output>{t(locale, "loading")}</output>
+      ) : (
+        <p role={problem === "signOutFailed" && !inModal ? undefined : "alert"}>
+          {t(locale, problem)}
+        </p>
+      )}
       <button
         ref={retryButton}
         type="button"
