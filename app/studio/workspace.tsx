@@ -30,12 +30,12 @@ import { formatChannel } from "@/lib/format";
 import { TrackSettings } from "./track-settings";
 import { Transport } from "./transport";
 import { MidiInput } from "./midi-input";
-import { Toolbar, EditOptions, GridOptions } from "./_piano-roll/toolbar";
+import { Toolbar, EditOptions, GridOptions, ZoomOptions } from "./_piano-roll/toolbar";
 import { StudioPianoRoll } from "./_piano-roll/piano-roll";
 import { NoteEditor, NoteTools, type NoteChange } from "./_piano-roll/note-editor";
 import { getTrackColor } from "@/components/ui/track-color";
 import { DEFAULT_VELOCITY, manualNote, type NoteLength } from "@/lib/studio/note-input";
-import { isNoteDeleteKey, measureAt } from "@/lib/studio/grid";
+import { isNoteDeleteKey, measureAt, normalZoom, type RollZoom } from "@/lib/studio/grid";
 import { loadTuneSong, playbackError } from "@/components/playback/tune-session";
 import { useCurrentUser } from "@/hooks/use-current-user";
 import { useLocale } from "@/hooks/use-preferences";
@@ -210,6 +210,9 @@ function StudioEditor({
     clearStudioParameter("tune", initialTuneId);
   }, [initialTuneId, edited, saved, resumePosition, historyKey, library?.recovery, editorKey]);
   const [noteVelocity, setNoteVelocity] = useState(DEFAULT_VELOCITY);
+  const [magnification, setMagnification] = useState({ editorKey, zoom: normalZoom });
+  const zoom = magnification.editorKey === editorKey ? magnification.zoom : normalZoom;
+  const changeZoom = (value: RollZoom) => setMagnification({ editorKey, zoom: value });
   const [noteLength, setNoteLength] = useState<NoteLength>("auto");
   const [showGhostNotes, setShowGhostNotes] = useState<boolean>(true);
   const [loop, setLoop] = useState(false);
@@ -771,6 +774,7 @@ function StudioEditor({
             drums={activeTrack.isDrum}
             onProjects={openProjectMenu}
             onGrid={() => switchTool("grid")}
+            onZoom={() => switchTool("zoom")}
             onMidi={() => switchTool("midi")}
             onRewind={rewind}
             onHelp={help}
@@ -779,6 +783,8 @@ function StudioEditor({
         );
       case "help":
         return <Help />;
+      case "zoom":
+        return <ZoomOptions zoom={zoom} onZoom={changeZoom} />;
       case "grid":
         return (
           <GridOptions
@@ -915,6 +921,8 @@ function StudioEditor({
               openTool={openTool}
             />
             <StudioPianoRoll
+              zoom={zoom}
+              onZoom={changeZoom}
               key={editorKey}
               project={project}
               activeTrack={activeTrack}

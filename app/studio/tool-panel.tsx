@@ -10,6 +10,7 @@ const titles = {
   grid: "gridInput",
   midi: "webMidiInput",
   edit: "editOptions",
+  zoom: "rollZoom",
   note: "noteProperties",
   help: "editHelp",
 } as const;
@@ -69,7 +70,7 @@ export function ToolPanel({
       const down = below >= above || el.scrollHeight + 2 <= below;
       const w = el.offsetWidth;
       const beside =
-        name === "grid" &&
+        (name === "grid" || name === "zoom" || name === "edit") &&
         el.scrollHeight + 2 > Math.max(above, below) &&
         Math.max(rect.left, innerWidth - rect.right) >= w + 13;
       el.style.maxHeight =
@@ -93,6 +94,8 @@ export function ToolPanel({
         el.hidePopover();
     }
     anchor.setAttribute("aria-expanded", "true");
+    // メニューの差し替えで起点を失うとEscで元のボタンに戻れない。
+    if (name === "zoom") anchor.focus({ preventScroll: true });
     el.showPopover({ source: anchor });
     place();
     el.scrollTop = 0;
@@ -181,7 +184,12 @@ export function Help() {
         <div className="info" key={title}>
           <strong>{t(locale, title)}</strong>
           <p>{t(locale, details)}</p>
-          {title === "studioNotes" && <p>{t(locale, "dragOrTap")}</p>}
+          {title === "studioNotes" && (
+            <>
+              <p>{t(locale, "dragOrTap")}</p>
+              <p>{t(locale, "zoomHelp")}</p>
+            </>
+          )}
           {title === "keyboardHelp" && <p>{t(locale, "studioKeysHelp")}</p>}
         </div>
       ))}

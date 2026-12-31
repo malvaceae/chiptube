@@ -1,3 +1,4 @@
+import { normalZoom, zoomValue, type RollZoom } from "@/lib/studio/grid";
 import type { mixState } from "@/lib/mix";
 import { Icon } from "@/components/ui/icon";
 import { useLocale } from "@/hooks/use-preferences";
@@ -130,6 +131,15 @@ export function Toolbar({
           </button>
         </span>
       </div>
+      <button
+        type="button"
+        className="ib small editTrigger"
+        title={t(locale, "editOptions")}
+        aria-label={t(locale, "editOptions")}
+        {...toolTrigger("edit", openTool)}
+      >
+        <Icon name="mixer" />
+      </button>
     </div>
   );
 }
@@ -200,11 +210,58 @@ export function GridOptions({
   );
 }
 
+export function ZoomOptions({
+  zoom,
+  onZoom,
+}: {
+  zoom: RollZoom;
+  onZoom: (value: RollZoom) => void;
+}) {
+  const locale = useLocale();
+  return (
+    <div className="zoomOptions">
+      {(["time", "pitch"] as const).map((axis) => {
+        const label = t(locale, axis === "time" ? "zoomTime" : "zoomPitch");
+        const button = (delta: number) => {
+          const next = zoomValue(axis, zoom[axis] + delta);
+          return (
+            <button
+              type="button"
+              className="ib"
+              aria-label={label + " · " + t(locale, delta < 0 ? "zoomOut" : "zoomIn")}
+              aria-disabled={next === zoom[axis]}
+              onClick={() => {
+                if (next !== zoom[axis]) onZoom({ ...zoom, [axis]: next });
+              }}
+            >
+              <Icon name={delta < 0 ? "minus" : "plus"} />
+            </button>
+          );
+        };
+        return (
+          <div key={axis} className="line">
+            <strong className="grow">{label}</strong>
+            {button(-25)}
+            <output className="mono" aria-label={label}>
+              {zoom[axis]}%
+            </output>
+            {button(25)}
+          </div>
+        );
+      })}
+      <button type="button" className="chip" onClick={() => onZoom(normalZoom)}>
+        {t(locale, "resetZoom")}
+      </button>
+    </div>
+  );
+}
+
 export function EditOptions({
   tools,
   drums,
   onProjects,
   onGrid,
+  onZoom,
   onMidi,
   onRewind,
   onHelp,
@@ -214,6 +271,7 @@ export function EditOptions({
   drums: boolean;
   onProjects: () => void;
   onGrid: () => void;
+  onZoom: () => void;
   onMidi: () => void;
   onRewind: () => void;
   onHelp: () => void;
@@ -228,6 +286,7 @@ export function EditOptions({
     <div className="menu">
       <ToolItem icon="folder" label={t(locale, "studioProjects")} onClick={onProjects} />
       <ToolItem icon="studio" label={t(locale, "gridInput")} onClick={onGrid} />
+      <ToolItem icon="search" label={t(locale, "rollZoom")} onClick={onZoom} />
       <ToolItem icon="waves" label={t(locale, "webMidiInput")} onClick={onMidi} />
       <ToolItem
         icon="track"

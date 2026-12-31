@@ -13,6 +13,9 @@ import {
 } from "./project";
 import {
   firstNote,
+  zoomScroll,
+  zoomValue,
+  noteSpan,
   gridWindow,
   measureAt,
   moveRuler,
@@ -20,6 +23,47 @@ import {
   isNoteDeleteKey,
   rightClickTarget,
 } from "./grid";
+
+it("zooms a fitted song without changing note timing or grid division", () => {
+  const project = createDefaultStudioProject();
+  const note = project.tracks[0].notes[1];
+  for (const division of [4, 8, 16] as const) {
+    project.gridDivision = division;
+    const small = gridWindow(project, 0, 0, 1280, 12, 50);
+    const large = gridWindow(project, 0, 0, 1280, 12, 400);
+    assert.equal(small.width, 640);
+    assert.equal(large.width, 5120);
+    assert.equal(large.step, small.step);
+    assert.equal(noteSpan(note, large).left, 8 * noteSpan(note, small).left);
+    assert.equal(project.gridDivision, division);
+  }
+});
+
+it("preserves a fractional point across zooms and clamps at the viewport edges", () => {
+  const left = zoomScroll(218, 53.25, 1.25, 700);
+  assert.equal(zoomScroll(left, 53.25, 0.8, 700), 218);
+  assert.equal(zoomScroll(0, 30, 0.75, 100), 0);
+  assert.equal(zoomScroll(120, 40, 2, 150), 150);
+  assert.deepEqual([zoomValue("time", 10), zoomValue("time", 800)], [50, 400]);
+  assert.deepEqual([zoomValue("pitch", 10), zoomValue("pitch", 800)], [75, 200]);
+});
+
+it("clips notes that span many pages without exposing a false resize handle", () => {
+  const project = createDefaultStudioProject();
+  project.bars = 10000000;
+  project.gridDivision = 4;
+  const note = {
+    ...project.tracks[0].notes[0],
+    startTick: 0,
+    durationTicks: getTotalTicks(project),
+  };
+  const page = gridWindow(project, 12, 1800000, 320, 14, 400);
+  assert.equal(page.width, 1835008);
+  assert.ok(page.cells.length < 10);
+  assert.deepEqual(noteSpan(note, page), { left: 0, width: page.width - 1, resize: false });
+  const last = gridWindow(project, page.pages - 1, 0, 320, 14, 400);
+  assert.equal(noteSpan(note, last).resize, true);
+});
 
 it("keeps the lowest and highest MIDI keys visible at the octave limits", () => {
   const track = createDefaultStudioProject().tracks[0];
@@ -106,6 +150,9 @@ it("keeps the grid on the original ticks with a fractional step and a meter chan
   const project = midiSongToStudioProject(song);
   assert.equal(project.gridDivision, 16);
   const window = gridWindow(project, 0, 0, 1200);
+  const enlarged = gridWindow(project, 0, 900, 1200, 12, 200);
+  assert.equal(enlarged.labels.find((label) => label.bar === 1)?.left, 291 * enlarged.scale);
+  assert.equal(enlarged.cells.find((cell) => cell.barBoundary)?.tick, 291);
   assert.deepEqual(
     window.cells.filter((c) => c.barBoundary).map((c) => c.tick),
     [0, 291],

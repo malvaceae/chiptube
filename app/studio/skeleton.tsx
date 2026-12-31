@@ -149,6 +149,7 @@ export function StudioSkeleton({ focusTarget }: { focusTarget: RefObject<string 
                   <span className="ib small placeholder" />
                 </span>
               </div>
+              <span className="ib small editTrigger placeholder" />
             </div>
             <div className="matrix pendingRoll">
               <section className="paper" aria-label={t(locale, "roll")} aria-busy="true">

@@ -20,15 +20,17 @@ export function Velocity({
           background: grid.background,
         }}
       >
-        {notes.map((note) => (
-          <i
-            key={note.id}
-            style={{
-              height: note.velocity / 1.38 + "%",
-              left: (note.startTick - grid.startTick) * grid.scale,
-            }}
-          />
-        ))}
+        {notes
+          .filter((note) => note.startTick >= grid.startTick)
+          .map((note) => (
+            <i
+              key={note.id}
+              style={{
+                height: note.velocity / 1.38 + "%",
+                left: (note.startTick - grid.startTick) * grid.scale,
+              }}
+            />
+          ))}
       </div>
     </div>
   );

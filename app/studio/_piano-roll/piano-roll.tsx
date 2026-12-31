@@ -1,13 +1,16 @@
-import { useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { useLocale } from "@/hooks/use-preferences";
 import { t } from "@/lib/i18n";
 import { getTotalTicks, type StudioProject, type StudioTrack } from "@/lib/studio/project";
-import { firstNote } from "@/lib/studio/grid";
+import { useRollZoom } from "./use-roll-zoom";
+import { firstNote, type RollZoom } from "@/lib/studio/grid";
 import { initialOctave, Keyboard, keyRows } from "./keyboard";
 import { Ruler, columnAt, rollGrid } from "./ruler";
 import { Notes } from "./notes";
 import { Velocity } from "./velocity";
 interface StudioPianoRollProps {
+  zoom: RollZoom;
+  onZoom: (value: RollZoom) => void;
   project: StudioProject;
   activeTrack: StudioTrack;
   selectedNoteId: string | null;
@@ -29,6 +32,8 @@ interface StudioPianoRollProps {
 }
 
 export function StudioPianoRoll({
+  zoom,
+  onZoom,
   project,
   activeTrack,
   selectedNoteId,
@@ -77,12 +82,20 @@ export function StudioPianoRoll({
     measure();
     return () => observer.disconnect();
   }, []);
-  const grid = useMemo(() => rollGrid(project, page, viewport), [project, page, viewport]);
+  const grid = useMemo(
+    () => rollGrid(project, page, viewport, zoom.time),
+    [project, page, viewport, zoom.time],
+  );
   const { pixels: stepWidthPx, width: gridWidthPx } = grid;
   const rows = useMemo(() => keyRows(activeTrack, octaveOffset), [activeTrack, octaveOffset]);
   const placeCursor = (row: number, column: number, page = grid.pageIndex) =>
     setCursor({ row, column, page, target: seekTarget });
-  const playheadX = (playheadTick - grid.startTick) * grid.scale;
+  const playheadOffset = (playheadTick - grid.startTick) * grid.scale;
+  const playheadX =
+    playheadOffset >= 0 && playheadOffset <= grid.width
+      ? Math.min(playheadOffset, Math.max(0, grid.width - 2))
+      : null;
+  const rememberScroll = useRollZoom(pane, keys, zoom, onZoom);
   const lastSeek = useRef<typeof seekTarget | null>(null);
   useLayoutEffect(() => {
     const element = pane.current;
@@ -163,11 +176,20 @@ export function StudioPianoRoll({
         className="matrix"
         ref={pane}
         onScroll={(event) => {
+          rememberScroll(event.currentTarget);
           const left = event.currentTarget.scrollLeft;
           setViewport((state) => (state.left === left ? state : { ...state, left }));
         }}
       >
-        <div className="paper" style={{ width: "calc(var(--left) + " + grid.width + "px)" }}>
+        <div
+          className="paper"
+          style={
+            {
+              width: "calc(var(--left) + " + grid.width + "px)",
+              "--row-height": "calc(var(--rh) * " + zoom.pitch / 100 + ")",
+            } as CSSProperties
+          }
+        >
           <Ruler
             project={project}
             grid={grid}

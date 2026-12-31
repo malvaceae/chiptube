@@ -9,7 +9,7 @@ import {
 import { getTrackColor } from "@/components/ui/track-color";
 import { useLocale } from "@/hooks/use-preferences";
 import { t } from "@/lib/i18n";
-import { panPosition, rightClickTarget, type GridPan } from "@/lib/studio/grid";
+import { noteSpan, panPosition, rightClickTarget, type GridPan } from "@/lib/studio/grid";
 import type { StudioNote, StudioTrack } from "@/lib/studio/project";
 import type { KeyRow } from "./keyboard";
 import { moveByCells, type RollGrid } from "./ruler";
@@ -34,7 +34,7 @@ interface NotesProps {
   row: number;
   column: number;
   total: number;
-  playhead: number;
+  playhead: number | null;
   visible: StudioNote[];
   selected: string | null;
   place: (row: number, column: number, page?: number) => void;
@@ -183,15 +183,20 @@ export function Notes({
       row: r,
       x: event.clientX,
       y: event.clientY,
-      resize: event.clientX >= rect.right - Math.min(9, rect.width * 0.35),
+      resize:
+        !el.classList.contains("continuing") &&
+        event.clientX >= rect.right - Math.min(9, rect.width * 0.35),
     });
   }
 
   function beginPan(event: PointerEvent<HTMLDivElement>) {
+    if (!event.isPrimary && event.pointerType === "touch") allowClick.current = false;
     rightClick.current = rightClickTarget(event);
     if (!event.isPrimary || event.button !== 0) return;
     allowClick.current = false;
     if ((event.target as Element).closest(".block")) return;
+    // ズームを閉じるために押した空白には音符を置かない。
+    if (document.querySelector("#toolPanel:popover-open .zoomOptions")) return;
     // タッチのスクロールとタップの判定はブラウザーに任せる。
     if (event.pointerType !== "mouse") {
       allowClick.current = true;
@@ -293,18 +298,20 @@ export function Notes({
     const note = active && drag?.original === source ? drag.preview : source;
     const r = byPitch.get(note.pitch);
     if (r === undefined) return null;
+    const span = noteSpan(note, grid);
     const classes = !active ? "block ghost" : note.id === selected ? "block chosen" : "block";
     return (
       <div
         key={part.id + ":" + note.id}
-        className={classes}
+        className={classes + (span.resize ? "" : " continuing")}
         data-note={active ? note.id : undefined}
         aria-hidden={!active}
         style={
           {
-            left: (note.startTick - grid.startTick) * grid.scale,
-            top: "calc(" + r + " * var(--rh) + 2px)",
-            width: Math.max(1, note.durationTicks * grid.scale - 1),
+            left: span.left,
+            top: "calc(" + (100 * r) / rows.length + "% + 2px)",
+            width: span.width,
+            paddingLeft: Math.min(4, span.width),
             "--velocity": note.velocity / 127,
             "--tone": getTrackColor(part.colorIndex),
           } as CSSProperties
@@ -436,13 +443,13 @@ export function Notes({
         ref={caret}
         style={{
           left: column * grid.pixels,
-          top: "calc(var(--rh) * " + row + ")",
+          top: (100 * row) / rows.length + "%",
           width: grid.pixels,
         }}
       />
       {shadows.map(({ part, note }) => block(part, note))}
       {visible.map((note) => block(track, note))}
-      <div className="cursor" style={{ left: playhead }} />
+      {playhead !== null && <div className="cursor" style={{ left: playhead }} />}
     </div>
   );
 }

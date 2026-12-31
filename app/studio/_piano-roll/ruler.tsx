@@ -21,8 +21,9 @@ export function rollGrid(
   project: StudioProject,
   page: number | { tick: number },
   viewport: { left: number; width: number; unit: number },
+  zoom: number,
 ): RollGrid {
-  const grid = gridWindow(project, page, viewport.left, viewport.width, viewport.unit);
+  const grid = gridWindow(project, page, viewport.left, viewport.width, viewport.unit, zoom);
   if (!project.source && grid.pages === 1) return grid;
 
   // 曲の途中で拍子が変わる場合や長い曲を分割した場合は、表示範囲の実際の拍・小節位置に線を引く。
@@ -66,7 +67,7 @@ export function Ruler({
 }: {
   project: StudioProject;
   grid: RollGrid;
-  playhead: number;
+  playhead: number | null;
   tick: number;
   seconds: number;
   onSeek: (tick: number, reveal?: boolean) => void;
@@ -158,7 +159,7 @@ export function Ruler({
                 data-bar={bar + 1}
                 style={{
                   left,
-                  width: length,
+                  width: Math.min(length, grid.width - left),
                   backgroundImage: grid.background
                     ? `repeating-linear-gradient(90deg,var(--track) 0 1px, transparent 1px ${(grid.pixels * project.gridDivision) / 16}px)`
                     : undefined,
@@ -169,7 +170,7 @@ export function Ruler({
             );
           })}
         </div>
-        <i className="cursor" style={{ left: playhead }} />
+        {playhead !== null && <i className="cursor" style={{ left: playhead }} />}
       </div>
     </div>
   );

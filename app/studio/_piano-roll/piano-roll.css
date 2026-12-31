@@ -58,7 +58,37 @@
   color: var(--muted);
   font-size: 11px;
 }
+.pTools .editTrigger {
+  min-width: 32px;
+  display: none;
+}
+@media (min-width: 960px) {
+  .pTools .editTrigger {
+    display: inline-flex;
+  }
+}
+.zoomOptions {
+  display: grid;
+  gap: 6px;
+}
+.zoomOptions .line {
+  padding-left: 6px;
+  gap: 6px;
+}
+.zoomOptions output {
+  text-align: center;
+  width: 5ch;
+}
+.zoomOptions button {
+  min-width: 44px;
+  min-height: 44px;
+}
+.zoomOptions [aria-disabled="true"] {
+  opacity: 0.42;
+  cursor: default;
+}
 .matrix {
+  overflow-anchor: none;
   min-height: 0;
   flex: 1;
   overflow: auto;
@@ -68,7 +98,6 @@
   scroll-padding: 32px 6px 6px var(--left);
 }
 .paper {
-  min-width: 100%;
   width: calc(var(--left) + var(--cells) * var(--unit, 12px));
   display: grid;
   grid-template-columns: var(--left) auto;
@@ -117,7 +146,7 @@
 }
 .keyrow,
 .lane {
-  height: var(--rh);
+  height: var(--row-height, var(--rh));
   border-bottom: 1px solid var(--bd);
 }
 .keyrow {
@@ -181,7 +210,6 @@
 }
 .block {
   cursor: pointer;
-  padding-left: 4px;
   display: flex;
   align-items: center;
   color: var(--track-text);
@@ -190,7 +218,7 @@
   overflow: hidden;
   border-radius: 3px;
   background: var(--tone);
-  height: calc(var(--rh) - 4px);
+  height: calc(var(--row-height, var(--rh)) - 4px);
   z-index: 1;
 }
 .block:not(.chosen, .ghost) {
@@ -305,7 +333,7 @@ fieldset.keys {
   touch-action: none;
   user-select: none;
 }
-.notes .block:not(.ghost)::after {
+.notes .block:not(.ghost, .continuing)::after {
   content: "";
   position: absolute;
   inset: 0 0 0 auto;

@@ -25,6 +25,30 @@ export function panPosition(start: GridPan, x: number, y: number) {
   return { left: start.left - dx, top: start.top - dy };
 }
 
+export const normalZoom = { time: 100, pitch: 100 };
+export type RollZoom = typeof normalZoom;
+
+export function zoomValue(axis: keyof RollZoom, percent: number) {
+  return axis === "time"
+    ? Math.max(50, Math.min(400, Math.round(percent)))
+    : Math.max(75, Math.min(200, Math.round(percent)));
+}
+
+export function zoomScroll(scroll: number, center: number, ratio: number, limit: number) {
+  return Math.max(0, Math.min(limit, (scroll + center) * ratio - center));
+}
+
+export function noteSpan(note: StudioNote, grid: ReturnType<typeof gridWindow>) {
+  const start = (note.startTick - grid.startTick) * grid.scale;
+  const end = (note.startTick + note.durationTicks - grid.startTick) * grid.scale;
+  const left = Math.max(0, start);
+  return {
+    left,
+    width: Math.max(1, Math.min(grid.width, end) - left - 1),
+    resize: end <= grid.width,
+  };
+}
+
 export function firstNote(notes: readonly StudioNote[], from = 0, to = Infinity) {
   // 追加・移動後の配列は開始順とは限らない。左端から続く音も対象にする。
   let first: StudioNote | undefined;
@@ -101,6 +125,7 @@ export function gridWindow(
   scrollLeft: number,
   width: number,
   unit = 12,
+  zoom = 100,
 ) {
   const step = getStepTicks(project.ppq, project.gridDivision);
   const end = getTotalTicks(project);
@@ -110,7 +135,7 @@ export function gridWindow(
   const pageIndex = Math.max(0, Math.min(pages - 1, requested));
   const first = pageIndex * PAGE_STEPS;
   const count = Math.min(PAGE_STEPS, total - first);
-  const pixels = Math.max((unit * 16) / project.gridDivision, width / count);
+  const pixels = (Math.max((unit * 16) / project.gridDivision, width / count) * zoom) / 100;
   const offset = Math.min(
     Math.max(0, count - Math.ceil(width / pixels)),
     Math.floor(scrollLeft / pixels),
