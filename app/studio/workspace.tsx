@@ -484,10 +484,12 @@ function StudioEditor({
         e.altKey ||
         !(target instanceof HTMLElement) ||
         target.isContentEditable ||
-        target.closest("dialog, input, textarea, select,[popover]")
+        target.closest("dialog, input, textarea, select")
       )
         return;
 
+      const popover = target.closest("[popover]");
+      if (popover && !target.matches(".gridOptions fieldset button")) return;
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z") {
         e.preventDefault();
         if (e.shiftKey) handleRedo();
@@ -500,7 +502,7 @@ function StudioEditor({
         return;
       }
 
-      if (e.ctrlKey || e.metaKey || e.shiftKey) return;
+      if (popover || e.ctrlKey || e.metaKey || e.shiftKey) return;
       if (e.code === "Space") {
         if (target.closest("button, a") || e.repeat) return;
         e.preventDefault();

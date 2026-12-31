@@ -25,6 +25,10 @@ export function toolTrigger(name: Tool, open: OpenTool) {
   return {
     popoverTarget: "toolPanel",
     "aria-expanded": false,
+    onKeyDown(event: Pick<KeyboardEvent, "key" | "repeat" | "preventDefault">) {
+      // パネルを閉じてフォーカスが戻ったとき、押し続けたEnterで開き直さない。
+      if (event.key === "Enter" && event.repeat) event.preventDefault();
+    },
     onClick(event: MouseEvent<HTMLButtonElement>) {
       event.preventDefault();
       event.currentTarget.focus({ preventScroll: true });
