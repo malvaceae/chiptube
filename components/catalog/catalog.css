@@ -84,6 +84,25 @@
   top: 8px;
   left: 8px;
 }
+.cards .songInfo .grow {
+  position: relative;
+  anchor-name: --tune-info;
+  anchor-scope: --tune-info;
+}
+.cards .name .navigationStatus {
+  top: 100%;
+  left: 0;
+}
+/* 作品情報の下の余白が画面外なら、題名の上に出す。 */
+@supports (position-try-fallbacks: flip-block) and (anchor-scope: --tune-info) {
+  .cards .name .navigationStatus > span {
+    position: fixed;
+    position-anchor: --tune-info;
+    top: anchor(bottom);
+    left: anchor(left);
+    position-try-fallbacks: flip-block;
+  }
+}
 .songInfo {
   display: flex;
   align-items: flex-start;
