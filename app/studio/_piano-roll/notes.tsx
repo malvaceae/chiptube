@@ -17,6 +17,7 @@ import {
   rightClickTarget,
   type GridPan,
 } from "@/lib/studio/grid";
+import { selectRectangle, type NoteShift } from "@/lib/studio/selection";
 import type { StudioNote, StudioTrack } from "@/lib/studio/project";
 import type { KeyRow } from "./keyboard";
 import { moveByCells, type RollGrid } from "./ruler";
@@ -30,6 +31,9 @@ interface Drag {
   x: number;
   y: number;
   resize: boolean;
+  toggle: boolean;
+  group: ReadonlySet<string> | null;
+  moved: boolean;
 }
 
 interface NotesProps {
@@ -43,9 +47,11 @@ interface NotesProps {
   total: number;
   playhead: number | null;
   visible: StudioNote[];
-  selected: string | null;
+  selected: ReadonlySet<string>;
+  selecting: boolean;
+  onShift: (shift: NoteShift) => void;
   place: (row: number, column: number, page?: number) => void;
-  onSelect: (id: string | null) => void;
+  onSelect: (ids: ReadonlySet<string>) => void;
   onRemove: (id: string) => void;
   onAdd: (pitch: number, startTick: number) => void;
   onPreview: (pitch: number) => void;
@@ -124,6 +130,8 @@ export function Notes({
   playhead,
   visible,
   selected,
+  selecting,
+  onShift,
   place,
   onSelect,
   onRemove,
@@ -207,7 +215,75 @@ export function Notes({
     };
   }, [touchTarget, remaining]);
 
-  function activate(r: number, c: number) {
+  const box = useRef<HTMLDivElement>(null);
+  const range = useRef<{
+    pointer: number;
+    x: number;
+    y: number;
+    left: number;
+    top: number;
+    extend: boolean;
+    active: boolean;
+  } | null>(null);
+  function cancelBox() {
+    range.current = null;
+    if (box.current) box.current.hidden = true;
+  }
+  function toggle(id: string) {
+    const next = new Set(selected);
+    if (!next.delete(id)) next.add(id);
+    onSelect(next);
+  }
+  function updateBox(event: PointerEvent<HTMLDivElement>, finish = false) {
+    const start = range.current;
+    if (!start || event.pointerId !== start.pointer || !box.current) return false;
+    const rect = event.currentTarget.getBoundingClientRect();
+    const x = clamp(event.clientX - rect.left, 0, rect.width);
+    const y = clamp(event.clientY - rect.top, 0, rect.height);
+    const left = Math.min(x, start.left),
+      right = Math.max(x, start.left);
+    const top = Math.min(y, start.top),
+      bottom = Math.max(y, start.top);
+    start.active ||= Math.hypot(event.clientX - start.x, event.clientY - start.y) >= 6;
+    if (start.active) {
+      box.current.hidden = false;
+      Object.assign(box.current.style, {
+        left: left + "px",
+        top: top + "px",
+        width: Math.max(1, right - left) + "px",
+        height: Math.max(1, bottom - top) + "px",
+      });
+    }
+    if (finish) {
+      cancelBox();
+      if (start.active) {
+        const first = Math.floor((top * rows.length) / rect.height);
+        const after = Math.max(first + 1, Math.ceil((bottom * rows.length) / rect.height));
+        const pitches = new Set(rows.slice(first, after).map((r) => r.pitch));
+        onSelect(
+          selectRectangle(
+            track.notes,
+            pitches,
+            grid.startTick + left / grid.scale,
+            Math.min(total, grid.startTick + Math.max(right, left + 1) / grid.scale),
+            start.extend ? selected : undefined,
+          ),
+        );
+      } else if (!start.extend) onSelect(new Set());
+    }
+    return true;
+  }
+  function abortGesture() {
+    cancelBox();
+    pan.current = null;
+    allowClick.current = false;
+    setDrag(null);
+  }
+  useLayoutEffect(() => {
+    window.addEventListener("blur", abortGesture);
+    return () => window.removeEventListener("blur", abortGesture);
+  }, []);
+  function activate(r: number, c: number, extend = selecting) {
     const start = Math.round(grid.startTick + c * grid.step);
     if (!rows[r] || start >= Math.max(1, total) || c < 0 || c > last) return;
     const pitch = rows[r].pitch;
@@ -216,10 +292,14 @@ export function Notes({
       (note) =>
         note.pitch === pitch &&
         note.startTick < next &&
-        note.startTick + note.durationTicks > start,
+        note.startTick + Math.max(1, note.durationTicks) > start,
     );
     place(r, c);
-    if (hit) onSelect(hit.id);
+    if (extend) {
+      if (hit) toggle(hit.id);
+      return;
+    }
+    if (hit) onSelect(new Set([hit.id]));
     else onAdd(pitch, start);
   }
 
@@ -229,34 +309,63 @@ export function Notes({
     const area = el.parentElement;
     if (!area) return;
     const rect = el.getBoundingClientRect();
-    const left = area.getBoundingClientRect().left;
+    const bounds = area.getBoundingClientRect();
+    const left = bounds.left;
     const column = clamp(Math.floor((event.clientX - left) / grid.pixels), 0, last);
-    el.setPointerCapture(event.pointerId);
+
     area.focus({ preventScroll: true });
     place(r, column);
-    onSelect(note.id);
+    const toggle = selecting || event.ctrlKey || event.metaKey;
+    const group = selected.has(note.id) && (selected.size > 1 || toggle) ? selected : null;
+    (group ? area : el).setPointerCapture(event.pointerId);
+    if (!toggle && !group) onSelect(new Set([note.id]));
     setDrag({
+      toggle,
+      group,
+      moved: false,
       pointer: event.pointerId,
       touchTarget: event.pointerType === "touch" ? el : null,
       original: note,
       preview: note,
       row: r,
-      x: event.clientX,
-      y: event.clientY,
+      x: event.clientX - left,
+      y: event.clientY - bounds.top,
       resize:
+        !group &&
+        !toggle &&
         !el.classList.contains("continuing") &&
         event.clientX >= rect.right - Math.min(9, rect.width * 0.35),
     });
   }
 
   function beginPan(event: PointerEvent<HTMLDivElement>) {
-    if (!event.isPrimary && event.pointerType === "touch") allowClick.current = false;
+    if (!event.isPrimary && event.pointerType === "touch") {
+      allowClick.current = false;
+      cancelBox();
+      if (drag?.toggle || drag?.group) setDrag(null);
+    }
     rightClick.current = rightClickTarget(event);
     if (!event.isPrimary || event.button !== 0) return;
     allowClick.current = false;
     if ((event.target as Element).closest(".block")) return;
     // ズームを閉じるために押した空白には音符を置かない。
     if (document.querySelector("#toolPanel:popover-open .zoomOptions")) return;
+    if (selecting || (event.shiftKey && event.pointerType === "mouse")) {
+      const area = event.currentTarget;
+      area.focus({ preventScroll: true });
+      area.setPointerCapture(event.pointerId);
+      const rect = area.getBoundingClientRect();
+      range.current = {
+        pointer: event.pointerId,
+        x: event.clientX,
+        y: event.clientY,
+        left: event.clientX - rect.left,
+        top: event.clientY - rect.top,
+        active: false,
+        extend: event.ctrlKey || event.metaKey,
+      };
+      return;
+    }
     // タッチのスクロールとタップの判定はブラウザーに任せる。
     if (event.pointerType !== "mouse") {
       allowClick.current = true;
@@ -288,18 +397,25 @@ export function Notes({
   }
 
   function cancel(event: PointerEvent<HTMLDivElement>) {
+    if (range.current?.pointer === event.pointerId) cancelBox();
     if (pan.current?.pointer === event.pointerId) pan.current = null;
     if (drag?.pointer === event.pointerId) setDrag(null);
   }
 
   function move(event: PointerEvent<HTMLDivElement>) {
-    if (movePan(event)) return;
+    if (updateBox(event) || movePan(event)) return;
     if (!drag || event.pointerId !== drag.pointer) return;
     const { original, resize, preview } = drag;
-    const dy = Math.round(
-      ((event.clientY - drag.y) * rows.length) / event.currentTarget.getBoundingClientRect().height,
-    );
-    const dx = Math.round((event.clientX - drag.x) / grid.pixels);
+    const rect = event.currentTarget.getBoundingClientRect();
+    const distanceX = event.clientX - rect.left - drag.x;
+    const distanceY = event.clientY - rect.top - drag.y;
+    if ((drag.toggle || drag.group) && !drag.moved) {
+      if (Math.hypot(distanceX, distanceY) < 6) return;
+      setDrag({ ...drag, moved: true });
+    }
+    if (drag.toggle && !drag.group) return;
+    const dy = Math.round((distanceY * rows.length) / rect.height);
+    const dx = Math.round(distanceX / grid.pixels);
     const note = resize
       ? {
           ...original,
@@ -312,23 +428,31 @@ export function Notes({
         }
       : {
           ...original,
-          pitch: rows[clamp(drag.row + dy, 0, rows.length - 1)].pitch,
-          startTick: clamp(
-            moveByCells(original.startTick, grid.step, dx),
-            0,
-            Math.max(original.startTick, total - original.durationTicks),
-          ),
+          pitch:
+            drag.group && !track.isDrum
+              ? original.pitch - dy
+              : rows[clamp(drag.row + dy, 0, rows.length - 1)].pitch,
+          startTick: drag.group
+            ? original.startTick + dx * grid.step < 0
+              ? Math.round(original.startTick + dx * grid.step)
+              : moveByCells(original.startTick, grid.step, dx)
+            : clamp(
+                moveByCells(original.startTick, grid.step, dx),
+                0,
+                Math.max(original.startTick, total - original.durationTicks),
+              ),
         };
-    if (note.pitch !== preview.pitch) onPreview(note.pitch);
+    if (note.pitch !== preview.pitch && note.pitch >= 0 && note.pitch <= 127) onPreview(note.pitch);
     if (
       note.pitch !== preview.pitch ||
       note.startTick !== preview.startTick ||
       note.durationTicks !== preview.durationTicks
     )
-      setDrag({ ...drag, preview: note });
+      setDrag({ ...drag, moved: true, preview: note });
   }
 
   function finish(event: PointerEvent<HTMLDivElement>) {
+    if (updateBox(event, true)) return;
     const start = movePan(event);
     if (start) {
       pan.current = null;
@@ -339,6 +463,12 @@ export function Notes({
     }
     if (!drag || event.pointerId !== drag.pointer) return;
     setDrag(null);
+    if (drag.group && drag.group !== selected) return;
+    if (!drag.moved) {
+      if (drag.toggle) toggle(drag.original.id);
+      else if (drag.group) onSelect(new Set([drag.original.id]));
+      return;
+    }
     const {
       original,
       preview: { pitch, startTick, durationTicks },
@@ -349,22 +479,40 @@ export function Notes({
       durationTicks !== original.durationTicks
     ) {
       if (fallback.current?.companion) setRemaining(fallback.current.companion);
-      onChange(original.id, { pitch, startTick, durationTicks });
+      if (drag.group)
+        onShift({ ticks: startTick - original.startTick, pitch: pitch - original.pitch });
+      else onChange(original.id, { pitch, startTick, durationTicks });
     }
   }
 
   function block(part: StudioTrack, source: StudioNote) {
     const active = part === track;
-    const note = active && drag?.original === source ? drag.preview : source;
+    let note = source;
+    if (active && drag?.original === source) note = drag.preview;
+    else if (active && drag?.group?.has(source.id))
+      note = {
+        ...source,
+        startTick: source.startTick + (drag.preview.startTick - drag.original.startTick),
+        pitch: source.pitch + (drag.preview.pitch - drag.original.pitch),
+      };
+    if (
+      note.startTick < grid.startTick - note.durationTicks ||
+      note.startTick >= grid.startTick + grid.width / grid.scale
+    )
+      return null;
     const r = byPitch.get(note.pitch);
     if (r === undefined) return null;
     const span = noteSpan(note, grid);
-    const classes = !active ? "block ghost" : note.id === selected ? "block chosen" : "block";
+    const classes = !active ? "block ghost" : selected.has(note.id) ? "block chosen" : "block";
     return (
       <div
         key={part.id + ":" + note.id}
         className={classes + (span.resize ? "" : " continuing")}
-        ref={active && note.id === selected && !drag ? keepSelectionInView : undefined}
+        ref={
+          active && selected.size === 1 && selected.has(note.id) && !drag
+            ? keepSelectionInView
+            : undefined
+        }
         data-note={active ? note.id : undefined}
         aria-hidden={!active}
         style={
@@ -390,12 +538,15 @@ export function Notes({
   return (
     <div
       className="notes"
+      data-selecting={selecting}
+      data-multiple={selected.size > 1}
+      aria-multiselectable="true"
       role="grid"
       aria-rowcount={rows.length}
       aria-colcount={last + 1}
       aria-activedescendant={"cell-" + row + "-" + column}
       tabIndex={0}
-      aria-label={t(locale, "editNotes")}
+      aria-label={t(locale, selecting ? "selectHint" : "editNotes")}
       onPointerDown={beginPan}
       onTouchStart={(event) => {
         clearTouches();
@@ -414,7 +565,10 @@ export function Notes({
       onTouchEnd={(event) => {
         if (!remaining || event.target === remaining.target) clearTouches();
       }}
-      onBlur={clearTouches}
+      onBlur={() => {
+        clearTouches();
+        abortGesture();
+      }}
       onContextMenu={(event) => {
         const target = rightClick.current;
         rightClick.current = null;
@@ -445,21 +599,48 @@ export function Notes({
       }}
       onKeyDown={(event) => {
         if (
-          event.ctrlKey ||
-          event.altKey ||
-          event.metaKey ||
-          event.shiftKey ||
-          event.nativeEvent.isComposing
+          event.defaultPrevented ||
+          event.nativeEvent.keyCode === 229 ||
+          event.nativeEvent.isComposing ||
+          event.target !== event.currentTarget
         )
           return;
+        if ((drag || range.current) && event.key !== "Escape") {
+          if (event.key === "Tab") abortGesture();
+          else event.preventDefault();
+          return;
+        }
+        if (
+          !event.altKey &&
+          !event.shiftKey &&
+          event.ctrlKey !== event.metaKey &&
+          event.key.toLowerCase() === "a" &&
+          document.getSelection()?.isCollapsed !== false &&
+          track.notes.some((n) => n.startTick < total)
+        ) {
+          event.preventDefault();
+          if (!event.repeat)
+            onSelect(new Set(track.notes.filter((n) => n.startTick < total).map((n) => n.id)));
+          return;
+        }
+        if (
+          event.shiftKey &&
+          !event.ctrlKey &&
+          !event.metaKey &&
+          !event.altKey &&
+          event.key === "Enter"
+        ) {
+          event.preventDefault();
+          if (!event.repeat) activate(row, column, true);
+          return;
+        }
+        if (event.ctrlKey || event.altKey || event.metaKey || event.shiftKey) return;
         const { key } = event;
         if (key === "Escape") {
           event.preventDefault();
-          pan.current = null;
-          allowClick.current = false;
+          if (!drag && !range.current && !pan.current) onSelect(new Set());
           clearTouches();
-          setDrag(null);
-          onSelect(null);
+          abortGesture();
         } else if (key === "Enter") {
           event.preventDefault();
           if (!event.repeat) {
@@ -512,6 +693,7 @@ export function Notes({
           width: grid.pixels,
         }}
       />
+      <div ref={box} className="selectionRect" hidden aria-hidden="true" />
       {shadows.map(({ part, note }) => block(part, note))}
       {visible.map((note) => block(track, note))}
       {playhead !== null && <div className="cursor" style={{ left: playhead }} />}

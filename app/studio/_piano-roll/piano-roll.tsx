@@ -6,6 +6,7 @@ import { useRollZoom } from "./use-roll-zoom";
 import { firstNote, playheadLeft, type RollZoom } from "@/lib/studio/grid";
 import { initialOctave, Keyboard, keyRows } from "./keyboard";
 import { Ruler, columnAt, rollGrid } from "./ruler";
+import type { NoteShift } from "@/lib/studio/selection";
 import { Notes } from "./notes";
 import { Velocity } from "./velocity";
 interface StudioPianoRollProps {
@@ -13,7 +14,9 @@ interface StudioPianoRollProps {
   onZoom: (value: RollZoom) => void;
   project: StudioProject;
   activeTrack: StudioTrack;
-  selectedNoteId: string | null;
+  selected: ReadonlySet<string>;
+  selecting: boolean;
+  onShift: (shift: NoteShift) => void;
   playheadTick: number;
   seekTarget: { tick: number; reveal?: boolean };
   seconds: number;
@@ -21,7 +24,7 @@ interface StudioPianoRollProps {
   octaveOffset: number;
   onOctave: (octave: number) => void;
   showGhostNotes: boolean;
-  onSelectNote: (noteId: string | null) => void;
+  onSelectNote: (ids: ReadonlySet<string>) => void;
   onRemoveNote: (id: string) => void;
   onAddNote: (pitch: number, startTick: number) => void;
   onMoveOrResizeNote: (
@@ -36,7 +39,9 @@ export function StudioPianoRoll({
   onZoom,
   project,
   activeTrack,
-  selectedNoteId,
+  selected,
+  selecting,
+  onShift,
   playheadTick,
   seekTarget,
   seconds,
@@ -109,7 +114,9 @@ export function StudioPianoRoll({
   const visible = useMemo(
     () =>
       activeTrack.notes.filter(
-        (n) => n.startTick < grid.lastTick && n.startTick + n.durationTicks > grid.firstTick,
+        (n) =>
+          n.startTick < grid.lastTick &&
+          n.startTick + Math.max(1, n.durationTicks) > grid.firstTick,
       ),
     [activeTrack.notes, grid.firstTick, grid.lastTick],
   );
@@ -208,7 +215,9 @@ export function StudioPianoRoll({
             total={totalTicks}
             playhead={playheadX}
             visible={visible}
-            selected={selectedNoteId}
+            selected={selected}
+            selecting={selecting}
+            onShift={onShift}
             place={placeCursor}
             onSelect={onSelectNote}
             onAdd={onAddNote}

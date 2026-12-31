@@ -7,28 +7,34 @@ import { gridWindow } from "./grid";
 it("restores only a valid selection on return without creating an edit or carrying it to another project", () => {
   const project = createDefaultStudioProject();
   const [first, second] = project.tracks;
-  const selection = { activeTrackId: second.id, selectedNoteId: second.notes[0].id };
+  const selection = {
+    activeTrackId: second.id,
+    selectedNoteIds: new Set<string>([second.notes[0].id]),
+  };
   const restored = openProject(project, selection);
   assert.equal(restored.activeTrackId, second.id);
-  assert.equal(restored.selectedNoteId, selection.selectedNoteId);
+  assert.deepEqual(restored.selectedNoteIds, selection.selectedNoteIds);
   assert.equal(restored.project, project);
   assert.deepEqual(restored.past, []);
   assert.deepEqual(restored.future, []);
   const switched = editorReducer(restored, { type: "open", project: createDefaultStudioProject() });
   assert.equal(switched.activeTrackId, first.id);
-  assert.equal(switched.selectedNoteId, null);
+  assert.deepEqual(switched.selectedNoteIds, new Set());
 
   const missing = openProject(project, {
     activeTrackId: "missing",
-    selectedNoteId: first.notes[0].id,
+    selectedNoteIds: new Set<string>([first.notes[0].id]),
   });
   assert.equal(missing.activeTrackId, first.id);
-  assert.equal(missing.selectedNoteId, null);
-  const wrongTrack = openProject(project, { ...selection, selectedNoteId: first.notes[0].id });
+  assert.deepEqual(missing.selectedNoteIds, new Set());
+  const wrongTrack = openProject(project, {
+    ...selection,
+    selectedNoteIds: new Set<string>([first.notes[0].id]),
+  });
   assert.equal(wrongTrack.activeTrackId, second.id);
-  assert.equal(wrongTrack.selectedNoteId, null);
+  assert.deepEqual(wrongTrack.selectedNoteIds, new Set());
   second.notes[0].startTick = project.ppq * project.beatsPerBar * project.bars;
-  assert.equal(openProject(project, selection).selectedNoteId, null);
+  assert.deepEqual(openProject(project, selection).selectedNoteIds, new Set());
 });
 
 it("clears every solo as one edit and restores the latest mutes without rebuilding playback", () => {
@@ -37,7 +43,10 @@ it("clears every solo as one edit and restores the latest mutes without rebuildi
   const clear = { type: "edit", edit: { type: "clearSolos" } } as const;
   const initial = openProject(project);
   assert.equal(editorReducer(initial, clear), initial);
-  const selected = editorReducer(initial, { type: "selectNote", id: first.notes[0].id });
+  const selected = editorReducer(initial, {
+    type: "selectNotes",
+    ids: new Set([first.notes[0].id]),
+  });
   const edit = (
     state: typeof initial,
     trackId: string,
@@ -54,7 +63,7 @@ it("clears every solo as one edit and restores the latest mutes without rebuildi
   assert.deepEqual(audible(after), [third.id]);
   assert.equal(after.past.length, before.past.length + 1);
   assert.equal(after.activeTrackId, first.id);
-  assert.equal(after.selectedNoteId, first.notes[0].id);
+  assert.deepEqual(after.selectedNoteIds, new Set([first.notes[0].id]));
   assert.equal(after.performance, initial.performance);
   assert.equal(after.project.tracks[2], third);
   assert.equal(editorReducer(after, clear), after);
@@ -68,42 +77,45 @@ it("keeps notes beyond a shortened partial cell out of the selection but restore
   Object.assign(project, { ppq: 480, beatsPerBar: 3, beatUnit: 8, gridDivision: 4 });
   const note = project.tracks[0].notes[0];
   note.startTick = 800;
-  const selected = editorReducer(openProject(project), { type: "selectNote", id: note.id });
+  const selected = editorReducer(openProject(project), {
+    type: "selectNotes",
+    ids: new Set([note.id]),
+  });
   const short = editorReducer(selected, {
     type: "edit",
     edit: { type: "project", patch: { bars: 1 } },
   });
-  assert.equal(short.selectedNoteId, null);
+  assert.deepEqual(short.selectedNoteIds, new Set());
   assert.equal(gridWindow(short.project, 0, 0, 1200).lastTick, 720);
   assert.equal(short.project.tracks, project.tracks);
-  assert.equal(editorReducer(short, { type: "undo" }).selectedNoteId, note.id);
+  assert.deepEqual(editorReducer(short, { type: "undo" }).selectedNoteIds, new Set([note.id]));
 });
 
 it("keeps selection and immutable project data when undoing track and note operations", () => {
   const project = createDefaultStudioProject();
   const [track] = project.tracks;
   const id = track.notes[0].id;
-  const selected = editorReducer(openProject(project), { type: "selectNote", id });
+  const selected = editorReducer(openProject(project), { type: "selectNotes", ids: new Set([id]) });
   const removed = editorReducer(selected, {
     type: "edit",
     edit: { type: "deleteNote", trackId: track.id, id },
   });
-  assert.equal(removed.selectedNoteId, null);
+  assert.deepEqual(removed.selectedNoteIds, new Set());
   assert.equal(removed.project.tracks[0].notes.length, track.notes.length - 1);
   assert.equal(removed.project.tracks[1], project.tracks[1]);
   const undo = editorReducer(removed, { type: "undo" });
-  assert.equal(undo.selectedNoteId, id);
+  assert.deepEqual(undo.selectedNoteIds, new Set([id]));
   assert.equal(undo.project, project);
   const deleted = editorReducer(undo, {
     type: "edit",
     edit: { type: "deleteTrack", trackId: track.id },
   });
-  assert.equal(deleted.selectedNoteId, null);
+  assert.deepEqual(deleted.selectedNoteIds, new Set());
   assert.equal(deleted.activeTrackId, project.tracks[1].id);
   assert.equal(editorReducer(deleted, { type: "redo" }), deleted);
   const back = editorReducer(deleted, { type: "undo" });
   assert.equal(back.activeTrackId, track.id);
-  assert.equal(back.selectedNoteId, id);
+  assert.deepEqual(back.selectedNoteIds, new Set([id]));
   assert.equal(editorReducer(back, { type: "redo" }).project, deleted.project);
 });
 
@@ -111,12 +123,15 @@ it("deletes only the targeted note and preserves a different selection through u
   const project = createDefaultStudioProject();
   const [track, other] = project.tracks;
   const [selected, target] = track.notes;
-  const before = editorReducer(openProject(project), { type: "selectNote", id: selected.id });
+  const before = editorReducer(openProject(project), {
+    type: "selectNotes",
+    ids: new Set([selected.id]),
+  });
   const after = editorReducer(before, {
     type: "edit",
     edit: { type: "deleteNote", trackId: track.id, id: target.id },
   });
-  assert.equal(after.selectedNoteId, selected.id);
+  assert.deepEqual(after.selectedNoteIds, new Set([selected.id]));
   assert.deepEqual(
     after.project.tracks[0].notes,
     track.notes.filter((note) => note !== target),
@@ -124,10 +139,10 @@ it("deletes only the targeted note and preserves a different selection through u
   assert.equal(after.project.tracks[1], other);
   const undo = editorReducer(after, { type: "undo" });
   assert.equal(undo.project, project);
-  assert.equal(undo.selectedNoteId, selected.id);
+  assert.deepEqual(undo.selectedNoteIds, new Set([selected.id]));
   const redo = editorReducer(undo, { type: "redo" });
   assert.equal(redo.project, after.project);
-  assert.equal(redo.selectedNoteId, selected.id);
+  assert.deepEqual(redo.selectedNoteIds, new Set([selected.id]));
 });
 
 it("accepts only complete decimal volume and pan values in the MIDI range", () => {

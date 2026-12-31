@@ -14,7 +14,7 @@ it("keeps the position for the first held key finalized on exit, but not an unto
   const track = project.tracks[1];
   const position = {
     activeTrackId: track.id,
-    selectedNoteId: track.notes[0].id,
+    selectedNoteIds: new Set(track.notes.map((n) => n.id)),
     tick: 720,
     viewerId: null,
   };
@@ -31,7 +31,7 @@ it("keeps the position for the first held key finalized on exit, but not an unto
   const { initialPosition } = takeStudioEntry(studio, recovery);
   assert.deepEqual(initialPosition, position);
   const reopened = openProject(recorded.project, initialPosition);
-  assert.equal(reopened.selectedNoteId, position.selectedNoteId);
+  assert.deepEqual(reopened.selectedNoteIds, position.selectedNoteIds);
   assert.equal(reopened.project.tracks[1].notes.length, track.notes.length + 1);
   assert.equal(reopened.past.length, 0);
   assert.equal(takeStudioEntry(studio, recovery).initialPosition, undefined);
@@ -43,7 +43,7 @@ it("honors an explicit import and discards the previous position after navigatio
   const library = { project, entries: [], revision: 1 };
   const position = {
     activeTrackId: project.tracks[0].id,
-    selectedNoteId: null,
+    selectedNoteIds: new Set<string>(),
     tick: 480,
     viewerId: "viewer",
   };
@@ -69,7 +69,7 @@ it("resumes an import saved on exit only in its original history entry and versi
   const library = { project, entries: [], revision: 1 };
   const position = {
     activeTrackId: project.tracks[0].id,
-    selectedNoteId: project.tracks[0].notes[0].id,
+    selectedNoteIds: new Set<string>([project.tracks[0].notes[0].id]),
     tick: 720,
     viewerId: null,
     imported: { tuneId: "source", historyKey: "original" },

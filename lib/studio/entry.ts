@@ -6,7 +6,7 @@ export interface WorkspaceDrafts extends StudioLibrary {
 
 interface EditPosition {
   activeTrackId: string;
-  selectedNoteId: string | null;
+  selectedNoteIds: ReadonlySet<string>;
   tick: number;
   viewerId: string | null;
   imported?: { tuneId: string; historyKey: string };

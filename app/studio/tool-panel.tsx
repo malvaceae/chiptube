@@ -12,6 +12,7 @@ const titles = {
   edit: "editOptions",
   zoom: "rollZoom",
   note: "noteProperties",
+  selection: "selectMany",
   help: "editHelp",
 } as const;
 
@@ -182,6 +183,7 @@ export function Help() {
           ["initialTempo", "studioTempoHelp"],
           ["studioNotes", "studioNoteHelp"],
           ["noteProperties", "studioNoteInputHelp"],
+          ["selectMany", "selectionHelp"],
           ["keyboardHelp", "gridHelp"],
           ["trackList", "studioTrackHelp"],
           ["webMidiInput", "studioRecordingHelp"],

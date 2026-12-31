@@ -103,7 +103,7 @@ it("closes remaining keys on their original tracks once and undoes a take in one
   const release = input.press(a, 70, 100, 0.25, 350)!;
   const insert = release(850, 0)!;
   state = editorReducer(state, { type: "edit", edit: insert, group: input.group });
-  state = editorReducer(state, { type: "selectNote", id: insert.notes[0].id });
+  state = editorReducer(state, { type: "selectNotes", ids: new Set([insert.notes[0].id]) });
   state = editorReducer(state, { type: "selectTrack", id: "other" });
   state = editorReducer(state, { type: "endGroup" });
   const held = input.press(state.activeTrackId, 65, 110, 1, 1100)!;

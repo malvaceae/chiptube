@@ -32,6 +32,8 @@ import { Transport } from "./transport";
 import { MidiInput } from "./midi-input";
 import { Toolbar, EditOptions, GridOptions, ZoomOptions } from "./_piano-roll/toolbar";
 import { StudioPianoRoll } from "./_piano-roll/piano-roll";
+import { SelectionBar, SelectionTools, type RunCommand } from "./_piano-roll/selection-tools";
+import { copyNotes, pasteNotes, shiftError, type CopiedNotes } from "@/lib/studio/selection";
 import { NoteEditor, NoteTools, type NoteChange } from "./_piano-roll/note-editor";
 import { getTrackColor } from "@/components/ui/track-color";
 import { DEFAULT_VELOCITY, manualNote, type NoteLength } from "@/lib/studio/note-input";
@@ -178,7 +180,7 @@ function StudioEditor({
   const [editor, dispatch] = useReducer(editorReducer, library, (initial) =>
     openProject(initial?.project ?? createDefaultStudioProject(), resumePosition),
   );
-  const { project, past, future, activeTrackId, selectedNoteId } = editor;
+  const { project, past, future, activeTrackId, selectedNoteIds } = editor;
   const [edited, setEdited] = useState(Boolean(library?.recovery));
   const { draft, editorKey, canSave, saving, saved, entries, activate, flush, listFailed } =
     useStudioDrafts(library, project, edited, closeRecording);
@@ -221,6 +223,7 @@ function StudioEditor({
     [activeTrackId, project.tracks],
   );
   const [octaveOffset, setOctaveOffset] = useState(0);
+  const selectedNoteId = selectedNoteIds.size === 1 ? selectedNoteIds.values().next().value : null;
   const selectedNote = useMemo(
     () =>
       selectedNoteId ? (activeTrack.notes.find((n) => n.id === selectedNoteId) ?? null) : null,
@@ -244,7 +247,7 @@ function StudioEditor({
         : undefined;
     rememberStudioPosition(
       draft,
-      knownViewer ? { activeTrackId, selectedNoteId, tick, viewerId, imported } : null,
+      knownViewer ? { activeTrackId, selectedNoteIds, tick, viewerId, imported } : null,
     );
   });
   useLayoutEffect(() => () => rememberPosition(), []);
@@ -263,6 +266,16 @@ function StudioEditor({
     setPreviewError,
   );
 
+  const [feedback, setFeedback] = useState<{
+    key: MessageKey;
+    count: number;
+    error: boolean;
+  } | null>(null);
+  useEffect(() => {
+    if (!feedback) return;
+    const timer = setTimeout(() => setFeedback(null), feedback.error ? 6000 : 3000);
+    return () => clearTimeout(timer);
+  }, [feedback]);
   const beginEdit = useCallback(() => {
     initialLoad.current?.abort();
     cancelImport();
@@ -324,6 +337,7 @@ function StudioEditor({
           ("bpm" in edit.patch || "bars" in edit.patch || "gridDivision" in edit.patch))
       )
         stopRecording();
+      if (typeof group !== "symbol") setFeedback(null);
       beginEdit();
       dispatch({ type: "edit", edit, group });
     },
@@ -334,12 +348,14 @@ function StudioEditor({
     stopRecording();
     if (!past.length) return;
     beginEdit();
+    setFeedback(null);
     dispatch({ type: "undo" });
   }, [beginEdit, past.length, stopRecording]);
   const handleRedo = useCallback(() => {
     stopRecording();
     if (!future.length) return;
     beginEdit();
+    setFeedback(null);
     dispatch({ type: "redo" });
   }, [beginEdit, future.length, stopRecording]);
 
@@ -478,12 +494,96 @@ function StudioEditor({
     setRecording(true);
   };
 
+  const [selecting, setSelecting] = useState(false);
+  const [clip, setClip] = useState<CopiedNotes | null>(null);
+  const owner = knownViewer ? viewerId : undefined;
+  const [scope, setScope] = useState({ editorKey, owner, activeTrackId });
+  if (
+    scope.editorKey !== editorKey ||
+    scope.owner !== owner ||
+    scope.activeTrackId !== activeTrackId
+  ) {
+    setScope({ editorKey, owner, activeTrackId });
+    setSelecting(false);
+    setFeedback(null);
+    if (scope.editorKey !== editorKey || scope.owner !== owner) setClip(null);
+    if (scope.owner !== owner && selectedNoteIds.size)
+      dispatch({ type: "selectNotes", ids: new Set() });
+    if (tool?.name === "note" || tool?.name === "selection") setTool(null);
+  }
+  function focusGrid() {
+    document.querySelector<HTMLElement>(".matrix .notes")?.focus({ preventScroll: true });
+  }
+  function selectNotes(ids: ReadonlySet<string>) {
+    dispatch({ type: "selectNotes", ids });
+    setFeedback(null);
+  }
+  function toggleSelection() {
+    setSelecting(!selecting);
+    focusGrid();
+  }
+  const runCommand: RunCommand = (command) => {
+    const ids = selectedNoteIds;
+    const trackId = activeTrack.id;
+    const close = () => {
+      setTool(null);
+      focusGrid();
+    };
+    const fail = (key: MessageKey) => {
+      close();
+      setFeedback({ key, count: 0, error: true });
+      return key;
+    };
+    if (command === "copy" || command === "paste" || command === "duplicate") {
+      const contents = command === "paste" ? clip : copyNotes(project, activeTrack, ids);
+      if (!contents) return fail("selectionLost");
+      if (command === "copy") setClip(contents);
+      else {
+        const notes = pasteNotes(
+          project,
+          contents,
+          command === "paste" ? Math.round(playheadTick) : contents.end,
+        );
+        if (typeof notes === "string") return fail(notes);
+        commitEdit({ type: "insert", trackId, notes, select: true });
+      }
+      setFeedback({
+        key: command === "copy" ? "selectionCopied" : "selectionPasted",
+        count: contents.notes.length,
+        error: false,
+      });
+    } else {
+      if (command !== "delete") {
+        const error = shiftError(activeTrack, ids, totalTicks, command);
+        if (error) return tool?.name === "selection" ? error : fail(error);
+        if (
+          !command.ticks &&
+          !command.pitch &&
+          !activeTrack.notes.some(
+            (n) =>
+              ids.has(n.id) && command.velocity !== undefined && command.velocity !== n.velocity,
+          )
+        ) {
+          close();
+          return null;
+        }
+      }
+      if (ids.size) commitEdit({ type: "selection", trackId, ids, change: command });
+      setFeedback(null);
+    }
+    close();
+    return null;
+  };
+  const hasCopy = !!clip;
+  const runShortcut = useEffectEvent(runCommand);
+
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       const target = e.target;
       if (
         e.defaultPrevented ||
         e.isComposing ||
+        e.keyCode === 229 ||
         e.altKey ||
         !(target instanceof HTMLElement) ||
         target.isContentEditable ||
@@ -493,6 +593,23 @@ function StudioEditor({
 
       const popover = target.closest("[popover]");
       if (popover && !target.matches(".gridOptions fieldset button")) return;
+      const focused = target.matches(".notes") && target === document.activeElement;
+      if (
+        focused &&
+        !popover &&
+        !e.shiftKey &&
+        e.ctrlKey !== e.metaKey &&
+        document.getSelection()?.isCollapsed !== false
+      ) {
+        const key = e.key.toLowerCase();
+        const command =
+          key === "c" ? "copy" : key === "v" ? "paste" : key === "d" ? "duplicate" : null;
+        if (command && (command === "paste" ? hasCopy : selectedNoteIds.size)) {
+          e.preventDefault();
+          if (!e.repeat) runShortcut(command);
+          return;
+        }
+      }
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z") {
         e.preventDefault();
         if (e.shiftKey) handleRedo();
@@ -513,18 +630,13 @@ function StudioEditor({
         return;
       }
 
-      if (
-        !selectedNoteId ||
-        !isNoteDeleteKey(e.key, target.matches(".notes") && target === document.activeElement)
-      )
-        return;
-
+      if (!selectedNoteIds.size || !isNoteDeleteKey(e.key, focused)) return;
       e.preventDefault();
-      commitEdit({ type: "deleteNote", trackId: activeTrack.id, id: selectedNoteId });
+      if (!e.repeat) runShortcut("delete");
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [activeTrack.id, commitEdit, handleRedo, handleTogglePlay, handleUndo, selectedNoteId]);
+  }, [handleRedo, handleTogglePlay, handleUndo, selectedNoteIds, hasCopy]);
 
   const handleAddNote = (pitch: number, startTick: number) => {
     commitEdit({
@@ -536,6 +648,7 @@ function StudioEditor({
     auditionNote(activeTrack, pitch, noteVelocity);
   };
   const handleRemoveNote = (id: string) => {
+    setFeedback(null);
     commitEdit({ type: "deleteNote", trackId: activeTrack.id, id });
     document.querySelector<HTMLElement>(".matrix .notes")?.focus({ preventScroll: true });
   };
@@ -770,6 +883,10 @@ function StudioEditor({
       case "edit":
         return (
           <EditOptions
+            selecting={selecting}
+            onSelectMany={toggleSelection}
+            copied={clip?.notes.length ?? 0}
+            onPaste={() => runCommand("paste")}
             tools={editTools}
             drums={activeTrack.isDrum}
             onProjects={openProjectMenu}
@@ -803,10 +920,19 @@ function StudioEditor({
             }}
           />
         );
+      case "selection":
+        return (
+          <SelectionTools
+            count={selectedNoteIds.size}
+            drums={activeTrack.isDrum}
+            run={runCommand}
+          />
+        );
       case "note":
         return (
           selectedNote && (
             <NoteTools
+              run={runCommand}
               project={project}
               note={selectedNote}
               step={getStepTicks(project.ppq, project.gridDivision)}
@@ -893,6 +1019,11 @@ function StudioEditor({
             {t(locale, playbackError(soundError, true))}
           </p>
         )}
+        {feedback && (feedback.error || (!selecting && selectedNoteIds.size <= 1)) && (
+          <div className="studioNotice noteFeedback" role={feedback.error ? "alert" : "status"}>
+            {t(locale, feedback.key).replace("{n}", String(feedback.count))}
+          </div>
+        )}
         {draft.copied && <output className="studioNotice">{t(locale, "studioCopied")}</output>}
         <div className="area">
           <TrackRack {...rack} />
@@ -927,7 +1058,9 @@ function StudioEditor({
               key={editorKey}
               project={project}
               activeTrack={activeTrack}
-              selectedNoteId={selectedNoteId}
+              selected={selectedNoteIds}
+              selecting={selecting}
+              onShift={runCommand}
               playheadTick={playheadTick}
               seekTarget={cursor}
               seconds={seconds}
@@ -935,20 +1068,38 @@ function StudioEditor({
               octaveOffset={octaveOffset}
               onOctave={setOctaveOffset}
               showGhostNotes={showGhostNotes}
-              onSelectNote={(id) => dispatch({ type: "selectNote", id })}
+              onSelectNote={selectNotes}
               onAddNote={handleAddNote}
               onRemoveNote={handleRemoveNote}
               onMoveOrResizeNote={handleMoveOrResizeNote}
               onPreviewPitch={(pitch) => auditionNote(activeTrack, pitch, DEFAULT_VELOCITY)}
             />
-            <NoteEditor
-              note={selectedNote}
-              onEdit={handleUpdateSelectedNote}
-              onRemove={handleRemoveNote}
-              endGroup={endGroup}
-              openTool={openTool}
-              onSettings={() => setSoundId(activeTrack.id)}
-            />
+            {selecting || selectedNoteIds.size > 1 ? (
+              <SelectionBar
+                feedback={
+                  feedback && !feedback.error && feedback.count === selectedNoteIds.size
+                    ? t(locale, feedback.key === "selectionCopied" ? "copiedNotes" : "addedNotes")
+                    : undefined
+                }
+                count={selectedNoteIds.size}
+                selecting={selecting}
+                onClear={() => {
+                  selectNotes(new Set());
+                  focusGrid();
+                }}
+                onDone={toggleSelection}
+                openTool={openTool}
+              />
+            ) : (
+              <NoteEditor
+                note={selectedNote}
+                onEdit={handleUpdateSelectedNote}
+                onRemove={handleRemoveNote}
+                endGroup={endGroup}
+                openTool={openTool}
+                onSettings={() => setSoundId(activeTrack.id)}
+              />
+            )}
           </section>
         </div>
       </main>

@@ -341,7 +341,7 @@ fieldset.keys {
   cursor: ew-resize;
 }
 /* 入力設定を閉じるための最初のタップで音符を置かない。 */
-body:has(#toolPanel:popover-open .gridOptions) .matrix .notes {
+body:has(#toolPanel:popover-open :is(.gridOptions, .selectionTools, .noteFields)) .matrix .notes {
   pointer-events: none;
 }
 .gridOptions {
@@ -430,4 +430,91 @@ body:has(#toolPanel:popover-open .gridOptions) .matrix .notes {
 }
 #toolPanel .noteFields [role="alert"] {
   color: var(--red);
+}
+
+.notes[data-selecting="true"] {
+  touch-action: none;
+  outline: 2px dashed var(--a);
+  outline-offset: -2px;
+}
+.notes[data-selecting="true"] .block::after,
+.notes[data-multiple="true"] .chosen::after {
+  display: none;
+}
+.selectionRect {
+  position: absolute;
+  pointer-events: none;
+  z-index: 2;
+  border: 1px dashed var(--a);
+  background: color-mix(in srgb, var(--a) 18%, transparent);
+}
+.roll .footline.selectionBar {
+  display: flex;
+  gap: 8px;
+}
+.selectionBar button:first-child {
+  margin-right: auto;
+  min-width: 0;
+}
+.selectionBar[data-selecting="true"] button:first-child {
+  color: var(--a);
+  opacity: 1;
+}
+.selectionBar button:first-child span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.selectionTools {
+  display: grid;
+  gap: 8px;
+  font-size: 14px;
+}
+.selectionTools label {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  justify-content: space-between;
+}
+.selectionTools input {
+  width: 9ch;
+  padding-inline: 4px;
+  text-align: right;
+}
+.copyNotes {
+  gap: 8px;
+}
+.copyNotes button {
+  flex: 1;
+}
+#toolPanel .selectionTools [role="alert"],
+.noteFeedback[role="alert"] {
+  color: var(--red);
+}
+#toolPanel:has(.selectionTools, .copyNotes) {
+  scroll-padding-top: 60px;
+}
+#toolPanel:has(.selectionTools, .copyNotes) .dialogHead {
+  position: sticky;
+  top: 0;
+  background: var(--s);
+  z-index: 1;
+}
+.selectionBar button {
+  min-height: 32px;
+  min-width: 32px;
+}
+@media (pointer: coarse), (max-width: 959px) {
+  .roll .footline.selectionBar button,
+  .selectionTools :is(button, input),
+  .copyNotes button {
+    min-height: 44px;
+    min-width: 44px;
+  }
+  .roll .footline.selectionBar button {
+    margin-block: -4px;
+  }
+  .selectionTools input {
+    font-size: 16px;
+  }
 }

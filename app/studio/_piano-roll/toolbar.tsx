@@ -259,6 +259,10 @@ export function ZoomOptions({
 export function EditOptions({
   tools,
   drums,
+  selecting,
+  onSelectMany,
+  copied,
+  onPaste,
   onProjects,
   onGrid,
   onZoom,
@@ -269,6 +273,10 @@ export function EditOptions({
 }: {
   tools: EditTools;
   drums: boolean;
+  selecting: boolean;
+  onSelectMany: () => void;
+  copied: number;
+  onPaste: () => void;
   onProjects: () => void;
   onGrid: () => void;
   onZoom: () => void;
@@ -287,6 +295,17 @@ export function EditOptions({
       <ToolItem icon="folder" label={t(locale, "studioProjects")} onClick={onProjects} />
       <ToolItem icon="studio" label={t(locale, "gridInput")} onClick={onGrid} />
       <ToolItem icon="search" label={t(locale, "rollZoom")} onClick={onZoom} />
+      <ToolItem
+        icon={selecting ? "check" : "track"}
+        label={t(locale, selecting ? "finishSelection" : "selectMany")}
+        onClick={run(onSelectMany)}
+      />
+      <ToolItem
+        icon="plus"
+        label={t(locale, "pasteHere") + (copied ? " (" + copied + ")" : "")}
+        disabled={!copied}
+        onClick={onPaste}
+      />
       <ToolItem icon="waves" label={t(locale, "webMidiInput")} onClick={onMidi} />
       <ToolItem
         icon="track"

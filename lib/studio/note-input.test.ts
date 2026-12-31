@@ -139,7 +139,10 @@ it("applies numeric fields as one undoable edit and preserves the original relea
   const track = project.tracks[0];
   const note = { ...track.notes[0], releaseVelocity: 48 };
   track.notes[0] = note;
-  const start = editorReducer(openProject(project), { type: "selectNote", id: note.id });
+  const start = editorReducer(openProject(project), {
+    type: "selectNotes",
+    ids: new Set([note.id]),
+  });
   const patch = resolveNoteInput(project, note, {
     pitch: 127,
     bar: 2,
@@ -157,7 +160,7 @@ it("applies numeric fields as one undoable edit and preserves the original relea
   assert.deepEqual(updated.project.tracks[0].notes[0], { ...note, ...patch });
   const undone = editorReducer(updated, { type: "undo" });
   assert.equal(undone.project, project);
-  assert.equal(undone.selectedNoteId, note.id);
+  assert.deepEqual(undone.selectedNoteIds, new Set([note.id]));
   assert.equal(editorReducer(undone, { type: "redo" }).project, updated.project);
 });
 

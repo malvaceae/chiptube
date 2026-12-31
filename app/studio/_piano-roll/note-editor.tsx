@@ -6,6 +6,7 @@ import { t } from "@/lib/i18n";
 import type { StudioNote, StudioProject } from "@/lib/studio/project";
 import { noteInput, resolveNoteInput, type NoteInput } from "@/lib/studio/note-input";
 import { toolTrigger, type OpenTool } from "../tool-panel";
+import { CopyButtons, type RunCommand } from "./selection-tools";
 import { pitchLabel } from "./keyboard";
 import { moveByCells } from "./ruler";
 
@@ -81,12 +82,14 @@ const fieldLabels = {
 } as const;
 
 export function NoteTools({
+  run,
   project,
   note,
   step,
   end,
   onEdit,
 }: {
+  run: RunCommand;
   project: StudioProject;
   note: StudioNote;
   step: number;
@@ -240,6 +243,7 @@ export function NoteTools({
       <button type="submit" className="primary" disabled={!dirty}>
         {t(locale, "noteApply")}
       </button>
+      <CopyButtons run={run} />
     </form>
   );
 }

@@ -1,3 +1,4 @@
+import { validSelection, shiftError, type NoteShift } from "./selection";
 import { channelColorIndex } from "@/lib/midi";
 import {
   getTotalTicks,
@@ -24,7 +25,7 @@ export function parseMidiValue(text: string, min: 0 | 1 = 0): number | null {
 interface Frame {
   project: StudioProject;
   activeTrackId: string;
-  selectedNoteId: string | null;
+  selectedNoteIds: ReadonlySet<string>;
 }
 
 export interface EditorState extends Frame {
@@ -47,34 +48,36 @@ export type StudioEdit =
   | { type: "instrument"; trackId: string; preset: StudioPresetOption }
   | { type: "insert"; trackId: string; notes: StudioNote[]; select?: boolean }
   | { type: "note"; trackId: string; id: string; patch: Partial<NoteFields> }
+  | { type: "selection"; trackId: string; ids: ReadonlySet<string>; change: NoteShift | "delete" }
   | { type: "deleteNote"; trackId: string; id: string };
 
 type Action =
   | { type: "open"; project: StudioProject }
   | { type: "selectTrack"; id: string }
-  | { type: "selectNote"; id: string | null }
+  | { type: "selectNotes"; ids: ReadonlySet<string> }
   | { type: "undo" | "redo" | "endGroup" }
   | { type: "edit"; edit: StudioEdit; group?: string | symbol };
 
 export function openProject(
   project: StudioProject,
-  selection?: Pick<Frame, "activeTrackId" | "selectedNoteId">,
+  selection?: Pick<Frame, "activeTrackId" | "selectedNoteIds">,
 ): EditorState {
   const track = selection && project.tracks.find((t) => t.id === selection.activeTrackId);
-  const note =
-    selection?.selectedNoteId && track?.notes.find((n) => n.id === selection.selectedNoteId);
+
   return {
     project,
     activeTrackId: (track ?? project.tracks[0]).id,
-    selectedNoteId: note && note.startTick < getTotalTicks(project) ? note.id : null,
+    selectedNoteIds: track
+      ? validSelection(track, selection.selectedNoteIds, getTotalTicks(project))
+      : new Set<string>(),
     performance: { project, manualRevision: 0 },
     past: [],
     future: [],
   };
 }
 
-function frame({ project, activeTrackId, selectedNoteId }: Frame): Frame {
-  return { project, activeTrackId, selectedNoteId };
+function frame({ project, activeTrackId, selectedNoteIds }: Frame): Frame {
+  return { project, activeTrackId, selectedNoteIds };
 }
 
 function patch<T extends object>(value: T, change: Partial<NoInfer<T>>): T {
@@ -106,6 +109,25 @@ function updateTrack(
         bank: 0,
       });
     }
+    case "selection": {
+      const { ids, change } = action;
+      if (!ids.size) return track;
+      if (change === "delete") {
+        const notes = track.notes.filter((n) => !ids.has(n.id));
+        return track.notes.length - notes.length === ids.size ? { ...track, notes } : track;
+      }
+      if (shiftError(track, ids, getTotalTicks(project), change)) return track;
+      const notes = track.notes.map((n) =>
+        ids.has(n.id)
+          ? patch(n, {
+              pitch: n.pitch + change.pitch,
+              startTick: n.startTick + change.ticks,
+              velocity: change.velocity ?? n.velocity,
+            })
+          : n,
+      );
+      return notes.some((n, i) => n !== track.notes[i]) ? { ...track, notes } : track;
+    }
     case "insert": {
       if (!action.notes.length) return track;
       return { ...track, notes: track.notes.concat(action.notes) };
@@ -126,16 +148,15 @@ function updateTrack(
 
 function editFrame(current: Frame, action: StudioEdit): Frame {
   const { project } = current;
-  let { activeTrackId, selectedNoteId } = current;
+  let { activeTrackId, selectedNoteIds } = current;
   const { tracks } = project;
   if (action.type === "project") {
     const next = patch(project, action.patch);
-    if (selectedNoteId && next.bars < project.bars) {
-      const track = tracks.find((t) => t.id === activeTrackId);
-      const note = track?.notes.find((n) => n.id === selectedNoteId);
-      if (note && note.startTick >= getTotalTicks(next)) selectedNoteId = null;
+    if (selectedNoteIds.size && next.bars < project.bars) {
+      const track = tracks.find((t) => t.id === activeTrackId)!;
+      selectedNoteIds = validSelection(track, selectedNoteIds, getTotalTicks(next));
     }
-    return { ...current, project: next, selectedNoteId };
+    return { ...current, project: next, selectedNoteIds };
   }
   if (action.type === "clearSolos") {
     if (!tracks.some((track) => track.solo)) return current;
@@ -170,9 +191,14 @@ function editFrame(current: Frame, action: StudioEdit): Frame {
     return {
       project: { ...project, tracks: tracks.concat(added) },
       activeTrackId: added.id,
-      selectedNoteId: null,
+      selectedNoteIds: new Set<string>(),
     };
   }
+  if (
+    action.type === "selection" &&
+    (action.trackId !== activeTrackId || action.ids !== selectedNoteIds)
+  )
+    return current;
   const index = tracks.findIndex((t) => t.id === action.trackId);
   if (index < 0) return current;
   const next = updateTrack(project, tracks[index], action);
@@ -180,19 +206,23 @@ function editFrame(current: Frame, action: StudioEdit): Frame {
   const updated = next ? tracks.with(index, next) : tracks.toSpliced(index, 1);
   if (!next && activeTrackId === action.trackId) {
     activeTrackId = updated[0].id;
-    selectedNoteId = null;
+    selectedNoteIds = new Set();
   }
+  if (action.type === "selection" && action.change === "delete") selectedNoteIds = new Set();
   if (
     action.type === "deleteNote" &&
-    action.id === selectedNoteId &&
-    action.trackId === activeTrackId
-  )
-    selectedNoteId = null;
+    action.trackId === activeTrackId &&
+    selectedNoteIds.has(action.id)
+  ) {
+    const rest = new Set(selectedNoteIds);
+    rest.delete(action.id);
+    selectedNoteIds = rest;
+  }
   if (action.type === "insert" && action.select) {
     activeTrackId = action.trackId;
-    selectedNoteId = action.notes.at(-1)!.id;
+    selectedNoteIds = new Set(action.notes.map((n) => n.id));
   }
-  return { project: { ...project, tracks: updated }, activeTrackId, selectedNoteId };
+  return { project: { ...project, tracks: updated }, activeTrackId, selectedNoteIds };
 }
 
 function samePerformance(a: StudioProject, b: StudioProject) {
@@ -236,16 +266,17 @@ export function editorReducer(state: EditorState, action: Action): EditorState {
       return openProject(action.project);
     case "selectTrack":
       if (!state.project.tracks.some((t) => t.id === action.id)) return state;
-      return { ...state, activeTrackId: action.id, selectedNoteId: null, group: take };
-    case "selectNote":
-      if (
-        action.id !== null &&
-        !state.project.tracks
-          .find((t) => t.id === state.activeTrackId)
-          ?.notes.some((n) => n.id === action.id)
-      )
-        return state;
-      return { ...state, selectedNoteId: action.id, group: take };
+      return {
+        ...state,
+        activeTrackId: action.id,
+        selectedNoteIds: new Set<string>(),
+        group: take,
+      };
+    case "selectNotes": {
+      const track = state.project.tracks.find((t) => t.id === state.activeTrackId)!;
+      const selectedNoteIds = validSelection(track, action.ids, getTotalTicks(state.project));
+      return { ...state, selectedNoteIds, group: take };
+    }
     case "endGroup":
       return typeof state.group === "string" ? { ...state, group: undefined } : state;
     case "undo": {

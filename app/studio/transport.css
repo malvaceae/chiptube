@@ -462,7 +462,7 @@
 }
 @media (max-width: 959px) {
   #toolPanel .addToRack,
-  body:has(.footline .remove) #toolPanel .narrowSound {
+  body:has(.footline .remove, .selectionBar) #toolPanel .narrowSound {
     display: inline-flex;
   }
 }
