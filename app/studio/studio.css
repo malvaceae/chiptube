@@ -250,6 +250,13 @@
   border-bottom: 1px solid var(--bd);
   justify-content: space-between;
 }
+@media (min-width: 960px) and (pointer: fine) {
+  .rack .ms {
+    --face: 26px;
+    min-width: var(--dense);
+    min-height: var(--dense);
+  }
+}
 .rackTitle strong {
   font-size: 13px;
 }

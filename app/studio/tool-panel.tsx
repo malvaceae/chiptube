@@ -156,11 +156,13 @@ export function ToolPanel({
 export function ToolItem({
   icon,
   label,
+  immediate,
   disabled,
   onClick,
 }: {
   icon: IconName;
   label: string;
+  immediate?: boolean;
   disabled?: boolean;
   onClick: () => void;
 }) {
@@ -168,7 +170,7 @@ export function ToolItem({
     <button type="button" className="row" disabled={disabled} onClick={onClick}>
       <Icon name={icon} />
       {label}
-      <Icon name="next" size={15} />
+      {!immediate && <Icon name="next" size={15} />}
     </button>
   );
 }
