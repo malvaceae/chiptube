@@ -3,7 +3,7 @@ import { it } from "node:test";
 import { createMidiSong, timeSignatureEvent } from "@/lib/midi";
 import { editorReducer, openProject } from "./editor";
 import {
-  changeNoteInput,
+  changeNoteDraft,
   DEFAULT_VELOCITY,
   manualNote,
   noteDraft,
@@ -99,14 +99,14 @@ it("uses adjacent rounded boundaries and clips manual notes at the imported end"
 it("round-trips each tick through a partial bar, a meter change and fractional beats", () => {
   const project = example();
   const original = project.tracks[0].notes[0];
-  const initial = noteInput(project, { ...original, durationTicks: 1 });
+  const initial = noteDraft(project, { ...original, durationTicks: 1 }, null);
   for (let startTick = 0; startTick < 340; startTick++) {
     const note: StudioNote = { ...original, startTick, durationTicks: 1 };
     const values = noteInput(project, note);
-    const typed = changeNoteInput(project, initial, "startTick", String(startTick));
-    assert.deepEqual(typed, { ...values, startTick: String(startTick) });
-    const metric = changeNoteInput(project, typed, "offset", String(values.offset));
-    assert.equal(metric.startTick, startTick);
+    const typed = changeNoteDraft(project, initial, "startTick", String(startTick));
+    assert.deepEqual(typed.values, { ...values, startTick: String(startTick) });
+    const metric = changeNoteDraft(project, typed, "offset", String(values.offset));
+    assert.equal(metric.values.startTick, startTick);
     assert.deepEqual(resolveNoteInput(project, note, values), {
       pitch: original.pitch,
       startTick,
@@ -119,9 +119,11 @@ it("round-trips each tick through a partial bar, a meter change and fractional b
 it("keeps both start positions in sync without committing other drafts", () => {
   const project = createEmptyStudioProject("Example");
   const note = manualNote(project, 64, 240, 8, 104);
-  let input: NoteInput = noteInput(project, note);
+  let draft = noteDraft(project, note, null);
+  let input = draft.values;
   function change(field: keyof NoteInput, text: string) {
-    input = changeNoteInput(project, input, field, text);
+    draft = changeNoteDraft(project, draft, field, text);
+    input = draft.values;
     return resolveNoteInput(project, note, input);
   }
   change("pitch", "65");
@@ -156,6 +158,95 @@ it("keeps both start positions in sync without committing other drafts", () => {
   assert.equal(note.startTick, 240);
 });
 
+it("resynchronizes the last edited position when undo restores the song length", () => {
+  const project = createDefaultStudioProject();
+  const track = project.tracks[0];
+  const note = track.notes[1];
+  const initial = openProject(project, {
+    activeTrackId: track.id,
+    selectedNoteIds: new Set([note.id]),
+  });
+  const short = editorReducer(initial, {
+    type: "edit",
+    edit: { type: "project", patch: { bars: 3 } },
+  });
+  const long = editorReducer(short, { type: "undo" });
+  const again = editorReducer(long, { type: "redo" });
+  for (const field of ["bar", "startTick"] as const) {
+    let draft = noteDraft(short.project, note, null);
+    draft = changeNoteDraft(short.project, draft, field, field === "bar" ? "4" : "6000");
+    draft = changeNoteDraft(short.project, draft, "velocity", "90");
+    for (const state of [short, long, again, long]) {
+      draft = noteDraft(state.project, state.project.tracks[0].notes[1], draft);
+      const result = resolveNoteInput(state.project, note, draft.values);
+      if (state.project.bars === 3) {
+        assert.ok("field" in result);
+        assert.equal(result.field, field);
+      } else {
+        const { startTick, bar, beat, offset } = draft.values;
+        assert.deepEqual([startTick, bar, beat, offset].map(Number), [6000, 4, 1, 240]);
+        assert.deepEqual(result, { pitch: 64, startTick: 6000, durationTicks: 240, velocity: 90 });
+      }
+    }
+  }
+});
+
+it("uses the last position edit when both become valid and keeps unfinished text", () => {
+  const project = createDefaultStudioProject();
+  const note = project.tracks[0].notes[1];
+  const shorter = { ...project, bars: 3 };
+  const initial = noteDraft(shorter, note, null);
+  const metric = changeNoteDraft(shorter, initial, "bar", "4");
+  const tick = changeNoteDraft(shorter, initial, "startTick", "6001");
+  const tickLast = changeNoteDraft(shorter, metric, "startTick", "6001");
+  const barLast = changeNoteDraft(shorter, tick, "bar", "4");
+  assert.equal(noteDraft(project, note, tickLast).values.offset, 241);
+  assert.equal(noteDraft(project, note, barLast).values.startTick, 6000);
+  assert.ok("field" in resolveNoteInput(project, note, tickLast.values));
+  for (const text of ["", "1e", "1.5"]) {
+    const partial = changeNoteDraft(shorter, metric, "offset", text);
+    const pending = changeNoteDraft(shorter, partial, "startTick", "6001");
+    assert.equal(noteDraft(project, note, pending).values.offset, text);
+    const incomplete = changeNoteDraft(shorter, initial, "startTick", text);
+    const edited = changeNoteDraft(shorter, incomplete, "bar", "4");
+    assert.equal(noteDraft(project, note, edited).values.startTick, text);
+  }
+});
+
+it("recalculates the derived position across meter changes and partial beats", () => {
+  const project = createDefaultStudioProject();
+  const note = project.tracks[0].notes[1];
+  const initial = noteDraft(project, note, null);
+  const triple = { ...project, beatsPerBar: 3 };
+  const fourthBeat = changeNoteDraft(project, initial, "startTick", "1680");
+  const moved = noteDraft(triple, note, fourthBeat);
+  assert.deepEqual([moved.values.bar, moved.values.beat, moved.values.offset], [2, 1, 240]);
+  assert.deepEqual(noteDraft(project, note, moved).values, fourthBeat.values);
+  const secondBar = changeNoteDraft(project, initial, "bar", "2");
+  assert.equal(noteDraft(triple, note, secondBar).values.startTick, 1680);
+  const partialBar = example();
+  const imported = { ...partialBar.tracks[0].notes[0], durationTicks: 1 };
+  const extended = { ...partialBar, bars: 3 };
+  const last = changeNoteDraft(
+    partialBar,
+    noteDraft(partialBar, imported, null),
+    "startTick",
+    "339",
+  );
+  const pastEnd = changeNoteDraft(partialBar, last, "offset", "13");
+  assert.deepEqual(resolveNoteInput(partialBar, imported, pastEnd.values), {
+    field: "offset",
+    min: 0,
+    max: 12,
+  });
+  const valid = noteDraft(extended, imported, pastEnd);
+  assert.equal(valid.values.startTick, 340);
+  assert.deepEqual(
+    resolveNoteInput(partialBar, imported, noteDraft(partialBar, imported, valid).values),
+    { field: "offset", min: 0, max: 12 },
+  );
+});
+
 it("drops drafts and validation errors when history restores another note or version", () => {
   const project = createDefaultStudioProject();
   const track = project.tracks[0];
@@ -171,8 +262,12 @@ it("drops drafts and validation errors when history restores another note or ver
     });
     const selected = editorReducer(edited, { type: "selectNotes", ids: new Set([second.id]) });
     const note = selected.project.tracks[0].notes[1];
-    const draft = noteDraft(selected.project, note, null);
-    draft.values = changeNoteInput(selected.project, draft.values, "velocity", "90");
+    const draft = changeNoteDraft(
+      selected.project,
+      noteDraft(selected.project, note, null),
+      "velocity",
+      "90",
+    );
     const undone = editorReducer(selected, { type: "undo" });
     assert.deepEqual(undone.selectedNoteIds, new Set([original.id]));
     const restored = noteDraft(undone.project, original, draft);
@@ -193,8 +288,7 @@ it("keeps unfinished input when another edit leaves the selected note untouched"
   const project = createDefaultStudioProject();
   const track = project.tracks[0];
   const note = track.notes[1];
-  const draft = noteDraft(project, note, null);
-  draft.values = changeNoteInput(project, draft.values, "offset", "");
+  const draft = changeNoteDraft(project, noteDraft(project, note, null), "offset", "");
   const edited = editorReducer(openProject(project), {
     type: "edit",
     edit: { type: "note", trackId: track.id, id: track.notes[0].id, patch: { velocity: 60 } },
@@ -243,17 +337,11 @@ it("applies numeric fields as one undoable edit and preserves the original relea
     type: "selectNotes",
     ids: new Set([note.id]),
   });
-  const input = changeNoteInput(
-    project,
-    {
-      ...noteInput(project, note),
-      pitch: 127,
-      durationTicks: 50,
-      velocity: 1,
-    },
-    "startTick",
-    "290",
-  );
+  let draft = noteDraft(project, note, null);
+  draft = changeNoteDraft(project, draft, "pitch", "127");
+  draft = changeNoteDraft(project, draft, "durationTicks", "50");
+  draft = changeNoteDraft(project, draft, "velocity", "1");
+  const { values: input } = changeNoteDraft(project, draft, "startTick", "290");
   assert.deepEqual([input.bar, input.beat, input.offset], [2, 2, 11]);
   const patch = resolveNoteInput(project, note, input);
   assert.ok("startTick" in patch);
