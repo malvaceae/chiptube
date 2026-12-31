@@ -59,7 +59,7 @@
   font-size: 11px;
 }
 .pTools .editTrigger {
-  min-width: 32px;
+  min-width: max(var(--dense), var(--target));
   display: none;
 }
 @media (min-width: 960px) {
