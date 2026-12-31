@@ -290,7 +290,6 @@ h2 {
 }
 .inlineTag {
   color: var(--a);
-  margin-left: 5px;
 }
 .commentBox {
   margin-block: 12px;
@@ -379,4 +378,9 @@ h2 {
 .comments article > .line {
   font-size: 12px;
   flex-wrap: wrap;
+}
+:where(.comments article > .line) > .danger {
+  --stroke: none;
+  --fill: transparent;
+  color: var(--muted);
 }
