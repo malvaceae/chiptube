@@ -2,6 +2,16 @@ import type { StudioNote, StudioProject } from "./project";
 import { getStepTicks, getTotalTicks } from "./project";
 import { intervalCount, barAt, sectionAt, tickAtBar } from "./meter";
 
+// 途中で切れる行の高さを譜面に返す。先頭のまとまり自体が大きければその中もスクロールする。
+export function visibleControlsHeight(available: number, rows: readonly number[]) {
+  let used = 0;
+  for (const height of rows) {
+    if (used + height > available) return used || available;
+    used += height;
+  }
+  return used;
+}
+
 export function isNoteDeleteKey(key: string, gridFocused: boolean) {
   return gridFocused && (key === "Delete" || key === "Backspace");
 }

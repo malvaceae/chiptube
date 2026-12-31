@@ -381,7 +381,15 @@ dialog:has(.trackSettings) .dialogHead h2 {
   padding: 6px 12px;
   font-size: 12px;
 }
+.studioNotice {
+  display: block;
+}
+.studioNotice:has(button) {
+  display: flex;
+  align-items: center;
+}
 .studioNotice button {
+  flex: none;
   margin-left: 8px;
 }
 .studioNotice .saveRetry {
@@ -400,6 +408,17 @@ dialog:has(.trackSettings) .dialogHead h2 {
 }
 .rollPage input {
   width: 10ch;
+}
+@media (pointer: coarse), (max-width: 959px) {
+  .mixLevel input,
+  .mixControl input[type="range"],
+  .roll .footline :is(button, input),
+  .studioNotice button {
+    min-height: var(--target, 44px);
+  }
+  .roll .footline :is(button, input) {
+    margin-block: -4px;
+  }
 }
 input[data-wheel-scroll]::-webkit-inner-spin-button {
   display: none;

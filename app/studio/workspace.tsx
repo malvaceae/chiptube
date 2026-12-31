@@ -848,6 +848,7 @@ function StudioEditor({
     onUpdate: handleUpdateTrack,
     endGroup,
   };
+  const tappedField = useRef<HTMLInputElement | null>(null);
   const retryFocus = useRef<number | null>(null);
   const retryRef = useCallback(
     (button: HTMLButtonElement | null) => {
@@ -993,7 +994,40 @@ function StudioEditor({
         beforeSignIn={beforeSignIn}
         openTool={openTool}
       />
-      <main id="body" tabIndex={-1} className="workspace">
+      <main
+        id="body"
+        tabIndex={-1}
+        className="workspace"
+        // 端のタップをブラウザーが隣の操作へ補正した場合だけ、指の中心にある入力欄へ戻す。
+        onPointerDownCapture={(event) => {
+          tappedField.current = null;
+          if (event.pointerType !== "touch" || !event.isPrimary) return;
+          const target = event.target as Element;
+          if (!target.closest(".tools, .pTools")) return;
+          const label = document
+            .elementFromPoint(event.clientX, event.clientY)
+            ?.closest(".metrics label");
+          if (
+            label instanceof HTMLLabelElement &&
+            label.control instanceof HTMLInputElement &&
+            !label.contains(target)
+          ) {
+            tappedField.current = label.control;
+          }
+        }}
+        onPointerCancelCapture={() => {
+          tappedField.current = null;
+        }}
+        onClickCapture={(event) => {
+          const field = tappedField.current;
+          tappedField.current = null;
+          if (!field || !event.detail || field.parentElement?.contains(event.target as Node))
+            return;
+          event.preventDefault();
+          event.stopPropagation();
+          field.focus();
+        }}
+      >
         <Transport
           status={status}
           recording={recording}
@@ -1020,59 +1054,61 @@ function StudioEditor({
             endGroup={endGroup}
           />
         </Transport>
-        {storageNotice && (
-          <p role="alert" className="studioNotice warn">
-            {t(locale, storageNotice)}
-            {storageNotice === "studioSaveFailed" && (
-              <button
-                ref={retryRef}
-                type="button"
-                className="minor saveRetry"
-                aria-disabled={saving}
-                aria-busy={saving}
-                onClick={() => {
-                  if (!saving) void flush();
-                }}
-              >
-                <span>{t(locale, "tryAgain")}</span>
-                <span>{t(locale, "studioRetrySaving")}</span>
-              </button>
-            )}
-          </p>
-        )}
-        {tuneLoadError && tuneLoadError !== storageNotice && (
-          <p role="alert" className="studioNotice warn">
-            {t(locale, tuneLoadError)}
-            {initialTuneId &&
-              !edited &&
-              !recording &&
-              !panel &&
-              (tuneLoadError === "playbackNetworkFailed" ||
-                tuneLoadError === "playbackLoadingFailed") && (
+        <div className="studioNotices">
+          {storageNotice && (
+            <p role="alert" className="studioNotice warn">
+              {t(locale, storageNotice)}
+              {storageNotice === "studioSaveFailed" && (
                 <button
+                  ref={retryRef}
                   type="button"
-                  className="minor"
+                  className="minor saveRetry"
+                  aria-disabled={saving}
+                  aria-busy={saving}
                   onClick={() => {
-                    setTuneLoadError(null);
-                    setLoadingTune(true);
+                    if (!saving) void flush();
                   }}
                 >
-                  {t(locale, "tryAgain")}
+                  <span>{t(locale, "tryAgain")}</span>
+                  <span>{t(locale, "studioRetrySaving")}</span>
                 </button>
               )}
-          </p>
-        )}
-        {soundError && (
-          <p role="alert" className="studioNotice warn">
-            {t(locale, playbackError(soundError, true))}
-          </p>
-        )}
-        {feedback && (feedback.error || (!selecting && selectedNoteIds.size <= 1)) && (
-          <div className="studioNotice noteFeedback" role={feedback.error ? "alert" : "status"}>
-            {t(locale, feedback.key).replace("{n}", String(feedback.count))}
-          </div>
-        )}
-        {draft.copied && <output className="studioNotice">{t(locale, "studioCopied")}</output>}
+            </p>
+          )}
+          {tuneLoadError && tuneLoadError !== storageNotice && (
+            <p role="alert" className="studioNotice warn">
+              {t(locale, tuneLoadError)}
+              {initialTuneId &&
+                !edited &&
+                !recording &&
+                !panel &&
+                (tuneLoadError === "playbackNetworkFailed" ||
+                  tuneLoadError === "playbackLoadingFailed") && (
+                  <button
+                    type="button"
+                    className="minor"
+                    onClick={() => {
+                      setTuneLoadError(null);
+                      setLoadingTune(true);
+                    }}
+                  >
+                    {t(locale, "tryAgain")}
+                  </button>
+                )}
+            </p>
+          )}
+          {soundError && (
+            <p role="alert" className="studioNotice warn">
+              {t(locale, playbackError(soundError, true))}
+            </p>
+          )}
+          {feedback && (feedback.error || (!selecting && selectedNoteIds.size <= 1)) && (
+            <div className="studioNotice noteFeedback" role={feedback.error ? "alert" : "status"}>
+              {t(locale, feedback.key).replace("{n}", String(feedback.count))}
+            </div>
+          )}
+          {draft.copied && <output className="studioNotice">{t(locale, "studioCopied")}</output>}
+        </div>
         <div className="area">
           <TrackRack {...rack} />
           <section

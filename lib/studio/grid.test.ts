@@ -15,6 +15,7 @@ import {
   canExpandRoll,
   dragPreview,
   studioViewport,
+  visibleControlsHeight,
   selectedNoteScroll,
   selectionBox,
   selectionView,
@@ -33,6 +34,15 @@ import {
   isNoteDeleteKey,
   rightClickTarget,
 } from "./grid";
+
+it("fits whole controls above the ruler and scrolls oversized groups", () => {
+  assert.equal(visibleControlsHeight(95, [49, 46]), 95);
+  assert.equal(visibleControlsHeight(94, [49, 46]), 49);
+  assert.equal(visibleControlsHeight(88, [56, 56, 56]), 56);
+  assert.equal(visibleControlsHeight(112, [56, 56, 56]), 112);
+  assert.equal(visibleControlsHeight(130, [56, 56]), 112);
+  assert.equal(visibleControlsHeight(40, [56]), 40);
+});
 
 it("offers more room only on short landscape touch screens", () => {
   for (const [width, height] of [
