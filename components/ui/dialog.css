@@ -61,9 +61,6 @@ dialog::backdrop {
   min-height: 44px;
   gap: 12px;
 }
-.row:hover {
-  background: var(--e);
-}
 .row svg + svg {
   margin-left: auto;
 }

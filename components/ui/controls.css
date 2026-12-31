@@ -149,8 +149,21 @@ button:disabled {
 :is(button, a):active:not(:disabled) {
   transform: translateY(1px);
 }
-:is(button, a):hover:not(:disabled) {
-  color: var(--a);
+@media (hover: hover) {
+  :is(button, a):hover:not(:disabled, [aria-disabled="true"]) {
+    color: var(--a);
+  }
+  :is(button, a).primary:hover:not(:disabled, [aria-disabled="true"]) {
+    color: var(--aText);
+    filter: brightness(1.12);
+  }
+  :where(.ib:not(:disabled, [aria-disabled="true"])):hover,
+  .clearGenres:hover {
+    --fill: var(--e);
+  }
+  .row:hover:not(:disabled) {
+    background: var(--e);
+  }
 }
 /* タッチ領域をレイアウト内で確保し、背景と輪郭だけを内側に描く。 */
 :where(
@@ -210,10 +223,6 @@ button:disabled {
   --fill: var(--a);
   --stroke: none;
   color: var(--aText);
-}
-:is(button, a).primary:hover:not(:disabled) {
-  color: var(--aText);
-  filter: brightness(1.12);
 }
 .chip {
   --face: var(--dense);
@@ -345,8 +354,8 @@ kbd {
 :where(.ib.small, .ib.more, .tagToggle, .noteAdjustment .ib, .zoomOptions .ib) {
   --face: var(--dense);
 }
-:where(.ib:not(:disabled, [aria-disabled="true"])):is(:hover, :active),
-.clearGenres:is(:hover, :active),
+:where(.ib:not(:disabled, [aria-disabled="true"])):active,
+.clearGenres:active,
 .txtBtn:active:not(:disabled) {
   --fill: var(--e);
 }

@@ -25,9 +25,6 @@
   width: 100%;
   height: 100%;
 }
-.artLink:hover svg {
-  filter: brightness(1.18);
-}
 .duration {
   color: #fff;
   line-height: 1.4;
@@ -48,7 +45,15 @@
   --fill: #0b0d12d9;
   border-radius: 4px;
 }
-.coverPlay:hover:not(:disabled),
+@media (hover: hover) {
+  .artLink:hover svg {
+    filter: brightness(1.18);
+  }
+  .coverPlay:hover:not(:disabled) {
+    color: #0b0d12;
+    --fill: #22d3ee;
+  }
+}
 .live .coverPlay {
   color: #0b0d12;
   --fill: #22d3ee;

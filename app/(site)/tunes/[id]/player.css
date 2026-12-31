@@ -284,9 +284,8 @@ body:has(.view.full) {
 .ms.s:is([data-mix="excludedBySolo"], [data-mix="mutedAndExcluded"])::after {
   content: "";
   position: absolute;
-  width: 1px;
   height: 1.5em;
-  background: currentColor;
+  border-left: 1px solid;
   transform: rotate(40deg);
 }
 .ms.s[aria-pressed="true"] {
