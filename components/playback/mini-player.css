@@ -18,7 +18,7 @@
   padding-bottom: max(150px, var(--dock-height, 0px));
 }
 .miniId {
-  flex: 0 1 220px;
+  max-width: 220px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -27,8 +27,12 @@
   outline-offset: -2px;
 }
 .dockSeek {
-  flex: 1;
+  flex: 1 1 auto;
   gap: 14px;
+}
+.dockSeek .seek {
+  /* 時刻の幅を先に確保し、rangeの標準幅を除いた残りを題名と折半する。 */
+  contain: inline-size;
 }
 .seek {
   flex: 1;

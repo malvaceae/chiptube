@@ -200,7 +200,7 @@ body:has(.view.full) {
     padding-block: 7px 2px;
   }
   .miniId {
-    min-width: 0;
+    max-width: none;
   }
   .miniId .name {
     min-height: 22px;
