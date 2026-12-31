@@ -1,4 +1,5 @@
-import { useState } from "react";
+import { useId, useState } from "react";
+import { flushSync } from "react-dom";
 import { t, type Locale } from "@/lib/i18n";
 import { panelActivation } from "@/components/ui/panel-activation";
 import { Dialog } from "./dialog";
@@ -10,7 +11,10 @@ interface DeleteButtonProps {
   label?: string;
   deferEnter?: boolean;
   disabled?: boolean;
-  onDelete: () => Promise<void>;
+  blockedReason?: string;
+  describedBy?: string;
+  onDelete: () => Promise<string | void>;
+  onDeleted?: () => void;
 }
 
 export function DeleteButton({
@@ -18,20 +22,39 @@ export function DeleteButton({
   subject,
   prompt,
   label = t(locale, "delete"),
-  deferEnter,
+  deferEnter = true,
   disabled,
+  blockedReason,
+  describedBy,
   onDelete,
+  onDeleted,
 }: DeleteButtonProps) {
   const [state, setState] = useState<"idle" | "confirm" | "pending">("idle");
+  const [error, setError] = useState<string | null>(null);
+  const alertId = useId();
   const pending = state === "pending";
-  const cancel = () => setState("idle");
+  const reason = blockedReason ?? error;
+  const cancel = () => {
+    setError(null);
+    setState("idle");
+  };
   async function remove() {
-    if (state !== "confirm") return;
+    if (state !== "confirm" || blockedReason) return;
     setState("pending");
+    setError(null);
     try {
-      await onDelete();
-    } finally {
-      cancel();
+      const failure = await onDelete();
+      if (failure) {
+        setError(failure);
+        setState("confirm");
+        return;
+      }
+      if (onDeleted) flushSync(cancel);
+      else cancel();
+      onDeleted?.();
+    } catch {
+      setError(t(locale, "deleteFailed"));
+      setState("confirm");
     }
   }
   return (
@@ -40,22 +63,37 @@ export function DeleteButton({
         type="button"
         className="minor danger"
         disabled={disabled}
+        aria-describedby={describedBy}
         {...(deferEnter && panelActivation)}
-        onClick={() => setState("confirm")}
+        onClick={() => {
+          setError(null);
+          setState("confirm");
+        }}
       >
         {label}
       </button>
       {state !== "idle" && (
-        <Dialog title={label} onDismiss={cancel} locked={pending}>
+        <Dialog title={label} deferCloseEnter onDismiss={cancel} locked={pending}>
           <div className="info">
             <strong>{subject}</strong>
             <p>{prompt}</p>
           </div>
+          {reason && (
+            <p id={alertId} role="alert">
+              {reason}
+            </p>
+          )}
           <div className="line">
             <button type="button" className="minor" disabled={pending} onClick={cancel}>
               {t(locale, "cancel")}
             </button>
-            <button type="button" className="minor danger grow" disabled={pending} onClick={remove}>
+            <button
+              type="button"
+              className="minor danger grow"
+              aria-disabled={pending || !!blockedReason || undefined}
+              aria-describedby={reason ? alertId : undefined}
+              onClick={remove}
+            >
               {pending ? t(locale, "deletePending") : label}
             </button>
           </div>

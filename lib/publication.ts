@@ -7,13 +7,22 @@ interface Publication {
   status: TuneStatus;
 }
 
-export function hasUploadEdits(suggestedTitle: string, fields: Publication, tagDraft: string) {
+export function hasTuneEdits(base: Publication, fields: Publication, tagDraft: string) {
   return (
-    fields.title !== suggestedTitle ||
-    fields.description !== "" ||
-    fields.tags.length > 0 ||
+    fields.title !== base.title ||
+    fields.description !== base.description ||
+    fields.status !== base.status ||
     tagDraft !== "" ||
-    fields.status !== "draft"
+    fields.tags.length !== base.tags.length ||
+    fields.tags.some((tag, i) => tag !== base.tags[i])
+  );
+}
+
+export function hasUploadEdits(suggestedTitle: string, fields: Publication, tagDraft: string) {
+  return hasTuneEdits(
+    { title: suggestedTitle, description: "", tags: [], status: "draft" },
+    fields,
+    tagDraft,
   );
 }
 

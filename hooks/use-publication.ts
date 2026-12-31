@@ -11,6 +11,14 @@ import { useLocale } from "@/hooks/use-preferences";
 
 // 署名や作品データは保存しない。ストレージを利用できない場合もタブ内の画面遷移では受付を失わない。
 const reservations = new Map<string, string | null>();
+const publishedListeners = new Set<(accountId: string) => void>();
+
+export function onTunePublished(listener: (accountId: string) => void) {
+  publishedListeners.add(listener);
+  return () => {
+    publishedListeners.delete(listener);
+  };
+}
 function pending(accountId: string) {
   if (reservations.has(accountId)) return reservations.get(accountId) ?? null;
   try {
@@ -175,6 +183,7 @@ export function usePublication(accountId: string) {
         remember(accountId, null);
         active.current = null;
         setPhase("complete");
+        for (const listener of publishedListeners) listener(accountId);
       }
     } catch (error) {
       if (signal.aborted) return;

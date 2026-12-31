@@ -84,7 +84,7 @@ dialog::backdrop {
   border-radius: 6px;
 }
 .info p,
-.file p {
+.file > .grow > p {
   color: var(--muted);
   font-weight: 400;
   line-height: 1.6;
@@ -95,7 +95,7 @@ dialog::backdrop {
 .file {
   padding: 12px;
 }
-.file p,
+.file > .grow > p,
 small,
 .radio small {
   font-size: 12px;

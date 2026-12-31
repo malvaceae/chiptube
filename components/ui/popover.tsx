@@ -10,7 +10,14 @@ interface PopoverProps {
   children: ReactNode;
 }
 
-export function Popover({ id, label, button, className, deferEnter, children }: PopoverProps) {
+export function Popover({
+  id,
+  label,
+  button,
+  className,
+  deferEnter = true,
+  children,
+}: PopoverProps) {
   const [open, setOpen] = useState(false);
   return (
     <>

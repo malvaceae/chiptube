@@ -3,6 +3,7 @@ import { mixState } from "@/lib/mix";
 import { ChannelButtons, ClearSolos } from "@/components/playback/controls";
 import { Dialog } from "@/components/ui/dialog";
 import { Icon } from "@/components/ui/icon";
+import { panelActivation } from "@/components/ui/panel-activation";
 import { getTrackColor } from "@/components/ui/track-color";
 import { useLocale } from "@/hooks/use-preferences";
 import type { TuneDisplay } from "@/lib/audio/tune-display";
@@ -75,6 +76,7 @@ function ChannelMixer({
             type="button"
             className="mixOpen"
             aria-haspopup="dialog"
+            {...panelActivation}
             onClick={() => setOpen(true)}
           >
             <Icon name="mixer" size={17} />

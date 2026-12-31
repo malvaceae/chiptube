@@ -9,6 +9,7 @@ import { Avatar } from "@/components/ui/avatar";
 import { DeleteButton } from "@/components/ui/delete-button";
 import { Dialog } from "@/components/ui/dialog";
 import { Icon } from "@/components/ui/icon";
+import { panelActivation } from "@/components/ui/panel-activation";
 import { useCurrentUser } from "@/hooks/use-current-user";
 import { useLocale } from "@/hooks/use-preferences";
 import { downloadMidi } from "@/lib/audio";
@@ -90,6 +91,7 @@ export function Details({
                 aria-haspopup="dialog"
                 aria-label={t(locale, "share")}
                 title={t(locale, "share")}
+                {...panelActivation}
                 onClick={() => setAction("share")}
               >
                 <Icon name="share" />
@@ -103,6 +105,7 @@ export function Details({
             aria-haspopup="dialog"
             aria-label={t(locale, "downloadMidi")}
             title={t(locale, "downloadMidi")}
+            {...panelActivation}
             onClick={() => setAction("download")}
           >
             <Icon name="download" />

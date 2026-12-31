@@ -53,7 +53,12 @@ function Row({
       </Link>
     );
   return (
-    <button type="button" className="row" {...(deferEnter && panelActivation)} onClick={onClick}>
+    <button
+      type="button"
+      className="row"
+      {...((deferEnter ?? opensPanel) && panelActivation)}
+      onClick={onClick}
+    >
       {content}
     </button>
   );
@@ -81,7 +86,6 @@ export function AccountMenu({
     <>
       <Popover
         id="accountPanel"
-        deferEnter={!!onImport}
         className="user"
         label={t(locale, user ? "accountMenu" : "guestMenu")}
         button={portrait ?? <Icon name="person" size={20} />}
@@ -157,7 +161,6 @@ export function AccountMenu({
           <Row
             icon="folder"
             label={t(locale, "previewLocal")}
-            deferEnter={!!onImport}
             opensPanel
             onClick={() => {
               close();
