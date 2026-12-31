@@ -29,13 +29,28 @@ export function focusOtherEditTrigger(anchor: HTMLButtonElement) {
   document.querySelector<HTMLButtonElement>(target)?.focus({ preventScroll: true });
 }
 
+const enterTriggers = new WeakSet<HTMLButtonElement>();
+
 export function toolTrigger(name: Tool, open: OpenTool) {
   return {
     popoverTarget: "toolPanel",
     "aria-expanded": false,
-    onKeyDown(event: Pick<KeyboardEvent, "key" | "repeat" | "preventDefault">) {
-      // パネルを閉じてフォーカスが戻ったとき、押し続けたEnterで開き直さない。
-      if (event.key === "Enter" && event.repeat) event.preventDefault();
+    onKeyDown(
+      event: Pick<KeyboardEvent, "key" | "repeat" | "preventDefault"> & {
+        currentTarget: HTMLButtonElement;
+      },
+    ) {
+      if (event.key !== "Enter") return;
+      // フォーカスを移す前に、パネルを開くEnterの反復を起点で受け切る。
+      event.preventDefault();
+      if (!event.repeat) enterTriggers.add(event.currentTarget);
+    },
+    onBlur(event: { currentTarget: HTMLButtonElement }) {
+      enterTriggers.delete(event.currentTarget);
+    },
+    onKeyUp(event: { key: string; currentTarget: HTMLButtonElement }) {
+      if (event.key === "Enter" && enterTriggers.delete(event.currentTarget))
+        event.currentTarget.click();
     },
     onClick(event: MouseEvent<HTMLButtonElement>) {
       event.preventDefault();
