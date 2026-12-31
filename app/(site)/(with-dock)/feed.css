@@ -76,13 +76,15 @@
 .feed > .navigationStatus {
   display: block;
   position: sticky;
-  top: calc(var(--h) + 12px);
+  top: calc(var(--h) + 1lh + 2px);
   z-index: 1;
   height: 0;
+  line-height: 1.2;
 }
 .feed > .navigationStatus > span {
   margin-inline: auto;
-  transform: translateY(-75%);
+  padding-block: 0;
+  transform: translateY(-100%);
 }
 .empty .actions {
   justify-content: center;
