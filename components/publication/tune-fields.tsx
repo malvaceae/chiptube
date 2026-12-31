@@ -20,6 +20,7 @@ interface Props {
   children?: ReactNode;
   ready?: boolean;
   hidden?: boolean;
+  suspended?: boolean;
   saving?: boolean;
   error?: MessageKey;
   onEditedChange?: (edited: boolean) => void;
@@ -32,6 +33,7 @@ export function TuneFields({
   children,
   ready = true,
   hidden,
+  suspended,
   saving,
   error,
   onEditedChange,
@@ -63,6 +65,13 @@ export function TuneFields({
   useLayoutEffect(() => {
     onEditedChange?.(edited);
   }, [edited, onEditedChange]);
+  useLayoutEffect(() => {
+    if (suspended) composing.current = false;
+  }, [suspended]);
+  if (suspended) {
+    if (activeTag !== null) setActiveTag(null);
+    return null;
+  }
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();

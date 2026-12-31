@@ -23,6 +23,7 @@ export function Dialog({
   initialFocus,
 }: DialogProps) {
   const modal = useRef<HTMLDialogElement>(null);
+  const pendingClose = useRef<{ focus: Element | null; dismiss: boolean } | null>(null);
   const titleId = useId();
   const close = t(useLocale(), "close");
   useLayoutEffect(() => {
@@ -53,10 +54,30 @@ export function Dialog({
     <dialog
       ref={modal}
       aria-labelledby={titleId}
+      onKeyDown={(event) => {
+        if (event.key === "Escape" && event.repeat && !event.nativeEvent.isComposing)
+          event.preventDefault();
+      }}
       onCancel={(event) => {
         event.stopPropagation();
+        // Escの連打などで取消不能なときは、親が閉じる前に子の確認を開かない。
+        if (!event.cancelable) {
+          pendingClose.current = { focus: document.activeElement, dismiss: !locked };
+          return;
+        }
         event.preventDefault();
         if (!locked) onDismiss();
+      }}
+      onClose={(event) => {
+        event.stopPropagation();
+        const panel = event.currentTarget;
+        if (panel !== modal.current || panel.open || !panel.isConnected) return;
+        const request = pendingClose.current;
+        pendingClose.current = null;
+        panel.showModal();
+        if (request?.focus instanceof HTMLElement && panel.contains(request.focus))
+          request.focus.focus({ preventScroll: true });
+        if (request?.dismiss && !locked) onDismiss();
       }}
     >
       <div className="dialogHead line">

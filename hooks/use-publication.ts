@@ -42,8 +42,36 @@ function remember(accountId: string, id: string | null) {
 
 type Phase = "idle" | "sending" | "committing" | "unknown" | "complete";
 
-export function usePublicationExit(edited: boolean, busy: boolean, onDismiss: () => void) {
-  const [exit, setExit] = useState<{ delta?: number } | null>(null);
+export function usePublicationDraft() {
+  const { user, problem } = useCurrentUser();
+  const [draftOwner, setDraftOwner] = useState<string>();
+  // 通信失敗とその再試行だけで未送信の入力を保つ。ログアウトや失効では引き継がない。
+  const accountId = user?.deleting ? undefined : user?.id;
+  if (problem === "sessionFailed") return { accountId: draftOwner, setDraftOwner };
+  return { accountId, setDraftOwner };
+}
+
+// 破棄の二度押しで背後の音符やボタンを操作しないよう、直後の同じ位置だけを止める。
+function preventRepeatPress({ detail, clientX, clientY }: MouseEvent) {
+  if (!detail) return;
+  const options = { capture: true, once: true, signal: AbortSignal.timeout(350) };
+  function guard(event: MouseEvent) {
+    if (event.button !== 0 || (event.type === "click" && !event.detail)) return;
+    if (Math.hypot(event.clientX - clientX, event.clientY - clientY) > 12) return;
+    event.preventDefault();
+    event.stopPropagation();
+    if (event.type === "pointerdown") window.addEventListener("click", guard, options);
+  }
+  window.addEventListener("pointerdown", guard, options);
+}
+
+export function usePublicationExit(
+  edited: boolean,
+  busy: boolean,
+  studio: boolean,
+  onDismiss: () => void,
+) {
+  const [exit, setExit] = useState<{ destination?: string } | null>(null);
   const [leaving, setLeaving] = useState(false);
   useLayoutEffect(() => {
     if (leaving || (!edited && !busy)) return;
@@ -58,8 +86,9 @@ export function usePublicationExit(edited: boolean, busy: boolean, onDismiss: ()
       )
         return;
       event.preventDefault();
-      const delta = event.destination.index - entry.index;
-      if (!busy && delta) setExit((current) => current ?? { delta });
+      const destination = event.destination.key;
+      if (!busy && destination && destination !== entry.key)
+        setExit((current) => current ?? { destination });
     }
     // メモリにだけ残った受付IDの警告とは別に解除する。
     const warn = (event: BeforeUnloadEvent) => warnBeforeLeaving(event);
@@ -80,19 +109,25 @@ export function usePublicationExit(edited: boolean, busy: boolean, onDismiss: ()
     confirming: !!exit,
     leaving,
     resume: () => setExit(null),
-    discard: () => {
+    discard: (event: React.MouseEvent) => {
       if (!exit || leaving) return;
+      preventRepeatPress(event.nativeEvent);
       // 親と同時に閉じると投稿の起点にフォーカスが戻らない。
       flushSync(() => setExit(null));
       setLeaving(true);
-      if (exit.delta) window.history.go(exit.delta);
-      else onDismiss();
+      // Studio内の履歴移動では画面が残るので、投稿パネルも明示的に閉じる。
+      if (!exit.destination || studio) onDismiss();
+      // 取り消した「進む」を相対位置でやり直すと移動しない場合がある。
+      if (exit.destination) {
+        const { finished } = window.navigation.traverseTo(exit.destination);
+        void finished?.catch(() => setLeaving(false));
+      }
     },
   };
 }
 
 export function usePublication(accountId: string) {
-  const { recheckAccount } = useCurrentUser();
+  const { user, isCurrentAccount, recheckAccount } = useCurrentUser();
   const locale = useLocale();
   const active = useRef<AbortController | null>(null);
   const [phase, displayPhase] = useState<Phase>(() => (pending(accountId) ? "unknown" : "idle"));
@@ -122,6 +157,7 @@ export function usePublication(accountId: string) {
   }
 
   async function send(...input: [] | [file: Blob, fields: Parameters<typeof publish>[3]]) {
+    if (user?.id !== accountId || !isCurrentAccount()) return;
     if (active.current || current.current !== (input.length ? "idle" : "unknown")) return;
     const previous = pending(accountId);
     if (previous && input.length) {
