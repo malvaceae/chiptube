@@ -269,21 +269,28 @@ it("keeps the lowest and highest MIDI keys visible at the octave limits", () => 
   }
 });
 
-it("prevents only repeated Enter from reopening a tool after focus returns", () => {
-  const trigger = toolTrigger("grid", () => assert.fail("unexpected activation"));
-  for (const [key, repeat, prevented] of [
-    ["Enter", true, true],
-    ["Enter", false, false],
-    [" ", true, false],
-    ["Escape", false, false],
-    ["Tab", false, false],
-  ] as const) {
+it("activates a tool once on Enter release while the trigger keeps focus", () => {
+  let clicks = 0;
+  const currentTarget = { click: () => clicks++ } as unknown as HTMLButtonElement;
+  const trigger = toolTrigger("note", () => assert.fail("unexpected activation"));
+  function down(key: string, repeat = false) {
     const event = new Event("keydown", { cancelable: true });
-    trigger.onKeyDown(Object.assign(event, { key, repeat }));
-    assert.equal(event.defaultPrevented, prevented);
+    trigger.onKeyDown({ key, repeat, currentTarget, preventDefault: () => event.preventDefault() });
+    return event.defaultPrevented;
   }
+  const release = () => trigger.onKeyUp({ key: "Enter", currentTarget });
+  assert.ok(down("Enter"));
+  for (let i = 0; i < 3; i++) assert.ok(down("Enter", true));
+  assert.equal(clicks, 0);
+  release();
+  assert.equal(clicks, 1);
+  down("Enter");
+  trigger.onBlur({ currentTarget });
+  down("Enter", true);
+  release();
+  assert.equal(clicks, 1);
+  for (const key of [" ", "Escape", "Tab", "ArrowDown"]) assert.equal(down(key), false);
 });
-
 it("accepts Backspace and Delete only with focus on the grid", () => {
   for (const key of ["Backspace", "Delete"]) {
     assert.ok(isNoteDeleteKey(key, true));
