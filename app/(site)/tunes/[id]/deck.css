@@ -66,7 +66,6 @@
     padding-right: max(var(--pad), env(safe-area-inset-right));
   }
   .view:not(.full) .viewer {
-    margin-inline: 0;
     background: #070a12;
   }
   .view:not(.full) .stage {
@@ -98,9 +97,6 @@
   .deck .speed {
     font-size: 12px;
   }
-  .deck :is(.transport, .expBtn):focus-visible {
-    outline-offset: -3px;
-  }
 }
 @container (width < 368px) {
   .deck .clock span.dim {
@@ -116,5 +112,16 @@
   }
   .deck .clock {
     letter-spacing: -0.025em;
+  }
+}
+.deck :is(.transport, .expBtn):focus-visible {
+  outline: none;
+  &::after {
+    content: "";
+    position: absolute;
+    inset: 2px;
+    border: 2.5px solid var(--a);
+    border-radius: inherit;
+    pointer-events: none;
   }
 }

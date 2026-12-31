@@ -19,12 +19,16 @@
 }
 .miniId {
   max-width: 220px;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  display: grid;
+  gap: 4px;
   white-space: nowrap;
 }
+.miniId small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 .miniId .name:focus-visible {
-  outline-offset: -2px;
+  outline-offset: 1px;
 }
 .dockSeek {
   flex: 1 1 auto;

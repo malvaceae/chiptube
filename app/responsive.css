@@ -158,10 +158,7 @@
     min-height: 22px;
   }
   .miniId small {
-    display: block;
     line-height: 1.3;
-    overflow: hidden;
-    text-overflow: ellipsis;
   }
   .dockSeek {
     grid-row: 2;
@@ -276,7 +273,9 @@
     padding-top: 0;
   }
   .view:not(.full) .viewer {
-    margin-inline: calc(var(--pad) * -1);
+    /* 本文の余白だけを使い、横向きの安全領域には広げない。 */
+    margin-left: min(0px, env(safe-area-inset-left) - var(--pad));
+    margin-right: min(0px, env(safe-area-inset-right) - var(--pad));
   }
   .viewer {
     border-width: 0 0 1px 0;
