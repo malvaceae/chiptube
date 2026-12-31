@@ -1,9 +1,11 @@
 #accountPanel {
+  --menu-right: max(var(--pad), var(--site-right, 0px), (100vw - 1560px) / 2 + var(--pad));
   position: fixed;
-  inset: calc(var(--h) + 5px) max(var(--pad), calc((100vw - 1560px) / 2 + var(--pad))) auto auto;
+  inset: calc(var(--h) + 5px) var(--menu-right) auto auto;
   margin: 0;
   padding: 8px 12px 12px;
   inline-size: min(318px, calc(100vw - 20px));
+  max-inline-size: calc(100vw - var(--menu-right) - var(--site-left, 0px));
   max-height: calc(100dvh - var(--h) - 18px);
   border: 1px solid var(--line);
   border-radius: 6px;

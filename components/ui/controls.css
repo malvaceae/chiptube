@@ -94,6 +94,13 @@ body {
   color: var(--fg);
   -webkit-font-smoothing: antialiased;
 }
+/* ヘッダーの外にある通知や、body直下に開くダイアログにも同じ安全領域を渡す。 */
+body:has(.top),
+.frame {
+  --site-left: env(safe-area-inset-left);
+  --site-right: env(safe-area-inset-right);
+  --site-width: calc(100vw - var(--site-left) - var(--site-right));
+}
 body:has(dialog[open]) {
   overflow: hidden;
   padding-inline-end: var(--dialog-scrollbar-width, 0px);
@@ -371,16 +378,18 @@ kbd {
 .skip:focus {
   position: fixed;
   top: 5px;
-  left: 6px;
+  left: max(6px, var(--site-left, 0px));
   background: var(--s);
   color: var(--a);
   z-index: 100;
   padding: 8px;
 }
 .frame {
+  --frame-pad: var(--pad);
   margin: auto;
   max-width: 1560px;
-  padding-inline: var(--pad);
+  padding-left: max(var(--frame-pad), var(--site-left));
+  padding-right: max(var(--frame-pad), var(--site-right));
 }
 
 .danger,

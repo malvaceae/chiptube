@@ -58,8 +58,6 @@
 @media (orientation: landscape) and (max-height: 560px) {
   .view:not(.full) {
     padding-top: 0;
-    padding-left: max(var(--pad), env(safe-area-inset-left));
-    padding-right: max(var(--pad), env(safe-area-inset-right));
   }
   .view:not(.full) .viewer {
     background: #070a12;

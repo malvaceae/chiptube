@@ -31,7 +31,7 @@
   dialog {
     margin: auto auto 0;
     width: 100vw;
-    max-inline-size: 100vw;
+    max-inline-size: var(--site-width, 100vw);
     max-height: calc(100dvh - 16px);
     padding-bottom: env(safe-area-inset-bottom);
     border-radius: 6px 6px 0 0;
@@ -271,8 +271,8 @@
   }
   .view:not(.full) .viewer {
     /* 本文の余白だけを使い、横向きの安全領域には広げない。 */
-    margin-left: min(0px, env(safe-area-inset-left) - var(--pad));
-    margin-right: min(0px, env(safe-area-inset-right) - var(--pad));
+    margin-left: min(0px, var(--site-left) - var(--frame-pad));
+    margin-right: min(0px, var(--site-right) - var(--frame-pad));
   }
   .viewer {
     border-width: 0 0 1px 0;

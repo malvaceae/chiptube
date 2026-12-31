@@ -1,6 +1,7 @@
 dialog {
   padding: 0;
-  inline-size: min(456px, calc(100vw - 20px));
+  inset-inline: var(--site-left, 0px) var(--site-right, 0px);
+  inline-size: min(456px, calc(100vw - 20px), var(--site-width, 100vw));
   border: 1px solid var(--line);
   border-radius: 6px;
   color: var(--fg);
@@ -150,11 +151,13 @@ small,
   --toast-padding: 9px;
 }
 #toast {
+  --toast-left: max(12px, var(--site-left, 0px));
+  --toast-right: max(12px, var(--site-right, 0px));
   position: fixed;
-  inset: auto auto var(--dock-clearance) 50%;
+  inset: auto auto var(--dock-clearance) calc((100% + var(--toast-left) - var(--toast-right)) / 2);
   transform: translateX(-50%);
   width: max-content;
-  max-width: calc(100% - 24px);
+  max-width: calc(100% - var(--toast-left) - var(--toast-right));
   background: var(--fg);
   color: var(--bg);
   border-radius: 4px;

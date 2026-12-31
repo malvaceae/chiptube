@@ -80,8 +80,8 @@
 }
 @media (max-width: 759px) {
   .top > .frame {
+    --frame-pad: clamp(8px, calc(16vw - 43px), var(--pad));
     gap: clamp(6px, calc(10vw - 26px), 16px);
-    padding-inline: clamp(8px, calc(16vw - 43px), var(--pad));
   }
   /* ロゴを縮める前にStudio手前の追加分だけを詰める。 */
   .top nav {
@@ -106,7 +106,7 @@
     gap: 2px;
   }
   .top.searching .frame {
-    padding-inline: 6px;
+    --frame-pad: 6px;
     gap: 0;
   }
   .top.searching .frame > :not(.search) {
