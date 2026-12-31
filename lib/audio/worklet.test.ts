@@ -355,6 +355,59 @@ it("anchors continuous loop time to the end of the rendered quantum", () => {
 
 describe("updating the playing timeline", () => {
   const tempo = { ratio: 1, until: 4 };
+  for (const nextLoop of [false, true]) {
+    it(`finishes a stopped seek despite late ${nextLoop ? "loop" : "manual"} updates`, () => {
+      const reference = setup();
+      const edited = setup();
+      for (const w of [reference, edited]) {
+        w.send({ type: "play", playbackId: 2 });
+        w.send({ type: "seek", playbackId: 3, time: 4 });
+        w.reports.length = 0;
+        w.finish();
+        assert.ok(w.reports.at(-1)?.ended);
+        w.reports.length = 0;
+        w.send({ type: "seek", playbackId: 4, time: 2 });
+      }
+      const playbackId = nextLoop ? 4 : 5;
+      const timeline = prepareTimeline([], nextLoop ? 5 : 4, 48000);
+      for (let i = 0; i < 100 && !reference.reports.length; i++) {
+        assert.ok(reference.process().every((v) => v === 0));
+        assert.ok(edited.process().every((v) => v === 0));
+        if (!reference.reports.length) {
+          edited.send({ type: "updateTimeline", playbackId, timeline, nextLoop, tempo });
+          assert.equal(edited.reports.length, 0);
+        }
+      }
+      assert.equal(reference.reports.length, 1);
+      assert.deepEqual(edited.reports, [{ ...reference.reports[0], playbackId }]);
+      for (const w of [reference, edited]) w.send({ type: "play", playbackId: 6 });
+      assert.equal(edited.reports.at(-1)?.activeVoices, 1);
+      assert.deepEqual(edited.process(), reference.process());
+    });
+  }
+
+  it("keeps a loop update queued before a deferred pause and a late edit", () => {
+    const { send, process, finish, reports } = setup();
+    send({ type: "play", playbackId: 2 });
+    reports.length = 0;
+    send({ type: "seek", playbackId: 3, time: 1 });
+    process();
+    const timeline = prepareTimeline([], 4, 48000);
+    send({ type: "updateTimeline", playbackId: 3, timeline, nextLoop: true, tempo });
+    send({ type: "pause", playbackId: 4 });
+    send({ type: "updateTimeline", playbackId: 5, timeline, nextLoop: false, tempo });
+    assert.ok(finish().every((v) => v === 0));
+    assert.equal(reports.length, 1);
+    assert.equal(reports[0].playbackId, 5);
+    assert.equal(reports[0].playing, false);
+    send({ type: "play", playbackId: 6 });
+    assert.ok(process().some((v) => v !== 0));
+    reports.length = 0;
+    send({ type: "seek", playbackId: 7, time: 2 });
+    assert.ok(finish().every((v) => v === 0));
+    assert.equal(reports[0].activeVoices, 0);
+  });
+
   it("restores a recorded update when another seek supersedes the first one", () => {
     const { send, process, finish, reports, events } = setup();
     const controls = events.filter((event) => event.type === "cc");

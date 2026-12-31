@@ -30,6 +30,8 @@ class ChipTubeSynthProcessor extends scope.AudioWorkletProcessor {
     this.seekJob = null;
     /** @type {Command[]} */
     this.deferred = [];
+    /** @type {boolean | undefined} */
+    this.deferredPlaying = undefined;
     this.port.onmessage = (event) => this.receive(event.data);
   }
 
@@ -37,7 +39,10 @@ class ChipTubeSynthProcessor extends scope.AudioWorkletProcessor {
   receive(msg) {
     if (!msg || typeof msg.type !== "string") return;
     if (msg.type === "seek" && !Number.isFinite(msg.time)) return;
+    if ("playbackId" in msg) this.playbackId = msg.playbackId;
     if (this.seekJob) {
+      // 停止中は曲の更新を使わない。復元を打ち切ると退避前の声が鳴ってしまう。
+      if (msg.type === "updateTimeline" && !(this.deferredPlaying ?? this.engine.playing)) return;
       if (
         msg.type !== "seek" &&
         msg.type !== "loadTimeline" &&
@@ -46,6 +51,7 @@ class ChipTubeSynthProcessor extends scope.AudioWorkletProcessor {
         (msg.type !== "updateTimeline" ||
           (msg.nextLoop && msg.timeline.durationSeconds === this.engine.durationSeconds))
       ) {
+        if (msg.type === "play" || msg.type === "pause") this.deferredPlaying = msg.type === "play";
         this.deferred.push(msg);
         return;
       }
@@ -53,7 +59,6 @@ class ChipTubeSynthProcessor extends scope.AudioWorkletProcessor {
       this.finishSeek(msg.type);
     }
     if (msg.type === "seek") {
-      this.playbackId = msg.playbackId;
       this.engine.renderer.keyChannels?.fill(0);
       this.seekJob = this.engine.beginSeek(msg.time, 2048) ?? null;
       return;
@@ -76,13 +81,13 @@ class ChipTubeSynthProcessor extends scope.AudioWorkletProcessor {
         this.dispatch(msg);
     }
     this.deferred.length = 0;
+    this.deferredPlaying = undefined;
     this.seekJob = null;
     if (!cancelledBy) this.postStatus();
   }
 
   /** @param {Command} msg */
   dispatch(msg) {
-    if ("playbackId" in msg) this.playbackId = msg.playbackId;
     switch (msg.type) {
       case "loadSampleBank":
         this.engine.registerSampleBank(msg.bankKey, msg.sampleData);
