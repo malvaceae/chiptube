@@ -70,7 +70,8 @@ export function AccountMenu({
   const { setIncoming } = useMidiImport();
   const router = useRouter();
   const portrait = user && <Avatar username={user.username} />;
-  const fallbackName = problem === "sessionFailed" ? "signInStatusUnknown" : "guest";
+  const fallbackName =
+    problem === "sessionFailed" || problem === "signOutFailed" ? "signInStatusUnknown" : "guest";
   const light = color === "light";
   const close = () => document.getElementById("accountPanel")?.hidePopover();
   return (
