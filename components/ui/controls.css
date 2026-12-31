@@ -90,6 +90,7 @@ body {
 }
 body:has(dialog[open]) {
   overflow: hidden;
+  padding-inline-end: var(--dialog-scrollbar-width, 0px);
 }
 :is(button, a),
 input,
