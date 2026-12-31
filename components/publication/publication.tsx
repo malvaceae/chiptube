@@ -32,6 +32,7 @@ export function Publication(props: PublicationProps) {
     return (
       <Dialog
         title={t(locale, props.beforeSignIn ? "fromStudio" : "uploadMidiCta")}
+        deferCloseEnter
         onDismiss={props.onDismiss}
       >
         {problem ? (
@@ -44,7 +45,7 @@ export function Publication(props: PublicationProps) {
   }
   if (!accountId) {
     return (
-      <Dialog title={t(locale, "uploadLogin")} onDismiss={props.onDismiss}>
+      <Dialog title={t(locale, "uploadLogin")} deferCloseEnter onDismiss={props.onDismiss}>
         {props.beforeSignIn && (
           <div className="info">
             <strong>{t(locale, "keepProject")}</strong>
@@ -120,7 +121,7 @@ function SubmissionDialog({
   if (phase === "complete") {
     const status = submission?.fields.status;
     return (
-      <Dialog title={t(locale, "uploadResult")} onDismiss={onDismiss}>
+      <Dialog title={t(locale, "uploadResult")} deferCloseEnter onDismiss={onDismiss}>
         <div className="info">
           <strong>
             {t(
@@ -147,7 +148,7 @@ function SubmissionDialog({
     <Dialog
       title={t(locale, heading)}
       onDismiss={exit.dismiss}
-      deferCloseEnter={studio && (confirmExit || heading === "reviewTitle")}
+      deferCloseEnter
       locked={busy}
       initialFocus={owner ? undefined : accountProblem}
     >
