@@ -646,6 +646,33 @@ describe("MidiPlayer while a SoundFont or worklet is loading", () => {
     assert.equal(song.timeline.index.overwritten.length, song.timeline.arrays.times.length);
   });
 
+  it("rejects a late edit across song changes, pauses and newer loop updates without caller cancellation", async (t) => {
+    for (const operation of ["replace", "pause", "update"]) {
+      await t.test(operation, async (t) => {
+        const { player, workletReady, fetching, data, messages } = playback(t);
+        workletReady.resolve();
+        const psg = { psgByChannel: new Map([[0, "triangle" as const]]) };
+        await player.loadSong(oneNote(1920), psg);
+        const options = {
+          nextLoop: true,
+          signal: new AbortController().signal,
+          tempo: { ratio: 1, until: 2 },
+        };
+        const older = player.updateSong(oneNote(1920), options);
+        await fetching.promise;
+        if (operation === "replace") await player.loadSong(oneNote(960), psg);
+        else if (operation === "pause") player.pause();
+        else assert.ok(await player.updateSong(oneNote(1920), { ...options, ...psg }));
+        data.resolve();
+        assert.equal(await older, false);
+        assert.equal(
+          messages.filter((m) => m.type === "updateTimeline").length,
+          operation === "update" ? 1 : 0,
+        );
+      });
+    }
+  });
+
   it("matches key reports to audible time across a loop and clears them on seek", async (t) => {
     const { player, port, workletReady, messages } = playback(t);
     workletReady.resolve();

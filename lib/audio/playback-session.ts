@@ -4,11 +4,13 @@ import { STOPPED, type MidiPlayer } from "./midi-player";
 import type { PlaybackManager } from "./playback-manager";
 import type { PlaybackStatus, PsgWaveform } from "./protocol";
 import { DEFAULT_MASTER_GAIN, isMidiChannelIndex } from "../../public/worklets/midi-settings.js";
+import { timeAfterEdit } from "../../public/worklets/midi-timeline.js";
 
 type StartCheck = (signal: AbortSignal) => Promise<boolean>;
 type SongSource = MidiSong | ((signal: AbortSignal) => Promise<MidiSong>);
 
 interface PlaybackSnapshot extends PlaybackStatus {
+  tempos: MidiSong["tempos"] | null;
   ready: boolean;
   loading: boolean;
   starting: boolean;
@@ -17,6 +19,7 @@ interface PlaybackSnapshot extends PlaybackStatus {
 
 export const EMPTY_PLAYBACK: PlaybackSnapshot = {
   ...STOPPED,
+  tempos: null,
   ready: false,
   loading: false,
   starting: false,
@@ -60,8 +63,10 @@ export class PlaybackSession {
       if (this.snapshot.starting) return;
       if (!this.installed) this.update({ activeVoices: status.activeVoices });
       // 終端の余韻を切るシークは送らず、画面には次の再生開始位置を返す。
-      else if (status.ended) this.update({ ...status, currentTime: 0 });
-      else this.update(status);
+      else if (status.ended) {
+        this.cancel();
+        this.update({ ...status, currentTime: 0 });
+      } else this.update(status);
     },
     deactivate: (error?: Error) => {
       this.player = null;
@@ -117,7 +122,12 @@ export class PlaybackSession {
 
   private prepare(song: MidiSong) {
     this.song = song;
-    this.update({ ready: true, loading: false, durationSeconds: song.durationSeconds });
+    this.update({
+      ready: true,
+      loading: false,
+      durationSeconds: song.durationSeconds,
+      tempos: song.tempos,
+    });
   }
 
   private async run(
@@ -215,18 +225,29 @@ export class PlaybackSession {
     const previous = this.song;
     const ratio = song.tempos[0].microsecondsPerQuarter / previous.tempos[0].microsecondsPerQuarter;
     const until = previous.tempos[1]?.time ?? previous.durationSeconds;
-    const nextLoop =
-      options.nextLoop && song.durationSeconds === previous.durationSeconds && ratio === 1;
+    const timingChanged = song.durationSeconds !== previous.durationSeconds || ratio !== 1;
+    const tempo = { ratio, until };
     try {
       const updated = await this.player.updateSong(song, {
         signal,
         psgByChannel: options.psgByChannel,
-        nextLoop,
-        tempo: { ratio, until },
+        nextLoop: options.nextLoop && !timingChanged,
+        tempo,
       });
       if (!updated || signal.aborted) return false;
       this.song = song;
       this.psgByChannel = options.psgByChannel;
+      if (timingChanged) {
+        // 復元中は新しい時計が届かないため、最後のシーク位置もテンポと同時に切り替える。
+        this.update({
+          tempos: song.tempos,
+          durationSeconds: song.durationSeconds,
+          currentTime: Math.min(
+            song.durationSeconds,
+            timeAfterEdit(this.snapshot.currentTime, tempo),
+          ),
+        });
+      }
       return true;
     } catch (error) {
       if (!signal.aborted) throw error;
