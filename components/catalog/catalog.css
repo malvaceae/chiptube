@@ -93,13 +93,16 @@
   top: 100%;
   left: 0;
 }
-/* 作品情報の下の余白が画面外なら、題名の上に出す。 */
+/* ミニプレイヤーの手前に収まらないときも、題名の上に出す。 */
 @supports (position-try-fallbacks: flip-block) and (anchor-scope: --tune-info) {
   .cards .name .navigationStatus > span {
     position: fixed;
     position-anchor: --tune-info;
     top: anchor(bottom);
+    bottom: var(--dock-height, 0px);
     left: anchor(left);
+    height: fit-content;
+    align-self: start;
     position-try-fallbacks: flip-block;
   }
 }
