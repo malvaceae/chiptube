@@ -147,7 +147,7 @@ function SubmissionDialog({
     <Dialog
       title={t(locale, heading)}
       onDismiss={exit.dismiss}
-      closeOpensDialog={studio && confirmExit}
+      deferCloseEnter={studio && (confirmExit || heading === "reviewTitle")}
       locked={busy}
       initialFocus={owner ? undefined : accountProblem}
     >

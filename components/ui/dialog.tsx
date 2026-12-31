@@ -14,7 +14,7 @@ interface DialogProps {
   children: ReactNode;
   onDismiss: () => void;
   locked?: boolean;
-  closeOpensDialog?: boolean;
+  deferCloseEnter?: boolean;
   initialFocus?: RefObject<HTMLElement | null>;
 }
 export function Dialog({
@@ -23,7 +23,7 @@ export function Dialog({
   children,
   onDismiss,
   locked = false,
-  closeOpensDialog,
+  deferCloseEnter,
   initialFocus,
 }: DialogProps) {
   const modal = useRef<HTMLDialogElement>(null);
@@ -89,7 +89,7 @@ export function Dialog({
           className="ib"
           aria-label={close}
           title={close}
-          {...(closeOpensDialog && panelActivation)}
+          {...(deferCloseEnter && panelActivation)}
           onClick={onDismiss}
           disabled={locked}
         >
