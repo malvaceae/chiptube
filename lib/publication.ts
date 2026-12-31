@@ -17,6 +17,41 @@ export function hasUploadEdits(suggestedTitle: string, fields: Publication, tagD
   );
 }
 
+export function preventRepeatPress({ view, detail, clientX, clientY, timeStamp }: MouseEvent) {
+  if (!view || !detail) return;
+  // 400ms間隔の連打を含め、480ms空けた操作は通す。連打でも最初の2間隔で打ち切る。
+  const interval = 450;
+  const controller = new AbortController();
+  const options = { capture: true, signal: controller.signal };
+  const end = () => controller.abort();
+  let last = timeStamp;
+  let pressed = false;
+  function guard(event: MouseEvent) {
+    if (event.type === "pointerdown") {
+      if (
+        event.button !== 0 ||
+        event.timeStamp - last >= interval ||
+        event.timeStamp - timeStamp >= 2 * interval ||
+        Math.hypot(event.clientX - clientX, event.clientY - clientY) > 12
+      )
+        return end();
+      last = event.timeStamp;
+      pressed = true;
+    } else {
+      if (!pressed || !event.detail || event.button !== 0) return;
+      pressed = false;
+    }
+    event.preventDefault();
+    event.stopPropagation();
+  }
+  view.addEventListener("pointerdown", guard, options);
+  view.addEventListener("click", guard, options);
+  for (const type of ["keydown", "wheel", "pointercancel"])
+    view.addEventListener(type, end, { ...options, passive: true });
+  // 期限直前に止めた押下に対応するclickまで受け取る。
+  setTimeout(end, 3 * interval);
+}
+
 interface PublicationApi {
   requestUpload(
     accountId: string,

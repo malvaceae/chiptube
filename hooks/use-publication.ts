@@ -3,7 +3,7 @@
 import { useLayoutEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { tunes } from "cdk-blocks";
-import { publish, UnknownPublication } from "@/lib/publication";
+import { preventRepeatPress, publish, UnknownPublication } from "@/lib/publication";
 import { UPLOAD_ID_PATTERN } from "@/lib/validation/schemas";
 import { t } from "@/lib/i18n";
 import { useCurrentUser } from "./use-current-user";
@@ -49,20 +49,6 @@ export function usePublicationDraft() {
   const accountId = user?.deleting ? undefined : user?.id;
   if (problem === "sessionFailed") return { accountId: draftOwner, setDraftOwner };
   return { accountId, setDraftOwner };
-}
-
-// 破棄の二度押しで背後の音符やボタンを操作しないよう、直後の同じ位置だけを止める。
-function preventRepeatPress({ detail, clientX, clientY }: MouseEvent) {
-  if (!detail) return;
-  const options = { capture: true, once: true, signal: AbortSignal.timeout(350) };
-  function guard(event: MouseEvent) {
-    if (event.button !== 0 || (event.type === "click" && !event.detail)) return;
-    if (Math.hypot(event.clientX - clientX, event.clientY - clientY) > 12) return;
-    event.preventDefault();
-    event.stopPropagation();
-    if (event.type === "pointerdown") window.addEventListener("click", guard, options);
-  }
-  window.addEventListener("pointerdown", guard, options);
 }
 
 export function usePublicationExit(
