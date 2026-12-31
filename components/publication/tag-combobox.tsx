@@ -204,7 +204,7 @@ export function TagCombobox({ field, value, onChange, active, setActive, disable
       }}
     >
       <div className="line">
-        <label className="grow" htmlFor="tagField">
+        <label id="tagLabel" className="grow" htmlFor="tagField">
           {t(locale, "fieldTags")}
         </label>
         <small id="tagCount">
@@ -212,20 +212,7 @@ export function TagCombobox({ field, value, onChange, active, setActive, disable
         </small>
       </div>
       <div className="tagAnchor">
-        <div
-          className="tagBox"
-          onPointerDown={(event) => {
-            if (
-              !disabled &&
-              event.target instanceof Element &&
-              !event.target.closest("button,input")
-            ) {
-              event.preventDefault();
-              field.current?.focus();
-              expand(true);
-            }
-          }}
-        >
+        <div className="tagBox">
           <div className="tagEntry">
             <span id="tokens">
               {selected.map((tag, i) => (
@@ -246,41 +233,44 @@ export function TagCombobox({ field, value, onChange, active, setActive, disable
                 </button>
               ))}
             </span>
-            <input
-              ref={field}
-              id="tagField"
-              role="combobox"
-              aria-autocomplete="list"
-              aria-controls="tagChoices"
-              aria-expanded={open}
-              aria-describedby="tagHint tagCount tagNotice"
-              aria-invalid={error ? true : undefined}
-              aria-activedescendant={
-                open && active >= 0 && options[active] ? "pickTag" + active : undefined
-              }
-              autoComplete="off"
-              enterKeyHint="done"
-              type="text"
-              disabled={disabled}
-              placeholder={
-                full ? undefined : t(locale, selected.length ? "tagAdd" : "fieldTagsPlaceholder")
-              }
-              value={draft}
-              onFocus={() => expand(true)}
-              onClick={() => expand(true)}
-              onKeyDown={keyDown}
-              onCompositionStart={() => {
-                composing.current = true;
-              }}
-              onCompositionEnd={(event) => {
-                composing.current = false;
-                input(event.currentTarget.value);
-              }}
-              onChange={(event) => {
-                if (composing.current) onChange({ selected, draft: event.target.value });
-                else input(event.target.value);
-              }}
-            />
+            <label className="tagInput">
+              <input
+                ref={field}
+                id="tagField"
+                role="combobox"
+                aria-autocomplete="list"
+                aria-controls="tagChoices"
+                aria-expanded={open}
+                aria-labelledby="tagLabel"
+                aria-describedby="tagHint tagCount tagNotice"
+                aria-invalid={error ? true : undefined}
+                aria-activedescendant={
+                  open && active >= 0 && options[active] ? "pickTag" + active : undefined
+                }
+                autoComplete="off"
+                enterKeyHint="done"
+                type="text"
+                disabled={disabled}
+                placeholder={
+                  full ? undefined : t(locale, selected.length ? "tagAdd" : "fieldTagsPlaceholder")
+                }
+                value={draft}
+                onFocus={() => expand(true)}
+                onClick={() => expand(true)}
+                onKeyDown={keyDown}
+                onCompositionStart={() => {
+                  composing.current = true;
+                }}
+                onCompositionEnd={(event) => {
+                  composing.current = false;
+                  input(event.currentTarget.value);
+                }}
+                onChange={(event) => {
+                  if (composing.current) onChange({ selected, draft: event.target.value });
+                  else input(event.target.value);
+                }}
+              />
+            </label>
           </div>
           <button
             type="button"
@@ -341,7 +331,11 @@ export function TagCombobox({ field, value, onChange, active, setActive, disable
           {!options.length && <div className="tagEmpty">{t(locale, "tagEmpty")}</div>}
         </div>
       </div>
-      <small id="tagHint">{t(locale, "tagHint")}</small>
+      <small>
+        <label id="tagHint" htmlFor="tagField">
+          {t(locale, "tagHint")}
+        </label>
+      </small>
       <output id="tagNotice">
         {error ? t(locale, error) : unavailable ? t(locale, "tagUnavailable") : ""}
       </output>

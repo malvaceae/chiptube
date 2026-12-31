@@ -3,7 +3,7 @@
   gap: 6px;
   min-width: 0;
 }
-.tagEditor label {
+#tagLabel {
   font-weight: 600;
 }
 .tagEditor #tagCount {
@@ -31,8 +31,18 @@
   min-width: 0;
   padding-left: 8px;
 }
-#tokens {
+#tokens,
+.tagInput {
   display: contents;
+}
+/* 欄内の空き部分も入力に関連付け、タップが近くのタグ削除に補正されるのを防ぐ。 */
+.tagInput::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+}
+.tagBox :is(input, button) {
+  z-index: 1;
 }
 #tokens .token {
   display: inline-flex;
@@ -91,6 +101,7 @@
   display: none;
 }
 #tagHint {
+  display: block;
   line-height: 1.5;
 }
 #tagChoices {
