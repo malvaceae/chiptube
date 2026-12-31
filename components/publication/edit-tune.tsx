@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useId, useRef, useState } from "react";
 import { tunes, type TuneListItem } from "cdk-blocks";
 import { Dialog } from "@/components/ui/dialog";
@@ -151,6 +152,7 @@ function EditTuneDialog({
   deleteBlocked?: MessageKey;
 }) {
   const locale = useLocale();
+  const router = useRouter();
   const [edited, setEdited] = useState(false);
   const keepEditing = useRef<HTMLButtonElement>(null);
   const deleteNoticeId = useId();
@@ -190,7 +192,19 @@ function EditTuneDialog({
       {!confirmation && onDelete && !saving && (
         <>
           <div className="line">
-            <Link className="minor grow" href={"/tunes/" + tuneId}>
+            <Link
+              className="minor grow"
+              href={"/tunes/" + tuneId}
+              onNavigate={(event) => {
+                if (saving) {
+                  event.preventDefault();
+                  return;
+                }
+                if (!edited) return;
+                event.preventDefault();
+                exit.confirm(() => router.push("/tunes/" + tuneId));
+              }}
+            >
               {t(locale, "openTune")}
             </Link>
             <DeleteButton

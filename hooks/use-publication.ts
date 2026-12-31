@@ -19,6 +19,9 @@ export function onTunePublished(listener: (accountId: string) => void) {
     publishedListeners.delete(listener);
   };
 }
+function notifyPublished(accountId: string) {
+  for (const listener of publishedListeners) listener(accountId);
+}
 function pending(accountId: string) {
   if (reservations.has(accountId)) return reservations.get(accountId) ?? null;
   try {
@@ -65,7 +68,7 @@ export function usePublicationExit(
   studio: boolean,
   onDismiss: () => void,
 ) {
-  const [exit, setExit] = useState<{ destination?: string } | null>(null);
+  const [exit, setExit] = useState<{ destination?: string; onDiscard?: () => void } | null>(null);
   const [leaving, setLeaving] = useState(false);
   useLayoutEffect(() => {
     if (leaving || (!edited && !busy)) return;
@@ -100,6 +103,11 @@ export function usePublicationExit(
       if (edited) setExit({});
       else onDismiss();
     },
+    confirm: (onDiscard: () => void) => {
+      if (busy || leaving) return;
+      if (edited) setExit((current) => current ?? { onDiscard });
+      else onDiscard();
+    },
     confirming: !!exit,
     leaving,
     resume: () => setExit(null),
@@ -111,6 +119,10 @@ export function usePublicationExit(
       setLeaving(true);
       // Studio内の履歴移動では画面が残るので、投稿パネルも明示的に閉じる。
       if (!exit.destination || studio) onDismiss();
+      if (exit.onDiscard) {
+        exit.onDiscard();
+        return;
+      }
       // 取り消した「進む」を相対位置でやり直すと移動しない場合がある。
       if (exit.destination) {
         const { finished } = window.navigation.traverseTo(exit.destination);
@@ -183,7 +195,7 @@ export function usePublication(accountId: string) {
         remember(accountId, null);
         active.current = null;
         setPhase("complete");
-        for (const listener of publishedListeners) listener(accountId);
+        notifyPublished(accountId);
       }
     } catch (error) {
       if (signal.aborted) return;
@@ -194,6 +206,8 @@ export function usePublication(accountId: string) {
       const unresolved = pending(accountId);
       setPhase(unresolved ? "unknown" : "idle");
       setFailed(!unresolved);
+      // 結果不明のときはサーバー側で作成済みの可能性があるため、一覧も再取得する。
+      if (unresolved) notifyPublished(accountId);
     }
   }
 

@@ -92,6 +92,7 @@ export function DeleteButton({
               className="minor danger grow"
               aria-disabled={pending || !!blockedReason || undefined}
               aria-describedby={reason ? alertId : undefined}
+              {...panelActivation}
               onClick={remove}
             >
               {pending ? t(locale, "deletePending") : label}
