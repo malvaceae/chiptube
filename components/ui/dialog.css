@@ -105,6 +105,7 @@ small,
   margin: 0;
 }
 .stack legend {
+  padding: 0;
   font-weight: 600;
   margin-bottom: 4px;
 }

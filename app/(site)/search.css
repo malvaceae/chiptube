@@ -33,9 +33,6 @@
   border-radius: 5px;
   z-index: -1;
 }
-.search:focus-within::before {
-  border-color: var(--a);
-}
 .search input {
   flex: 1;
   font-size: var(--search-font-size);

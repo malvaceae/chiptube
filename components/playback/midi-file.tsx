@@ -25,8 +25,9 @@ export function MidiFile({
   const locale = useLocale();
   const [over, setOver] = useState(false);
   const pick = () => input.current?.click();
+  const previewClass = children ? "info" : "info line";
   const drop = {
-    className: (file ? (details ? "info" : "file line") : "drop") + (over ? " dragging" : ""),
+    className: (file ? (details ? previewClass : "file line") : "drop") + (over ? " dragging" : ""),
     onDragOver(event: DragEvent) {
       event.preventDefault();
       if (!disabled) setOver(true);
@@ -61,7 +62,7 @@ export function MidiFile({
         <div {...drop}>
           {details ? (
             <>
-              <strong>{file.name}</strong>
+              <strong className="grow">{file.name}</strong>
               {children}
             </>
           ) : (
