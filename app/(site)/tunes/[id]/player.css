@@ -77,8 +77,10 @@
 }
 .deck {
   position: relative;
+  /* 横長の全画面ではステージ下端の操作欄が.viewerより狭くなる。 */
+  container-type: inline-size;
   /* 境界に置いたシーク欄の下半分がボタンに重ならないようにする。 */
-  padding: calc(var(--slider-height) / 2) 14px 5px;
+  padding: calc(var(--slider-height) / 2) 0 5px;
 }
 .deck > .seek {
   position: absolute;
@@ -88,6 +90,9 @@
 }
 .deck > .line {
   height: 44px;
+  padding-inline: 14px;
+  /* 横向きで長い時刻が収まらないときは左右の余白を均等に使う。 */
+  justify-content: center;
   gap: 12px;
 }
 .deck > .line :is(button, input) {
@@ -331,7 +336,7 @@ h2 {
   white-space: normal;
 }
 @container (width < 570px) {
-  .deck {
+  .deck > .line {
     padding-inline: 6px;
   }
   .deck .clock {

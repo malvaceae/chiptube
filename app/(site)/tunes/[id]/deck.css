@@ -99,13 +99,11 @@
 @container (width < 400px) {
   .deck > .line {
     gap: 1px;
+    padding-inline: 4px;
   }
   .deck .speed {
     font-size: 12px;
     padding: 0;
-  }
-  .deck {
-    padding-inline: 4px;
   }
   .deck :is(.transport, .expBtn):focus-visible {
     outline-offset: -3px;
@@ -120,7 +118,7 @@
   }
 }
 @container (width < 330px) {
-  .deck {
+  .deck > .line {
     padding-inline: 0;
   }
   .deck .clock {

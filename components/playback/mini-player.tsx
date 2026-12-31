@@ -106,10 +106,10 @@ function Dock({ tune }: { tune: TuneListItem }) {
     const element = dock.current;
     if (!element) return;
     const root = document.documentElement;
-    const observer = new ResizeObserver(() => {
-      root.style.setProperty("--dock-height", `${element.offsetHeight}px`);
+    const observer = new ResizeObserver(([entry]) => {
+      root.style.setProperty("--dock-height", `${entry.borderBoxSize[0].blockSize}px`);
     });
-    observer.observe(element);
+    observer.observe(element, { box: "border-box" });
     return () => {
       observer.disconnect();
       root.style.removeProperty("--dock-height");

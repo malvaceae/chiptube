@@ -142,7 +142,7 @@ small,
 }
 #toast {
   position: fixed;
-  inset: auto auto 110px 50%;
+  inset: auto auto var(--dock-clearance) 50%;
   transform: translateX(-50%);
   width: max-content;
   max-width: calc(100% - 24px);
