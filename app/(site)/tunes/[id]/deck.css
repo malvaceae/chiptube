@@ -4,7 +4,6 @@
 .viewer.over .deck {
   position: absolute;
   inset: auto 0 0;
-  margin: auto;
   background: color-mix(in srgb, var(--s) 94%, transparent);
   z-index: 1;
 }
@@ -15,21 +14,20 @@
   pointer-events: none;
   visibility: hidden;
 }
-.view.full .viewer.over .stage,
-.view.full .viewer.over .deck {
+.view.full .viewer.over .stage {
   width: min(100%, calc(100dvh * 16 / 9));
 }
 .view.full .viewer.over .deck {
-  bottom: max(0px, calc((100dvh - 100vw * 9 / 16) / 2));
+  bottom: max(var(--safe-bottom), (100dvh - 100vw * 9 / 16) / 2);
 }
 #ratePanel {
   position: fixed;
   margin: 0;
   inset: auto;
   width: max-content;
-  max-width: calc(100% - 16px);
+  max-width: calc(100% - max(8px, var(--site-left)) - max(8px, var(--site-right)));
   padding: 12px 14px;
-  max-height: calc(100dvh - 16px);
+  max-height: calc(100dvh - 8px - max(8px, var(--safe-bottom)));
   overflow: auto;
   border-radius: 6px;
   border: 1px solid var(--line);
@@ -64,9 +62,7 @@
   }
   .view:not(.full) .stage {
     /* 全画面と同じ操作欄74pxに加え、ヘッダーと再生領域の境界線を残す。 */
-    --stage-height: calc(
-      100dvh - var(--h) - var(--stage-clearance) - 3px - env(safe-area-inset-bottom)
-    );
+    --stage-height: calc(100dvh - var(--h) - var(--stage-clearance) - 3px - var(--safe-bottom));
     width: min(100%, max(96px, var(--stage-height)) * 16 / 9);
     margin-inline: auto;
   }

@@ -15,6 +15,7 @@
   min-width: 0;
 }
 .viewer {
+  --safe-bottom: env(safe-area-inset-bottom);
   border-radius: 6px;
   background: var(--s);
   border: 1px solid var(--bd);
@@ -27,6 +28,8 @@
   border-radius: 5px 5px 0 0;
 }
 .view.full .viewer {
+  /* 16:9の映像の外側にある黒帯と安全領域を二重に引かない。 */
+  --stage-edge: max(0px, (100vw - 100dvh * 16 / 9) / 2);
   position: fixed;
   inset: 0;
   border: none;
@@ -50,15 +53,16 @@
   pointer-events: none;
   border: 2.5px solid var(--a);
 }
-.view.full .stage,
-.view.full .deck {
-  width: min(100%, calc((100dvh - var(--stage-clearance)) * 16 / 9));
-  margin: 0 auto;
+.view.full .viewer:not(.over) {
+  padding-bottom: var(--safe-bottom);
 }
 .view.full .stage {
+  width: 100%;
+  margin: 0 auto;
   flex-shrink: 0;
 }
 .view.full .deck {
+  margin-inline: max(var(--stage-edge), var(--site-left)) max(var(--stage-edge), var(--site-right));
   background: var(--s);
 }
 body:has(.view.full) {
@@ -89,9 +93,10 @@ body:has(.view.full) {
   outline-offset: -3px;
 }
 .hud {
+  --hud-gap: 18px;
   position: absolute;
   top: 14px;
-  left: 18px;
+  left: var(--hud-gap);
   display: flex;
   align-items: center;
   gap: 7px;
@@ -101,6 +106,13 @@ body:has(.view.full) {
   border: 1px solid #ffffff22;
   border-radius: 4px;
   padding: 6px 10px;
+}
+.view.full .hud {
+  --hud-left: max(var(--hud-gap), var(--site-left) - var(--stage-edge));
+  left: var(--hud-left);
+  max-width: calc(
+    100% - var(--hud-left) - max(var(--hud-gap), var(--site-right) - var(--stage-edge))
+  );
 }
 .hud .minor {
   color: var(--fg);
@@ -394,8 +406,8 @@ h2 {
     white-space: nowrap;
   }
   .hud {
+    --hud-gap: 8px;
     top: 7px;
-    left: 8px;
     padding: 3px 7px;
   }
 }

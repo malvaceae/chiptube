@@ -5,7 +5,7 @@
   margin: 0;
   padding: 8px 12px 12px;
   inline-size: min(318px, calc(100vw - 20px));
-  max-inline-size: calc(100vw - var(--menu-right) - var(--site-left, 0px));
+  max-inline-size: calc(100% - var(--menu-right) - max(10px, var(--site-left, 0px)));
   max-height: calc(100dvh - var(--h) - 18px);
   border: 1px solid var(--line);
   border-radius: 6px;
