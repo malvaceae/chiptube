@@ -30,6 +30,8 @@ class ChipTubeSynthProcessor extends scope.AudioWorkletProcessor {
     this.seekJob = null;
     /** @type {Command[]} */
     this.deferred = [];
+    /** @type {boolean | undefined} */
+    this.deferredPlaying = undefined;
     this.port.onmessage = (event) => this.receive(event.data);
   }
 
@@ -37,21 +39,26 @@ class ChipTubeSynthProcessor extends scope.AudioWorkletProcessor {
   receive(msg) {
     if (!msg || typeof msg.type !== "string") return;
     if (msg.type === "seek" && !Number.isFinite(msg.time)) return;
+    if ("playbackId" in msg) this.playbackId = msg.playbackId;
     if (this.seekJob) {
+      // 停止中は曲の更新を使わない。復元を打ち切ると退避前の声が鳴ってしまう。
+      if (msg.type === "updateTimeline" && !(this.deferredPlaying ?? this.engine.playing)) return;
       if (
         msg.type !== "seek" &&
         msg.type !== "loadTimeline" &&
         msg.type !== "panic" &&
-        (msg.type !== "updateTimeline" || msg.nextLoop)
+        // 曲長が違うと次周に回せず、保留の処理中に別の復元を始めてしまう。
+        (msg.type !== "updateTimeline" ||
+          (msg.nextLoop && msg.timeline.durationSeconds === this.engine.durationSeconds))
       ) {
+        if (msg.type === "play" || msg.type === "pause") this.deferredPlaying = msg.type === "play";
         this.deferred.push(msg);
         return;
       }
       this.seekJob.return(undefined);
-      this.finishSeek(true);
+      this.finishSeek(msg.type);
     }
     if (msg.type === "seek") {
-      this.playbackId = msg.playbackId;
       this.engine.renderer.keyChannels?.fill(0);
       this.seekJob = this.engine.beginSeek(msg.time, 2048) ?? null;
       return;
@@ -59,12 +66,13 @@ class ChipTubeSynthProcessor extends scope.AudioWorkletProcessor {
     this.dispatch(msg);
   }
 
-  /** @param {boolean} cancelled */
-  finishSeek(cancelled) {
+  /** @param {Input["type"]} [cancelledBy] */
+  finishSeek(cancelledBy) {
     // 上書きされたシークでも、再生・一時停止や音量、ミュートの指定は次の要求に引き継ぐ。
     for (const msg of this.deferred) {
       if (
-        !cancelled ||
+        !cancelledBy ||
+        (cancelledBy === "seek" && msg.type === "updateTimeline") ||
         msg.type.startsWith("set") ||
         msg.type === "play" ||
         msg.type === "pause" ||
@@ -73,13 +81,13 @@ class ChipTubeSynthProcessor extends scope.AudioWorkletProcessor {
         this.dispatch(msg);
     }
     this.deferred.length = 0;
+    this.deferredPlaying = undefined;
     this.seekJob = null;
-    if (!cancelled) this.postStatus();
+    if (!cancelledBy) this.postStatus();
   }
 
   /** @param {Command} msg */
   dispatch(msg) {
-    if ("playbackId" in msg) this.playbackId = msg.playbackId;
     switch (msg.type) {
       case "loadSampleBank":
         this.engine.registerSampleBank(msg.bankKey, msg.sampleData);
@@ -195,7 +203,7 @@ class ChipTubeSynthProcessor extends scope.AudioWorkletProcessor {
         right.fill(0);
         return true;
       }
-      this.finishSeek(false);
+      this.finishSeek();
     }
     if (this.engine.idle) {
       if (this.reportedVoices) this.postStatus();
