@@ -42,6 +42,20 @@ function remember(accountId: string, id: string | null) {
 
 type Phase = "idle" | "sending" | "committing" | "unknown" | "complete";
 
+// 破棄の二度押しで背後の音符やボタンを操作しないよう、直後の同じ位置だけを止める。
+function preventRepeatPress({ detail, clientX, clientY }: MouseEvent) {
+  if (!detail) return;
+  const options = { capture: true, once: true, signal: AbortSignal.timeout(350) };
+  function guard(event: MouseEvent) {
+    if (event.button !== 0 || (event.type === "click" && !event.detail)) return;
+    if (Math.hypot(event.clientX - clientX, event.clientY - clientY) > 12) return;
+    event.preventDefault();
+    event.stopPropagation();
+    if (event.type === "pointerdown") window.addEventListener("click", guard, options);
+  }
+  window.addEventListener("pointerdown", guard, options);
+}
+
 export function usePublicationExit(edited: boolean, busy: boolean, onDismiss: () => void) {
   const [exit, setExit] = useState<{ delta?: number } | null>(null);
   const [leaving, setLeaving] = useState(false);
@@ -80,8 +94,9 @@ export function usePublicationExit(edited: boolean, busy: boolean, onDismiss: ()
     confirming: !!exit,
     leaving,
     resume: () => setExit(null),
-    discard: () => {
+    discard: (event: React.MouseEvent) => {
       if (!exit || leaving) return;
+      preventRepeatPress(event.nativeEvent);
       // 親と同時に閉じると投稿の起点にフォーカスが戻らない。
       flushSync(() => setExit(null));
       setLeaving(true);
