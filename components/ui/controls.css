@@ -31,6 +31,7 @@
   --track-text: #0b0d12;
   --note-fade: 0.2;
   --outline: #75839b;
+  --body-line-height: 1.55;
   --body-font:
     var(--font-inter), "Segoe UI", var(--font-ibm-plex-sans-jp), "Yu Gothic UI", Meiryo, system-ui,
     sans-serif;
@@ -88,7 +89,7 @@ p {
   margin: 0;
 }
 body {
-  font: 14px/1.55 var(--body-font);
+  font: 14px / var(--body-line-height) var(--body-font);
   background: var(--bg);
   color: var(--fg);
   -webkit-font-smoothing: antialiased;
@@ -244,6 +245,7 @@ select:not([multiple]):is(:not([size]), [size="1"]) {
 }
 .fieldFrame {
   display: grid;
+  line-height: var(--body-line-height);
 }
 /* 欄内の操作の輪郭は外枠に重ねず、小型ボタンの面に収める。 */
 :is(.tagBox, .search) .ib {
