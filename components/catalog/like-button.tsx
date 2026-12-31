@@ -120,7 +120,7 @@ export function LikeButton({
         {total === undefined ? (
           <>
             {label}
-            <Icon name="next" size={15} />
+            {!user && !loading && !problem && <Icon name="next" size={15} />}
           </>
         ) : (
           total.toLocaleString(locale)

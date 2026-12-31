@@ -58,7 +58,7 @@ dialog::backdrop {
 .row:hover {
   background: var(--e);
 }
-.row svg:last-child {
+.row svg + svg {
   margin-left: auto;
 }
 .row svg {

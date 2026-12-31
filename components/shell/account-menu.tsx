@@ -23,18 +23,20 @@ function Row({
   icon,
   label,
   href,
+  opensPanel,
   onClick,
 }: {
   icon: IconName;
   label: string;
   href?: string;
+  opensPanel?: boolean;
   onClick?: () => void;
 }) {
   const content = (
     <>
       <Icon name={icon} />
       {label}
-      <Icon name="next" size={15} />
+      {(href || opensPanel) && <Icon name="next" size={15} />}
     </>
   );
   if (href)
@@ -123,6 +125,7 @@ export function AccountMenu({
               <Row
                 icon="person"
                 label={t(locale, "signIn")}
+                opensPanel
                 onClick={async () => {
                   close();
                   if (!beforeSignIn || (await beforeSignIn())) signIn();
@@ -146,6 +149,7 @@ export function AccountMenu({
           <Row
             icon="folder"
             label={t(locale, "previewLocal")}
+            opensPanel
             onClick={() => {
               close();
               if (onImport) onImport();

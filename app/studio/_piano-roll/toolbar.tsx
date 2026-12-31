@@ -296,11 +296,13 @@ export function EditOptions({
       <ToolItem icon="studio" label={t(locale, "gridInput")} onClick={onGrid} />
       <ToolItem icon="search" label={t(locale, "rollZoom")} onClick={onZoom} />
       <ToolItem
+        immediate
         icon={selecting ? "check" : "track"}
         label={t(locale, selecting ? "finishSelection" : "selectMany")}
         onClick={run(onSelectMany)}
       />
       <ToolItem
+        immediate
         icon="plus"
         label={t(locale, "pasteHere") + (copied ? " (" + copied + ")" : "")}
         disabled={!copied}
@@ -308,29 +310,33 @@ export function EditOptions({
       />
       <ToolItem icon="waves" label={t(locale, "webMidiInput")} onClick={onMidi} />
       <ToolItem
+        immediate
         icon="track"
         label={t(locale, tools.ghost ? "hideOtherTracks" : "showOtherTracks")}
         onClick={run(tools.onGhost)}
       />
       <ToolItem
+        immediate
         icon="plus"
         label={t(locale, "octaveUp")}
         disabled={drums || tools.octave >= MAX_OCTAVE}
         onClick={run(() => tools.onOctave(tools.octave + 1))}
       />
       <ToolItem
+        immediate
         icon="minus"
         label={t(locale, "octaveDown")}
         disabled={drums || tools.octave <= MIN_OCTAVE}
         onClick={run(() => tools.onOctave(tools.octave - 1))}
       />
       <ToolItem
+        immediate
         icon="redo"
         label={t(locale, "redo")}
         disabled={!tools.canRedo}
         onClick={run(tools.onRedo)}
       />
-      <ToolItem icon="back" label={t(locale, "beginning")} onClick={run(onRewind)} />
+      <ToolItem immediate icon="back" label={t(locale, "beginning")} onClick={run(onRewind)} />
       <ToolItem icon="dot" label={t(locale, "howTo")} onClick={onHelp} />
     </div>
   );
