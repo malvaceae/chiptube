@@ -47,8 +47,6 @@
   color: #fff;
   --fill: #0b0d12d9;
   border-radius: 4px;
-  width: 35px;
-  height: 35px;
 }
 .coverPlay:hover:not(:disabled),
 .live .coverPlay {
