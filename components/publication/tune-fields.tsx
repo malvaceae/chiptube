@@ -1,6 +1,7 @@
-import { useRef, useState, type FormEvent, type ReactNode } from "react";
+import { useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { useLocale } from "@/hooks/use-preferences";
 import { t, type MessageKey } from "@/lib/i18n";
+import { hasUploadEdits } from "@/lib/publication";
 import { addTags } from "@/lib/tune-tags";
 import {
   MAX_DESCRIPTION_LENGTH,
@@ -21,6 +22,7 @@ interface Props {
   hidden?: boolean;
   saving?: boolean;
   error?: MessageKey;
+  onEditedChange?: (edited: boolean) => void;
   onSubmit: (fields: TuneFieldsValue) => void;
 }
 
@@ -32,6 +34,7 @@ export function TuneFields({
   hidden,
   saving,
   error,
+  onEditedChange,
   onSubmit,
 }: Props) {
   const locale = useLocale();
@@ -44,8 +47,17 @@ export function TuneFields({
   const [activeTag, setActiveTag] = useState<number | null>(null);
   const [status, setStatus] = useState(initial?.status ?? "draft");
   const [invalid, setInvalid] = useState(false);
-  const name = title ?? limitTitle((filename ?? "").replace(/\.midi?$/i, ""));
+  const suggestedTitle = limitTitle((filename ?? "").replace(/\.midi?$/i, ""));
+  const name = title ?? suggestedTitle;
   const message = invalid ? (name.trim() ? "checkTuneTitle" : "titleRequired") : error;
+  const edited = hasUploadEdits(
+    suggestedTitle,
+    { title: name, description, tags: tags.selected, status },
+    tags.draft,
+  );
+  useLayoutEffect(() => {
+    onEditedChange?.(edited);
+  }, [edited, onEditedChange]);
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();

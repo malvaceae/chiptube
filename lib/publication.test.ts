@@ -1,11 +1,20 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { publish, UnknownPublication } from "./publication";
+import { hasUploadEdits, publish, UnknownPublication } from "./publication";
 import { addTags } from "./tune-tags";
 import { limitTitle, publishFields, splitTags } from "./validation/schemas";
 
 const file = new Blob([new ArrayBuffer(25)]);
 const fields = { title: "Test", tags: [], description: "", status: "draft" as const };
+
+test("the suggested Studio title alone does not require confirmation when closing", () => {
+  assert.equal(hasUploadEdits("Test", fields, ""), false);
+  assert.equal(hasUploadEdits("Test", { ...fields, title: "" }, ""), true);
+  assert.equal(hasUploadEdits("Test", { ...fields, description: "Note" }, ""), true);
+  assert.equal(hasUploadEdits("Test", { ...fields, tags: ["Chip"] }, ""), true);
+  assert.equal(hasUploadEdits("Test", fields, "unfinished"), true);
+  assert.equal(hasUploadEdits("Test", { ...fields, status: "published" }, ""), true);
+});
 
 function scenario() {
   const events: string[] = [];

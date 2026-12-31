@@ -1,6 +1,7 @@
 "use client";
 
 import { useLayoutEffect, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import { tunes } from "cdk-blocks";
 import { publish, UnknownPublication } from "@/lib/publication";
 import { UPLOAD_ID_PATTERN } from "@/lib/validation/schemas";
@@ -40,6 +41,55 @@ function remember(accountId: string, id: string | null) {
 }
 
 type Phase = "idle" | "sending" | "committing" | "unknown" | "complete";
+
+export function usePublicationExit(edited: boolean, busy: boolean, onDismiss: () => void) {
+  const [exit, setExit] = useState<{ delta?: number } | null>(null);
+  const [leaving, setLeaving] = useState(false);
+  useLayoutEffect(() => {
+    if (leaving || (!edited && !busy)) return;
+    // 履歴を増やさず、破棄が確定したときだけ元の移動先へ進む。
+    function traverse(event: NavigateEvent) {
+      const entry = window.navigation.currentEntry;
+      if (
+        !entry ||
+        event.navigationType !== "traverse" ||
+        !event.destination.sameDocument ||
+        !event.cancelable
+      )
+        return;
+      event.preventDefault();
+      const delta = event.destination.index - entry.index;
+      if (!busy && delta) setExit((current) => current ?? { delta });
+    }
+    // メモリにだけ残った受付IDの警告とは別に解除する。
+    const warn = (event: BeforeUnloadEvent) => warnBeforeLeaving(event);
+    window.addEventListener("beforeunload", warn);
+    window.navigation?.addEventListener("navigate", traverse);
+    return () => {
+      window.removeEventListener("beforeunload", warn);
+      window.navigation?.removeEventListener("navigate", traverse);
+    };
+  }, [edited, busy, leaving]);
+
+  return {
+    dismiss: () => {
+      if (busy || leaving) return;
+      if (edited) setExit({});
+      else onDismiss();
+    },
+    confirming: !!exit,
+    leaving,
+    resume: () => setExit(null),
+    discard: () => {
+      if (!exit || leaving) return;
+      // 親と同時に閉じると投稿の起点にフォーカスが戻らない。
+      flushSync(() => setExit(null));
+      setLeaving(true);
+      if (exit.delta) window.history.go(exit.delta);
+      else onDismiss();
+    },
+  };
+}
 
 export function usePublication(accountId: string) {
   const { recheckAccount } = useCurrentUser();

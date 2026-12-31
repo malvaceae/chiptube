@@ -7,6 +7,16 @@ interface Publication {
   status: TuneStatus;
 }
 
+export function hasUploadEdits(suggestedTitle: string, fields: Publication, tagDraft: string) {
+  return (
+    fields.title !== suggestedTitle ||
+    fields.description !== "" ||
+    fields.tags.length > 0 ||
+    tagDraft !== "" ||
+    fields.status !== "draft"
+  );
+}
+
 interface PublicationApi {
   requestUpload(
     accountId: string,

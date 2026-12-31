@@ -1,10 +1,10 @@
 import Link from "next/link";
-import { useState, type ReactNode } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import { AccountProblem } from "@/components/shell/current-user";
 import { Dialog } from "@/components/ui/dialog";
 import { useCurrentUser } from "@/hooks/use-current-user";
 import { useLocale } from "@/hooks/use-preferences";
-import { usePublication } from "@/hooks/use-publication";
+import { usePublication, usePublicationExit } from "@/hooks/use-publication";
 import { t, type MessageKey } from "@/lib/i18n";
 import { Review, type Payload, type Submission } from "./review";
 import { TuneFields, type TuneFieldsValue } from "./tune-fields";
@@ -87,6 +87,13 @@ function SubmissionDialog({
   const { phase, busy, locked, memoryOnly, send, error } = publication;
   const studio = !!beforeSignIn;
   const checking = phase === "unknown" || (!submission && phase === "committing");
+  const [edited, setEdited] = useState(false);
+  const keepEditing = useRef<HTMLButtonElement>(null);
+  const exit = usePublicationExit(
+    phase === "idle" && (studio ? edited : filename !== undefined),
+    busy,
+    onDismiss,
+  );
 
   function review(fields: TuneFieldsValue) {
     if (!prepare || locked) return;
@@ -98,6 +105,8 @@ function SubmissionDialog({
     }
   }
 
+  // 遷移を待つ間に破棄ボタンの下の投稿ボタンを押せないようにする。
+  if (exit.leaving) return null;
   if (phase === "complete") {
     const status = submission?.fields.status;
     return (
@@ -123,11 +132,12 @@ function SubmissionDialog({
   else if (preview) heading = "previewOriginal";
 
   return (
-    <Dialog title={t(locale, heading)} onDismiss={onDismiss} locked={busy}>
+    <Dialog title={t(locale, heading)} onDismiss={exit.dismiss} locked={busy}>
       <TuneFields
         filename={filename}
         ready={!!prepare}
         hidden={!!submission || !!preview || checking}
+        onEditedChange={studio ? setEdited : undefined}
         onSubmit={review}
         error={
           failed
@@ -162,6 +172,23 @@ function SubmissionDialog({
         />
       ) : (
         preview
+      )}
+      {exit.confirming && (
+        <Dialog
+          title={t(locale, "discardUpload")}
+          onDismiss={exit.resume}
+          initialFocus={keepEditing}
+        >
+          <p>{t(locale, studio ? "discardStudioUploadHint" : "discardUploadHint")}</p>
+          <div className="actions">
+            <button ref={keepEditing} type="button" className="primary grow" onClick={exit.resume}>
+              {t(locale, "keepEditing")}
+            </button>
+            <button type="button" className="minor danger" onClick={exit.discard}>
+              {t(locale, "discard")}
+            </button>
+          </div>
+        </Dialog>
       )}
     </Dialog>
   );
