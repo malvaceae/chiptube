@@ -101,16 +101,18 @@ export function Notes({
     caret.current?.scrollIntoView({ block: "nearest", inline: "nearest" });
   }, [column, row, grid.pageIndex]);
 
-  const companion = useRef<Touch | null>(null);
+  const fallback = useRef<{ primary: number; companion: Touch | null } | null>(null);
   const [remaining, setRemaining] = useState<Touch | null>(null);
   function clearTouches() {
-    companion.current = null;
+    if (fallback.current) fallback.current.companion = null;
     if (remaining) setRemaining(null);
   }
 
   const touchTarget = drag?.touchTarget ?? remaining?.target;
   useLayoutEffect(() => {
     if (!(touchTarget instanceof HTMLElement)) return;
+    const moveTarget = remaining ? touchTarget : touchTarget.parentElement;
+    if (!moveTarget) return;
     // Reactのタッチイベントはpassiveなので、直後のタップを奪うChromiumの慣性を直接防ぐ。
     const preventFling = (event: TouchEvent) => {
       if (remaining) {
@@ -120,27 +122,28 @@ export function Notes({
       } else if (event.type === "touchstart") {
         if (event.touches.length !== 1) return;
         // 慣性スクロール中は開始も最初の移動も取り消せないことがある。
-        if (!event.cancelable)
-          touchTarget.addEventListener("touchmove", preventFling, { passive: false });
-      } else if (event.touches.length === 2) {
-        const [a, b] = event.touches;
-        const other = a.target === touchTarget ? b : a;
-        const { target } = other;
-        if (
-          target instanceof HTMLElement &&
-          target.parentElement === touchTarget.parentElement &&
-          target.matches(".lane")
-        )
-          companion.current = other;
+        if (!event.cancelable) {
+          fallback.current = { primary: event.touches[0].identifier, companion: null };
+          moveTarget.addEventListener("touchmove", preventFling, { passive: false });
+        }
+      } else {
+        const touch = fallback.current;
+        if (!touch) return;
+        const id = event.changedTouches[0].identifier;
+        if (id !== touch.primary) {
+          if (id !== touch.companion?.identifier || event.touches.length !== 2) return;
+          const [a, b] = event.touches;
+          if (a.identifier !== touch.primary && b.identifier !== touch.primary) return;
+        }
       }
       if (event.cancelable) event.preventDefault();
     };
-    if (remaining) touchTarget.addEventListener("touchmove", preventFling, { passive: false });
+    if (remaining) moveTarget.addEventListener("touchmove", preventFling, { passive: false });
     else touchTarget.addEventListener("touchstart", preventFling, { passive: false, once: true });
     return () => {
-      companion.current = null;
+      fallback.current = null;
       touchTarget.removeEventListener("touchstart", preventFling);
-      touchTarget.removeEventListener("touchmove", preventFling);
+      moveTarget.removeEventListener("touchmove", preventFling);
     };
   }, [touchTarget, remaining]);
 
@@ -280,7 +283,7 @@ export function Notes({
       startTick !== original.startTick ||
       durationTicks !== original.durationTicks
     ) {
-      if (companion.current) setRemaining(companion.current);
+      if (fallback.current?.companion) setRemaining(fallback.current.companion);
       onChange(original.id, { pitch, startTick, durationTicks });
     }
   }
@@ -326,7 +329,15 @@ export function Notes({
       tabIndex={0}
       aria-label={t(locale, "editNotes")}
       onPointerDown={beginPan}
-      onTouchStart={clearTouches}
+      onTouchStart={(event) => {
+        clearTouches();
+        // 2本目を置いた後、音符を動かさずに離す場合もある。
+        const touch = fallback.current;
+        if (!touch || event.touches.length !== 2) return;
+        const other = event.nativeEvent.changedTouches[0];
+        if (other.target instanceof HTMLElement && other.target.matches(".lane"))
+          touch.companion = other;
+      }}
       onTouchCancel={clearTouches}
       onTouchEnd={(event) => {
         if (!remaining || event.target === remaining.target) clearTouches();
