@@ -65,7 +65,7 @@ export function ProjectMenu({
           noValidate
           onSubmit={(event) => {
             event.preventDefault();
-            if (!composing.current) void save();
+            void save();
           }}
           onCompositionStart={() => {
             composing.current = true;
