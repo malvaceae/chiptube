@@ -15,23 +15,11 @@
   min-width: 0;
 }
 .tagBox {
-  position: relative;
   /* 候補一覧の影が入力枠とフォーカスの輪郭に重ならないようにする。 */
   z-index: 1;
   display: flex;
   align-items: center;
-  border-radius: var(--r);
-  background: var(--bg);
   cursor: text;
-}
-/* 枠の上下1pxも入力と開閉ボタンの操作範囲に含める。 */
-.tagBox::before {
-  content: "";
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-  border: 1px solid var(--outline);
-  border-radius: inherit;
 }
 .tagEntry {
   display: flex;
@@ -74,7 +62,6 @@
   align-self: flex-end;
   height: var(--field-height);
   color: var(--muted);
-  outline-offset: -3px;
 }
 .tagToggle[aria-expanded="true"] svg {
   transform: rotate(180deg);
@@ -88,9 +75,6 @@
   border: 0;
   background: none;
   outline: none;
-}
-.tagBox:has([aria-invalid="true"])::before {
-  border-color: var(--red);
 }
 #tagNotice {
   font-size: 13px;

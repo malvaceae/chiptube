@@ -85,14 +85,16 @@ export function Profile({ user }: { user: UserProfile }) {
     <form className="narrow stack" onSubmit={save}>
       <label>
         {t(locale, "fieldDisplayName")}
-        <input
-          id="displayName"
-          required
-          maxLength={MAX_DISPLAY_NAME_LENGTH}
-          disabled={busy}
-          value={changes.displayName ?? user.displayName}
-          onChange={(event) => change("displayName", event.target.value)}
-        />
+        <span className="fieldFrame">
+          <input
+            id="displayName"
+            required
+            maxLength={MAX_DISPLAY_NAME_LENGTH}
+            disabled={busy}
+            value={changes.displayName ?? user.displayName}
+            onChange={(event) => change("displayName", event.target.value)}
+          />
+        </span>
       </label>
       <label>
         {t(locale, "fieldBio")}
@@ -107,15 +109,17 @@ export function Profile({ user }: { user: UserProfile }) {
       </label>
       <label>
         {t(locale, "fieldUsername")}
-        <input
-          required
-          autoCapitalize="none"
-          spellCheck={false}
-          disabled={busy}
-          maxLength={MAX_USERNAME_LENGTH}
-          value={changes.username ?? user.username}
-          onChange={(event) => change("username", event.target.value)}
-        />
+        <span className="fieldFrame">
+          <input
+            required
+            autoCapitalize="none"
+            spellCheck={false}
+            disabled={busy}
+            maxLength={MAX_USERNAME_LENGTH}
+            value={changes.username ?? user.username}
+            onChange={(event) => change("username", event.target.value)}
+          />
+        </span>
         <small>{t(locale, "usernameHelp")}</small>
       </label>
       <button type="submit" className="primary" disabled={busy || !Object.keys(changes).length}>
