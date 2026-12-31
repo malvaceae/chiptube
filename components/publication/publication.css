@@ -11,10 +11,13 @@
 }
 .tagAnchor {
   position: relative;
+  isolation: isolate;
   min-width: 0;
 }
 .tagBox {
   position: relative;
+  /* 候補一覧の影が入力枠とフォーカスの輪郭に重ならないようにする。 */
+  z-index: 1;
   display: flex;
   align-items: center;
   border-radius: var(--r);
@@ -29,9 +32,6 @@
   pointer-events: none;
   border: 1px solid var(--outline);
   border-radius: inherit;
-}
-.tagBox:focus-within::before {
-  border-color: var(--a);
 }
 .tagEntry {
   display: flex;
@@ -104,7 +104,6 @@
 }
 #tagChoices {
   position: absolute;
-  z-index: 2;
   inset: calc(100% + 4px) 0 auto;
   max-height: 195px;
   overflow: auto;
