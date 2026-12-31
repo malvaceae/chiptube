@@ -186,8 +186,8 @@ body:has(.view.full) {
     display: grid;
     height: auto;
     grid-template-columns: auto 1fr auto auto;
-    gap: 2px 10px;
-    padding-block: 7px 2px;
+    gap: var(--seek-gap) 10px;
+    padding-block: 5px var(--seek-gap);
   }
   .miniId {
     max-width: none;
@@ -211,9 +211,6 @@ body:has(.view.full) {
   }
   .dockSeek .mono {
     font-size: 11px;
-  }
-  .dockSeek input:focus-visible {
-    outline-offset: 0;
   }
   .view {
     padding-top: 14px;
