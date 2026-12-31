@@ -28,9 +28,10 @@
   font-size: 13px;
   color: var(--muted);
 }
-[popovertarget="toolPanel"][aria-expanded="true"] {
-  background: var(--soft);
-  color: var(--a);
+.tools .smProject,
+.pickPart,
+.footline [popovertarget="toolPanel"] {
+  --face: var(--dense);
 }
 
 .metrics,

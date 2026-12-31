@@ -91,9 +91,6 @@
 .chosenFilter:hover {
   --fill: var(--e);
 }
-.clearGenres:hover {
-  background: var(--e);
-}
 .clearGenres {
   min-height: max(var(--button), var(--target));
   color: var(--a);

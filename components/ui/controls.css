@@ -152,9 +152,10 @@ button:disabled {
   .tag,
   .sort,
   .sort button,
-  .coverPlay,
-  .tagArrow,
-  .search .ib,
+  .ib,
+  .user,
+  .clearGenres,
+  [popovertarget="toolPanel"],
   .chosenFilter,
   .token
 ) {
@@ -176,7 +177,11 @@ button:disabled {
     background: var(--fill);
   }
 }
-:is(.ms, .ib.primary, .coverPlay, .tagArrow, .search .ib):not(.placeholder)::before {
+:where(.ib, .user, .clearGenres, [popovertarget="toolPanel"]:not(.minor, .chip)) {
+  --fill: transparent;
+  --stroke: none;
+}
+:is(.ms, .ib, .user):not(.placeholder)::before {
   inset-inline: max(0px, 50% - var(--face) / 2);
 }
 :is(button, a, span:where(.placeholder)).primary,
@@ -287,8 +292,22 @@ kbd {
   min-width: var(--target);
   min-height: var(--target);
 }
-.ib:not(.primary, .coverPlay, .tagArrow, :where(.search .ib)):hover {
-  background: var(--e);
+:where(.ib.small, .ib.more, .tagToggle, .noteAdjustment .ib, .zoomOptions .ib) {
+  --face: var(--dense);
+}
+.ib:where(:not(.primary, .coverPlay, .tagArrow, :disabled, [aria-disabled="true"])):hover,
+.clearGenres:hover {
+  --fill: var(--e);
+}
+.ib[aria-pressed="true"],
+.chip[aria-pressed="true"],
+.frameBtn[aria-expanded="true"],
+[popovertarget="toolPanel"][aria-expanded="true"] {
+  color: var(--a);
+  --fill: var(--soft);
+  @media (forced-colors: active) {
+    --stroke: 2px solid Highlight;
+  }
 }
 .sr,
 .skip:not(:focus) {

@@ -105,8 +105,7 @@ kbd {
   flex: none;
 }
 .user[aria-expanded="true"] {
-  outline: 2px solid var(--a);
-  outline-offset: 1px;
+  --stroke: 2px solid var(--a);
 }
 .user {
   min-width: max(var(--button), var(--target));
