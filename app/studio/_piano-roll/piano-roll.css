@@ -377,7 +377,6 @@ body:has(#toolPanel:popover-open :is(.gridOptions, .selectionTools, .noteFields)
 .gridOptions input[role="spinbutton"] {
   width: 64px;
   padding-inline: 6px;
-  text-align: right;
 }
 .gridOptions input[aria-invalid="true"] {
   border-color: var(--red);
@@ -412,11 +411,9 @@ body:has(#toolPanel:popover-open :is(.gridOptions, .selectionTools, .noteFields)
 }
 .noteFields input {
   width: 100%;
-  padding-inline: 4px;
-  text-align: center;
 }
 .noteAdjustment input {
-  width: min(30%, 11ch);
+  width: clamp(9.5ch, 30%, 11ch);
 }
 .noteAdjustment .ib + output {
   max-width: 45%;
@@ -479,7 +476,6 @@ body:has(#toolPanel:popover-open :is(.gridOptions, .selectionTools, .noteFields)
 .selectionTools input {
   width: 9ch;
   padding-inline: 4px;
-  text-align: right;
 }
 .copyNotes {
   gap: 8px;
