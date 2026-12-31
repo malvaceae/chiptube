@@ -70,12 +70,15 @@ export function useRollZoom(
   useLayoutEffect(() => {
     const element = pane.current!;
     const pointers = new Set<number>();
-    const wheelStep = createZoomWheel();
+    let wheelStep: ReturnType<typeof createZoomWheel> | undefined;
     let composing: EventTarget | null = null;
     let first: number | undefined;
     let pinch:
       | { axis: keyof RollZoom; point: Point; distance: number; initial: number }
       | undefined;
+    function resetWheel() {
+      wheelStep = undefined;
+    }
     function wheel(event: WheelEvent) {
       if (
         !event.altKey ||
@@ -92,10 +95,11 @@ export function useRollZoom(
           "input:not([type=number],[type=range]),select,textarea,[contenteditable],[popover],dialog",
         )
       )
-        return;
+        return resetWheel();
       if (!event.deltaY && !event.deltaX) return;
       event.preventDefault();
       const axis = event.shiftKey ? "pitch" : "time";
+      wheelStep ??= createZoomWheel();
       const step = wheelStep(axis, event);
       if (!step) return;
       change(axis, currentZoom()[axis] + step, {
@@ -169,6 +173,7 @@ export function useRollZoom(
       element.removeEventListener("touchmove", move);
     }
     function reset() {
+      resetWheel();
       composing = null;
       first = pinch = undefined;
       pointers.clear();
@@ -177,6 +182,10 @@ export function useRollZoom(
     const controller = new AbortController();
     const { signal } = controller;
     element.addEventListener("wheel", wheel, { passive: false, signal });
+    // 遅いホイールでも同じ操作の間は入力をため、キーを離すか別の操作を始めたら捨てる。
+    window.addEventListener("keyup", resetWheel, { signal });
+    window.addEventListener("pointerdown", resetWheel, { capture: true, signal });
+    element.addEventListener("pointerleave", resetWheel, { signal });
     element.addEventListener("pointerdown", down, { signal });
     window.addEventListener("pointerup", up, { signal });
     window.addEventListener("pointercancel", up, { signal });

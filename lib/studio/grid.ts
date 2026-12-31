@@ -41,16 +41,11 @@ export function zoomScroll(scroll: number, center: number, ratio: number, limit:
 export function createZoomWheel() {
   let pending = 0;
   let lastAxis: keyof RollZoom | undefined;
-  let lastTime = 0;
-  return (
-    axis: keyof RollZoom,
-    event: Pick<WheelEvent, "deltaMode" | "deltaX" | "deltaY" | "timeStamp">,
-  ) => {
+  return (axis: keyof RollZoom, event: Pick<WheelEvent, "deltaMode" | "deltaX" | "deltaY">) => {
     const delta = event.deltaY || event.deltaX;
     // 高精度ホイールの細かな連続入力だけをまとめ、通常の1ノッチは1段に保つ。
-    if (axis !== lastAxis || event.timeStamp - lastTime > 250 || delta * pending < 0) pending = 0;
+    if (axis !== lastAxis || delta * pending < 0) pending = 0;
     lastAxis = axis;
-    lastTime = event.timeStamp;
     pending += delta;
     if (event.deltaMode === 0 && Math.abs(pending) < 40) return 0;
     pending = 0;

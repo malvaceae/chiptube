@@ -50,19 +50,26 @@ it("preserves a fractional point across zooms and clamps at the viewport edges",
   assert.deepEqual([zoomValue("pitch", 10), zoomValue("pitch", 800)], [75, 200]);
 });
 
-it("groups fine wheel input without carrying it across axes, pauses or reversals", () => {
+it("groups slow and fast wheel input without carrying it across axes or reversals", () => {
   const step = createZoomWheel();
-  const wheel = (deltaY: number, timeStamp: number, axis: "time" | "pitch" = "time") =>
-    step(axis, { deltaY, deltaX: 0, deltaMode: 0, timeStamp });
+  const wheel = (deltaY: number, timeStamp: number, axis: "time" | "pitch" = "time") => {
+    const event = { deltaY, deltaX: 0, deltaMode: 0, timeStamp };
+    return step(axis, event);
+  };
   for (let i = 0; i < 9; i++) assert.equal(wheel(-4, i * 10), 0);
   assert.equal(wheel(-4, 90), 25);
   assert.equal(wheel(120, 100), -25);
   assert.equal(wheel(30, 110), 0);
   assert.equal(wheel(30, 120, "pitch"), 0);
-  assert.equal(wheel(30, 600, "pitch"), 0);
+  assert.equal(wheel(30, 600, "pitch"), -25);
+  assert.equal(wheel(30, 605, "pitch"), 0);
   assert.equal(wheel(-30, 610, "pitch"), 0);
   assert.equal(wheel(-10, 620, "pitch"), 25);
-  assert.equal(step("time", { deltaX: 1, deltaY: 0, deltaMode: 1, timeStamp: 630 }), -25);
+  assert.equal(step("time", { deltaX: 1, deltaY: 0, deltaMode: 1 }), -25);
+  for (const gap of [90, 350]) {
+    const changes = [0, 1, 2, 3].map((i) => wheel(-33.3, 1000 + i * gap));
+    assert.deepEqual(changes, [0, 25, 0, 25]);
+  }
 });
 
 it("keeps a note ending at the last tick resizable and the playhead on screen", () => {
