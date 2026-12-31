@@ -101,25 +101,48 @@ export function Notes({
     caret.current?.scrollIntoView({ block: "nearest", inline: "nearest" });
   }, [column, row, grid.pageIndex]);
 
-  const touchTarget = drag?.touchTarget;
+  const companion = useRef<Touch | null>(null);
+  const [remaining, setRemaining] = useState<Touch | null>(null);
+  function clearTouches() {
+    companion.current = null;
+    if (remaining) setRemaining(null);
+  }
+
+  const touchTarget = drag?.touchTarget ?? remaining?.target;
   useLayoutEffect(() => {
-    if (!touchTarget) return;
+    if (!(touchTarget instanceof HTMLElement)) return;
     // Reactのタッチイベントはpassiveなので、直後のタップを奪うChromiumの慣性を直接防ぐ。
     const preventFling = (event: TouchEvent) => {
-      if (event.type === "touchstart") {
+      if (remaining) {
+        // 音符を離した後に空白に残った同じ指の移動でも、慣性が始まる。
+        if (event.touches.length !== 1 || event.touches[0].identifier !== remaining.identifier)
+          return setRemaining(null);
+      } else if (event.type === "touchstart") {
         if (event.touches.length !== 1) return;
         // 慣性スクロール中は開始も最初の移動も取り消せないことがある。
         if (!event.cancelable)
           touchTarget.addEventListener("touchmove", preventFling, { passive: false });
+      } else if (event.touches.length === 2) {
+        const [a, b] = event.touches;
+        const other = a.target === touchTarget ? b : a;
+        const { target } = other;
+        if (
+          target instanceof HTMLElement &&
+          target.parentElement === touchTarget.parentElement &&
+          target.matches(".lane")
+        )
+          companion.current = other;
       }
       if (event.cancelable) event.preventDefault();
     };
-    touchTarget.addEventListener("touchstart", preventFling, { passive: false, once: true });
+    if (remaining) touchTarget.addEventListener("touchmove", preventFling, { passive: false });
+    else touchTarget.addEventListener("touchstart", preventFling, { passive: false, once: true });
     return () => {
+      companion.current = null;
       touchTarget.removeEventListener("touchstart", preventFling);
       touchTarget.removeEventListener("touchmove", preventFling);
     };
-  }, [touchTarget]);
+  }, [touchTarget, remaining]);
 
   function activate(r: number, c: number) {
     const start = Math.round(grid.startTick + c * grid.step);
@@ -256,8 +279,10 @@ export function Notes({
       pitch !== original.pitch ||
       startTick !== original.startTick ||
       durationTicks !== original.durationTicks
-    )
+    ) {
+      if (companion.current) setRemaining(companion.current);
       onChange(original.id, { pitch, startTick, durationTicks });
+    }
   }
 
   function block(part: StudioTrack, source: StudioNote) {
@@ -301,6 +326,12 @@ export function Notes({
       tabIndex={0}
       aria-label={t(locale, "editNotes")}
       onPointerDown={beginPan}
+      onTouchStart={clearTouches}
+      onTouchCancel={clearTouches}
+      onTouchEnd={(event) => {
+        if (!remaining || event.target === remaining.target) clearTouches();
+      }}
+      onBlur={clearTouches}
       onContextMenu={(event) => {
         const target = rightClick.current;
         rightClick.current = null;
@@ -343,6 +374,7 @@ export function Notes({
           event.preventDefault();
           pan.current = null;
           allowClick.current = false;
+          clearTouches();
           setDrag(null);
           onSelect(null);
         } else if (key === "Enter") {
