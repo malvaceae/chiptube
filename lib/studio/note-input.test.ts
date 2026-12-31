@@ -2,8 +2,61 @@ import assert from "node:assert/strict";
 import { it } from "node:test";
 import { createMidiSong, timeSignatureEvent } from "@/lib/midi";
 import { editorReducer, openProject } from "./editor";
-import { noteInput, resolveNoteInput } from "./note-input";
-import { midiSongToStudioProject, type StudioNote } from "./project";
+import { DEFAULT_VELOCITY, manualNote, noteInput, resolveNoteInput } from "./note-input";
+import {
+  createEmptyStudioProject,
+  getTotalTicks,
+  midiSongToStudioProject,
+  type StudioNote,
+} from "./project";
+
+it("keeps the original automatic length and follows grid changes only in linked modes", () => {
+  const project = createEmptyStudioProject("Example");
+  const first = manualNote(project, 60, 0, "auto", DEFAULT_VELOCITY);
+  assert.equal(first.durationTicks, 216);
+  assert.equal(first.velocity, 92);
+  assert.equal(manualNote(project, 60, 0, "grid", 1).durationTicks, 120);
+  const coarse = { ...project, gridDivision: 4 as const };
+  assert.equal(manualNote(coarse, 60, 0, "auto", 1).durationTicks, 864);
+  assert.equal(manualNote(coarse, 60, 0, "grid", 1).durationTicks, 480);
+  for (const [length, ticks] of [
+    [1, 1920],
+    [2, 960],
+    [4, 480],
+    [8, 240],
+    [16, 120],
+    [32, 60],
+  ] as const) {
+    for (const p of [project, coarse]) {
+      const note = manualNote(p, 62, 480, length, 127);
+      assert.equal(note.startTick, 480);
+      assert.equal(note.durationTicks, ticks);
+      assert.equal(note.velocity, 127);
+    }
+  }
+  assert.equal(manualNote({ ...project, ppq: 2 }, 60, 0, 32, 1).durationTicks, 1);
+});
+
+it("adds the first note to an empty 3/4 import and restores the original on undo", () => {
+  const project = midiSongToStudioProject(
+    createMidiSong({
+      format: 0,
+      division: 120,
+      tracks: [{ endTick: 0, events: [timeSignatureEvent(0, 3, 4)] }],
+    }),
+  );
+  const note = manualNote(project, 60, 0, 1, 1);
+  assert.equal(note.durationTicks, 360);
+  assert.equal(getTotalTicks(project), 0);
+  const inserted = editorReducer(openProject(project), {
+    type: "edit",
+    edit: { type: "insert", trackId: project.tracks[0].id, notes: [note], select: true },
+  });
+  assert.equal(getTotalTicks(inserted.project), 360);
+  const undone = editorReducer(inserted, { type: "undo" });
+  assert.equal(undone.project, project);
+  assert.deepEqual(editorReducer(undone, { type: "redo" }).project.tracks[0].notes, [note]);
+});
 
 function example() {
   return midiSongToStudioProject(
@@ -24,6 +77,15 @@ function example() {
     }),
   );
 }
+
+it("uses adjacent rounded boundaries and clips manual notes at the imported end", () => {
+  const project = example();
+  assert.equal(manualNote(project, 60, 24, "grid", 1).durationTicks, 25);
+  assert.equal(manualNote(project, 60, 49, "grid", 1).durationTicks, 24);
+  assert.equal(manualNote(project, 60, 243, 4, 1).durationTicks, 97);
+  for (const length of ["grid", "auto", 1] as const)
+    assert.equal(manualNote(project, 60, 315, length, 1).durationTicks, 25);
+});
 
 it("round-trips each tick through a partial bar, a meter change and fractional beats", () => {
   const project = example();

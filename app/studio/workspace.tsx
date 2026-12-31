@@ -34,6 +34,7 @@ import { Toolbar, EditOptions, GridOptions } from "./_piano-roll/toolbar";
 import { StudioPianoRoll } from "./_piano-roll/piano-roll";
 import { NoteEditor, NoteTools, type NoteChange } from "./_piano-roll/note-editor";
 import { getTrackColor } from "@/components/ui/track-color";
+import { DEFAULT_VELOCITY, manualNote, type NoteLength } from "@/lib/studio/note-input";
 import { isNoteDeleteKey, measureAt } from "@/lib/studio/grid";
 import { loadTuneSong, playbackError } from "@/components/playback/tune-session";
 import { useCurrentUser } from "@/hooks/use-current-user";
@@ -208,8 +209,8 @@ function StudioEditor({
     if (historyKey && historyKey !== window.navigation?.currentEntry?.key) return;
     clearStudioParameter("tune", initialTuneId);
   }, [initialTuneId, edited, saved, resumePosition, historyKey, library?.recovery, editorKey]);
-  const noteVelocity = 92;
-  const noteDurationTicks = Math.round(getStepTicks(project.ppq, project.gridDivision) * 1.8);
+  const [noteVelocity, setNoteVelocity] = useState(DEFAULT_VELOCITY);
+  const [noteLength, setNoteLength] = useState<NoteLength>("auto");
   const [showGhostNotes, setShowGhostNotes] = useState<boolean>(true);
   const [loop, setLoop] = useState(false);
   const activeTrack: StudioTrack = useMemo(
@@ -525,19 +526,7 @@ function StudioEditor({
       type: "insert",
       trackId: activeTrack.id,
       select: true,
-      notes: [
-        {
-          id: createStudioId("n"),
-          pitch,
-          startTick,
-          // 長さ0の原本は最初の音符を置くまで空のまま保つ。
-          durationTicks: Math.min(
-            noteDurationTicks,
-            (totalTicks || position.tickAtBar(1)) - startTick,
-          ),
-          velocity: noteVelocity,
-        },
-      ],
+      notes: [manualNote(project, pitch, startTick, noteLength, noteVelocity)],
     });
     auditionNote(activeTrack, pitch, noteVelocity);
   };
@@ -792,13 +781,17 @@ function StudioEditor({
         return (
           <GridOptions
             grid={project.gridDivision}
+            length={noteLength}
+            velocity={noteVelocity}
+            onLength={setNoteLength}
+            onVelocity={setNoteVelocity}
+            onFinish={() => {
+              dismiss();
+              tool?.anchor.focus({ preventScroll: true });
+            }}
             onChange={(gridDivision) => {
               if (gridDivision !== project.gridDivision)
                 commitEdit({ type: "project", patch: { gridDivision } });
-              dismiss();
-              document
-                .querySelector<HTMLButtonElement>(".pTools .snapValue")
-                ?.focus({ preventScroll: true });
             }}
           />
         );
@@ -935,7 +928,7 @@ function StudioEditor({
               onAddNote={handleAddNote}
               onRemoveNote={handleRemoveNote}
               onMoveOrResizeNote={handleMoveOrResizeNote}
-              onPreviewPitch={(pitch) => auditionNote(activeTrack, pitch, noteVelocity)}
+              onPreviewPitch={(pitch) => auditionNote(activeTrack, pitch, DEFAULT_VELOCITY)}
             />
             <NoteEditor
               note={selectedNote}

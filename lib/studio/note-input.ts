@@ -1,5 +1,41 @@
 import { measureAt } from "./grid";
-import { getTotalTicks, type StudioNote, type StudioProject } from "./project";
+import {
+  createStudioId,
+  getStepTicks,
+  getTotalTicks,
+  type StudioNote,
+  type StudioProject,
+} from "./project";
+
+export const NOTE_LENGTHS = ["auto", "grid", 1, 2, 4, 8, 16, 32] as const;
+export type NoteLength = (typeof NOTE_LENGTHS)[number];
+export const DEFAULT_VELOCITY = 92;
+
+export function manualNote(
+  project: StudioProject,
+  pitch: number,
+  startTick: number,
+  length: NoteLength,
+  velocity: number,
+): StudioNote {
+  const step = getStepTicks(project.ppq, project.gridDivision);
+  // 端数のある分解能では1マスごとに幅が異なるため、次の境界を丸める。
+  const ticks =
+    length === "grid"
+      ? Math.round((Math.round(startTick / step) + 1) * step) - startTick
+      : length === "auto"
+        ? Math.round(step * 1.8)
+        : Math.max(1, Math.round((project.ppq * 4) / length));
+  // 長さ0の原本は最初の音符を置くまで空のまま保つ。
+  const end = getTotalTicks(project) || measureAt(project, 0).tickAtBar(1);
+  return {
+    id: createStudioId("n"),
+    pitch,
+    startTick,
+    durationTicks: Math.min(ticks, end - startTick),
+    velocity,
+  };
+}
 
 export function noteInput(project: StudioProject, note: StudioNote) {
   const position = measureAt(project, note.startTick);

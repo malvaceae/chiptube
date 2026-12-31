@@ -137,7 +137,9 @@ const MESSAGES = {
     frameHint: "This does not change playback speed.",
     saveLocal: "Save on this device",
     trackHelp: "M mutes the track and S solos it. Select a track name to edit its notes.",
-    inputGrid: "Input grid",
+    noteLength: "Note length",
+    autoLength: "Auto (1.8 cells)",
+    gridLength: "1 grid cell",
     disconnectMidi: "Disconnect Web MIDI",
     timeHelp:
       "Seek on the ruler or enter a time, bar or beat. Change the total number of bars to set the length.",
@@ -598,7 +600,9 @@ const MESSAGES = {
     frameHint: "音の速さは変わりません。",
     saveLocal: "この端末に保存",
     trackHelp: "Mはミュート、Sはソロ。トラック名を押すと編集対象を切り替えます。",
-    inputGrid: "入力グリッド",
+    noteLength: "音価",
+    autoLength: "自動 (1.8マス)",
+    gridLength: "グリッド1マス",
     disconnectMidi: "Web MIDIを切断",
     timeHelp:
       "小節目盛りを選ぶか、時刻・小節・拍を入力します。曲の長さは「全」の小節数で調整します。",

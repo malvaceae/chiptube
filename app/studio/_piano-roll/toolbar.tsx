@@ -3,6 +3,9 @@ import { Icon } from "@/components/ui/icon";
 import { useLocale } from "@/hooks/use-preferences";
 import { t } from "@/lib/i18n";
 import type { StudioGridDivision, StudioTrack } from "@/lib/studio/project";
+import { Slider } from "@/components/ui/slider";
+import { NOTE_LENGTHS, type NoteLength } from "@/lib/studio/note-input";
+import { MidiValueInput } from "../midi-value-input";
 import { ToolItem, toolTrigger, type OpenTool } from "../tool-panel";
 import { MAX_OCTAVE, MIN_OCTAVE } from "./keyboard";
 
@@ -35,7 +38,11 @@ export function Toolbar({
   const locale = useLocale();
   const { octave } = tools;
   const switchTrack = t(locale, "switchTrack") + " " + label;
-  const snap = t(locale, "grid") + " 1/" + grid;
+  const snap = [
+    t(locale, "grid") + " 1/" + grid,
+    t(locale, "noteLength"),
+    t(locale, "velocity"),
+  ].join(" · ");
   return (
     <div className="pTools line">
       <button
@@ -129,21 +136,66 @@ export function Toolbar({
 
 export function GridOptions({
   grid,
+  length,
+  velocity,
   onChange,
+  onLength,
+  onVelocity,
+  onFinish,
 }: {
   grid: StudioGridDivision;
+  length: NoteLength;
+  velocity: number;
   onChange: (grid: StudioGridDivision) => void;
+  onLength: (length: NoteLength) => void;
+  onVelocity: (velocity: number) => void;
+  onFinish: () => void;
 }) {
+  const locale = useLocale();
+  const label = t(locale, "velocity");
   return (
-    <div className="menu">
-      {([4, 8, 16] as const).map((value) => (
-        <ToolItem
-          key={value}
-          icon={grid === value ? "check" : "studio"}
-          label={"1/" + value}
-          onClick={() => onChange(value)}
+    <div className="gridOptions">
+      <strong id="gridLabel">{t(locale, "grid")}</strong>
+      <fieldset className="line" aria-labelledby="gridLabel">
+        {([4, 8, 16] as const).map((value) => (
+          <button
+            key={value}
+            type="button"
+            className="chip mono"
+            aria-pressed={grid === value}
+            onClick={() => onChange(value)}
+          >
+            1/{value}
+          </button>
+        ))}
+      </fieldset>
+      <label htmlFor="noteLength">{t(locale, "noteLength")}</label>
+      <select
+        id="noteLength"
+        value={length}
+        onChange={(event) => onLength(NOTE_LENGTHS[event.currentTarget.selectedIndex])}
+      >
+        {NOTE_LENGTHS.map((value) => (
+          <option key={value} value={value}>
+            {value === "auto"
+              ? t(locale, "autoLength")
+              : value === "grid"
+                ? t(locale, "gridLength")
+                : "1/" + value}
+          </option>
+        ))}
+      </select>
+      <strong>{label}</strong>
+      <div className="line">
+        <Slider min={1} max={127} value={velocity} label={label} onChange={onVelocity} />
+        <MidiValueInput
+          min={1}
+          label={label}
+          value={velocity}
+          onChange={onVelocity}
+          onFinish={onFinish}
         />
-      ))}
+      </div>
     </div>
   );
 }
