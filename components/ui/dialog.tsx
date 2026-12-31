@@ -2,6 +2,7 @@ import { useId, useLayoutEffect, useRef, type ReactNode, type RefObject } from "
 import { useLocale } from "@/hooks/use-preferences";
 import { t } from "@/lib/i18n";
 import { Icon } from "./icon";
+import { handleDialogKey } from "./dialog-key";
 
 let openModals = 0;
 let modalScrollY = 0;
@@ -54,10 +55,7 @@ export function Dialog({
     <dialog
       ref={modal}
       aria-labelledby={titleId}
-      onKeyDown={(event) => {
-        if (event.key === "Escape" && event.repeat && !event.nativeEvent.isComposing)
-          event.preventDefault();
-      }}
+      onKeyDown={(event) => handleDialogKey(event, locked, onDismiss)}
       onCancel={(event) => {
         event.stopPropagation();
         // Escの連打などで取消不能なときは、親が閉じる前に子の確認を開かない。
