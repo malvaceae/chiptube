@@ -3,7 +3,6 @@ import {
   useLayoutEffect,
   useRef,
   useSyncExternalStore,
-  type CSSProperties,
   type KeyboardEvent,
   type ReactNode,
 } from "react";
@@ -15,9 +14,6 @@ import type { TuneDisplay } from "@/lib/audio/tune-display";
 import { t } from "@/lib/i18n";
 import { Deck, type DeckSettings } from "./deck";
 import { Visualizer } from "./visualizer";
-
-// 全画面の重ね表示の判定と高さの計算で、操作欄74pxを共通に確保する。
-const stageClearance = 74;
 
 interface StageProps {
   player: PlaybackSession;
@@ -91,17 +87,45 @@ export function Stage({
 
   useLayoutEffect(() => {
     const el = viewer.current!;
+    const deck = el.querySelector<HTMLDivElement>(".deck")!;
+    const seek = deck.querySelector<HTMLDivElement>(".seek");
+    const stage = el.querySelector<HTMLDivElement>(".stage")!;
     function adapt() {
+      const deckRect = deck.getBoundingClientRect();
+      const stageClearance = deckRect.height;
+      if (el.style.getPropertyValue("--stage-clearance") !== stageClearance + "px")
+        el.style.setProperty("--stage-clearance", stageClearance + "px");
       const bottom = full ? parseFloat(getComputedStyle(el).getPropertyValue("--safe-bottom")) : 0;
-      el.classList.toggle(
-        "over",
-        full && window.innerHeight < (window.innerWidth * 9) / 16 + stageClearance + bottom,
-      );
+      const over =
+        full && window.innerHeight < (window.innerWidth * 9) / 16 + stageClearance + bottom;
+      const changed = el.classList.contains("over") !== over;
+      if (changed) el.classList.toggle("over", over);
+      const icon = over ? el.querySelector<SVGSVGElement>(".centerplay svg") : null;
+      let coverCenter = false;
+      if (icon) {
+        const iconRect = icon.getBoundingClientRect();
+        const box = changed ? deck.getBoundingClientRect() : deckRect;
+        const seekRect = seek?.getBoundingClientRect();
+        const top = seekRect ? Math.min(box.top, seekRect.top) : box.top;
+        const end = seekRect ? Math.max(box.bottom, seekRect.bottom) : box.bottom;
+        const left = seekRect ? Math.min(box.left, seekRect.left) : box.left;
+        const right = seekRect ? Math.max(box.right, seekRect.right) : box.right;
+        coverCenter =
+          top < iconRect.bottom &&
+          end > iconRect.top &&
+          left < iconRect.right &&
+          right > iconRect.left;
+      }
+      el.classList.toggle("coverCenter", coverCenter);
       wake();
     }
     adapt();
+    const resize = new ResizeObserver(adapt);
+    resize.observe(deck);
+    resize.observe(stage);
     window.addEventListener("resize", adapt);
     return () => {
+      resize.disconnect();
       window.removeEventListener("resize", adapt);
       clearTimeout(timer.current);
     };
@@ -175,7 +199,6 @@ export function Stage({
     // oxlint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- プレイヤー本体にフォーカスがあるときだけ再生用のキーを処理する。
     <fieldset
       className="viewer"
-      style={{ "--stage-clearance": stageClearance + "px" } as CSSProperties}
       ref={viewer}
       // oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- 各ボタンの標準操作と再生用のキー操作を別のTab位置にする。
       tabIndex={0}

@@ -129,6 +129,7 @@ body:has(.view.full) {
   position: relative;
   /* 横長の全画面ではステージ下端の操作欄が.viewerより狭くなる。 */
   container-type: inline-size;
+  flex: none;
   /* タッチの押下先が隣のボタンに補正されないよう、シーク下端から間隔を取る。 */
   padding: calc(var(--slider-height) / 2 + var(--seek-gap)) 0 5px;
 }
@@ -139,11 +140,18 @@ body:has(.view.full) {
   top: calc(var(--slider-height) / -2);
 }
 .deck > .line {
-  height: 44px;
+  flex-wrap: wrap;
   padding-inline: 14px;
-  /* 横向きで長い時刻が収まらないときは左右の余白を均等に使う。 */
   justify-content: center;
   gap: 12px;
+}
+.deck > .line > .line {
+  min-height: 44px;
+  gap: inherit;
+}
+.deck > .line > .line:first-child {
+  /* 経過と全長を別の行にしても足りないときだけ、ループ以降をまとめて送る。 */
+  flex: 1 1 min-content;
 }
 .deck > .line :is(button, input) {
   position: relative;
@@ -154,12 +162,17 @@ body:has(.view.full) {
 .speed {
   /* 最長の「1.25×」でも両側に輪郭の余白を残し、速度を変えても隣を動かさない。 */
   width: calc(5ch + 8px);
+  padding-block: 4px;
   min-height: var(--button);
   flex: none;
   font-family: var(--mono);
 }
 .deck .clock {
   font-size: 13px;
+  white-space: nowrap;
+}
+.deck .clock > span:first-child {
+  display: inline-block;
 }
 .deck .vol {
   padding-right: 10px;
@@ -401,9 +414,6 @@ h2 {
     column-gap: 0.6em;
     font-size: 12px;
     line-height: 1.3;
-  }
-  .deck .clock .dim {
-    white-space: nowrap;
   }
   .hud {
     --hud-gap: 8px;

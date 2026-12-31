@@ -43,7 +43,9 @@ export function Deck({
   const fpsLabel = t(locale, "frameOptions");
   const speed = `${t(locale, "speed")} ${rate}${locale === "ja" ? "倍" : "×"}`;
   const total = status.durationSeconds || duration;
-  const [minutes, seconds] = formatSeconds(status.currentTime).split(":");
+  const durationText = formatSeconds(total);
+  // 分が3桁以上になる曲は、再生中に行が折り返さないよう全長と同じ桁数を確保する。
+  const elapsedWidth = durationText.length > 5 ? durationText.length + "ch" : undefined;
 
   useLayoutEffect(() => {
     if (!panelOpen) return;
@@ -96,73 +98,74 @@ export function Deck({
         onSeek={(seconds) => player.seek(seconds)}
       />
       <div className="line">
-        <PlayButton
-          status={status}
-          className="ib transport"
-          size={21}
-          disabled={!status.ready && !status.starting}
-          onClick={onToggle}
-        />
-        <span className="mono clock">
-          <span>
-            {minutes}
-            <wbr />:{seconds}
+        <div className="line">
+          <PlayButton
+            status={status}
+            className="ib transport"
+            size={21}
+            disabled={!status.ready && !status.starting}
+            onClick={onToggle}
+          />
+          <span className="mono clock">
+            <span style={{ minWidth: elapsedWidth }}>{formatSeconds(status.currentTime)}</span>
+            <span className="dim"> / {durationText}</span>
           </span>
-          <span className="dim"> / {formatSeconds(total)}</span>
-        </span>
-        <div className="grow" />
-        <VolumeControl control={volume} />
-        <button
-          type="button"
-          className="ib"
-          aria-label={t(locale, "loop")}
-          title={t(locale, "loop")}
-          aria-pressed={loop}
-          onClick={() => setSettings({ ...settings, loop: !loop })}
-        >
-          <Icon name="loop" />
-        </button>
-        <button
-          type="button"
-          className="speed"
-          aria-label={speed}
-          onClick={() => {
-            const next = rates[(rates.indexOf(rate) + 1) % rates.length];
-            setSettings({ ...settings, rate: next });
-          }}
-        >
-          <span aria-hidden="true" title={t(locale, "speed")}>
-            {rate}×
-          </span>
-        </button>
-        <button
-          type="button"
-          className="ib frameBtn"
-          ref={gear}
-          popoverTarget="ratePanel"
-          onClick={(event) => {
-            // toggle通知は初回描画より遅れるため、開閉した操作の中で配置を確定する。
-            event.preventDefault();
-            const settings = panel.current!;
-            settings.togglePopover({ source: event.currentTarget });
-            setPanelOpen(settings.matches(":popover-open"));
-          }}
-          aria-expanded={panelOpen}
-          aria-controls="ratePanel"
-          aria-label={fpsLabel}
-          title={fpsLabel}
-        >
-          <Icon name="gear" size={19} />
-        </button>
-        <button
-          type="button"
-          className="ib expBtn"
-          aria-label={expand}
-          title={expand}
-          onClick={toggleFull}
-        >
-          <Icon name="expand" />
-        </button>
+          <div className="grow" />
+          <VolumeControl control={volume} />
+        </div>
+        <div className="line">
+          <button
+            type="button"
+            className="ib"
+            aria-label={t(locale, "loop")}
+            title={t(locale, "loop")}
+            aria-pressed={loop}
+            onClick={() => setSettings({ ...settings, loop: !loop })}
+          >
+            <Icon name="loop" />
+          </button>
+          <button
+            type="button"
+            className="speed"
+            aria-label={speed}
+            onClick={() => {
+              const next = rates[(rates.indexOf(rate) + 1) % rates.length];
+              setSettings({ ...settings, rate: next });
+            }}
+          >
+            <span aria-hidden="true" title={t(locale, "speed")}>
+              {rate}×
+            </span>
+          </button>
+          <button
+            type="button"
+            className="ib frameBtn"
+            ref={gear}
+            popoverTarget="ratePanel"
+            onClick={(event) => {
+              // toggle通知は初回描画より遅れるため、開閉した操作の中で配置を確定する。
+              event.preventDefault();
+              const settings = panel.current!;
+              settings.togglePopover({ source: event.currentTarget });
+              setPanelOpen(settings.matches(":popover-open"));
+            }}
+            aria-expanded={panelOpen}
+            aria-controls="ratePanel"
+            aria-label={fpsLabel}
+            title={fpsLabel}
+          >
+            <Icon name="gear" size={19} />
+          </button>
+          <button
+            type="button"
+            className="ib expBtn"
+            aria-label={expand}
+            title={expand}
+            onClick={toggleFull}
+          >
+            <Icon name="expand" />
+          </button>
+        </div>
       </div>
       {/* Chromiumではパネルをコンテナの兄弟にすると、マウスで開いたときに操作行の寸法が0になる。 */}
       <fieldset
