@@ -288,7 +288,19 @@
 .footline button.mono {
   min-width: var(--dense);
   min-height: var(--dense);
-  outline-offset: -3px;
+}
+/* 下端で輪が切れず、左右に余白のない文字にも重ならないようにする。 */
+.footline button:focus-visible {
+  position: relative;
+  outline: none;
+  &::after {
+    content: "";
+    position: absolute;
+    inset: 3px 0;
+    outline: 2.5px solid var(--a);
+    border-radius: inherit;
+    pointer-events: none;
+  }
 }
 .footline input {
   max-width: 120px;
