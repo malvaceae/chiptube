@@ -6,6 +6,7 @@
   z-index: 6;
   background: var(--s);
   border-top: 1px solid var(--line);
+  padding-inline-end: var(--dialog-scrollbar-width, 0px);
   padding-bottom: env(safe-area-inset-bottom);
 }
 .dock > .frame {
