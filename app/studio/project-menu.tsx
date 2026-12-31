@@ -61,13 +61,15 @@ export function ProjectMenu({
       <div className="stack">
         <label>
           {t(locale, "projectTitle")}
-          <input
-            id="draftName"
-            value={name}
-            disabled={busy}
-            onChange={(event) => setName(event.currentTarget.value)}
-            maxLength={MAX_TITLE_LENGTH}
-          />
+          <span className="fieldFrame">
+            <input
+              id="draftName"
+              value={name}
+              disabled={busy}
+              onChange={(event) => setName(event.currentTarget.value)}
+              maxLength={MAX_TITLE_LENGTH}
+            />
+          </span>
         </label>
         <button
           type="button"

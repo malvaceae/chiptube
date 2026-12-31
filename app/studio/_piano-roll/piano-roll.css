@@ -390,12 +390,11 @@ body:has(#toolPanel:popover-open :is(.gridOptions, .selectionTools, .noteFields)
   width: 0;
   min-height: max(var(--slider-height), var(--target));
 }
-.gridOptions input[role="spinbutton"] {
+.gridOptions .line .fieldFrame {
   width: 64px;
-  padding-inline: 6px;
 }
-.gridOptions input[aria-invalid="true"] {
-  border-color: var(--red);
+.gridOptions input[role="spinbutton"] {
+  padding-inline: 7px;
 }
 .noteAdjustment {
   container-type: inline-size;
@@ -428,18 +427,15 @@ body:has(#toolPanel:popover-open :is(.gridOptions, .selectionTools, .noteFields)
 .notePosition label {
   font-size: 13px;
 }
-.noteFields input {
-  width: 100%;
+:is(.noteFields, .selectionTools) .fieldFrame {
+  font-size: var(--field-font-size);
 }
-.noteAdjustment input {
+.noteAdjustment .fieldFrame {
   width: clamp(9.5ch, 30cqi, 11ch);
 }
 .noteFields .ib {
   min-width: 44px;
   min-height: 44px;
-}
-.noteFields input[aria-invalid="true"] {
-  border-color: var(--red);
 }
 #toolPanel .noteFields [role="alert"] {
   color: var(--red);
@@ -489,9 +485,11 @@ body:has(#toolPanel:popover-open :is(.gridOptions, .selectionTools, .noteFields)
   align-items: center;
   justify-content: space-between;
 }
-.selectionTools input {
+.selectionTools .fieldFrame {
   width: 9ch;
-  padding-inline: 4px;
+}
+.selectionTools input {
+  padding-inline: 5px;
 }
 .copyNotes {
   gap: 8px;
@@ -518,13 +516,10 @@ body:has(#toolPanel:popover-open :is(.gridOptions, .selectionTools, .noteFields)
 }
 @media (pointer: coarse), (max-width: 959px) {
   .roll .footline.selectionBar button,
-  .selectionTools :is(button, input),
+  .selectionTools button,
   .copyNotes button {
     min-height: 44px;
     min-width: 44px;
-  }
-  .selectionTools input {
-    font-size: 16px;
   }
 }
 @media (forced-colors: active) {

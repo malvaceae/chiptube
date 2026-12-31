@@ -180,21 +180,23 @@ export function GridOptions({
         ))}
       </fieldset>
       <label htmlFor="noteLength">{t(locale, "noteLength")}</label>
-      <select
-        id="noteLength"
-        value={length}
-        onChange={(event) => onLength(NOTE_LENGTHS[event.currentTarget.selectedIndex])}
-      >
-        {NOTE_LENGTHS.map((value) => (
-          <option key={value} value={value}>
-            {value === "auto"
-              ? t(locale, "autoLength")
-              : value === "grid"
-                ? t(locale, "gridLength")
-                : "1/" + value}
-          </option>
-        ))}
-      </select>
+      <span className="fieldFrame">
+        <select
+          id="noteLength"
+          value={length}
+          onChange={(event) => onLength(NOTE_LENGTHS[event.currentTarget.selectedIndex])}
+        >
+          {NOTE_LENGTHS.map((value) => (
+            <option key={value} value={value}>
+              {value === "auto"
+                ? t(locale, "autoLength")
+                : value === "grid"
+                  ? t(locale, "gridLength")
+                  : "1/" + value}
+            </option>
+          ))}
+        </select>
+      </span>
       <strong>{label}</strong>
       <div className="line">
         <Slider min={1} max={127} value={velocity} label={label} onChange={onVelocity} />

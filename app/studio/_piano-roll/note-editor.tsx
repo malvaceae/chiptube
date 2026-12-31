@@ -137,35 +137,38 @@ export function NoteTools({
     // 入力中に欄を動かさないよう、上限の桁数と増減ボタンを含む両端の余白を確保する。
     const limit = field === "durationTicks" ? Math.max(end, note.durationTicks) : max;
     return (
-      <input
-        id={field === "pitch" ? pitchId : undefined}
-        className="mono"
+      <span
+        className="fieldFrame mono"
         style={
           limit === undefined ? undefined : { minWidth: `calc(${String(limit).length}ch + 2em)` }
         }
-        type="number"
-        onWheel={keepNumberOnWheel}
-        inputMode="numeric"
-        autoComplete="off"
-        step={1}
-        min={min}
-        max={max}
-        aria-label={t(locale, fieldLabels[field])}
-        aria-invalid={problem}
-        aria-describedby={description || undefined}
-        value={values[field]}
-        onFocus={(event) => event.currentTarget.select()}
-        onChange={(event) =>
-          setDraft(changeNoteInput(project, values, field, event.currentTarget.value))
-        }
-        onKeyDown={(event) => {
-          if (
-            event.key === "Enter" &&
-            (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229 || event.repeat)
-          )
-            event.preventDefault();
-        }}
-      />
+      >
+        <input
+          id={field === "pitch" ? pitchId : undefined}
+          type="number"
+          onWheel={keepNumberOnWheel}
+          inputMode="numeric"
+          autoComplete="off"
+          step={1}
+          min={min}
+          max={max}
+          aria-label={t(locale, fieldLabels[field])}
+          aria-invalid={problem}
+          aria-describedby={description || undefined}
+          value={values[field]}
+          onFocus={(event) => event.currentTarget.select()}
+          onChange={(event) =>
+            setDraft(changeNoteInput(project, values, field, event.currentTarget.value))
+          }
+          onKeyDown={(event) => {
+            if (
+              event.key === "Enter" &&
+              (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229 || event.repeat)
+            )
+              event.preventDefault();
+          }}
+        />
+      </span>
     );
   }
 
