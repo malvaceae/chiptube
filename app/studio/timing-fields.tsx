@@ -34,7 +34,10 @@ function Field({ id, label, value, min = 1, max, onCommit, onFinish }: FieldProp
   const clock = id === "stamp";
   const tempo = id === "bpm";
   const text = draft ?? (clock ? formatPosition(value) : tempo ? formatBpm(value) : String(value));
-  const width = Math.max(clock ? 9 : tempo ? 3 : id === "beat" ? 1 : 2, text.length);
+  const width = Math.max(
+    clock ? 9 : tempo ? 3 : id === "beat" || id === "bars" ? 1 : 2,
+    text.length,
+  );
   const long = clock ? width > 10 : tempo && width > 6;
   const clamp = (n: number) => Math.max(min, Math.min(max, n));
 

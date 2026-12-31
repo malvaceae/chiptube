@@ -511,9 +511,6 @@ body:has(#toolPanel:popover-open :is(.gridOptions, .selectionTools, .noteFields)
     min-height: 44px;
     min-width: 44px;
   }
-  .roll .footline.selectionBar button {
-    margin-block: -4px;
-  }
   .selectionTools input {
     font-size: 16px;
   }

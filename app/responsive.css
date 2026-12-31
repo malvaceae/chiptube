@@ -131,10 +131,6 @@ body:has(.view.full) {
   .smProject {
     display: inline-flex;
   }
-  .tools {
-    gap: 10px;
-    padding: 0 12px;
-  }
   .tools .midiIn {
     display: none;
   }
@@ -260,13 +256,6 @@ body:has(.view.full) {
   .detailActions .author {
     flex: 1 1 100%;
   }
-  .tools {
-    gap: 6px;
-    padding: 0 9px;
-  }
-  .tools .pack {
-    gap: 1px;
-  }
   .tools .ib {
     width: 36px;
     height: 38px;
@@ -284,10 +273,6 @@ body:has(.view.full) {
   }
   .workTop {
     padding-inline: 12px;
-  }
-  .pTools {
-    padding-inline: 12px;
-    gap: 8px;
   }
   .pTools .octave {
     display: none;
@@ -401,9 +386,6 @@ body:has(.view.full) {
     --face: var(--dense);
     font-size: 16px;
   }
-  .tools .pack {
-    gap: 0;
-  }
   .sort {
     padding: 0 2px;
   }
@@ -443,15 +425,8 @@ body:has(.view.full) {
   .interact {
     gap: 4px;
   }
-  .tools {
-    padding: 0 5px;
-    gap: 4px;
-  }
   .filter {
     gap: 8px;
-  }
-  .pTools {
-    padding-inline: 6px;
   }
   .channel i {
     display: none;
@@ -510,13 +485,6 @@ body:has(.view.full) {
 @media (max-width: 759px) {
   .pTools .pickPart {
     max-width: 50%;
-  }
-  .roll .footline :is(button, a, span:where(.placeholder)) {
-    min-height: 36px;
-  }
-  .footline button.mono {
-    /* 36pxから広げた分は欄の上下の余白に収める。 */
-    margin-block: -4px;
   }
   .mixbar {
     padding-block: 6px;

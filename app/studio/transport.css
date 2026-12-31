@@ -236,6 +236,9 @@
 .metrics .long {
   font-size: 14px;
 }
+.metrics #bars {
+  min-width: 2.25ch;
+}
 .metrics #bars,
 .metrics #measure {
   max-width: 9ch;
@@ -274,28 +277,94 @@
     padding-inline: 10px;
     gap: 10px;
   }
-  .tools .pack {
-    gap: 4px;
-  }
   .metrics :is(label, span:where(.metricSpace)) {
     padding-inline: 8px;
   }
   .metrics {
-    gap: 10px;
     font-size: 11px;
   }
 }
-@media (pointer: coarse), (max-width: 959px) {
-  .metrics :is(label, span:where(.metricSpace)),
-  .where {
-    min-height: 44px;
+@media (forced-colors: active) {
+  .metrics label:focus-within {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
   }
-  .metrics :is(input, span:where(.fieldSpace)) {
-    height: 40px;
+}
+@media (pointer: coarse), (max-width: 959px) {
+  .workspace {
+    --action: var(--target, 44px);
+  }
+  .pageField {
+    display: flex;
+    min-width: 0;
+    padding-inline: 1px;
+  }
+  .pageField input {
+    background: transparent;
+    border: 0;
+    outline: none;
+    padding-block: 0;
+    min-width: 0;
+    font-size: var(--field-font-size, 16px);
+  }
+  .metrics :is(input, span:where(.fieldSpace)),
+  .pageField input {
+    height: var(--action);
+  }
+  .where {
+    overflow: visible;
   }
   .where :is(label, span:where(.metricSpace)) {
-    min-height: 42px;
-    min-width: 44px;
+    min-width: var(--action);
+  }
+  /* 上下の操作域は実際の入力に持たせ、枠だけボタンの面と揃える。 */
+  .metrics :is(label, .metricSpace, .where),
+  .pageField {
+    position: relative;
+    isolation: isolate;
+    min-height: var(--action);
+    border: 0;
+    background: transparent;
+  }
+  .metrics label::before,
+  .pageField::before {
+    content: "";
+    position: absolute;
+    z-index: -1;
+    inset: calc((var(--action) - var(--button)) / 2) 0;
+    border: 1px solid var(--outline);
+    border-radius: var(--r);
+    background: var(--bg);
+    pointer-events: none;
+  }
+  .where label:first-child::before {
+    border-right: 0;
+    border-radius: var(--r) 0 0 var(--r);
+  }
+  .metrics .where label + label {
+    border-left: 0;
+  }
+  .where label + label::before {
+    border-left-color: var(--line);
+    border-radius: 0 var(--r) var(--r) 0;
+  }
+  .metrics label:is(:hover, :focus-within, .adjusting) {
+    outline: none;
+    background: transparent;
+    box-shadow: none;
+  }
+  .metrics label:is(:hover, :focus-within, .adjusting)::before,
+  .pageField:is(:hover, :focus-within)::before {
+    background: var(--soft);
+    box-shadow: inset 0 0 0 1.5px var(--a);
+    border-color: var(--a);
+  }
+}
+@media (forced-colors: active) {
+  .metrics label:focus-within::before,
+  .pageField:focus-within::before {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
   }
 }
 @media (max-width: 959px) {
@@ -328,15 +397,6 @@
     font-weight: 600;
     min-height: 0;
   }
-  .metrics {
-    gap: 10px;
-  }
-}
-@media (max-width: 759px) {
-  .roll {
-    --unit: 14px;
-    --bar: 36px;
-  }
 }
 @media (min-width: 760px) {
   .numbers {
@@ -347,7 +407,9 @@
   .workspace {
     --edge: 12px;
     --tool-gap: 8px;
-    --action: 44px;
+    --toolbar-height: 46px;
+    --play-gap: 4px;
+    --play-width: calc(3 * var(--action) + 2 * var(--play-gap));
   }
   .tools {
     display: grid;
@@ -366,6 +428,7 @@
     display: none;
   }
   .tools > .pack:first-child {
+    gap: var(--play-gap);
     grid-column: 1;
     grid-row: 1;
   }
@@ -379,11 +442,25 @@
     font-size: 12px;
   }
   .metrics .clockField {
+    padding-inline: 3px;
     grid-column: 2;
     grid-row: 1;
     width: 100%;
-    max-width: 240px;
+    max-width: none;
     justify-self: end;
+  }
+  .metrics #stamp {
+    max-width: 100%;
+  }
+  .workTop:not(.expanded) + .workspace .clockField {
+    container-type: inline-size;
+  }
+  /* 長い時刻は等幅13桁分 (約8em) を欄内に収める。 */
+  .metrics #stamp.long {
+    font-size: clamp(12px, 12.5cqi, 16px);
+  }
+  .metrics #bpm {
+    max-width: 11ch;
   }
   .tools .numbers {
     display: flex;
@@ -398,6 +475,10 @@
     flex: 1 0 auto;
     margin-top: 8px;
   }
+  .tools .numbers > .where {
+    flex: 0 0 auto;
+    min-width: var(--play-width);
+  }
   .tools .numbers::after {
     content: "";
     flex: 0 0 var(--action);
@@ -405,54 +486,30 @@
   .where :is(label, span:where(.metricSpace)) {
     flex: 1 0 auto;
   }
-  .metrics :is(label, span:where(.metricSpace)) {
-    padding-inline: 10px;
-  }
   .metrics :is(input, span:where(.fieldSpace)) {
     padding: 0 1px;
   }
   .roll {
+    --unit: 14px;
+    --bar: 36px;
     --rh: 26px;
   }
   .footline {
     flex: none;
   }
 }
-@media (max-width: 419px) {
+@container studio (width < 420px) {
   .metrics {
     font-size: 11px;
   }
-  .metrics :is(label, span:where(.metricSpace)) {
-    padding-inline: 8px;
-    gap: 5px;
-  }
-}
-@media (max-width: 379px) {
-  .metrics #stamp.long {
-    font-size: clamp(12px, 3.8vw, 13px);
+  .metrics #stamp {
     letter-spacing: 0;
-  }
-  .metrics .clockField:has(#stamp.long) {
-    padding-inline: 4px;
   }
 }
 @media (max-width: 374px) {
   .workspace {
     --edge: 8px;
-  }
-  .tools .pack {
-    gap: 2px;
-  }
-  .metrics :is(label, span:where(.metricSpace)) {
-    padding-inline: 7px;
-    gap: 4px;
-  }
-  .metrics :is(input, span:where(.fieldSpace)) {
-    font-size: 15px;
-  }
-  .metrics #stamp,
-  .metrics .fieldSpace.stamp {
-    font-size: 15px;
+    --play-gap: 2px;
   }
 }
 
@@ -510,23 +567,19 @@
 .workTop.expanded + .workspace .footline {
   display: flex;
 }
-.workTop.expanded + .workspace .footline button,
-.workTop.expanded + .workspace .studioNotice button {
-  min-height: 44px;
-}
 .workTop.expanded + .workspace #stamp.long {
   max-width: 15ch;
   letter-spacing: 0;
 }
 @media (max-width: 759px) {
+  .workTop.expanded + .workspace {
+    --header-actions: calc(12px + 3 * (var(--action) + 5px));
+  }
   .workTop.expanded + .workspace .tools {
-    right: calc(12px + 3 * (44px + 5px));
+    right: var(--header-actions);
   }
   .workTop.expanded + .workspace .metrics .clockField {
-    padding-inline: 4px;
-  }
-  .workTop.expanded + .workspace .footline button {
-    margin-block: -4px;
+    padding-inline: 5px;
   }
 }
 @media (max-width: 540px) {
@@ -537,13 +590,76 @@
     font-size: 12px;
   }
 }
-@media (max-width: 759px) and (max-height: 340px) {
-  /* 下端の安全領域で選択音が目盛りの裏に隠れないよう、再生欄の余白から先に引く。 */
-  .workTop:not(.expanded) + .workspace .tools {
-    padding-block: max(0px, 8px - var(--studio-bottom) / 2);
+@media (orientation: landscape) and (max-width: 759px) and (max-height: 560px) {
+  /* 再生の先頭行だけを固定し、数値欄とその下の操作を一緒に送る。 */
+  .workTop:not(.expanded) + .workspace:has(.rollEditor) {
+    display: grid;
+    grid-template-columns: var(--edge) var(--play-width) var(--tool-gap) minmax(0, 1fr) var(
+        --tool-gap
+      ) var(--action) var(--edge);
+    grid-template-rows: var(--fixed-top) repeat(4, max-content) minmax(min-content, 1fr);
+    --fixed-top: calc(var(--action) + 4px);
+
+    .tools {
+      display: contents;
+    }
+    .tools::before {
+      content: "";
+      grid-area: 1 / 1 / 2 / -1;
+      position: sticky;
+      top: 0;
+      background: var(--s);
+      z-index: 1;
+    }
+    .tools > .pack,
+    .tools > .smProject,
+    .clockField {
+      position: sticky;
+      top: 4px;
+      align-self: end;
+      z-index: 1;
+    }
+    .tools > .pack:first-child {
+      grid-column: 2;
+    }
+    .clockField {
+      grid-column: 4;
+    }
+    .tools > .smProject {
+      grid-column: 6;
+    }
+    .numbers,
+    .studioNotices,
+    .pTools,
+    .rollPage,
+    .rollEditor {
+      grid-column: 1/-1;
+    }
+    .numbers {
+      padding-inline: var(--edge);
+      background: var(--s);
+      box-shadow: inset 0 -1px var(--bd);
+    }
+    .studioNotices {
+      grid-row: 3;
+    }
+    .pTools {
+      grid-row: 4;
+    }
+    .rollPage {
+      grid-row: 5;
+    }
+    .rollEditor {
+      grid-row: 6;
+      min-height: var(--editor-basis, auto);
+    }
+  }
+  .tools[inert] {
+    padding-block: 4px;
   }
   .tools .numbers > * {
-    margin-top: clamp(2px, 24px - var(--studio-bottom), 8px);
+    margin-top: 0;
+    margin-bottom: calc(var(--control-row, 49px) - var(--action));
   }
 }
 @media (min-width: 760px) {
@@ -557,15 +673,16 @@
     }
   }
 }
-@media (min-width: 420px) {
-  @container studio (width < 420px) {
-    .tools .numbers {
-      font-size: 11px;
-    }
-    .metrics .numbers label {
-      padding-inline: 5px;
-      gap: 4px;
-    }
+@media (max-width: 759px) {
+  .metrics .numbers :is(label, .metricSpace) {
+    padding-inline: clamp(3px, 10cqi - 35px, 11px);
+    gap: clamp(3px, 4cqi - 12px, 6px);
+  }
+  .metrics .totalField .fieldSpace {
+    width: 1.25ch;
+  }
+  .metrics .totalField :is(#bars, .fieldSpace) {
+    min-width: clamp(1.25ch, 12cqi - 2em, 2.25ch);
   }
 }
 @container studio (width < 480px) {
@@ -573,42 +690,35 @@
     z-index: 2;
   }
   .workTop.expanded + .workspace {
-    --header-actions: calc(12px + 3 * (44px + 5px));
-    --editor-bg: var(--s);
-    background: var(--editor-bg);
+    --fixed-top: var(--transport-height);
+    background: var(--s);
     height: 100%;
     margin-top: -61px;
   }
-  .workTop.expanded + .workspace :is(.studioNotice, .pTools, .rollPage) :is(button, input) {
-    scroll-margin-top: var(--transport-height);
-  }
+
   .workTop.expanded + .workspace .tools {
     position: sticky;
     inset: 0 auto auto;
     z-index: 1;
-    display: flex;
-    flex-wrap: wrap;
+    display: flow-root;
     height: auto;
-    padding-right: calc(var(--header-actions) + 44px + 4px);
-    gap: 4px;
+    padding: 8px var(--edge) 4px;
+    min-height: 61px;
+    border-bottom: 1px solid var(--bd);
   }
-  /* 固定した再生欄がヘッダーを覆うため、右の操作の下だけ元の境界線を描く。 */
-  .workTop.expanded + .workspace .tools::after {
+  /* 左右の操作がある行だけを避け、時刻が次の行に回れば両端まで使う。 */
+  .workTop.expanded + .workspace .tools::before {
     content: "";
-    position: absolute;
-    top: 60px;
-    right: 0;
-    bottom: 0;
-    width: var(--header-actions);
-    max-height: 1px;
-    background: var(--bd);
+    float: right;
+    width: min(
+      calc(var(--header-actions) - var(--edge) + var(--action) + 4px),
+      100% - var(--play-width) - 4px
+    );
+    height: var(--action);
   }
-  .workTop.expanded + .workspace:has(.rollPage) .tools {
-    row-gap: 0;
-    padding-bottom: 0;
-  }
-  .workTop.expanded + .workspace .rollPage {
-    padding-block: 0;
+  .workTop.expanded + .workspace .tools > .pack {
+    float: left;
+    margin-right: 4px;
   }
   .workTop.expanded + .workspace .tools > .smProject {
     position: absolute;
@@ -616,12 +726,51 @@
     right: var(--header-actions);
   }
   .workTop.expanded + .workspace .metrics .clockField {
-    flex: 1 0 auto;
+    min-width: max-content;
+    justify-self: stretch;
     width: auto;
   }
   .workTop.expanded + .workspace #stamp {
     font-size: 13px;
     letter-spacing: 0;
+  }
+  /* 時刻も送る場合は停止と設定の位置だけを上端に残す。 */
+  .workTop.expanded + .workspace[data-scroll-clock] {
+    --fixed-top: calc(8px + var(--action));
+    .tools {
+      position: static;
+      margin-bottom: calc(var(--control-row, 49px) - var(--action) - 5px);
+    }
+    .tools::after {
+      content: "";
+      position: fixed;
+      inset: 0 var(--studio-right) auto var(--studio-left);
+      height: var(--fixed-top);
+      background: var(--s);
+      z-index: 1;
+    }
+    .tools > .pack,
+    .tools > .smProject {
+      position: fixed;
+      top: 8px;
+      z-index: 2;
+    }
+    .tools > .pack {
+      left: calc(var(--studio-left) + var(--edge));
+    }
+    .tools > .smProject {
+      right: calc(var(--studio-right) + var(--header-actions));
+    }
+    .tools > .metrics::before {
+      content: "";
+      width: calc(var(--play-width) + 4px);
+      height: var(--action);
+      float: left;
+    }
+    .clockField {
+      scroll-snap-align: start;
+      scroll-snap-stop: always;
+    }
   }
 }
 
@@ -629,23 +778,50 @@
   display: contents;
 }
 @media (orientation: landscape) and (max-width: 959px) and (max-height: 560px) {
-  .workspace {
-    min-height: 0;
+  .studioViewport .workspace {
+    min-height: var(--required-height, 0px);
     overflow-y: auto;
     overscroll-behavior: contain;
     overflow-anchor: none;
     scrollbar-width: thin;
+    scroll-padding-block: var(--fixed-top, 0px) var(--editor-height, 0px);
+    scroll-snap-type: y mandatory;
+  }
+  :where(.workTop:not(.expanded)) + .workspace {
+    --fixed-top: var(--transport-height);
+  }
+  .workTop:not(.expanded) + .workspace .tools {
+    position: sticky;
+    top: 0;
+    z-index: 1;
   }
   .workspace .area,
   .workspace .roll {
     display: contents;
   }
-  :is(.tools, .studioNotice, .pTools, .rollPage) :is(button, input) {
-    scroll-margin-bottom: var(--editor-height);
-  }
-  .studioNotice,
+  .studioNotices,
   .rollPage {
     flex: none;
+  }
+  .numbers > *,
+  .studioNotice,
+  .pTools,
+  .rollPage {
+    scroll-snap-align: start;
+    scroll-snap-stop: always;
+  }
+  /* 送った先も同じ行高にして隣の枠が覗かないようにする。 */
+  .workspace:has(.rollPage, .studioNotice) {
+    --control-row: calc(var(--action) + 12px);
+  }
+  .workspace .pTools {
+    min-height: var(--control-row, var(--toolbar-height, 57px));
+    padding-block: 0;
+  }
+  .workspace .studioNotice {
+    min-height: var(--control-row);
+    display: flex;
+    align-items: center;
   }
   .rollEditor {
     position: sticky;
@@ -653,8 +829,8 @@
     z-index: 1;
     display: flex;
     flex-direction: column;
-    flex: 1 0 auto;
-    background: var(--editor-bg, var(--bg));
+    flex: 1 0 var(--editor-basis, auto);
+    background: var(--bg);
   }
   .rollEditor .matrix {
     flex-basis: 0;

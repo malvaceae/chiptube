@@ -20,6 +20,7 @@ import {
   notesInView,
   playheadLeft,
   selectionView,
+  visibleControlsHeight,
   type RollZoom,
 } from "@/lib/studio/grid";
 import { keepNumberOnWheel } from "../number-input";
@@ -101,11 +102,59 @@ export function StudioPianoRoll({
     const editor = element.parentElement!;
     const workspace = element.closest<HTMLElement>(".workspace")!;
     const transport = workspace.querySelector<HTMLElement>(".tools")!;
+    const notices = workspace.querySelector<HTMLElement>(".studioNotices")!;
+    const toolbar = workspace.querySelector<HTMLElement>(".pTools")!;
+    const numbers = transport.querySelector<HTMLElement>(".numbers")!;
+    const clock = transport.querySelector<HTMLElement>(".clockField")!;
+    let noticeTop: number | null = null;
     const measure = () => {
-      // Tabで移動した操作が、上下に固定した再生欄や編集面の裏に隠れないようにする。
-      workspace.style.setProperty("--editor-height", editor.offsetHeight + "px");
-      workspace.style.setProperty("--transport-height", transport.offsetHeight + "px");
-      const unit = Number.parseFloat(getComputedStyle(element).getPropertyValue("--unit")) || 12;
+      const style = getComputedStyle(element);
+      if (getComputedStyle(editor).position === "sticky") {
+        const minimum =
+          Math.ceil(parseFloat(style.minHeight)) + editor.offsetHeight - element.offsetHeight;
+        const available = workspace.parentElement!.clientHeight - workspace.offsetTop;
+        const controlsHeight = transport.offsetHeight;
+        const wrapped = clock.offsetTop >= clock.offsetHeight && !numbers.offsetHeight;
+        const scrollClock = wrapped && controlsHeight + minimum + toolbar.offsetHeight > available;
+        workspace.toggleAttribute("data-scroll-clock", scrollClock);
+        workspace.style.setProperty("--transport-height", controlsHeight + "px");
+        const fixed = parseFloat(getComputedStyle(workspace).scrollPaddingTop);
+        const controls = [toolbar.offsetHeight];
+        const page = workspace.querySelector<HTMLElement>(".rollPage");
+        if (page) controls.push(page.offsetHeight);
+        for (const notice of Array.from(notices.children).reverse()) {
+          if (notice instanceof HTMLElement) controls.unshift(notice.offsetHeight);
+        }
+        if (numbers.offsetHeight) {
+          const lines = new Set<number>();
+          for (const child of numbers.children) {
+            if (child instanceof HTMLElement && child.offsetHeight) lines.add(child.offsetTop);
+          }
+          const count = Math.max(1, lines.size);
+          controls.unshift(...Array<number>(count).fill(numbers.offsetHeight / count));
+        }
+        if (scrollClock)
+          controls.unshift(
+            controlsHeight - fixed + parseFloat(getComputedStyle(transport).marginBottom),
+          );
+        const required = fixed + minimum + toolbar.offsetHeight;
+        workspace.style.setProperty("--required-height", required + "px");
+        const height = workspace.clientHeight;
+        const room = height - minimum - fixed;
+        const visible = visibleControlsHeight(room, controls);
+        editor.style.setProperty("--editor-basis", height - fixed - visible + "px");
+        // Tabで移動した操作が、上下に固定した再生欄や編集面の裏に隠れないようにする。
+        workspace.style.setProperty("--editor-height", editor.offsetHeight + "px");
+        if (
+          notices.offsetHeight &&
+          noticeTop !== fixed &&
+          !workspace.querySelector("input:focus")
+        ) {
+          notices.scrollIntoView({ block: "start", inline: "nearest" });
+        }
+        noticeTop = notices.offsetHeight ? fixed : null;
+      }
+      const unit = Number.parseFloat(style.getPropertyValue("--unit")) || 12;
       setViewport({
         left: element.scrollLeft,
         width: Math.max(1, element.clientWidth - keyboard.offsetWidth),
@@ -113,6 +162,11 @@ export function StudioPianoRoll({
       });
     };
     const observer = new ResizeObserver(measure);
+    observer.observe(workspace.parentElement!);
+    observer.observe(workspace);
+    observer.observe(notices);
+    observer.observe(numbers);
+    observer.observe(toolbar);
     observer.observe(editor);
     observer.observe(transport);
     observer.observe(element);
@@ -219,27 +273,30 @@ export function StudioPianoRoll({
       {grid.pages > 1 && (
         <label className="rollPage line">
           {t(locale, "rollPage")}
-          <input
-            type="number"
-            onWheel={keepNumberOnWheel}
-            min={1}
-            max={grid.pages}
-            key={grid.pageIndex}
-            defaultValue={grid.pageIndex + 1}
-            onKeyDown={(event) => {
-              if (event.key === "Enter") event.currentTarget.blur();
-            }}
-            onBlur={(event) => {
-              const input = event.currentTarget;
-              const page = input.valueAsNumber - 1;
-              if (!input.validity.valid || Number.isNaN(page))
-                input.value = String(grid.pageIndex + 1);
-              else if (page !== grid.pageIndex) {
-                placeCursor(rowIndex, 0, page);
-                pane.current?.scrollTo({ left: 0 });
-              }
-            }}
-          />
+          <span className="pageField">
+            <input
+              type="number"
+              onWheel={keepNumberOnWheel}
+              min={1}
+              max={grid.pages}
+              key={grid.pageIndex}
+              defaultValue={grid.pageIndex + 1}
+              onKeyDown={(event) => {
+                if (event.key === "Enter" && !event.nativeEvent.isComposing)
+                  event.currentTarget.blur();
+              }}
+              onBlur={(event) => {
+                const input = event.currentTarget;
+                const page = input.valueAsNumber - 1;
+                if (!input.validity.valid || Number.isNaN(page))
+                  input.value = String(grid.pageIndex + 1);
+                else if (page !== grid.pageIndex) {
+                  placeCursor(rowIndex, 0, page);
+                  pane.current?.scrollTo({ left: 0 });
+                }
+              }}
+            />
+          </span>
           / {grid.pages}
         </label>
       )}
