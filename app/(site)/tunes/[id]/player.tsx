@@ -223,17 +223,15 @@ function TuneView({
               failure={full && failure}
               onToggle={() => void togglePlay()}
             />
-            {!full && failure}
-            {display && (
-              <Mixer
-                display={display}
-                mutes={mutes}
-                solos={solos}
-                clearSolos={() => setSolos(new Set())}
-                mute={(address) => setMutes((previous) => toggle(previous, address))}
-                solo={(address) => setSolos((previous) => toggle(previous, address))}
-              />
-            )}
+            <Mixer
+              display={display}
+              failure={!full && failure}
+              mutes={mutes}
+              solos={solos}
+              clearSolos={() => setSolos(new Set())}
+              mute={(address) => setMutes((previous) => toggle(previous, address))}
+              solo={(address) => setSolos((previous) => toggle(previous, address))}
+            />
             <Details
               tune={tune}
               playbackOnly={song?.ppq === null}

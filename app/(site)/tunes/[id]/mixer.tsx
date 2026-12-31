@@ -1,4 +1,4 @@
-import { useState, useSyncExternalStore, type CSSProperties } from "react";
+import { useState, useSyncExternalStore, type CSSProperties, type ReactNode } from "react";
 import { mixState } from "@/lib/mix";
 import { ChannelButtons, ClearSolos } from "@/components/playback/controls";
 import { Dialog } from "@/components/ui/dialog";
@@ -10,8 +10,7 @@ import { formatChannel } from "@/lib/format";
 import { t } from "@/lib/i18n";
 import { channelColorIndex, getGmInstrumentName, midiChannelIndex } from "@/lib/midi";
 
-interface MixerProps {
-  display: TuneDisplay;
+interface MixerControls {
   mutes: ReadonlySet<number>;
   solos: ReadonlySet<number>;
   clearSolos: () => void;
@@ -19,13 +18,33 @@ interface MixerProps {
   solo: (address: number) => void;
 }
 
-export function Mixer({ display, mutes, solos, clearSolos, mute, solo }: MixerProps) {
+export function Mixer({
+  display,
+  failure,
+  ...controls
+}: MixerControls & { display: TuneDisplay | null; failure: ReactNode }) {
+  if (!display?.song.initialChannels.length) return <div className="mixbar">{failure}</div>;
+  return (
+    <>
+      {failure}
+      <ChannelMixer display={display} {...controls} />
+    </>
+  );
+}
+
+function ChannelMixer({
+  display,
+  mutes,
+  solos,
+  clearSolos,
+  mute,
+  solo,
+}: MixerControls & { display: TuneDisplay }) {
   const locale = useLocale();
   const [open, setOpen] = useState(false);
   const { song, programs } = display;
   const time = useSyncExternalStore(display.subscribe, display.getProgramTime, () => 0);
   const channels = song.initialChannels;
-  if (!channels.length) return null;
   const clear = solos.size > 0 && <ClearSolos onClear={clearSolos} />;
   const multiPort = channels.some(({ port }) => port !== 0);
   const strips = channels.map(({ channel, port }) => {
@@ -50,7 +69,7 @@ export function Mixer({ display, mutes, solos, clearSolos, mute, solo }: MixerPr
   });
   return (
     <>
-      <div className="mixbar line">
+      <div className="mixbar">
         <div className="mixActions">
           <button
             type="button"

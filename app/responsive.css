@@ -425,6 +425,10 @@ body:has(.view.full) {
   .channel {
     padding-block: 1px;
   }
+  .mixbar::before {
+    /* M・Sの操作範囲にチャンネルの枠と余白、横列の余白を足す。 */
+    padding-top: calc(44px + 4px + 6px);
+  }
   .feed .tags {
     padding: 1px;
   }

@@ -6,6 +6,7 @@ import { useMiniPlayer, type LastTune } from "@/hooks/use-mini-player";
 import { usePlaybackStatus } from "@/hooks/use-playback";
 import type { PlaybackSession } from "@/lib/audio";
 import { formatSeconds } from "@/lib/format";
+import { framePanelPosition } from "@/lib/frame-panel";
 import { t } from "@/lib/i18n";
 
 const rates = [1, 1.25, 1.5, 0.5, 0.75];
@@ -42,23 +43,20 @@ export function Deck({
   const fpsLabel = t(locale, "frameOptions");
   const speed = `${t(locale, "speed")} ${rate}${locale === "ja" ? "倍" : "×"}`;
   const total = status.durationSeconds || duration;
+  const [minutes, seconds] = formatSeconds(status.currentTime).split(":");
 
   useLayoutEffect(() => {
     if (!panelOpen) return;
     const settings = panel.current!;
     const button = gear.current!;
     function align() {
-      const { top, right } = button.getBoundingClientRect();
-      const left = Math.min(
-        document.documentElement.clientWidth - settings.offsetWidth - 8,
-        right - settings.offsetWidth,
+      const { left, top } = framePanelPosition(
+        button.getBoundingClientRect(),
+        settings.getBoundingClientRect(),
+        { width: document.documentElement.clientWidth, height: window.innerHeight },
       );
-      const y = Math.min(
-        window.innerHeight - settings.offsetHeight - 8,
-        top - settings.offsetHeight - 8,
-      );
-      settings.style.left = Math.max(8, left) + "px";
-      settings.style.top = Math.max(8, y) + "px";
+      settings.style.left = left + "px";
+      settings.style.top = top + "px";
     }
     align();
     settings
@@ -99,7 +97,10 @@ export function Deck({
             onClick={onToggle}
           />
           <span className="mono clock">
-            <span>{formatSeconds(status.currentTime)}</span>
+            <span>
+              {minutes}
+              <wbr />:{seconds}
+            </span>
             <span className="dim"> / {formatSeconds(total)}</span>
           </span>
           <div className="grow" />
@@ -132,6 +133,13 @@ export function Deck({
             className="ib frameBtn"
             ref={gear}
             popoverTarget="ratePanel"
+            onClick={(event) => {
+              // toggle通知は初回描画より遅れるため、開閉した操作の中で配置を確定する。
+              event.preventDefault();
+              const settings = panel.current!;
+              settings.togglePopover({ source: event.currentTarget });
+              setPanelOpen(settings.matches(":popover-open"));
+            }}
             aria-expanded={panelOpen}
             aria-controls="ratePanel"
             aria-label={fpsLabel}
