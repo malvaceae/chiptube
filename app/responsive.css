@@ -364,7 +364,6 @@ body:has(.view.full) {
   .systemTheme,
   .commentBox,
   .author .byline,
-  .comments .line a,
   .dialogIn .ib,
   .dialogTracks .ms,
   .dialogTracks .partBtn,

@@ -227,16 +227,17 @@ input:where(:not([type]), [type="text"], [type="number"], [type="url"]):not(.met
 select:not([multiple]):is(:not([size]), [size="1"]) {
   min-height: var(--field-height);
   font-size: var(--field-font-size);
+  outline-offset: 0;
 }
-textarea {
+.stack textarea {
   font-size: var(--field-font-size);
+  outline-offset: 0;
 }
 .stack input:not([type="radio"], [type="range"]),
 .stack textarea,
 select {
   width: 100%;
   font-weight: 400;
-  outline-offset: 0;
 }
 @media not (forced-colors: active) {
   select:not([multiple]):is(:not([size]), [size="1"]) {
