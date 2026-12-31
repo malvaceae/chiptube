@@ -106,12 +106,11 @@ export function Deck({
             disabled={!status.ready && !status.starting}
             onClick={onToggle}
           />
+          <VolumeControl control={volume} />
           <span className="mono clock">
             <span style={{ minWidth: elapsedWidth }}>{formatSeconds(status.currentTime)}</span>
             <span className="dim"> / {durationText}</span>
           </span>
-          <div className="grow" />
-          <VolumeControl control={volume} />
         </div>
         <div className="line">
           <button
