@@ -25,15 +25,15 @@
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  /* 折り返した入力の上端のタップが直上のタグ削除に補正されないようにする。 */
-  gap: 10px 5px;
+  /* 操作域 (縦40/44px) の重なりを防ぎつつ、タグ面 (32px) の上下の空き過多を抑える。 */
+  gap: 0 5px;
   flex: 1;
   min-width: 0;
   padding-left: 8px;
 }
-/* 折り返し時だけ上端に余白を足し、1行時の枠36pxを保ちつつ左余白 (内枠から7px) とそろえる。 */
+/* 折り返し時だけ上下に余白を足し、1行時の枠36pxを保ちつつ左余白 (内枠から7px) とそろえる。 */
 .tagEntry[data-wrapped] {
-  padding-top: 6px;
+  padding-block: 6px;
 }
 #tokens {
   display: contents;
@@ -43,6 +43,8 @@
   position: absolute;
   inset: 0;
   cursor: text;
+  /* 空のラベルを連続クリックしても選択扱いにしてフォーカスを外さないようにする。 */
+  user-select: none;
 }
 .tagBox :is(input, button) {
   z-index: 1;

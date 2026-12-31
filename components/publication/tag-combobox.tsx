@@ -143,8 +143,9 @@ export function TagCombobox({ field, value, onChange, active, setActive, disable
       const firstBottom = firstToken.getBoundingClientRect().bottom;
       const lastToken = container.querySelector("#tokens")?.lastElementChild;
       const wrapped =
-        firstBottom <= inputEl.getBoundingClientRect().top ||
-        (lastToken instanceof HTMLElement && firstBottom <= lastToken.getBoundingClientRect().top);
+        firstBottom - 1 <= inputEl.getBoundingClientRect().top ||
+        (lastToken instanceof HTMLElement &&
+          firstBottom - 1 <= lastToken.getBoundingClientRect().top);
       if (wrapped) container.dataset.wrapped = "";
       else delete container.dataset.wrapped;
     };
@@ -319,7 +320,7 @@ export function TagCombobox({ field, value, onChange, active, setActive, disable
             <Icon name="down" size={17} />
           </button>
         </div>
-        <div ref={list} className="tagPopup" hidden={!open}>
+        <div ref={list} tabIndex={-1} className="tagPopup" hidden={!open}>
           <div
             tabIndex={-1}
             // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- 編集欄にフォーカスを置きながら複数選択と新規入力を扱う。
