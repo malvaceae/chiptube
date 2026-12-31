@@ -360,8 +360,8 @@ describe("updating the playing timeline", () => {
       const reference = setup();
       const edited = setup();
       for (const w of [reference, edited]) {
-        w.send({ type: "play", playbackId: 2 });
-        w.send({ type: "seek", playbackId: 3, time: 4 });
+        w.send({ type: "seek", playbackId: 2, time: 4 });
+        w.send({ type: "play", playbackId: 3 });
         w.reports.length = 0;
         w.finish();
         assert.ok(w.reports.at(-1)?.ended);
