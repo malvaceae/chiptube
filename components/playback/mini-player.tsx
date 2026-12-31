@@ -101,16 +101,33 @@ function Dock({ tune }: { tune: TuneListItem }) {
   const locale = useLocale();
   const duration = status.durationSeconds || tune.durationMs / 1000;
   const dock = useRef<HTMLElement>(null);
+  const controls = useRef<HTMLDivElement>(null);
 
   useLayoutEffect(() => {
     const element = dock.current;
-    if (!element) return;
+    const row = controls.current;
+    if (!element || !row) return;
     const root = document.documentElement;
-    const observer = new ResizeObserver(([entry]) => {
-      root.style.setProperty("--dock-height", `${entry.borderBoxSize[0].blockSize}px`);
+    let frame = 0;
+    element.style.setProperty("--controls-height", `${row.getBoundingClientRect().height}px`);
+    const observer = new ResizeObserver((entries) => {
+      for (const entry of entries) {
+        const height = `${entry.borderBoxSize[0].blockSize}px`;
+        if (entry.target === element) {
+          root.style.setProperty("--dock-height", height);
+        } else {
+          // エラーの表示高が変わると、同じ通知中に親の再計測が必要になる。
+          cancelAnimationFrame(frame);
+          frame = requestAnimationFrame(() =>
+            element.style.setProperty("--controls-height", height),
+          );
+        }
+      }
     });
+    observer.observe(row, { box: "border-box" });
     observer.observe(element, { box: "border-box" });
     return () => {
+      cancelAnimationFrame(frame);
       observer.disconnect();
       root.style.removeProperty("--dock-height");
     };
@@ -119,7 +136,7 @@ function Dock({ tune }: { tune: TuneListItem }) {
   const url = "/tunes/" + tune.id;
   return (
     <aside className="dock" aria-label={t(locale, "miniPlayer")} ref={dock}>
-      <div className="line frame">
+      <div className="line frame" ref={controls}>
         <PlayButton status={status} onClick={() => void playTune(tune)} />
         <div className="miniId grow">
           <Link className="name" href={url}>

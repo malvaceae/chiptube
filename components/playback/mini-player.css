@@ -95,5 +95,14 @@ input[type="range"]::-moz-range-thumb {
 
 .dock .frame[role="alert"] {
   height: auto;
-  padding-block: 4px;
+  /* 本文のボタンの上下に輪郭の余白を取り、エラーは最低1行ずつ読めるようにする。 */
+  --available: calc(
+    100dvh - var(--h) - max(var(--button), var(--target)) - 2 * var(--toast-padding) -
+      var(--controls-height, 0px) - env(safe-area-inset-bottom)
+  );
+  max-height: max(1lh, var(--available));
+  padding-block: clamp(0px, (var(--available) - 1lh) / 2, 4px);
+  overflow-y: auto;
+  overscroll-behavior-y: contain;
+  outline-offset: -2px;
 }
