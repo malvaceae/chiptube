@@ -7,7 +7,7 @@ import { t } from "@/lib/i18n";
 const titles = {
   actions: "projectMenu",
   tracks: "selectTrack",
-  grid: "inputGrid",
+  grid: "gridInput",
   midi: "webMidiInput",
   edit: "editOptions",
   note: "noteProperties",
@@ -25,6 +25,10 @@ export function toolTrigger(name: Tool, open: OpenTool) {
   return {
     popoverTarget: "toolPanel",
     "aria-expanded": false,
+    onKeyDown(event: Pick<KeyboardEvent, "key" | "repeat" | "preventDefault">) {
+      // パネルを閉じてフォーカスが戻ったとき、押し続けたEnterで開き直さない。
+      if (event.key === "Enter" && event.repeat) event.preventDefault();
+    },
     onClick(event: MouseEvent<HTMLButtonElement>) {
       event.preventDefault();
       event.currentTarget.focus({ preventScroll: true });
@@ -63,11 +67,24 @@ export function ToolPanel({
       const below = innerHeight - rect.bottom - 14;
       const above = rect.top - 14;
       const down = below >= above || el.scrollHeight + 2 <= below;
-      el.style.maxHeight = Math.min(innerHeight - 20, Math.max(160, down ? below : above)) + "px";
       const w = el.offsetWidth;
+      const beside =
+        name === "grid" &&
+        el.scrollHeight + 2 > Math.max(above, below) &&
+        Math.max(rect.left, innerWidth - rect.right) >= w + 13;
+      el.style.maxHeight =
+        Math.min(innerHeight - 20, beside ? innerHeight : Math.max(160, down ? below : above)) +
+        "px";
       const h = el.offsetHeight;
-      const x = rect.left > innerWidth / 2 ? rect.right - w : rect.left;
-      const y = down ? rect.bottom + 5 : rect.top - h - 5;
+      const left = rect.left > innerWidth / 2;
+      const x = beside
+        ? left
+          ? rect.left - w - 5
+          : rect.right + 5
+        : left
+          ? rect.right - w
+          : rect.left;
+      const y = beside ? rect.top - h / 2 : down ? rect.bottom + 5 : rect.top - h - 5;
       el.style.left = Math.max(8, Math.min(innerWidth - w - 8, x)) + "px";
       el.style.top = Math.max(8, Math.min(innerHeight - h - 8, y)) + "px";
     }
@@ -80,6 +97,7 @@ export function ToolPanel({
     place();
     el.scrollTop = 0;
     const first =
+      el.querySelector<HTMLButtonElement>(".gridOptions [aria-pressed=true]") ??
       el.querySelector<HTMLButtonElement>(".dialogIn button:enabled") ??
       el.querySelector<HTMLButtonElement>(".dialogHead button");
     first?.focus({ preventScroll: true });

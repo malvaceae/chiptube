@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { it } from "node:test";
+import { toolTrigger } from "@/app/studio/tool-panel";
 import { initialOctave, keyRows } from "@/app/studio/_piano-roll/keyboard";
 import { createMidiSong, timeSignatureEvent, tempoEvent } from "@/lib/midi";
 import {
@@ -28,6 +29,21 @@ it("keeps the lowest and highest MIDI keys visible at the octave limits", () => 
   ]) {
     assert.equal(initialOctave(pitch), octave);
     assert.ok(keyRows(track, octave).some((row) => row.pitch === pitch));
+  }
+});
+
+it("prevents only repeated Enter from reopening a tool after focus returns", () => {
+  const trigger = toolTrigger("grid", () => assert.fail("unexpected activation"));
+  for (const [key, repeat, prevented] of [
+    ["Enter", true, true],
+    ["Enter", false, false],
+    [" ", true, false],
+    ["Escape", false, false],
+    ["Tab", false, false],
+  ] as const) {
+    const event = new Event("keydown", { cancelable: true });
+    trigger.onKeyDown(Object.assign(event, { key, repeat }));
+    assert.equal(event.defaultPrevented, prevented);
   }
 });
 

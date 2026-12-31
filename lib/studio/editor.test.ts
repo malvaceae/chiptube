@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { it } from "node:test";
 import { audibleStudioTracks, createDefaultStudioProject } from "./project";
-import { CENTER_PAN, editorReducer, openProject, parseMixValue, type StudioEdit } from "./editor";
+import { CENTER_PAN, editorReducer, openProject, parseMidiValue, type StudioEdit } from "./editor";
 import { gridWindow } from "./grid";
 
 it("restores only a valid selection on return without creating an edit or carrying it to another project", () => {
@@ -131,13 +131,13 @@ it("deletes only the targeted note and preserves a different selection through u
 });
 
 it("accepts only complete decimal volume and pan values in the MIDI range", () => {
-  assert.equal(parseMixValue("0"), 0);
-  assert.equal(parseMixValue("064"), 64);
-  assert.equal(parseMixValue("127"), 127);
-  assert.equal(parseMixValue("０"), 0);
-  assert.equal(parseMixValue("　１2７　"), 127);
+  assert.equal(parseMidiValue("0"), 0);
+  assert.equal(parseMidiValue("064"), 64);
+  assert.equal(parseMidiValue("127"), 127);
+  assert.equal(parseMidiValue("０"), 0);
+  assert.equal(parseMidiValue("　１2７　"), 127);
   for (const text of ["４５", "4５", "４5", " 45 ", "４５\r\n", "\t4５\n"])
-    assert.equal(parseMixValue(text), 45);
+    assert.equal(parseMidiValue(text), 45);
   for (const text of [
     "　",
     "１２８",
@@ -152,9 +152,16 @@ it("accepts only complete decimal volume and pan values in the MIDI range", () =
     "④⑤",
     "²",
   ])
-    assert.equal(parseMixValue(text), null);
+    assert.equal(parseMidiValue(text), null);
   for (const text of ["", " ", "-1", "+1", "1.5", "1e2", "4x2", "1\n2", "128", "9".repeat(500)])
-    assert.equal(parseMixValue(text), null);
+    assert.equal(parseMidiValue(text), null);
+});
+
+it("accepts mixed-width MIDI attack velocities and rejects note-off values", () => {
+  assert.equal(parseMidiValue("　１2７\r\n", 1), 127);
+  assert.equal(parseMidiValue("０1", 1), 1);
+  for (const text of ["0", "００", "１２8", "1.5", "", "1\n2", "１ ２"])
+    assert.equal(parseMidiValue(text, 1), null);
 });
 
 it("undoes volume, pan and returning to center separately and ignores a repeated reset", () => {

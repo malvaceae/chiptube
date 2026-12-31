@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { MidiValueInput } from "./midi-value-input";
 import { formatChannel } from "@/lib/format";
 import { mixState } from "@/lib/mix";
 import { ChannelButtons, ClearSolos } from "@/components/playback/controls";
@@ -8,7 +8,7 @@ import { DeleteButton } from "@/components/ui/delete-button";
 import { useLocale } from "@/hooks/use-preferences";
 import { t } from "@/lib/i18n";
 import { getGmInstrumentName } from "@/lib/midi";
-import { CENTER_PAN, parseMixValue, type StudioEdit } from "@/lib/studio/editor";
+import { CENTER_PAN, type StudioEdit } from "@/lib/studio/editor";
 import {
   STUDIO_PRESET_OPTIONS,
   createStudioId,
@@ -39,9 +39,7 @@ function MixControl({
   track: StudioTrack;
 }) {
   const locale = useLocale();
-  const [draft, setDraft] = useState<string | null>(null);
   const value = track[field];
-  const current = draft === null ? value : parseMixValue(draft);
   const label = t(locale, field);
   function change(next: number, group?: string) {
     if (next !== value)
@@ -64,49 +62,7 @@ function MixControl({
         onChange={(next) => change(next, field + ":" + track.id)}
         onCommit={endGroup}
       />
-      <input
-        className="mono"
-        type="text"
-        inputMode="numeric"
-        role="spinbutton"
-        aria-valuemin={0}
-        aria-valuemax={127}
-        aria-valuenow={current ?? value}
-        aria-invalid={current === null}
-        aria-label={label}
-        autoComplete="off"
-        value={draft ?? String(value)}
-        onFocus={(event) => event.currentTarget.select()}
-        onChange={(event) => setDraft(event.currentTarget.value)}
-        onPaste={(event) => {
-          // 1行の入力欄では改行が取り除かれ、別々の数字が連結される。
-          const text = event.clipboardData.getData("text");
-          if (!/[\r\n]/.test(text)) return;
-          event.preventDefault();
-          const { value, selectionStart, selectionEnd } = event.currentTarget;
-          const next = value.slice(0, selectionStart!) + text + value.slice(selectionEnd!);
-          if (parseMixValue(next) !== null) setDraft(next.trim());
-        }}
-        onBlur={(event) => {
-          const next = parseMixValue(event.currentTarget.value);
-          if (next !== null) change(next);
-          setDraft(null);
-        }}
-        onKeyDown={(event) => {
-          if (event.nativeEvent.isComposing || event.altKey || event.ctrlKey || event.metaKey)
-            return;
-          if (event.key === "Enter" || event.key === "Escape") {
-            event.preventDefault();
-            if (event.key === "Escape") event.currentTarget.value = String(value);
-            event.currentTarget.blur();
-          } else if (!event.shiftKey && (event.key === "ArrowUp" || event.key === "ArrowDown")) {
-            event.preventDefault();
-            if (current === null) return;
-            const next = current + (event.key === "ArrowUp" ? 1 : -1);
-            if (next >= 0 && next <= 127) setDraft(String(next));
-          }
-        }}
-      />
+      <MidiValueInput label={label} min={0} value={value} onChange={change} />
     </div>
   );
 }
