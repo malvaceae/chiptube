@@ -61,14 +61,8 @@ export type NoteInput = Record<keyof ReturnType<typeof noteInput>, number | stri
 export interface NoteDraft {
   note: StudioNote;
   values: NoteInput;
+  position: "startTick" | "metric";
   submitted: boolean;
-}
-
-export function noteDraft(project: StudioProject, note: StudioNote, pending: NoteDraft | null) {
-  // 履歴では同じIDの音符にも別の版があり、変更していない音符は参照を共有する。
-  return pending?.note === note
-    ? pending
-    : { note, values: noteInput(project, note), submitted: false };
 }
 
 function integer(value: number | string) {
@@ -100,23 +94,47 @@ function positionTick(project: StudioProject, input: NoteInput) {
   return start + offset;
 }
 
-export function changeNoteInput(
+export function noteDraft(
   project: StudioProject,
-  input: NoteInput,
+  note: StudioNote,
+  pending: NoteDraft | null,
+): NoteDraft {
+  // 履歴では同じIDの音符にも別の版があり、変更していない音符は参照を共有する。
+  if (pending?.note !== note)
+    return { note, values: noteInput(project, note), position: "startTick", submitted: false };
+
+  // 曲の長さや拍子だけが変わっても、最後に入力した側から計算し直す。
+  const { values } = pending;
+  const startTick = integer(values.startTick);
+  const tick = positionTick(project, values);
+  const validStart = !invalid(startTick, 0, getTotalTicks(project) - 1);
+  // 文字列は直接入力、数値は計算結果。範囲外でも直接入力した文字は上書きしない。
+  if (pending.position === "metric") {
+    if (typeof tick !== "number" || tick === values.startTick) return pending;
+    if (!validStart && typeof values.startTick === "string") return pending;
+    return { ...pending, values: { ...values, startTick: tick } };
+  }
+  if (!validStart) return pending;
+  const typedMetric =
+    typeof values.bar === "string" ||
+    typeof values.beat === "string" ||
+    typeof values.offset === "string";
+  if (typedMetric && typeof tick !== "number") return pending;
+  if (!typedMetric && tick === startTick) return pending;
+  return { ...pending, values: { ...values, ...notePosition(project, startTick) } };
+}
+
+export function changeNoteDraft(
+  project: StudioProject,
+  draft: NoteDraft,
   field: keyof NoteInput,
   text: string,
-): NoteInput {
-  const next = { ...input, [field]: text };
-  if (field !== "startTick" && field !== "bar" && field !== "beat" && field !== "offset")
-    return next;
-  const startTick = integer(next.startTick);
-  // 入力途中の欄は別の欄から上書きせず、両方が有効なときだけ反対側を更新する。
-  if (invalid(startTick, 0, getTotalTicks(project) - 1)) return next;
-  const tick = positionTick(project, next);
-  if (typeof tick !== "number") return next;
-  if (field === "startTick") Object.assign(next, notePosition(project, startTick));
-  else next.startTick = tick;
-  return next;
+): NoteDraft {
+  const next = { ...draft, values: { ...draft.values, [field]: text } };
+  if (field === "startTick") next.position = "startTick";
+  else if (field === "bar" || field === "beat" || field === "offset") next.position = "metric";
+  else return next;
+  return noteDraft(project, draft.note, next);
 }
 
 export function resolveNoteInput(project: StudioProject, note: StudioNote, input: NoteInput) {
@@ -126,9 +144,13 @@ export function resolveNoteInput(project: StudioProject, note: StudioNote, input
   const velocity = integer(input.velocity);
   if (invalid(pitch, 0, 127)) return error("pitch", 0, 127);
   const end = getTotalTicks(project);
-  if (invalid(startTick, 0, end - 1)) return error("startTick", 0, end - 1);
   const tick = positionTick(project, input);
+  if (invalid(startTick, 0, end - 1)) {
+    if (typeof input.startTick === "number" && typeof tick !== "number") return tick;
+    return error("startTick", 0, end - 1);
+  }
   if (typeof tick !== "number") return tick;
+  if (tick !== startTick) return error("startTick", tick, tick);
   // 原本の長さ0の音符や、曲の短縮で末尾を越えた音符も、音高や強さだけを変更できる。
   const minDuration = note.durationTicks === 0 ? 0 : 1;
   const maxDuration = Math.max(

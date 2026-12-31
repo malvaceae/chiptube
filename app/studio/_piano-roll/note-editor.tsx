@@ -6,7 +6,7 @@ import { t } from "@/lib/i18n";
 import { parseMidiValue } from "@/lib/studio/editor";
 import type { StudioNote, StudioProject } from "@/lib/studio/project";
 import {
-  changeNoteInput,
+  changeNoteDraft,
   noteDraft,
   resolveNoteInput,
   type NoteDraft,
@@ -112,7 +112,7 @@ export function NoteTools({
   const pitchId = useId();
   const draft = noteDraft(project, note, pending);
   // やり直しで同じ参照に戻っても、失効した入力を復活させない。
-  if (pending && pending !== draft) setPending(null);
+  if (pending && pending !== draft) setPending(pending.note === note ? draft : null);
   const { values, submitted } = draft;
   const pitch = parseMidiValue(String(values.pitch));
   const result = resolveNoteInput(project, note, values);
@@ -161,10 +161,7 @@ export function NoteTools({
           value={String(values[field])}
           onFocus={(event) => event.currentTarget.select()}
           onChange={(event) =>
-            setPending({
-              ...draft,
-              values: changeNoteInput(project, values, field, event.currentTarget.value),
-            })
+            setPending(changeNoteDraft(project, draft, field, event.currentTarget.value))
           }
           onKeyDown={(event) => {
             if (
