@@ -72,7 +72,7 @@ export function useAccountSession() {
     });
   }, []);
 
-  const retry = useCallback(() => {
+  const resetSession = useCallback(() => {
     if (changing.current) return;
     setSession(waiting);
     refresh();
@@ -102,14 +102,15 @@ export function useAccountSession() {
       updates = null;
     }
     channel.current = updates;
-    if (updates) updates.onmessage = (event) => (event.data === "signOut" ? retry() : refresh());
+    if (updates)
+      updates.onmessage = (event) => (event.data === "signOut" ? resetSession() : refresh());
     const visible = () => {
       if (!document.hidden) refresh();
     };
     const restored = (event: PageTransitionEvent) => {
       if (event.persisted) {
         changing.current = false;
-        retry();
+        resetSession();
       }
     };
     window.addEventListener("pageshow", restored);
@@ -126,7 +127,7 @@ export function useAccountSession() {
       window.removeEventListener("pageshow", restored);
       document.removeEventListener("visibilitychange", visible);
     };
-  }, [retry, refresh]);
+  }, [resetSession, refresh]);
 
   const signOut = async () => {
     if (!isCurrentAccount()) return false;
@@ -155,7 +156,7 @@ export function useAccountSession() {
       const state = await authApi.getAuthState();
       if (state.state === "signedIn") {
         changing.current = false;
-        retry();
+        resetSession();
         return;
       }
       const action = state.actions.find((item) => item.name === "signIn:google");
@@ -194,7 +195,11 @@ export function useAccountSession() {
     profileSaved,
     signIn,
     signOut,
-    retry,
+    retry() {
+      if (changing.current || !session.problem) return;
+      setSession({ ...waiting, problem: session.problem });
+      if (!pending.current) refresh();
+    },
     refresh,
     recheckAccount,
     isCurrentAccount,

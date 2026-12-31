@@ -42,9 +42,9 @@ interface TunePageData {
 
 export function TunePlayer(data: TunePageData) {
   const locale = useLocale();
-  const { user, loading } = useCurrentUser();
+  const { user, loading, problem } = useCurrentUser();
   const recordPlay = useRecordPlay();
-  if (loading)
+  if (loading && !problem)
     return (
       <main id="body" tabIndex={-1} className="frame view">
         <output>{t(locale, "loading")}</output>

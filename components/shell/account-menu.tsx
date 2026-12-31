@@ -1,6 +1,6 @@
 "use client";
 
-import { lazy, Suspense, useState } from "react";
+import { lazy, Suspense, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Icon, type IconName } from "@/components/ui/icon";
@@ -63,10 +63,12 @@ export function AccountMenu({
 }) {
   const { locale, color, theme, setTheme, setLocale } = usePreferences();
   const { user, loading, problem, signIn, signOut } = useCurrentUser();
+  const closeButton = useRef<HTMLButtonElement>(null);
   const [preview, setPreview] = useState(false);
   const { setIncoming } = useMidiImport();
   const router = useRouter();
   const portrait = user && <Avatar username={user.username} />;
+  const fallbackName = problem === "sessionFailed" ? "signInStatusUnknown" : "guest";
   const light = color === "light";
   const close = () => document.getElementById("accountPanel")?.hidePopover();
   return (
@@ -80,7 +82,7 @@ export function AccountMenu({
         <div className="who line">
           {portrait ?? <Icon name="person" size={22} />}
           <div className="grow">
-            <b>{loading ? t(locale, "loading") : (user?.displayName ?? t(locale, "guest"))}</b>
+            <b>{loading ? t(locale, "loading") : (user?.displayName ?? t(locale, fallbackName))}</b>
             <small>{t(locale, user ? "postingAs" : "guestStudio")}</small>
           </div>
           <button
@@ -88,6 +90,7 @@ export function AccountMenu({
             className="ib"
             aria-label={t(locale, "close")}
             title={t(locale, "close")}
+            ref={closeButton}
             popoverTarget="accountPanel"
             popoverTargetAction="hide"
           >
@@ -96,7 +99,7 @@ export function AccountMenu({
         </div>
         <div className="menu">
           {problem ? (
-            <AccountProblem />
+            <AccountProblem retryTarget={closeButton} />
           ) : user ? (
             <>
               {!user.deleting && (

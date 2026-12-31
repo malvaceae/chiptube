@@ -159,7 +159,7 @@ body:has(.view.full) {
     --h: 55px;
   }
   .top .search,
-  .end .minor span,
+  .end > .minor span,
   .wideOnly,
   .vol input,
   .desktop {
@@ -168,7 +168,7 @@ body:has(.view.full) {
   .smSearch {
     display: inline-flex;
   }
-  .end .minor {
+  .end > .minor {
     --stroke: none;
     --fill: transparent;
     padding: 0;
