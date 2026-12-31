@@ -1,6 +1,6 @@
 "use client";
 
-import { useContext, useEffect, useRef, useState } from "react";
+import { useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
 import Link, { useLinkStatus } from "next/link";
 import { useRouter } from "next/navigation";
 import type { TuneListItem } from "cdk-blocks";
@@ -30,6 +30,13 @@ import { NavigationStatus } from "./navigation-status";
 
 function OpeningTune() {
   const { pending } = useLinkStatus();
+  const setOpeningTune = useContext(FeedNavigation)?.setOpeningTune;
+  // 作品リンクが通知を引き受ける間だけ、一覧側の通知を止める。
+  useLayoutEffect(() => {
+    if (!pending || !setOpeningTune) return;
+    setOpeningTune(true);
+    return () => setOpeningTune(false);
+  }, [pending, setOpeningTune]);
   const locale = useLocale();
   return <NavigationStatus pending={pending} message={t(locale, "openingTune")} />;
 }
@@ -47,11 +54,9 @@ interface TuneCardProps {
 export function TuneCard({ tune, compact = false, selected, onTag, onUnlike }: TuneCardProps) {
   const locale = useLocale();
   const router = useRouter();
-  const navigation = useContext(FeedNavigation);
   const card = useRef<HTMLElement>(null);
   const entry = router.bfcacheId;
   const remember = (selector: string) => () => {
-    navigation?.interrupt();
     returnFocus.set(tune, { entry, selector });
   };
   useEffect(() => {
