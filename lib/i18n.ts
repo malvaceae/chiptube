@@ -485,6 +485,7 @@ const MESSAGES = {
     studioSaveFailed: "Autosave failed. Export your work as a MIDI file before leaving.",
     studioSignInToPublish: "Sign in to upload your project to ChipTube.",
     addTrack: "Add track",
+    add: "Add",
 
     // Settings
     signInToSettings: "Sign in to manage your profile, tunes, and liked tracks.",
@@ -994,6 +995,7 @@ const MESSAGES = {
     studioSaveFailed: "自動保存に失敗しました。画面を離れる前にMIDIファイルに書き出してください。",
     studioSignInToPublish: "ChipTubeに投稿する場合はログインしてください。",
     addTrack: "トラックを追加",
+    add: "追加",
 
     // Settings
     signInToSettings: "プロフィール、投稿作品、いいね一覧を管理するにはログインしてください。",

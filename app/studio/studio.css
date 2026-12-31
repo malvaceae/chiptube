@@ -290,6 +290,16 @@
   border-left-color: var(--ink);
   background: color-mix(in srgb, var(--ink) 9%, var(--s));
 }
+@media (forced-colors: active) {
+  .strip {
+    border-left-color: Canvas;
+  }
+  .strip.sel {
+    border-left-color: Highlight;
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
+}
 :where(.strip.sel .ms)[aria-pressed="false"] {
   --stroke: 1px solid var(--outline);
 }
@@ -342,6 +352,24 @@
   color: var(--muted);
 }
 
+.addTrackLabel {
+  display: block;
+  font-weight: 600;
+}
+.addTrackRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 8px;
+}
+.addTrackRow .fieldFrame {
+  flex: 1 1 19em;
+  min-width: 0;
+}
+.addTrackRow .primary {
+  flex: none;
+}
 dialog:has(.trackSettings) {
   scroll-padding-block: 72px 8px;
 }

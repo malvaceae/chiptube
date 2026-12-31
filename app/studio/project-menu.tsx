@@ -1,4 +1,4 @@
-import { useContext, useState } from "react";
+import { useContext, useRef, useState } from "react";
 import { useLocale } from "@/hooks/use-preferences";
 import { DeleteButton } from "@/components/ui/delete-button";
 import { Dialog } from "@/components/ui/dialog";
@@ -46,6 +46,7 @@ export function ProjectMenu({
   const notify = useContext(Notify);
   const [name, setName] = useState(title);
   const [busy, setBusy] = useState(false);
+  const composing = useRef(false);
   async function save() {
     if (busy || !canSave) return;
     setBusy(true);
@@ -59,26 +60,57 @@ export function ProjectMenu({
   return (
     <Dialog locked={busy} title={t(locale, "studioProjects")} onDismiss={onDismiss}>
       <div className="stack">
-        <label>
-          {t(locale, "projectTitle")}
-          <span className="fieldFrame">
-            <input
-              id="draftName"
-              value={name}
-              disabled={busy}
-              onChange={(event) => setName(event.currentTarget.value)}
-              maxLength={MAX_TITLE_LENGTH}
-            />
-          </span>
-        </label>
-        <button
-          type="button"
-          className="primary"
-          disabled={!canSave || busy}
-          onClick={() => void save()}
+        <form
+          className="stack"
+          noValidate
+          onSubmit={(event) => {
+            event.preventDefault();
+            void save();
+          }}
+          onCompositionStart={() => {
+            composing.current = true;
+          }}
+          onCompositionEnd={() => {
+            composing.current = false;
+          }}
         >
-          {t(locale, busy ? "studioSaving" : "saveLocal")}
-        </button>
+          <label>
+            {t(locale, "projectTitle")}
+            <span className="fieldFrame">
+              <input
+                id="draftName"
+                value={name}
+                disabled={busy}
+                onChange={(event) => setName(event.currentTarget.value)}
+                onKeyDown={(event) => {
+                  if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) {
+                    if (event.key === "Enter") event.preventDefault();
+                    return;
+                  }
+                  if (event.key === "Enter") {
+                    if (event.repeat || composing.current) event.preventDefault();
+                    return;
+                  }
+                  if (
+                    event.key === "Escape" &&
+                    !event.repeat &&
+                    !composing.current &&
+                    !busy &&
+                    name !== title
+                  ) {
+                    event.preventDefault();
+                    event.stopPropagation();
+                    setName(title);
+                  }
+                }}
+                maxLength={MAX_TITLE_LENGTH}
+              />
+            </span>
+          </label>
+          <button type="submit" className="primary" disabled={!canSave || busy}>
+            {t(locale, busy ? "studioSaving" : "saveLocal")}
+          </button>
+        </form>
         {problem && <p role="alert">{t(locale, problem)}</p>}
         <ToolItem
           icon="plus"
