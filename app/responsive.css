@@ -187,7 +187,7 @@ body:has(.view.full) {
     height: auto;
     grid-template-columns: auto 1fr auto auto;
     gap: var(--seek-gap) 10px;
-    padding-block: 5px var(--seek-gap);
+    padding-block: 7px var(--seek-gap);
   }
   .miniId {
     max-width: none;
