@@ -57,6 +57,12 @@
   color: var(--a);
   --stroke: 1px solid var(--a);
 }
+#tokens .token:focus-visible {
+  outline: none;
+}
+#tokens .token:focus-visible::before {
+  outline-offset: calc(-1 * var(--focus-width));
+}
 .tagBox .tagToggle {
   width: max(38px, var(--target));
   align-self: flex-end;

@@ -206,6 +206,7 @@ button:disabled {
   font-size: 12px;
 }
 :focus-visible,
+:where(.tagBox .token:focus-visible)::before,
 :where(.fieldFrame, .tagBox, .search):has(:is(input, select):focus-visible)::before {
   outline: var(--focus-width) solid var(--a);
 }
