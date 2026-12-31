@@ -3,6 +3,7 @@ import { useLocale } from "@/hooks/use-preferences";
 import { t } from "@/lib/i18n";
 import { getTotalTicks, type StudioProject, type StudioTrack } from "@/lib/studio/project";
 import { firstNote } from "@/lib/studio/grid";
+import { keepNumberOnWheel } from "../number-input";
 import { initialOctave, Keyboard, keyRows } from "./keyboard";
 import { Ruler, columnAt, rollGrid } from "./ruler";
 import { Notes } from "./notes";
@@ -138,6 +139,7 @@ export function StudioPianoRoll({
           {t(locale, "rollPage")}
           <input
             type="number"
+            onWheel={keepNumberOnWheel}
             min={1}
             max={grid.pages}
             key={grid.pageIndex}
