@@ -1,5 +1,5 @@
 import { useEffectEvent, useLayoutEffect, useRef, type RefObject } from "react";
-import { zoomScroll, zoomValue, type RollZoom } from "@/lib/studio/grid";
+import { createZoomWheel, zoomScroll, zoomValue, type RollZoom } from "@/lib/studio/grid";
 
 interface Point {
   x: number;
@@ -70,6 +70,8 @@ export function useRollZoom(
   useLayoutEffect(() => {
     const element = pane.current!;
     const pointers = new Set<number>();
+    const wheelStep = createZoomWheel();
+    let composing: EventTarget | null = null;
     let first: number | undefined;
     let pinch:
       | { axis: keyof RollZoom; point: Point; distance: number; initial: number }
@@ -85,14 +87,18 @@ export function useRollZoom(
         pinch ||
         !(event.target instanceof Element) ||
         !event.target.closest(".notes") ||
-        document.activeElement?.closest("input,select,textarea,[contenteditable],[popover],dialog")
+        (composing && composing === document.activeElement) ||
+        document.activeElement?.closest(
+          "input:not([type=number],[type=range]),select,textarea,[contenteditable],[popover],dialog",
+        )
       )
         return;
-      const delta = event.deltaY || event.deltaX;
-      if (!delta) return;
+      if (!event.deltaY && !event.deltaX) return;
       event.preventDefault();
       const axis = event.shiftKey ? "pitch" : "time";
-      change(axis, currentZoom()[axis] - 25 * Math.sign(delta), {
+      const step = wheelStep(axis, event);
+      if (!step) return;
+      change(axis, currentZoom()[axis] + step, {
         x: event.clientX,
         y: event.clientY,
       });
@@ -105,6 +111,7 @@ export function useRollZoom(
       if (event.type === "pointercancel") first = undefined;
     }
     function blank(touch: Touch) {
+      if (touch.target === element) return true;
       return (
         touch.target instanceof Element &&
         touch.target.closest(".notes") &&
@@ -162,6 +169,7 @@ export function useRollZoom(
       element.removeEventListener("touchmove", move);
     }
     function reset() {
+      composing = null;
       first = pinch = undefined;
       pointers.clear();
       element.removeEventListener("touchmove", move);
@@ -173,6 +181,20 @@ export function useRollZoom(
     window.addEventListener("pointerup", up, { signal });
     window.addEventListener("pointercancel", up, { signal });
     window.addEventListener("blur", reset, { signal });
+    window.addEventListener(
+      "compositionstart",
+      (event) => {
+        composing = event.target;
+      },
+      { signal },
+    );
+    window.addEventListener(
+      "compositionend",
+      () => {
+        composing = null;
+      },
+      { signal },
+    );
     element.addEventListener("touchstart", start, { passive: false, signal });
     element.addEventListener("touchend", end, { signal });
     element.addEventListener("touchcancel", end, { signal });
