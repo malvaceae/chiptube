@@ -141,6 +141,9 @@ small,
   min-width: max(var(--button), var(--target));
   min-height: max(var(--button), var(--target));
 }
+:root {
+  --toast-padding: 9px;
+}
 #toast {
   position: fixed;
   inset: auto auto var(--dock-clearance) 50%;
@@ -151,7 +154,7 @@ small,
   color: var(--bg);
   border-radius: 4px;
   font-weight: 600;
-  padding: 9px 14px;
+  padding: var(--toast-padding) 14px;
   font-size: 13px;
   opacity: 0;
   pointer-events: none;
