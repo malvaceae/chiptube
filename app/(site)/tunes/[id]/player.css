@@ -115,9 +115,24 @@
   --fill: var(--soft);
 }
 .mixbar {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
   border-bottom: 1px solid var(--bd);
   padding-block: 12px;
   gap: 12px;
+}
+/* 曲を読むまで横スクロールの有無が分からないため、端末のスクロールバーの高さも確保する。 */
+.mixbar::before {
+  content: "";
+  grid-area: 1 / 2;
+  visibility: hidden;
+  padding-top: var(--button);
+  overflow-x: scroll;
+  scrollbar-width: thin;
+}
+.mixbar > [role="alert"] {
+  grid-area: 1 / 1 / 2 / -1;
 }
 .mixActions {
   display: flex;
@@ -145,15 +160,15 @@
   color: var(--muted);
 }
 .channels {
+  grid-area: 1 / 2;
   overflow: auto;
   gap: 7px;
   scrollbar-width: thin;
-  flex: 1;
 }
 .channel {
   flex: none;
   gap: 5px;
-  min-height: 36px;
+  min-height: var(--button);
   border-radius: 4px;
   border: 1px solid var(--bd);
   padding: 3px 5px 3px 9px;
