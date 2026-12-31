@@ -439,6 +439,7 @@ const MESSAGES = {
       "Another tab changed or deleted this project. Your edits are saved in a separate copy.",
     studioSaved: "Saved locally",
     studioSaving: "Saving locally",
+    studioRetrySaving: "Saving",
     studioStorageUnavailable:
       "Could not read the local draft. Autosave is off. Export your work as a MIDI file before leaving.",
     studioSaveFailed: "Autosave failed. Export your work as a MIDI file before leaving.",
@@ -906,6 +907,7 @@ const MESSAGES = {
     studioCopied: "別のタブで更新または削除されたため、編集内容を別のプロジェクトに保存しました。",
     studioSaved: "端末に保存済み",
     studioSaving: "端末に保存中",
+    studioRetrySaving: "保存中",
     studioStorageUnavailable:
       "下書きを読み込めないため、自動保存を停止しています。画面を離れる前にMIDIファイルに書き出してください。",
     studioSaveFailed: "自動保存に失敗しました。画面を離れる前にMIDIファイルに書き出してください。",

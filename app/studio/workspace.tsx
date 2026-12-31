@@ -180,8 +180,18 @@ function StudioEditor({
   );
   const { project, past, future, activeTrackId, selectedNoteId } = editor;
   const [edited, setEdited] = useState(Boolean(library?.recovery));
-  const { draft, editorKey, canSave, saving, saved, entries, activate, flush, listFailed } =
-    useStudioDrafts(library, project, edited, closeRecording);
+  const {
+    draft,
+    editorKey,
+    canSave,
+    saving,
+    saved,
+    saveWarning,
+    entries,
+    activate,
+    flush,
+    listFailed,
+  } = useStudioDrafts(library, project, edited, closeRecording);
   const { lastTune } = useMiniPlayer();
   const player = usePlaybackSession();
   function closeRecording() {
@@ -712,9 +722,24 @@ function StudioEditor({
     onUpdate: handleUpdateTrack,
     endGroup,
   };
+  const retryFocus = useRef<number | null>(null);
+  const retryRef = useCallback(
+    (button: HTMLButtonElement | null) => {
+      if (!button) return;
+      return () => {
+        retryFocus.current = document.activeElement === button ? editorKey : null;
+      };
+    },
+    [editorKey],
+  );
+  useLayoutEffect(() => {
+    if (saved && retryFocus.current === editorKey && document.activeElement === document.body)
+      document.querySelector<HTMLElement>(".matrix .notes")?.focus({ preventScroll: true });
+    retryFocus.current = null;
+  }, [editorKey, saved]);
   const storageNotice = !canSave
     ? "studioStorageUnavailable"
-    : saved === false
+    : saveWarning
       ? "studioSaveFailed"
       : listFailed || tuneLoadError === "studioProjectFailed"
         ? "studioProjectFailed"
@@ -859,9 +884,19 @@ function StudioEditor({
         {storageNotice && (
           <p role="alert" className="studioNotice warn">
             {t(locale, storageNotice)}
-            {saved === false && (
-              <button type="button" className="minor" onClick={() => void flush()}>
-                {t(locale, "tryAgain")}
+            {storageNotice === "studioSaveFailed" && (
+              <button
+                ref={retryRef}
+                type="button"
+                className="minor saveRetry"
+                aria-disabled={saving}
+                aria-busy={saving}
+                onClick={() => {
+                  if (!saving) void flush();
+                }}
+              >
+                <span>{t(locale, "tryAgain")}</span>
+                <span>{t(locale, "studioRetrySaving")}</span>
               </button>
             )}
           </p>

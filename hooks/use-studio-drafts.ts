@@ -6,6 +6,8 @@ import type { WorkspaceDrafts } from "@/lib/studio/entry";
 import {
   StudioDraft,
   type DraftInfo,
+  type DraftSave,
+  draftSaveStatus,
   listStudioDrafts,
   loadStudioLibrary,
 } from "@/lib/studio/storage";
@@ -61,10 +63,10 @@ export function useStudioDrafts(
   }));
   const [entries, setEntries] = useState(library?.entries ?? []);
   const pending = useRef<PendingSave | null>(null);
-  const [lastSave, setLastSave] = useState<{ project: StudioProject; ok: boolean } | null>(
-    library?.project && !library.recovery ? { project, ok: true } : null,
+  const [lastSave, setLastSave] = useState<DraftSave | null>(
+    library?.project && !library.recovery ? { project, status: "saved" } : null,
   );
-  const saved = lastSave?.project === project ? lastSave.ok : null;
+  const { saved, saveWarning } = draftSaveStatus(project, lastSave);
   const persisted = saved === true;
   const [listFailed, setListFailed] = useState(false);
 
@@ -82,7 +84,7 @@ export function useStudioDrafts(
     pending.current = null;
     const draft = new StudioDraft(next, revision);
     setActive(({ editorKey }) => ({ draft, editorKey: editorKey + 1 }));
-    setLastSave(revision ? { project: next, ok: true } : null);
+    setLastSave(revision ? { project: next, status: "saved" } : null);
     if (catalog) {
       setCanSave(true);
       setEntries(catalog);
@@ -94,12 +96,14 @@ export function useStudioDrafts(
     const item = pending.current;
     if (!item || !item.writable) return Promise.resolve(true);
     if (item.request) return item.request;
-    setLastSave(null);
+    setLastSave((last) =>
+      last && last.status !== "saved" ? { project: item.project, status: "retrying" } : null,
+    );
     item.request = item.draft.save(item.project).then(
       (entry) => {
         if (pending.current === item) {
           pending.current = null;
-          setLastSave({ project: item.project, ok: true });
+          setLastSave({ project: item.project, status: "saved" });
           setEntries((list) => [entry, ...list.filter((e) => e.id !== entry.id)]);
           if (item.draft.copied) refresh();
         }
@@ -107,7 +111,7 @@ export function useStudioDrafts(
       },
       () => {
         item.request = undefined;
-        if (pending.current === item) setLastSave({ project: item.project, ok: false });
+        if (pending.current === item) setLastSave({ project: item.project, status: "failed" });
         return false;
       },
     );
@@ -171,6 +175,7 @@ export function useStudioDrafts(
     editorKey,
     activate,
     saved,
+    saveWarning,
     saving: canSave && edited && saved === null,
     flush,
     listFailed,

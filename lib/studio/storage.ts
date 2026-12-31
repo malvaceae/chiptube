@@ -153,6 +153,20 @@ export function loadStudioLibrary(id?: string, signal?: AbortSignal): Promise<St
   );
 }
 
+export interface DraftSave {
+  project: StudioProject;
+  status: "saved" | "failed" | "retrying";
+}
+
+export function draftSaveStatus(project: StudioProject, last: DraftSave | null) {
+  // 新しい編集では前回の保存結果を使わず、警告だけは最新の編集を書き終えるまで残す。
+  const current = last?.project === project ? last.status : null;
+  return {
+    saved: current === "saved" ? true : current === "failed" ? false : null,
+    saveWarning: last !== null && last.status !== "saved",
+  };
+}
+
 export class StudioDraft {
   private entry: DraftInfo | undefined;
   private readonly originalId: string;
