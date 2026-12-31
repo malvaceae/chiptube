@@ -92,6 +92,7 @@ function SubmissionDialog({
   const exit = usePublicationExit(
     phase === "idle" && (studio ? edited : filename !== undefined),
     busy,
+    studio,
     onDismiss,
   );
 

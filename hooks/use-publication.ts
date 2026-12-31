@@ -56,8 +56,13 @@ function preventRepeatPress({ detail, clientX, clientY }: MouseEvent) {
   window.addEventListener("pointerdown", guard, options);
 }
 
-export function usePublicationExit(edited: boolean, busy: boolean, onDismiss: () => void) {
-  const [exit, setExit] = useState<{ delta?: number } | null>(null);
+export function usePublicationExit(
+  edited: boolean,
+  busy: boolean,
+  studio: boolean,
+  onDismiss: () => void,
+) {
+  const [exit, setExit] = useState<{ destination?: string } | null>(null);
   const [leaving, setLeaving] = useState(false);
   useLayoutEffect(() => {
     if (leaving || (!edited && !busy)) return;
@@ -72,8 +77,9 @@ export function usePublicationExit(edited: boolean, busy: boolean, onDismiss: ()
       )
         return;
       event.preventDefault();
-      const delta = event.destination.index - entry.index;
-      if (!busy && delta) setExit((current) => current ?? { delta });
+      const destination = event.destination.key;
+      if (!busy && destination && destination !== entry.key)
+        setExit((current) => current ?? { destination });
     }
     // メモリにだけ残った受付IDの警告とは別に解除する。
     const warn = (event: BeforeUnloadEvent) => warnBeforeLeaving(event);
@@ -100,8 +106,13 @@ export function usePublicationExit(edited: boolean, busy: boolean, onDismiss: ()
       // 親と同時に閉じると投稿の起点にフォーカスが戻らない。
       flushSync(() => setExit(null));
       setLeaving(true);
-      if (exit.delta) window.history.go(exit.delta);
-      else onDismiss();
+      // Studio内の履歴移動では画面が残るので、投稿パネルも明示的に閉じる。
+      if (!exit.destination || studio) onDismiss();
+      // 取り消した「進む」を相対位置でやり直すと移動しない場合がある。
+      if (exit.destination) {
+        const { finished } = window.navigation.traverseTo(exit.destination);
+        void finished?.catch(() => setLeaving(false));
+      }
     },
   };
 }
