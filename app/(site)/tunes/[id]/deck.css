@@ -64,11 +64,32 @@
   background: var(--soft);
   color: var(--a);
 }
+@media (orientation: landscape) and (max-height: 560px) {
+  .view:not(.full) {
+    padding-top: 0;
+    padding-left: max(var(--pad), env(safe-area-inset-left));
+    padding-right: max(var(--pad), env(safe-area-inset-right));
+  }
+  .view:not(.full) .viewer {
+    margin-inline: 0;
+    background: #070a12;
+  }
+  .view:not(.full) .stage {
+    /* 操作欄63px、境界線3pxと下の余白8pxを残し、全画面と同じ比率で縮める。 */
+    --stage-height: calc(100dvh - var(--h) - 74px - env(safe-area-inset-bottom));
+    width: min(100%, max(96px, var(--stage-height)) * 16 / 9);
+    margin-inline: auto;
+  }
+  .view:not(.full) .deck {
+    background: var(--s);
+  }
+}
 @container (width < 625px) {
   .deck .vol input {
     display: none;
   }
   .deck .vol {
+    flex: none;
     padding-right: 0;
   }
   .deck > .line {
@@ -78,9 +99,6 @@
 @container (width < 400px) {
   .deck > .line {
     gap: 1px;
-  }
-  .deck .clock {
-    font-size: 10px;
   }
   .deck .speed {
     font-size: 12px;
@@ -99,5 +117,13 @@
   }
   .deck > .line {
     gap: 0;
+  }
+}
+@container (width < 330px) {
+  .deck {
+    padding-inline: 0;
+  }
+  .deck .clock {
+    letter-spacing: -0.025em;
   }
 }

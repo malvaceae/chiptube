@@ -43,6 +43,7 @@ export function Deck({
   const fpsLabel = t(locale, "frameOptions");
   const speed = `${t(locale, "speed")} ${rate}${locale === "ja" ? "倍" : "×"}`;
   const total = status.durationSeconds || duration;
+  const [minutes, seconds] = formatSeconds(status.currentTime).split(":");
 
   useLayoutEffect(() => {
     if (!panelOpen) return;
@@ -96,7 +97,10 @@ export function Deck({
             onClick={onToggle}
           />
           <span className="mono clock">
-            <span>{formatSeconds(status.currentTime)}</span>
+            <span>
+              {minutes}
+              <wbr />:{seconds}
+            </span>
             <span className="dim"> / {formatSeconds(total)}</span>
           </span>
           <div className="grow" />
