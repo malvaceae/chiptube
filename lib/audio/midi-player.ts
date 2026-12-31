@@ -43,6 +43,7 @@ export class MidiPlayer {
   private nextPlaybackId = 0;
   private loading: { controller: AbortController; startTime: number } | null = null;
   private playbackId = 0;
+  private updateId = 0;
   private starting: AbortController | null = null;
   private readonly listeners = new Set<StatusListener>();
   private status = STOPPED;
@@ -175,6 +176,7 @@ export class MidiPlayer {
   }
 
   private clearTimeline(durationSeconds: number) {
+    this.updateId++;
     this.keyFrames.length = 0;
     this.clock = undefined;
     this.starting?.abort();
@@ -224,13 +226,14 @@ export class MidiPlayer {
     },
   ) {
     const { signal, psgByChannel, nextLoop, tempo } = options;
-    const active = this.playbackId;
-    if (!active || this.disposed) return false;
+    if (!this.playbackId || this.disposed || signal.aborted) return false;
+    // シークは通知の再生IDだけを変える。音源待ちの編集は同じ曲の最新の要求なら引き継ぐ。
+    const updateId = ++this.updateId;
     const timeline = await this.prepareTimeline(song, psgByChannel, signal);
-    if (signal.aborted || active !== this.playbackId || this.disposed) return false;
+    if (signal.aborted || updateId !== this.updateId || this.disposed) return false;
     if (!nextLoop) this.liveNotes.clear();
     const anchor = this.clock;
-    const playbackId = nextLoop ? active : this.advancePlaybackId();
+    const playbackId = nextLoop ? this.playbackId : this.advancePlaybackId();
     if (!nextLoop && anchor) {
       // 復元中には音声時計が届かない。変更後の位置で止めて、最初の通知で同期し直す。
       const at = anchor.tempoScale === 0 ? anchor.position : this.status.currentTime;
@@ -307,6 +310,7 @@ export class MidiPlayer {
   }
 
   pause(): void {
+    this.updateId++;
     this.loading?.controller.abort();
     this.starting?.abort();
     this.liveNotes.clear();

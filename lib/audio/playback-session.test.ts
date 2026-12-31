@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it, type TestContext } from "node:test";
-import { createMidiSong, type MidiSong } from "@/lib/midi";
+import { createMidiSong, tempoEvent, TempoMap, type MidiSong } from "@/lib/midi";
 import { PlaybackLoadError } from "./playback-error";
 import { PlaybackManager } from "./playback-manager";
 import { PlaybackSession } from "./playback-session";
@@ -724,20 +724,92 @@ it("holds a second-loop resume until output catches up and lets the next loop wr
   assert.deepEqual(changes, [40, 0]);
 });
 
+it("applies a delayed instrument and tempo edit once at the last seek tick", async (t) => {
+  const { preview, messages, fetching, data, report } = setup(t);
+  const original = oneNote(1920);
+  await preview.load(original, psg);
+  const track = original.document.tracks[0];
+  const edited = createMidiSong({
+    ...original.document,
+    tracks: [{ ...track, events: [tempoEvent(0, 1000000), ...track.events] }],
+  });
+  const waiting = preview.updateSong(edited, { nextLoop: false });
+  await fetching.promise;
+  const pending = preview.getSnapshot();
+  preview.seek(0.5);
+  const first = messages.findLast((m) => m.type === "seek")!;
+  preview.seek(1.25);
+  const last = messages.findLast((m) => m.type === "seek")!;
+  report(first.playbackId, 0.75);
+  data.resolve();
+  assert.ok(await waiting);
+  const updates = messages.filter((m) => m.type === "updateTimeline");
+  assert.equal(updates.length, 1);
+  const [update] = updates;
+  assert.ok(update.playbackId > last.playbackId);
+  assert.equal(update.nextLoop, false);
+  assert.deepEqual(update.tempo, { ratio: 2, until: 2 });
+  assert.equal(update.timeline.voices[0][0].source, "sample");
+  report(last.playbackId, 1.375);
+  const current = preview.getSnapshot();
+  assert.equal(current.currentTime, 2.5);
+  assert.equal(current.durationSeconds, 4);
+  assert.equal(new TempoMap(480, pending.tempos!).tickToSeconds(1200), last.time);
+  assert.equal(new TempoMap(480, current.tempos!).secondsToTick(current.currentTime), 1200);
+});
+
+it("queues a recorded part once under the latest seek ID when its bank arrives", async (t) => {
+  const { preview, messages, fetching, data, report } = setup(t);
+  preview.setLoop(true);
+  await preview.load(oneNote(1920), psg);
+  const recorded = createMidiSong({
+    format: 0,
+    division: 480,
+    tracks: [
+      {
+        endTick: 1920,
+        events: [
+          { type: "noteOn", tick: 0, ...key },
+          { type: "noteOn", tick: 480, ...key, channel: 1, pitch: 72 },
+        ],
+      },
+    ],
+  });
+  const waiting = preview.updateSong(recorded, { ...psg, nextLoop: true });
+  await fetching.promise;
+  preview.seek(1.5);
+  preview.seek(0.5);
+  const last = messages.findLast((m) => m.type === "seek")!;
+  data.resolve();
+  assert.ok(await waiting);
+  const updates = messages.filter((m) => m.type === "updateTimeline");
+  assert.equal(updates.length, 1);
+  assert.equal(updates[0].playbackId, last.playbackId);
+  assert.equal(updates[0].nextLoop, true);
+  assert.equal(updates[0].timeline.voices[1][0].keynum, 72);
+  report(last.playbackId, 0.625);
+  assert.equal(preview.getSnapshot().currentTime, 0.625);
+});
+
 it("cancels stale edit preparations on a newer edit, a stop or an output handoff", async (t) => {
-  for (const operation of ["update", "stop", "handoff"]) {
+  for (const operation of ["update", "stop", "handoff", "pause", "replace", "end"]) {
     await t.test(operation, async (t) => {
-      const { mini, preview, messages, fetching, data, requests } = setup(t);
+      const { mini, preview, messages, fetching, data, requests, report } = setup(t);
       await preview.load(oneNote(1920), psg);
       const before = messages.filter((m) => m.type === "loadTimeline").length;
       const waiting = preview.updateSong(oneNote(1920), { nextLoop: true });
       await fetching.promise;
+      if (operation === "pause" || operation === "replace" || operation === "end") preview.seek(1);
       if (operation === "update") {
         assert.ok(await preview.updateSong(oneNote(1920), { ...psg, nextLoop: true }));
         assert.equal(messages.filter((m) => m.type === "loadTimeline").length, before);
         assert.equal(messages.filter((m) => m.type === "updateTimeline").length, 1);
         assert.equal(messages.filter((m) => m.type === "play").length, 1);
       } else if (operation === "stop") preview.stop();
+      else if (operation === "pause") preview.pause();
+      else if (operation === "replace") await preview.load(oneNote(960), psg);
+      else if (operation === "end")
+        report(messages.findLast((m) => m.type === "seek")!.playbackId, 2, false, true);
       else await mini.load(oneNote(960), psg);
       data.resolve();
       assert.equal(await waiting, false);
@@ -749,6 +821,29 @@ it("cancels stale edit preparations on a newer edit, a stop or an output handoff
       );
     });
   }
+});
+
+it("retries the same bank after cancelling an edit and seeking again", async (t) => {
+  const { preview, messages, fetching, data, requests } = setup(t);
+  await preview.load(oneNote(1920), psg);
+  const edit = new AbortController();
+  const stale = preview.updateSong(oneNote(1920), { nextLoop: false, signal: edit.signal });
+  await fetching.promise;
+  preview.seek(0.5);
+  edit.abort();
+  const retry = preview.updateSong(oneNote(960), { nextLoop: false });
+  preview.seek(0.75);
+  data.resolve();
+  assert.equal(await stale, false);
+  assert.ok(await retry);
+  assert.deepEqual(
+    requests.map((request) => request.aborted),
+    [true, false],
+  );
+  assert.equal(messages.filter((m) => m.type === "loadSampleBank").length, 1);
+  const updates = messages.filter((m) => m.type === "updateTimeline");
+  assert.equal(updates.length, 1);
+  assert.equal(updates[0].timeline.durationSeconds, 1);
 });
 
 it("rebuilds immediately instead of queuing a loop when the duration changes", async (t) => {

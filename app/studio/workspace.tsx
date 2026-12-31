@@ -49,6 +49,7 @@ import { useCurrentUser } from "@/hooks/use-current-user";
 import { useLocale } from "@/hooks/use-preferences";
 import { useStudioPlayback } from "@/hooks/use-studio-playback";
 import { t, type MessageKey } from "@/lib/i18n";
+import { TempoMap } from "@/lib/midi";
 import {
   nextStudioChannel,
   studioTempoMap,
@@ -246,7 +247,12 @@ function StudioEditor({
     [activeTrack.notes, selectedNoteId],
   );
 
-  const tempoMap = useMemo(() => studioTempoMap(project), [project]);
+  // 音源の準備中も、シークと再生位置の表示は再生中の曲のテンポで換算する。
+  const tempoMap = useMemo(
+    () =>
+      playing && status.tempos ? new TempoMap(project.ppq, status.tempos) : studioTempoMap(project),
+    [playing, status.tempos, project],
+  );
   const totalTicks = getTotalTicks(project);
   const durationSeconds = tempoMap.tickToSeconds(totalTicks);
   const playheadTick = playing
