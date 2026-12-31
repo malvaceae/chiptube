@@ -11,28 +11,30 @@ import { useLocale } from "@/hooks/use-preferences";
 import { t } from "@/lib/i18n";
 import {
   canExpandRoll,
+  dragPreview,
   selectedNoteScroll,
+  noteInView,
   noteSpan,
+  notesInView,
   panPosition,
+  selectionBox,
   rightClickTarget,
   type GridPan,
+  type NoteDrag,
 } from "@/lib/studio/grid";
 import { selectRectangle, type NoteShift } from "@/lib/studio/selection";
 import type { StudioNote, StudioTrack } from "@/lib/studio/project";
 import type { KeyRow } from "./keyboard";
 import { moveByCells, type RollGrid } from "./ruler";
 
-interface Drag {
+interface Drag extends NoteDrag {
   pointer: number;
   touchTarget: HTMLDivElement | null;
-  original: StudioNote;
-  preview: StudioNote;
   row: number;
   x: number;
   y: number;
   resize: boolean;
   toggle: boolean;
-  group: ReadonlySet<string> | null;
   moved: boolean;
 }
 
@@ -237,13 +239,24 @@ export function Notes({
   function updateBox(event: PointerEvent<HTMLDivElement>, finish = false) {
     const start = range.current;
     if (!start || event.pointerId !== start.pointer || !box.current) return false;
-    const rect = event.currentTarget.getBoundingClientRect();
-    const x = clamp(event.clientX - rect.left, 0, rect.width);
-    const y = clamp(event.clientY - rect.top, 0, rect.height);
-    const left = Math.min(x, start.left),
-      right = Math.max(x, start.left);
-    const top = Math.min(y, start.top),
-      bottom = Math.max(y, start.top);
+    const area = event.currentTarget;
+    const pane = area.closest<HTMLElement>(".matrix");
+    if (!pane) return false;
+    const rect = area.getBoundingClientRect();
+    const viewLeft = pane.scrollLeft;
+    const viewRight = Math.min(rect.width, viewLeft + pane.clientWidth - area.offsetLeft);
+    const { left, right, top, bottom, first, after } = selectionBox(
+      start,
+      event.clientX - rect.left,
+      event.clientY - rect.top,
+      {
+        left: viewLeft,
+        top: pane.scrollTop,
+        right: viewRight,
+        bottom: Math.min(rect.height, pane.scrollTop + pane.clientHeight - area.offsetTop),
+        rowHeight: rect.height / rows.length,
+      },
+    );
     start.active ||= Math.hypot(event.clientX - start.x, event.clientY - start.y) >= 6;
     if (start.active) {
       box.current.hidden = false;
@@ -257,15 +270,13 @@ export function Notes({
     if (finish) {
       cancelBox();
       if (start.active) {
-        const first = Math.floor((top * rows.length) / rect.height);
-        const after = Math.max(first + 1, Math.ceil((bottom * rows.length) / rect.height));
         const pitches = new Set(rows.slice(first, after).map((r) => r.pitch));
         onSelect(
           selectRectangle(
-            track.notes,
+            visible.filter((note) => noteInView(note, grid, viewLeft, viewRight)),
             pitches,
             grid.startTick + left / grid.scale,
-            Math.min(total, grid.startTick + Math.max(right, left + 1) / grid.scale),
+            Math.min(total, grid.startTick + right / grid.scale),
             start.extend ? selected : undefined,
           ),
         );
@@ -487,19 +498,8 @@ export function Notes({
 
   function block(part: StudioTrack, source: StudioNote) {
     const active = part === track;
-    let note = source;
-    if (active && drag?.original === source) note = drag.preview;
-    else if (active && drag?.group?.has(source.id))
-      note = {
-        ...source,
-        startTick: source.startTick + (drag.preview.startTick - drag.original.startTick),
-        pitch: source.pitch + (drag.preview.pitch - drag.original.pitch),
-      };
-    if (
-      note.startTick < grid.startTick - note.durationTicks ||
-      note.startTick >= grid.startTick + grid.width / grid.scale
-    )
-      return null;
+    const note = active && drag ? dragPreview(source, drag, grid) : source;
+    if (!note) return null;
     const r = byPitch.get(note.pitch);
     if (r === undefined) return null;
     const span = noteSpan(note, grid);
@@ -535,6 +535,14 @@ export function Notes({
       </div>
     );
   }
+  const captured = drag?.group ? undefined : drag?.original;
+  const rendered = useMemo(
+    () =>
+      captured && !visible.includes(captured)
+        ? notesInView(track.notes, grid.firstTick, grid.lastTick, captured)
+        : visible,
+    [visible, captured, track.notes, grid.firstTick, grid.lastTick],
+  );
   return (
     <div
       className="notes"
@@ -695,7 +703,7 @@ export function Notes({
       />
       <div ref={box} className="selectionRect" hidden aria-hidden="true" />
       {shadows.map(({ part, note }) => block(part, note))}
-      {visible.map((note) => block(track, note))}
+      {rendered.map((note) => block(track, note))}
       {playhead !== null && <div className="cursor" style={{ left: playhead }} />}
     </div>
   );

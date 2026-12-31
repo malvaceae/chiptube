@@ -13,14 +13,18 @@ import {
 } from "./project";
 import {
   canExpandRoll,
+  dragPreview,
   studioViewport,
   selectedNoteScroll,
+  selectionBox,
   selectionView,
   createZoomWheel,
   firstNote,
   zoomScroll,
   zoomValue,
   noteSpan,
+  noteInView,
+  notesInView,
   playheadLeft,
   gridWindow,
   measureAt,
@@ -67,6 +71,47 @@ it("reveals only the clipped part of a selected note on layout changes", () => {
   assert.equal(selectedNoteScroll(2, 16, 20), 0);
   assert.equal(selectedNoteScroll(94, 22, 20), 95);
   assert.equal(selectedNoteScroll(94, 22, 0), 0);
+});
+
+it("clips a marquee at the visible keys, ruler and footer after scrolling", () => {
+  const view = { left: 240, top: 18, right: 600, bottom: 82, rowHeight: 20 };
+  const start = { left: 300, top: 55 };
+  assert.deepEqual(selectionBox(start, 700, 190, view), {
+    left: 300,
+    top: 55,
+    right: 600,
+    bottom: 82,
+    first: 2,
+    after: 4,
+  });
+  assert.deepEqual(selectionBox(start, 200, -10, view), {
+    left: 240,
+    top: 18,
+    right: 300,
+    bottom: 55,
+    first: 1,
+    after: 3,
+  });
+  assert.equal(selectionBox(start, 500, 90, { ...view, bottom: 83 }).after, 5);
+  assert.equal(selectionBox(start, 500, 0, { ...view, top: 17 }).first, 0);
+  assert.deepEqual(selectionBox(start, 300, 60, view), {
+    left: 300,
+    top: 55,
+    right: 301,
+    bottom: 60,
+    first: 2,
+    after: 3,
+  });
+});
+
+it("excludes a note when only its trailing gap is visible beyond the keyboard", () => {
+  const project = createDefaultStudioProject();
+  project.bars = 600;
+  const grid = gridWindow(project, 0, 0, 1280);
+  const note = { ...project.tracks[0].notes[0], durationTicks: grid.step };
+  assert.equal(noteInView(note, grid, grid.pixels - 2, 1280), true);
+  assert.equal(noteInView(note, grid, grid.pixels - 1, 1280), false);
+  assert.equal(noteInView({ ...note, durationTicks: 0 }, grid, 0, 1280), true);
 });
 
 it("reveals offscreen results once without displacing visible notes or leaving their page", () => {
@@ -146,6 +191,35 @@ it("keeps a note ending at the last tick resizable and the playhead on screen", 
     assert.equal(playheadLeft(end, grid), grid.width - 2);
     assert.equal(playheadLeft(end + 1, grid), null);
     assert.ok(Math.abs(playheadLeft(end / 2, grid)! - grid.width / 2) < 0.01);
+  }
+});
+
+it("keeps the captured note in track order when scrolling past its original position", () => {
+  const [a, b, c] = createDefaultStudioProject().tracks[0].notes;
+  const notes = [a, b, c];
+  assert.deepEqual(notesInView(notes, b.startTick, c.startTick + 1), [b, c]);
+  assert.deepEqual(notesInView(notes, b.startTick, c.startTick + 1, a), [a, b, c]);
+  assert.deepEqual(notesInView(notes, 0, b.startTick, c), [a, c]);
+  assert.deepEqual(notesInView(notes, 10000, 12000, b), [b]);
+});
+
+it("keeps the single note holding pointer capture across either page edge", () => {
+  const project = createDefaultStudioProject();
+  project.bars = 600;
+  const first = gridWindow(project, 0, 0, 1280);
+  const second = gridWindow(project, 1, 0, 1280);
+  const note = project.tracks[0].notes[0];
+  const left = { ...note, startTick: first.endTick - 600 };
+  const right = { ...note, startTick: second.startTick + 240 };
+  for (const [grid, original, preview] of [
+    [first, left, right],
+    [second, right, left],
+  ] as const) {
+    assert.equal(dragPreview(original, { original, preview, group: null }, grid), preview);
+    const span = noteSpan(preview, grid);
+    assert.ok(span.left >= 0 && span.left + span.width <= grid.width);
+    const group = new Set([note.id, "other"]);
+    assert.equal(dragPreview(original, { original, preview, group }, grid), null);
   }
 });
 

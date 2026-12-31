@@ -11,6 +11,31 @@ import { sourceNoteId } from "./source";
 export type NoteShift = { ticks: number; pitch: number; velocity?: number };
 export type CopiedNotes = { notes: Omit<StudioNote, "id">[]; end: number };
 
+interface SelectionSession {
+  owner: string | null | undefined;
+  signOutVersion: number;
+  revoked: boolean;
+  key: number;
+}
+
+export function selectionSession(
+  previous: SelectionSession | undefined,
+  viewer: string | null | undefined,
+  signOutVersion: number,
+  revoked: boolean,
+): SelectionSession {
+  const signedOut = previous && previous.signOutVersion !== signOutVersion;
+  // 未確認の間は直近の利用者を保つ。匿名の確定 (null) や明示的なログアウトとは区別する。
+  const owner = viewer !== undefined ? viewer : signedOut || revoked ? null : previous?.owner;
+  if (previous && !signedOut && previous.owner === owner && previous.revoked === revoked)
+    return previous;
+  const changed =
+    signedOut ||
+    (revoked && !previous?.revoked) ||
+    (previous?.owner !== undefined && previous.owner !== owner);
+  return { owner, signOutVersion, revoked, key: (previous?.key ?? 0) + Number(changed) };
+}
+
 export function validSelection(track: StudioTrack, ids: ReadonlySet<string>, end: number) {
   const result = new Set<string>();
   if (ids.size)

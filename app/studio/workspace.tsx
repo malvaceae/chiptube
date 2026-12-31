@@ -33,7 +33,13 @@ import { MidiInput } from "./midi-input";
 import { Toolbar, EditOptions, GridOptions, ZoomOptions } from "./_piano-roll/toolbar";
 import { StudioPianoRoll } from "./_piano-roll/piano-roll";
 import { SelectionBar, SelectionTools, type RunCommand } from "./_piano-roll/selection-tools";
-import { copyNotes, pasteNotes, shiftError, type CopiedNotes } from "@/lib/studio/selection";
+import {
+  copyNotes,
+  pasteNotes,
+  selectionSession,
+  shiftError,
+  type CopiedNotes,
+} from "@/lib/studio/selection";
 import { NoteEditor, NoteTools, type NoteChange } from "./_piano-roll/note-editor";
 import { getTrackColor } from "@/components/ui/track-color";
 import { DEFAULT_VELOCITY, manualNote, type NoteLength } from "@/lib/studio/note-input";
@@ -141,7 +147,7 @@ function StudioEditor({
   publishTarget: string | null;
   setPrivateOwner: (owner: string | null) => void;
 }) {
-  const { user, loading: accountLoading, problem, refresh } = useCurrentUser();
+  const { user, loading: accountLoading, problem, refresh, signOutVersion } = useCurrentUser();
   const locale = useLocale();
   const [panel, setPanel] = useState<
     | { name: "projects" | "import" | "add" }
@@ -506,19 +512,26 @@ function StudioEditor({
 
   const [selecting, setSelecting] = useState(false);
   const [clip, setClip] = useState<CopiedNotes | null>(null);
-  const owner = knownViewer ? viewerId : undefined;
-  const [scope, setScope] = useState({ editorKey, owner, activeTrackId });
+  const revoked = !!user?.deleting || problem === "sessionExpired" || problem === "signOutFailed";
+  const viewer = knownViewer ? viewerId : undefined;
+  const [scope, setScope] = useState(() => ({
+    editorKey,
+    activeTrackId,
+    session: selectionSession(undefined, viewer, signOutVersion, revoked),
+  }));
+  const session = selectionSession(scope.session, viewer, signOutVersion, revoked);
+  const changedOwner = session.key !== scope.session.key;
   if (
+    scope.session !== session ||
     scope.editorKey !== editorKey ||
-    scope.owner !== owner ||
     scope.activeTrackId !== activeTrackId
-  ) {
-    setScope({ editorKey, owner, activeTrackId });
+  )
+    setScope({ editorKey, activeTrackId, session });
+  if (changedOwner || scope.editorKey !== editorKey || scope.activeTrackId !== activeTrackId) {
     setSelecting(false);
     setFeedback(null);
-    if (scope.editorKey !== editorKey || scope.owner !== owner) setClip(null);
-    if (scope.owner !== owner && selectedNoteIds.size)
-      dispatch({ type: "selectNotes", ids: new Set() });
+    if (scope.editorKey !== editorKey || changedOwner) setClip(null);
+    if (changedOwner) dispatch({ type: "resetSelection" });
     if (tool?.name === "note" || tool?.name === "selection") setTool(null);
   }
   function focusGrid() {
@@ -1088,6 +1101,7 @@ function StudioEditor({
               openTool={openTool}
             />
             <StudioPianoRoll
+              selectionKey={session.key}
               zoom={zoom}
               onZoom={changeZoom}
               key={editorKey}

@@ -25,6 +25,29 @@ export function panPosition(start: GridPan, x: number, y: number) {
   return { left: start.left - dx, top: start.top - dy };
 }
 
+export function selectionBox(
+  start: { left: number; top: number },
+  x: number,
+  y: number,
+  view: { left: number; top: number; right: number; bottom: number; rowHeight: number },
+) {
+  const { rowHeight } = view;
+  const left = Math.max(view.left, Math.min(start.left, x));
+  const right = Math.min(view.right, Math.max(start.left, x, left + 1));
+  const top = Math.max(view.top, Math.min(start.top, y));
+  const bottom = Math.min(view.bottom, Math.max(start.top, y));
+  // 行の上下2pxの余白しか見えないときは、隠れた音符を選ばない。
+  const first = Math.floor(Math.max(top, view.top + 2) / rowHeight);
+  const after = Math.max(
+    0,
+    Math.min(
+      Math.ceil((view.bottom - 2) / rowHeight),
+      Math.max(Math.floor(top / rowHeight) + 1, Math.ceil(bottom / rowHeight)),
+    ),
+  );
+  return { left, right, top, bottom, first, after };
+}
+
 interface StudioViewport {
   width: number;
   height: number;
@@ -82,16 +105,70 @@ export function createZoomWheel() {
   };
 }
 
+export function notesInView(
+  notes: StudioNote[],
+  firstTick: number,
+  lastTick: number,
+  captured?: StudioNote,
+) {
+  // 捕捉中の音符を別の位置に挿入し直しても捕捉が外れるため、元の並び順を保つ。
+  return notes.filter(
+    (note) =>
+      note === captured ||
+      (note.startTick < lastTick && note.startTick + Math.max(1, note.durationTicks) > firstTick),
+  );
+}
+
+export interface NoteDrag {
+  original: StudioNote;
+  preview: StudioNote;
+  group: ReadonlySet<string> | null;
+}
+
+export function dragPreview(
+  source: StudioNote,
+  { original, preview, group }: NoteDrag,
+  grid: ReturnType<typeof gridWindow>,
+) {
+  // 単音は音符自身がポインターを捕捉するため、ページ外でも離すまで要素を残す。
+  if (!group) return source === original ? preview : source;
+  if (!group.has(source.id)) return source;
+  const note =
+    source === original
+      ? preview
+      : {
+          ...source,
+          startTick: source.startTick + (preview.startTick - original.startTick),
+          pitch: source.pitch + (preview.pitch - original.pitch),
+        };
+  if (
+    note.startTick < grid.startTick - note.durationTicks ||
+    note.startTick >= grid.startTick + grid.width / grid.scale
+  )
+    return null;
+  return note;
+}
+
 export function noteSpan(note: StudioNote, grid: ReturnType<typeof gridWindow>) {
   const start = (note.startTick - grid.startTick) * grid.scale;
   const endTick = note.startTick + note.durationTicks;
   const end = (endTick - grid.startTick) * grid.scale;
-  const left = Math.max(0, start);
+  const left = Math.max(0, Math.min(grid.width - 1, start));
   return {
     left,
     width: Math.max(1, Math.min(grid.width, end) - left - 1),
     resize: endTick <= grid.endTick,
   };
+}
+
+export function noteInView(
+  note: StudioNote,
+  grid: ReturnType<typeof gridWindow>,
+  left: number,
+  right: number,
+) {
+  const span = noteSpan(note, grid);
+  return span.left + span.width > left && span.left < right;
 }
 
 export function selectionView(
@@ -119,8 +196,7 @@ export function selectionView(
       (row + 1) * rowHeight - 2 <= top
     )
       continue;
-    const span = noteSpan(note, grid);
-    if (span.left + span.width > left && span.left < left + width) return;
+    if (noteInView(note, grid, left, left + width)) return;
   }
   // 1音でも見えていれば移動しない。別ページへ移るのは今のページに候補がないときだけ。
   const note = local ?? first;
