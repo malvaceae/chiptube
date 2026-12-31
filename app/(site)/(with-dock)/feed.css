@@ -10,14 +10,6 @@
   margin: 24px 0 22px;
   gap: 24px;
 }
-.tags {
-  gap: 8px;
-  overflow: auto;
-  scrollbar-width: thin;
-  padding: 3px;
-  margin: -3px;
-  min-width: 0;
-}
 .tags :is(button, a),
 .sort :is(button, a) {
   flex: none;

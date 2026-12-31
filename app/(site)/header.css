@@ -15,15 +15,32 @@ html {
   gap: clamp(22px, 5vw - 26px, 30px);
 }
 .logo {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  color: var(--fg);
+  text-decoration: none;
+  border-radius: 4px;
+  line-height: 1.3;
   gap: 8px;
   font-size: 20px;
   letter-spacing: -0.04em;
   font-weight: 850;
 }
+.logo:hover {
+  color: var(--a);
+}
 .logo,
 nav :is(button, a) {
   min-width: var(--target);
   min-height: var(--target);
+}
+.top nav .gotoStudio {
+  color: var(--fg);
+}
+.top nav .gotoStudio:hover {
+  color: var(--a);
 }
 .logo span {
   font-family: var(--mono);
@@ -86,6 +103,10 @@ kbd {
 .avatarBtn,
 .user {
   flex: none;
+}
+.user[aria-expanded="true"] {
+  outline: 2px solid var(--a);
+  outline-offset: 1px;
 }
 .user {
   min-width: max(var(--button), var(--target));
