@@ -71,12 +71,6 @@ body:has(.view.full) {
   .dialogHead {
     padding: 8px 12px 8px 16px;
   }
-  .stack input:not([type="radio"]),
-  input[type="search"],
-  .stack textarea,
-  select {
-    font-size: 16px;
-  }
   dialog {
     margin: auto auto 0;
     width: 100vw;
@@ -356,11 +350,20 @@ body:has(.view.full) {
   }
 }
 @media (pointer: coarse), (max-width: 959px) {
+  :root {
+    --target: 44px;
+    --field-font-size: 16px;
+    --search-font-size: var(--field-font-size);
+  }
   .ib {
     min-height: 40px;
     min-width: 40px;
   }
   .dialogHead .ib,
+  .who .ib,
+  .systemTheme,
+  .commentBox,
+  .author .byline,
   .dialogIn .ib,
   .dialogTracks .ms,
   .dialogTracks .partBtn,
@@ -391,8 +394,8 @@ body:has(.view.full) {
   .more,
   .minor,
   .primary {
-    min-height: 44px;
-    min-width: 44px;
+    min-height: var(--target);
+    min-width: var(--target);
   }
   .ms {
     --face: var(--dense);
@@ -507,10 +510,6 @@ body:has(.view.full) {
   .mixOpen {
     gap: 5px;
   }
-  .commentBox,
-  .author .byline {
-    min-height: 44px;
-  }
 }
 @media (max-width: 759px) {
   .pTools .pickPart {
@@ -532,16 +531,6 @@ body:has(.view.full) {
     display: flex;
     min-height: 44px;
   }
-}
-.search .ib.searchButton {
-  min-height: 28px;
-  min-width: 28px;
-  width: 28px;
-  height: 28px;
-}
-.search {
-  padding-left: 5px;
-  gap: 6px;
 }
 main[tabindex="-1"]:focus {
   outline: none;

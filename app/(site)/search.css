@@ -15,18 +15,61 @@
 }
 .search {
   position: relative;
+  isolation: isolate;
+  margin-inline: auto;
+  display: flex;
+  max-width: 460px;
+  min-width: 130px;
+  width: 39%;
+  min-height: max(var(--button), var(--target));
+  color: var(--muted);
+}
+.search::before {
+  content: "";
+  position: absolute;
+  inset: clamp(0px, 50% - var(--button) / 2, 4px) 0;
+  background: var(--s);
+  border: 1px solid var(--outline);
+  border-radius: 5px;
+  z-index: -1;
+}
+.search:focus-within::before {
+  border-color: var(--a);
+}
+.search input {
+  flex: 1;
+  font-size: var(--search-font-size);
+  outline: none;
+  border: 0;
+  background: none;
+  padding: 0 6px 0 0;
+  color: var(--fg);
+}
+.search input:placeholder-shown {
+  padding-right: calc(6px + 20px + 11px);
+}
+.search kbd {
+  position: absolute;
+  right: 11px;
+  align-self: center;
+  pointer-events: none;
+}
+.search .ib {
+  --face: var(--dense);
+  --fill: transparent;
+  --stroke: none;
+  width: max(40px, var(--target));
+  height: auto;
+  outline-offset: -4px;
+}
+.search .ib:hover {
+  --fill: var(--e);
 }
 .search .searchBack {
   display: none;
 }
 .search input::-webkit-search-cancel-button {
   display: none;
-}
-.search .erase {
-  width: 28px;
-  min-width: 28px;
-  height: 28px;
-  min-height: 28px;
 }
 .search input:placeholder-shown ~ .erase,
 .search input:not(:placeholder-shown) ~ kbd {
@@ -73,11 +116,6 @@
   .top .end {
     gap: 2px;
   }
-  .top .end > :is(button, a),
-  .top .gotoStudio {
-    min-width: 44px;
-    min-height: 44px;
-  }
   .top.searching .frame {
     padding-inline: 6px;
     gap: 0;
@@ -89,42 +127,20 @@
     display: flex;
     max-width: none;
     width: 100%;
-    margin: 0;
     padding: 0 1px;
-    height: 44px;
-    gap: 0;
-    border: none;
-    isolation: isolate;
-    background: none;
     color: var(--fg);
   }
-  .top.searching .search:before {
-    content: "";
-    position: absolute;
+  .top.searching .search::before {
     inset: 1px 0 1px 48px;
-    background: var(--s);
-    border: 1px solid var(--outline);
-    border-radius: 5px;
-    z-index: -1;
-  }
-  .top.searching .search:focus-within:before {
-    border-color: var(--a);
   }
   .top.searching .search input {
-    font-size: 16px;
-    height: 100%;
     padding: 0 0 0 15px;
   }
   .top.searching .search kbd {
     display: none;
   }
-  .top.searching .search .ib {
+  .top.searching .searchBack {
     display: inline-flex;
-    height: 44px;
-    width: 44px;
-    min-height: 44px;
-    min-width: 44px;
-    outline-offset: -4px;
   }
   .top.searching .search .searchButton {
     order: 3;
@@ -133,9 +149,6 @@
   .top.searching .search .erase {
     order: 2;
     color: var(--muted);
-  }
-  .top.searching .search input:placeholder-shown ~ .erase {
-    display: none;
   }
   .top [data-compact] .logo {
     gap: 4px;

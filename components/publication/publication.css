@@ -14,31 +14,41 @@
   min-width: 0;
 }
 .tagBox {
+  position: relative;
   display: flex;
   align-items: center;
-  border: 1px solid var(--outline);
-  border-radius: 4px;
+  border-radius: var(--r);
   background: var(--bg);
   cursor: text;
 }
-.tagBox:focus-within {
+/* 枠の上下1pxも入力と開閉ボタンの操作範囲に含める。 */
+.tagBox::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  border: 1px solid var(--outline);
+  border-radius: inherit;
+}
+.tagBox:focus-within::before {
   border-color: var(--a);
 }
 .tagEntry {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 5px;
+  column-gap: 5px;
   flex: 1;
   min-width: 0;
-  padding: 5px 0 5px 7px;
+  padding-left: 8px;
 }
 #tokens {
   display: contents;
 }
 #tokens .token {
   display: inline-flex;
-  min-width: 0;
+  min-width: var(--target);
+  min-height: var(--field-height);
   max-width: 100%;
   --face: var(--dense);
   --stroke: 1px solid var(--line);
@@ -60,29 +70,26 @@
   --stroke: 1px solid var(--a);
 }
 .tagBox .tagToggle {
-  width: 38px;
+  width: max(38px, var(--target));
   align-self: flex-end;
-  height: 40px;
-  min-width: 38px;
+  height: var(--field-height);
   color: var(--muted);
   outline-offset: -3px;
 }
 .tagToggle[aria-expanded="true"] svg {
   transform: rotate(180deg);
 }
-.stack .tagBox input#tagField {
+#tagField {
   flex: 1 1 128px;
   width: 0;
   min-width: 70px;
-  padding: 4px 5px;
-  height: 30px;
-  font-weight: 400;
+  /* 外枠を別に描く分も通常の入力欄と同じ余白に含める。 */
+  padding: 9px 5px;
   border: 0;
   background: none;
   outline: none;
-  font-size: 14px;
 }
-.tagBox:has([aria-invalid="true"]) {
+.tagBox:has([aria-invalid="true"])::before {
   border-color: var(--red);
 }
 #tagNotice {
@@ -115,7 +122,7 @@
   display: flex;
   align-items: center;
   gap: 8px;
-  min-height: 36px;
+  min-height: max(var(--button), var(--target));
   padding: 6px 9px;
   cursor: pointer;
   border-radius: 4px;
@@ -150,22 +157,4 @@
 .tagEmpty {
   padding: 12px;
   color: var(--muted);
-}
-@media (pointer: coarse), (max-width: 959px) {
-  .stack .tagBox input#tagField {
-    font-size: 16px;
-    height: 34px;
-  }
-  #tokens .token {
-    min-height: 44px;
-    min-width: 44px;
-  }
-  #tagChoices [role="option"] {
-    min-height: 44px;
-  }
-  .tagBox .tagToggle {
-    width: 44px;
-    min-width: 44px;
-    height: 44px;
-  }
 }

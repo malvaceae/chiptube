@@ -63,34 +63,6 @@ nav :is(button, a)[aria-current]:after {
   margin-left: auto;
   gap: 20px;
 }
-.search {
-  margin-inline: auto;
-  display: flex;
-  gap: 10px;
-  max-width: 460px;
-  min-width: 130px;
-  width: 39%;
-  align-items: center;
-  padding: 0 10px;
-  background: var(--s);
-  border-radius: 5px;
-  border: 1px solid var(--outline);
-  color: var(--muted);
-  height: 36px;
-}
-.search:focus-within {
-  border-color: var(--a);
-}
-.search input {
-  flex: 1;
-  min-width: 0;
-  font-size: 13px;
-  outline: none;
-  border: 0;
-  background: none;
-  padding: 0;
-  color: var(--fg);
-}
 kbd {
   background: var(--e);
   font-size: 12px;

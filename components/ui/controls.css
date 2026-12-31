@@ -14,6 +14,10 @@
   --r: 4px;
   --button: 36px;
   --dense: 32px;
+  --target: 28px;
+  --field-height: max(40px, var(--target));
+  --field-font-size: 14px;
+  --search-font-size: 13px;
   --slider-height: 28px;
   --pad: clamp(16px, 10vw - 48px, min(4vw, 72px));
   --key: #0f121b;
@@ -150,6 +154,7 @@ button:disabled {
   .sort button,
   .coverPlay,
   .tagArrow,
+  .search .ib,
   .chosenFilter,
   .token
 ) {
@@ -171,7 +176,7 @@ button:disabled {
     background: var(--fill);
   }
 }
-:is(.ms, .ib.primary, .coverPlay, .tagArrow):not(.placeholder)::before {
+:is(.ms, .ib.primary, .coverPlay, .tagArrow, .search .ib):not(.placeholder)::before {
   inset-inline: max(0px, 50% - var(--face) / 2);
 }
 :is(button, a, span:where(.placeholder)).primary,
@@ -199,8 +204,12 @@ button:disabled {
   padding: 0 10px;
   font-size: 12px;
 }
-:focus-visible {
+:focus-visible,
+:where(.tagBox:has(input:focus-visible)),
+:where(.search:has(input:focus-visible))::before {
   outline: 2.5px solid var(--a);
+}
+:focus-visible {
   outline-offset: 3px;
 }
 input,
@@ -214,12 +223,27 @@ textarea {
   border-radius: 4px;
   accent-color: var(--a);
 }
+input:where(:not([type]), [type="text"], [type="number"], [type="url"]):not(.metrics *),
+select:not([multiple]):is(:not([size]), [size="1"]) {
+  min-height: var(--field-height);
+  font-size: var(--field-font-size);
+  outline-offset: 0;
+}
+.stack textarea {
+  font-size: var(--field-font-size);
+  outline-offset: 0;
+}
+.stack input:not([type="radio"], [type="range"]),
+.stack textarea,
+select {
+  width: 100%;
+  font-weight: 400;
+}
 @media not (forced-colors: active) {
   select:not([multiple]):is(:not([size]), [size="1"]) {
     appearance: none;
-    /* 標準の矢印と一緒に消える内側の余白 (上下1px、左4px) を補う。 */
-    padding: 9px 30px 9px 16px;
-    line-height: normal;
+    /* 標準の矢印と一緒に消える左4pxを補い、右は矢印と文字の間を空ける。 */
+    padding-inline: 16px 30px;
     background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' style='color-scheme:light dark' fill='none' stroke='CanvasText' stroke-width='1.8' stroke-linejoin='round' stroke-linecap='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E");
     background-repeat: no-repeat;
     background-size: 14px 14px;
@@ -255,7 +279,7 @@ kbd {
   padding: 0;
   flex: none;
 }
-.ib:not(.primary, .coverPlay, .tagArrow):hover {
+.ib:not(.primary, .coverPlay, .tagArrow, :where(.search .ib)):hover {
   background: var(--e);
 }
 .sr,

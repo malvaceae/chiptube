@@ -14,7 +14,7 @@ interface Props {
 function reveal(list: HTMLElement, tag: Element) {
   const r = tag.getBoundingClientRect();
   const v = list.getBoundingClientRect();
-  const gap = innerWidth >= 760 ? 40 : 8;
+  const gap = parseFloat(getComputedStyle(list).scrollPaddingInlineStart);
   if (r.left < v.left + gap) list.scrollLeft -= v.left + gap - r.left;
   else if (r.right > v.right - gap) list.scrollLeft += r.right - v.right + gap;
 }
