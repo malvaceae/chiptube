@@ -233,7 +233,7 @@
     display: none;
   }
   .pTools .pickPart {
-    max-width: 50%;
+    max-width: calc(50% + 2 * var(--part-padding));
   }
   .keyrow {
     font-size: 10px;
@@ -241,6 +241,7 @@
   }
   .footline {
     height: auto;
+    flex-wrap: wrap;
     min-height: 43px;
     padding: 6px 11px;
     padding-bottom: max(6px, env(safe-area-inset-bottom));
@@ -397,11 +398,10 @@
     display: none;
   }
   .workspace {
-    height: calc(100% - 46px);
     min-height: calc(260px - var(--studio-bottom));
   }
   .workTop {
-    height: 46px;
+    min-height: 46px;
   }
   .footline:has(.remove) {
     display: flex;

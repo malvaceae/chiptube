@@ -106,21 +106,44 @@ export function StudioPianoRoll({
     const toolbar = workspace.querySelector<HTMLElement>(".pTools")!;
     const numbers = transport.querySelector<HTMLElement>(".numbers")!;
     const clock = transport.querySelector<HTMLElement>(".clockField")!;
+    const stamp = clock.querySelector("input")!;
+    const pack = transport.querySelector<HTMLElement>(".pack")!;
+    const settings = transport.querySelector<HTMLElement>(".smProject")!;
     let noticeTop: number | null = null;
     const measure = () => {
+      // 折り返した後も、先頭行の操作間に時刻を戻せるかを同じ幅で判定する。
+      const separateClock =
+        numbers.offsetHeight > 0 &&
+        stamp.offsetWidth +
+          2 *
+            (parseFloat(getComputedStyle(clock).paddingLeft) +
+              parseFloat(getComputedStyle(transport).columnGap)) >
+          settings.offsetLeft - pack.offsetLeft - pack.offsetWidth;
+      const revealClock =
+        separateClock &&
+        !workspace.hasAttribute("data-wrap-clock") &&
+        (!workspace.scrollTop || stamp === document.activeElement);
+      workspace.toggleAttribute("data-wrap-clock", separateClock);
       const style = getComputedStyle(element);
       if (getComputedStyle(editor).position === "sticky") {
         const minimum =
           Math.ceil(parseFloat(style.minHeight)) + editor.offsetHeight - element.offsetHeight;
         const available = workspace.parentElement!.clientHeight - workspace.offsetTop;
+        const page = workspace.querySelector<HTMLElement>(".rollPage");
+        // ページ欄が複数行でも、音色に止めた位置から番号欄の一部だけが覗かないようにする。
+        toolbar.style.setProperty("--page-height", (page?.offsetHeight ?? 0) + "px");
         const controlsHeight = transport.offsetHeight;
-        const wrapped = clock.offsetTop >= clock.offsetHeight && !numbers.offsetHeight;
-        const scrollClock = wrapped && controlsHeight + minimum + toolbar.offsetHeight > available;
+        const expandedWrap = clock.offsetTop >= clock.offsetHeight && !numbers.offsetHeight;
+        const scrollClock =
+          expandedWrap && controlsHeight + minimum + toolbar.offsetHeight > available;
         workspace.toggleAttribute("data-scroll-clock", scrollClock);
         workspace.style.setProperty("--transport-height", controlsHeight + "px");
+        workspace.style.setProperty(
+          "--clock-height",
+          separateClock ? "0px" : clock.offsetHeight + "px",
+        );
         const fixed = parseFloat(getComputedStyle(workspace).scrollPaddingTop);
         const controls = [toolbar.offsetHeight];
-        const page = workspace.querySelector<HTMLElement>(".rollPage");
         if (page) controls.push(page.offsetHeight);
         for (const notice of Array.from(notices.children).reverse()) {
           if (notice instanceof HTMLElement) controls.unshift(notice.offsetHeight);
@@ -132,6 +155,7 @@ export function StudioPianoRoll({
           }
           const count = Math.max(1, lines.size);
           controls.unshift(...Array<number>(count).fill(numbers.offsetHeight / count));
+          if (separateClock) controls.unshift(clock.offsetHeight);
         }
         if (scrollClock)
           controls.unshift(
@@ -145,6 +169,7 @@ export function StudioPianoRoll({
         editor.style.setProperty("--editor-basis", height - fixed - visible + "px");
         // Tabで移動した操作が、上下に固定した再生欄や編集面の裏に隠れないようにする。
         workspace.style.setProperty("--editor-height", editor.offsetHeight + "px");
+        if (revealClock) workspace.scrollTop = 0;
         if (
           notices.offsetHeight &&
           noticeTop !== fixed &&
@@ -166,6 +191,7 @@ export function StudioPianoRoll({
     observer.observe(workspace);
     observer.observe(notices);
     observer.observe(numbers);
+    observer.observe(stamp);
     observer.observe(toolbar);
     observer.observe(editor);
     observer.observe(transport);
@@ -279,6 +305,8 @@ export function StudioPianoRoll({
               onWheel={keepNumberOnWheel}
               min={1}
               max={grid.pages}
+              className="mono"
+              style={{ minWidth: `calc(${String(grid.pages).length}ch + 2em)` }}
               key={grid.pageIndex}
               defaultValue={grid.pageIndex + 1}
               onKeyDown={(event) => {

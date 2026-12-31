@@ -24,10 +24,17 @@
 .pTools :is(button, a, span:where(.placeholder)) {
   min-height: max(var(--dense), var(--target));
 }
+.pTools :is(.pickPart, .snapValue) {
+  --face: max(var(--dense), 1lh + 8px);
+  min-height: max(var(--target), var(--face));
+}
 .pTools .pickPart {
   min-width: 0;
   flex-shrink: 1;
   gap: 9px;
+  --part-padding: 6px;
+  margin-inline: calc(-1 * var(--part-padding));
+  padding-inline: var(--part-padding);
 }
 .pickPart strong[data-label] {
   display: grid;
@@ -403,7 +410,8 @@ body:has(#toolPanel:popover-open :is(.gridOptions, .selectionTools, .noteFields)
   min-height: max(var(--slider-height), var(--target));
 }
 .gridOptions .line .fieldFrame {
-  width: 64px;
+  font-size: var(--field-font-size);
+  width: max(64px, 3ch + 14px);
 }
 .gridOptions input[role="spinbutton"] {
   padding-inline: 7px;
@@ -426,18 +434,25 @@ body:has(#toolPanel:popover-open :is(.gridOptions, .selectionTools, .noteFields)
   min-width: 4ch;
   text-align: center;
 }
-.noteFields,
-.notePosition {
+.noteFields {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: 8px;
 }
 .notePosition {
-  grid-template-columns: minmax(min-content, 1fr) repeat(2, minmax(0, 1fr));
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
   align-items: end;
 }
 .notePosition label {
   font-size: 13px;
+  flex: 1 0 0;
+  min-width: min-content;
+}
+.notePosition .fieldFrame {
+  grid-template-columns: minmax(0, 1fr);
+  min-width: calc(3ch + 2em);
 }
 :is(.noteFields, .selectionTools) .fieldFrame {
   font-size: var(--field-font-size);

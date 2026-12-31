@@ -2,11 +2,11 @@ import type { StudioNote, StudioProject } from "./project";
 import { getStepTicks, getTotalTicks } from "./project";
 import { intervalCount, barAt, sectionAt, tickAtBar } from "./meter";
 
-// 途中で切れる行の高さを譜面に返す。先頭のまとまり自体が大きければその中もスクロールする。
+// 途中で切れる行の高さを譜面に返す。どの行も単独で操作できる高さは残す。
 export function visibleControlsHeight(available: number, rows: readonly number[]) {
   let used = 0;
   for (const height of rows) {
-    if (used + height > available) return used || available;
+    if (used + height > available) return Math.min(available, Math.max(used, ...rows));
     used += height;
   }
   return used;
