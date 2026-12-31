@@ -140,7 +140,10 @@ body:has(.view.full) {
   color: var(--a);
 }
 .speed {
-  min-width: 46px;
+  /* 最長の「1.25×」でも両側に輪郭の余白を残し、速度を変えても隣を動かさない。 */
+  width: calc(5ch + 8px);
+  min-height: var(--button);
+  flex: none;
   font-family: var(--mono);
 }
 .deck .clock {

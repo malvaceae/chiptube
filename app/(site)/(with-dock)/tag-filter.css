@@ -41,8 +41,6 @@
   top: 0;
   bottom: 0;
   margin-block: auto;
-  height: 34px;
-  width: 34px;
   color: var(--fg);
   --fill: var(--s);
 }
@@ -64,7 +62,8 @@
   font-size: 13px;
 }
 .chosenFilter {
-  min-height: var(--target);
+  --face: var(--dense);
+  min-height: max(var(--dense), var(--target));
   min-width: var(--target);
   max-width: 100%;
   gap: 8px;
