@@ -260,7 +260,9 @@ export const tunes = new ApiNamespace(scope, "tunes", (context) => ({
   },
 
   async recordPlay(id: string) {
-    return recordPlay(kysely, parseOrThrow(idSchema, id));
+    const cleanId = parseOrThrow(idSchema, id);
+    const viewer = await getSession(context);
+    return recordPlay(kysely, cleanId, viewer?.id);
   },
 
   async requestUpload(accountId: string, input: { fileSize: number }) {

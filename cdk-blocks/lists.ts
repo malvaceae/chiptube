@@ -18,7 +18,7 @@ export interface Page<T> {
   total: number | null;
 }
 
-function position(id: string, at: string): PageCursor {
+function position(id: string, at: string) {
   // PostgreSQLの秒未満6桁をDateのミリ秒に丸めると境界の行を飛ばす。
   return { id, at: at.replace(" ", "T").replace(/([+-]\d{2})$/, "$1:00") };
 }
@@ -63,43 +63,32 @@ export async function listTunes(
   const all = query;
   const { cursor, limit, sort } = input;
   const at =
-    library?.kind === "liked"
+    sort === "latest" && library?.kind === "liked"
       ? sql<Date>`tune_likes.created_at`
-      : library?.kind === "owned"
+      : sort === "latest" && library?.kind === "owned"
         ? sql<Date>`tunes.created_at`
         : sql<Date>`tunes.published_at`;
-  if (sort === "popular") {
-    if (cursor) {
-      if (!("likes" in cursor)) invalidCursor();
-      query = query.where((eb) =>
-        eb.or([
-          eb("tunes.like_count", "<", cursor.likes),
-          eb.and([
-            eb("tunes.like_count", "=", cursor.likes),
-            eb("tunes.play_count", "<", cursor.plays),
-          ]),
-          eb.and([
-            eb("tunes.like_count", "=", cursor.likes),
-            eb("tunes.play_count", "=", cursor.plays),
-            eb("tunes.id", "<", cursor.id),
-          ]),
-        ]),
-      );
-    }
-    query = query.orderBy("tunes.like_count", "desc").orderBy("tunes.play_count", "desc");
-  } else {
-    if (cursor) {
-      if (!("at" in cursor)) invalidCursor();
-      const value = sql<Date>`cast(${cursor.at} as timestamptz)`;
-      query = query.where((eb) =>
-        eb.or([eb(at, "<", value), eb.and([eb(at, "=", value), eb("tunes.id", "<", cursor.id)])]),
-      );
-    }
-    query = query.orderBy(at, "desc");
+  if (cursor) {
+    const hasLikes = "likes" in cursor;
+    if (hasLikes !== (sort === "popular")) invalidCursor();
+    const value = sql<Date>`cast(${cursor.at} as timestamptz)`;
+    query = query.where((eb) => {
+      const older = eb.or([
+        eb(at, "<", value),
+        eb.and([eb(at, "=", value), eb("tunes.id", "<", cursor.id)]),
+      ]);
+      if (!hasLikes) return older;
+      return eb.or([
+        eb("tunes.like_count", "<", cursor.likes),
+        eb.and([eb("tunes.like_count", "=", cursor.likes), older]),
+      ]);
+    });
   }
+  if (sort === "popular") query = query.orderBy("tunes.like_count", "desc");
   const [rows, count] = await Promise.all([
     query
       .select(sql<string>`cast(${at} as text)`.as("ordered_at"))
+      .orderBy(at, "desc")
       .orderBy("tunes.id", "desc")
       .limit(limit + 1)
       .execute(),
@@ -114,7 +103,7 @@ export async function listTunes(
   const next = !last
     ? null
     : sort === "popular"
-      ? { id: last.id, likes: Number(last.like_count), plays: Number(last.play_count) }
+      ? { ...position(last.id, last.ordered_at), likes: Number(last.like_count) }
       : position(last.id, last.ordered_at);
   return {
     items: await hydrateTunes(db, rows.slice(0, limit)),
@@ -175,7 +164,7 @@ export async function listComments(
     .where("c.tune_id", "in", visible);
   let query = all;
   if (cursor) {
-    if (!("at" in cursor)) invalidCursor();
+    if ("likes" in cursor) invalidCursor();
     const value = sql<Date>`cast(${cursor.at} as timestamptz)`;
     query = query.where((eb) =>
       eb.or([

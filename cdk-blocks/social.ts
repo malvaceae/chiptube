@@ -18,14 +18,15 @@ async function published(tx: AppDatabase, actor: string, tuneId: string) {
   return tune;
 }
 
-export async function recordPlay(db: AppDatabase, id: string) {
-  const result = await db
+export async function recordPlay(db: AppDatabase, id: string, viewerId: string | undefined) {
+  let update = db
     .updateTable("tunes")
     .set((eb) => ({ play_count: eb("play_count", "+", 1) }))
     .where("id", "=", id)
     .where("status", "=", "published")
-    .where("user_id", "in", db.selectFrom("users").select("id").where("deleting_at", "is", null))
-    .executeTakeFirst();
+    .where("user_id", "in", db.selectFrom("users").select("id").where("deleting_at", "is", null));
+  if (viewerId !== undefined) update = update.where("user_id", "!=", viewerId);
+  const result = await update.executeTakeFirst();
   return result.numUpdatedRows === 1n;
 }
 

@@ -522,6 +522,33 @@ test("like lookup checks visibility and viewer without changing counts", async (
   assert.equal(Number(row.like_count), 1);
 });
 
+test("plays exclude the signed-in owner and require a published tune by an active author", async () => {
+  const subject = identity("performer");
+  const key = await signInAccount(db, subject);
+  const owner = await lookupAccount(db, subject.userSub, key);
+  const listener = await lookupAccount(db, "issuer:listener", "key-listener");
+  assert.ok(owner && listener);
+  const { id } = await finishUpload(db, files, owner.id, await upload(owner.id));
+  assert.equal(await recordPlay(db, id, owner.id), false);
+  assert.equal(Number((await read(id)).play_count), 0);
+  assert.equal(await recordPlay(db, id, undefined), true);
+  assert.equal(await recordPlay(db, id, listener.id), true);
+  assert.equal(Number((await read(id)).play_count), 2);
+  await db
+    .updateTable("users")
+    .set({ deleting_at: new Date() })
+    .where("id", "=", owner.id)
+    .execute();
+  assert.equal(await recordPlay(db, id, undefined), false);
+  assert.equal(await recordPlay(db, id, listener.id), false);
+  const row = await db
+    .selectFrom("tunes")
+    .select("play_count")
+    .where("id", "=", id)
+    .executeTakeFirstOrThrow();
+  assert.equal(Number(row.play_count), 2);
+});
+
 test("likes express a target state and comment IDs survive lost responses", async () => {
   const { id } = await finishUpload(db, files, "author", await upload());
   const input = { tuneId: id, liked: true };
@@ -555,10 +582,12 @@ test("likes express a target state and comment IDs survive lost responses", asyn
       liked: false,
       likeCount: 0,
     });
-  assert.equal(await recordPlay(db, id), true);
+  assert.equal(await recordPlay(db, id, undefined), true);
   await updateTune(db, "author", { ...fields, id, status: "draft" });
-  assert.equal(await recordPlay(db, id), false);
-  assert.equal(await recordPlay(db, "absent"), false);
+  assert.equal(await recordPlay(db, id, undefined), false);
+  assert.equal(await recordPlay(db, id, "listener"), false);
+  assert.equal(Number((await read(id)).play_count), 1);
+  assert.equal(await recordPlay(db, "absent", undefined), false);
   await assert.rejects(setLike(db, "listener", input), { status: 404 });
   await assert.rejects(addComment(db, me, comment), { status: 404 });
 });
@@ -575,6 +604,7 @@ test("a failed file deletion hides the tune but keeps the key and can be resumed
   await assert.rejects(removeTune(db, broken, "author", id), /Simulated file failure/);
   assert.equal(await tuneQuery(db).where("tunes.id", "=", id).executeTakeFirst(), undefined);
   assert.deepEqual(await storedTune(id), { midi_file_key: key, status: "deleting" });
+  assert.equal(await recordPlay(db, id, "listener"), false);
   assert.ok(await files.get(key));
   await assert.rejects(updateTune(db, "author", { id, ...fields }), { status: 404 });
   await assert.rejects(setLike(db, "listener", { tuneId: id, liked: true }), { status: 404 });
@@ -667,6 +697,55 @@ test("account cleanup blocks new writes, removes all works and reconciles other 
   assert.notEqual(fresh, old);
   assert.equal(await lookupAccount(db, subject.userSub, old), null);
   assert.notEqual((await lookupAccount(db, subject.userSub, fresh))?.id, me.id);
+});
+
+test("popular pages use likes, precise publication time and ID even when plays run in reverse", async () => {
+  const older = "2020-01-01T01:02:03.000001Z";
+  const newer = "2020-01-01T01:02:03.000002Z";
+  const rows = [
+    { id: "rank_a", like_count: 3, published_at: older },
+    { id: "rank_d", like_count: 2, published_at: newer },
+    { id: "rank_b", like_count: 2, published_at: newer },
+    { id: "rank_z", like_count: 2, published_at: older },
+    { id: "rank_y", like_count: 1, published_at: newer },
+    { id: "rank_x", like_count: 1, published_at: newer },
+    { id: "rank_c", like_count: 0, published_at: newer },
+  ];
+  await db
+    .insertInto("tunes")
+    .values(
+      rows.map((row, i) => ({
+        ...row,
+        play_count: i * 10,
+        user_id: "author",
+        title: "Ranking fixture",
+        midi_file_key: "tunes/" + row.id,
+      })),
+    )
+    .execute();
+  const query = { sort: "popular" as const, query: "Ranking fixture", limit: 2 };
+  const first = await listTunes(db, query);
+  assert.deepEqual(first.next, { id: "rank_d", likes: 2, at: newer.replace("Z", "+00:00") });
+  await assert.rejects(
+    listTunes(db, { ...query, sort: "latest", cursor: first.next }),
+    /Invalid cursor/,
+  );
+  await assert.rejects(
+    listComments(db, "rank_d", undefined, { limit: 2, cursor: first.next }),
+    /Invalid cursor/,
+  );
+  await db.updateTable("tunes").set({ play_count: 100 }).where("id", "=", "rank_b").execute();
+  const ids = first.items.map((item) => item.id);
+  let result = first;
+  for (let page = 2; page <= 4; page++) {
+    result = await listTunes(db, { ...query, cursor: cursorSchema.parse(result.next) });
+    ids.push(...result.items.map((item) => item.id));
+  }
+  assert.equal(result.next, null);
+  assert.deepEqual(
+    ids,
+    rows.map((row) => row.id),
+  );
 });
 
 test("browsing reaches all pages, including time ties, with literal search and public-only associations", async () => {
