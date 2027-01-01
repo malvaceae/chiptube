@@ -75,6 +75,7 @@
     --frame-pad: 6px;
     height: auto;
     min-height: var(--h);
+    padding-block: calc((var(--h) - var(--target)) / 2);
     gap: 0;
   }
   .top.searching .frame > :not(.search) {
@@ -85,7 +86,13 @@
     max-width: none;
     width: 100%;
     padding: 0 1px;
+    /* 拡大時はChromiumのタッチ補正で入力の角が隣のボタンに吸われないようにする。 */
+    column-gap: clamp(0px, (var(--search-font-size) - 16px) / 2, 8px);
     color: var(--fg);
+  }
+  .top.searching .search .ib {
+    align-self: center;
+    height: var(--target);
   }
   .top.searching .search::before {
     left: 48px;
