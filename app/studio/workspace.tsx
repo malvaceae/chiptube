@@ -877,6 +877,7 @@ function StudioEditor({
       document.querySelector<HTMLElement>(".matrix .notes")?.focus({ preventScroll: true });
     retryFocus.current = null;
   }, [editorKey, saved]);
+  const notices = useRef<HTMLDivElement>(null);
   const storageNotice = !canSave
     ? "studioStorageUnavailable"
     : saveWarning
@@ -884,6 +885,11 @@ function StudioEditor({
       : listFailed || tuneLoadError === "studioProjectFailed"
         ? "studioProjectFailed"
         : null;
+  useLayoutEffect(() => {
+    if (notices.current?.childElementCount && !document.activeElement?.matches("input")) {
+      notices.current.scrollIntoView({ block: "nearest", inline: "nearest" });
+    }
+  }, [storageNotice, tuneLoadError, soundError, feedback, draft.copied]);
   async function saveProject(title: string) {
     if (!canSave) return false;
     flushSync(() => {
@@ -1041,167 +1047,174 @@ function StudioEditor({
           field.focus();
         }}
       >
-        <Transport
-          status={status}
-          recording={recording}
-          loop={loop}
-          connected={webMidi.devices.length > 0}
-          onRewind={rewind}
-          onToggle={handleTogglePlay}
-          onStopRecording={toggleRecord}
-          onLoop={() => {
-            stopRecording();
-            player.setLoop(!loop);
-            setLoop(!loop);
-          }}
-          openTool={openTool}
+        <section
+          aria-label={t(locale, "roll")}
+          className="roll"
+          style={
+            {
+              "--ink": getTrackColor(activeTrack.colorIndex),
+              "--bars": project.bars,
+              "--cells": "calc(var(--bars) * 16)",
+            } as CSSProperties
+          }
         >
-          <TimingFields
-            project={project}
-            position={position}
-            seconds={seconds}
-            duration={durationSeconds}
-            seekTick={seekTick}
-            seekSeconds={(value) => seekTick(tempoMap.secondsToTick(value))}
-            commitEdit={commitEdit}
-            endGroup={endGroup}
-          />
-        </Transport>
-        <div className="studioNotices">
-          {storageNotice && (
-            <p role="alert" className="studioNotice warn">
-              <span>{t(locale, storageNotice)}</span>
-              {storageNotice === "studioSaveFailed" && (
-                <button
-                  ref={retryRef}
-                  type="button"
-                  className="minor saveRetry"
-                  aria-disabled={saving}
-                  aria-busy={saving}
-                  onClick={() => {
-                    if (!saving) void flush();
+          <StudioPianoRoll
+            controls={
+              <>
+                <Transport
+                  status={status}
+                  recording={recording}
+                  loop={loop}
+                  connected={webMidi.devices.length > 0}
+                  onRewind={rewind}
+                  onToggle={handleTogglePlay}
+                  onStopRecording={toggleRecord}
+                  onLoop={() => {
+                    stopRecording();
+                    player.setLoop(!loop);
+                    setLoop(!loop);
                   }}
+                  openTool={openTool}
                 >
-                  <span>{t(locale, "tryAgain")}</span>
-                  <span>{t(locale, "studioRetrySaving")}</span>
-                </button>
-              )}
-            </p>
-          )}
-          {tuneLoadError && tuneLoadError !== storageNotice && (
-            <p role="alert" className="studioNotice warn">
-              <span>{t(locale, tuneLoadError)}</span>
-              {initialTuneId &&
-                !edited &&
-                !recording &&
-                !panel &&
-                (tuneLoadError === "playbackNetworkFailed" ||
-                  tuneLoadError === "playbackLoadingFailed") && (
-                  <button
-                    type="button"
-                    className="minor"
-                    onClick={() => {
-                      setTuneLoadError(null);
-                      setLoadingTune(true);
-                    }}
-                  >
-                    {t(locale, "tryAgain")}
-                  </button>
-                )}
-            </p>
-          )}
-          {soundError && (
-            <p role="alert" className="studioNotice warn">
-              {t(locale, playbackError(soundError, true))}
-            </p>
-          )}
-          {feedback && (feedback.error || (!selecting && selectedNoteIds.size <= 1)) && (
-            <div className="studioNotice noteFeedback" role={feedback.error ? "alert" : "status"}>
-              {t(locale, feedback.key).replace("{n}", String(feedback.count))}
-            </div>
-          )}
-          {draft.copied && <output className="studioNotice">{t(locale, "studioCopied")}</output>}
-        </div>
-        <div className="area">
-          <TrackRack {...rack} />
-          <section
-            aria-label={t(locale, "roll")}
-            className="roll"
-            style={
-              {
-                "--ink": getTrackColor(activeTrack.colorIndex),
-                "--bars": project.bars,
-                "--cells": "calc(var(--bars) * 16)",
-              } as CSSProperties
-            }
-          >
-            <Toolbar
-              state={mixState(activeTrack.muted, activeTrack.solo, hasSolo)}
-              track={activeTrack}
-              label={
-                project.source
-                  ? formatChannel(activeTrack.channel, activeTrack.port, multiPort) +
-                    " " +
-                    trackLabel(activeTrack, project.source)
-                  : activeTrack.name
-              }
-              tools={editTools}
-              grid={project.gridDivision}
-              openTool={openTool}
-            />
-            <StudioPianoRoll
-              selectionKey={session.key}
-              zoom={zoom}
-              onZoom={changeZoom}
-              key={editorKey}
-              project={project}
-              activeTrack={activeTrack}
-              selected={selectedNoteIds}
-              revealNotes={editor.revealNotes}
-              selecting={selecting}
-              onShift={runCommand}
-              playheadTick={playheadTick}
-              seekTarget={cursor}
-              seconds={seconds}
-              onSeek={seekTick}
-              octaveOffset={octaveOffset}
-              onOctave={setOctaveOffset}
-              showGhostNotes={showGhostNotes}
-              onSelectNote={selectNotes}
-              onAddNote={handleAddNote}
-              onRemoveNote={handleRemoveNote}
-              onMoveOrResizeNote={handleMoveOrResizeNote}
-              onPreviewPitch={(pitch) => auditionNote(activeTrack, pitch, DEFAULT_VELOCITY)}
-            >
-              {selecting || selectedNoteIds.size > 1 ? (
-                <SelectionBar
-                  feedback={
-                    feedback && !feedback.error && feedback.count === selectedNoteIds.size
-                      ? t(locale, feedback.key === "selectionCopied" ? "copiedNotes" : "addedNotes")
-                      : undefined
+                  <TimingFields
+                    project={project}
+                    position={position}
+                    seconds={seconds}
+                    duration={durationSeconds}
+                    seekTick={seekTick}
+                    seekSeconds={(value) => seekTick(tempoMap.secondsToTick(value))}
+                    commitEdit={commitEdit}
+                    endGroup={endGroup}
+                  />
+                </Transport>
+                <div className="studioNotices" ref={notices}>
+                  {storageNotice && (
+                    <p role="alert" className="studioNotice warn">
+                      <span>{t(locale, storageNotice)}</span>
+                      {storageNotice === "studioSaveFailed" && (
+                        <button
+                          ref={retryRef}
+                          type="button"
+                          className="minor saveRetry"
+                          aria-disabled={saving}
+                          aria-busy={saving}
+                          onClick={() => {
+                            if (!saving) void flush();
+                          }}
+                        >
+                          <span>{t(locale, "tryAgain")}</span>
+                          <span>{t(locale, "studioRetrySaving")}</span>
+                        </button>
+                      )}
+                    </p>
+                  )}
+                  {tuneLoadError && tuneLoadError !== storageNotice && (
+                    <p role="alert" className="studioNotice warn">
+                      <span>{t(locale, tuneLoadError)}</span>
+                      {initialTuneId &&
+                        !edited &&
+                        !recording &&
+                        !panel &&
+                        (tuneLoadError === "playbackNetworkFailed" ||
+                          tuneLoadError === "playbackLoadingFailed") && (
+                          <button
+                            type="button"
+                            className="minor"
+                            onClick={() => {
+                              setTuneLoadError(null);
+                              setLoadingTune(true);
+                            }}
+                          >
+                            {t(locale, "tryAgain")}
+                          </button>
+                        )}
+                    </p>
+                  )}
+                  {soundError && (
+                    <p role="alert" className="studioNotice warn">
+                      {t(locale, playbackError(soundError, true))}
+                    </p>
+                  )}
+                  {feedback && (feedback.error || (!selecting && selectedNoteIds.size <= 1)) && (
+                    <div
+                      className="studioNotice noteFeedback"
+                      role={feedback.error ? "alert" : "status"}
+                    >
+                      {t(locale, feedback.key).replace("{n}", String(feedback.count))}
+                    </div>
+                  )}
+                  {draft.copied && (
+                    <output className="studioNotice">{t(locale, "studioCopied")}</output>
+                  )}
+                </div>
+                <TrackRack {...rack} />
+                <Toolbar
+                  state={mixState(activeTrack.muted, activeTrack.solo, hasSolo)}
+                  track={activeTrack}
+                  label={
+                    project.source
+                      ? formatChannel(activeTrack.channel, activeTrack.port, multiPort) +
+                        " " +
+                        trackLabel(activeTrack, project.source)
+                      : activeTrack.name
                   }
-                  count={selectedNoteIds.size}
-                  selecting={selecting}
-                  onClear={() => {
-                    selectNotes(new Set());
-                    focusGrid();
-                  }}
-                  onDone={toggleSelection}
+                  tools={editTools}
+                  grid={project.gridDivision}
                   openTool={openTool}
                 />
-              ) : (
-                <NoteEditor
-                  note={selectedNote}
-                  onEdit={handleUpdateSelectedNote}
-                  onRemove={handleRemoveNote}
-                  endGroup={endGroup}
-                  openTool={openTool}
-                  onSettings={() => setSoundId(activeTrack.id)}
-                />
-              )}
-            </StudioPianoRoll>
-          </section>
-        </div>
+              </>
+            }
+            selectionKey={session.key}
+            zoom={zoom}
+            onZoom={changeZoom}
+            key={editorKey}
+            project={project}
+            activeTrack={activeTrack}
+            selected={selectedNoteIds}
+            revealNotes={editor.revealNotes}
+            selecting={selecting}
+            onShift={runCommand}
+            playheadTick={playheadTick}
+            seekTarget={cursor}
+            seconds={seconds}
+            onSeek={seekTick}
+            octaveOffset={octaveOffset}
+            onOctave={setOctaveOffset}
+            showGhostNotes={showGhostNotes}
+            onSelectNote={selectNotes}
+            onAddNote={handleAddNote}
+            onRemoveNote={handleRemoveNote}
+            onMoveOrResizeNote={handleMoveOrResizeNote}
+            onPreviewPitch={(pitch) => auditionNote(activeTrack, pitch, DEFAULT_VELOCITY)}
+          >
+            {selecting || selectedNoteIds.size > 1 ? (
+              <SelectionBar
+                feedback={
+                  feedback && !feedback.error && feedback.count === selectedNoteIds.size
+                    ? t(locale, feedback.key === "selectionCopied" ? "copiedNotes" : "addedNotes")
+                    : undefined
+                }
+                count={selectedNoteIds.size}
+                selecting={selecting}
+                onClear={() => {
+                  selectNotes(new Set());
+                  focusGrid();
+                }}
+                onDone={toggleSelection}
+                openTool={openTool}
+              />
+            ) : (
+              <NoteEditor
+                note={selectedNote}
+                onEdit={handleUpdateSelectedNote}
+                onRemove={handleRemoveNote}
+                endGroup={endGroup}
+                openTool={openTool}
+                onSettings={() => setSoundId(activeTrack.id)}
+              />
+            )}
+          </StudioPianoRoll>
+        </section>
       </main>
       {tool && (
         <ToolPanel clearSolos={clearSolos} tool={tool} onClose={() => setTool(null)}>

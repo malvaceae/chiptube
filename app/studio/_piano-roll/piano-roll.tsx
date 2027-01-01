@@ -1,11 +1,4 @@
-import {
-  useLayoutEffect,
-  useMemo,
-  useRef,
-  useState,
-  type CSSProperties,
-  type ReactNode,
-} from "react";
+import { useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useLocale } from "@/hooks/use-preferences";
 import { t } from "@/lib/i18n";
 import {
@@ -20,7 +13,6 @@ import {
   notesInView,
   playheadLeft,
   selectionView,
-  visibleControlsHeight,
   type RollZoom,
 } from "@/lib/studio/grid";
 import { keepNumberOnWheel } from "../number-input";
@@ -28,8 +20,10 @@ import { initialOctave, Keyboard, keyRows } from "./keyboard";
 import { Ruler, columnAt, rollGrid } from "./ruler";
 import type { NoteShift } from "@/lib/studio/selection";
 import { Notes } from "./notes";
+import { RollLayout } from "../roll-layout";
 import { Velocity } from "./velocity";
 interface StudioPianoRollProps {
+  controls: ReactNode;
   children: ReactNode;
   selectionKey: number;
   zoom: RollZoom;
@@ -58,6 +52,7 @@ interface StudioPianoRollProps {
 }
 
 export function StudioPianoRoll({
+  controls,
   children,
   selectionKey,
   zoom,
@@ -99,88 +94,9 @@ export function StudioPianoRoll({
     const element = pane.current;
     const keyboard = keys.current;
     if (!element || !keyboard) return;
-    const editor = element.parentElement!;
-    const workspace = element.closest<HTMLElement>(".workspace")!;
-    const transport = workspace.querySelector<HTMLElement>(".tools")!;
-    const notices = workspace.querySelector<HTMLElement>(".studioNotices")!;
-    const toolbar = workspace.querySelector<HTMLElement>(".pTools")!;
-    const numbers = transport.querySelector<HTMLElement>(".numbers")!;
-    const clock = transport.querySelector<HTMLElement>(".clockField")!;
-    const stamp = clock.querySelector("input")!;
-    const slot = transport.querySelector<HTMLElement>(".clockSlot")!;
-    let noticeTop: number | null = null;
-    let expanded = false;
+    // CSSで決まった表示幅から描画する小節と音符だけを求める。
     const measure = () => {
       const style = getComputedStyle(element);
-      if (getComputedStyle(editor).position === "sticky") {
-        const atStart = !workspace.scrollTop;
-        const separateClock =
-          slot.offsetHeight > 0 && clock.offsetTop > clock.parentElement!.offsetTop;
-        const minimum =
-          Math.ceil(parseFloat(style.minHeight)) + editor.offsetHeight - element.offsetHeight;
-        const available = workspace.parentElement!.clientHeight - workspace.offsetTop;
-        const page = workspace.querySelector<HTMLElement>(".rollPage");
-        // ページ欄が複数行でも、音色に止めた位置から番号欄の一部だけが覗かないようにする。
-        toolbar.style.setProperty("--page-height", (page?.offsetHeight ?? 0) + "px");
-        const controlsHeight = transport.offsetHeight;
-        const expandedWrap = separateClock && !numbers.offsetHeight;
-        const scrollClock =
-          separateClock &&
-          (!expandedWrap || controlsHeight + minimum + toolbar.offsetHeight > available);
-        const startsScrolling =
-          scrollClock &&
-          (!workspace.hasAttribute("data-scroll-clock") || expanded !== expandedWrap);
-        expanded = expandedWrap;
-        workspace.toggleAttribute("data-scroll-clock", scrollClock);
-        workspace.style.setProperty("--transport-height", controlsHeight + "px");
-        workspace.style.setProperty(
-          "--clock-height",
-          separateClock ? "0px" : clock.offsetHeight + "px",
-        );
-        const fixed = parseFloat(getComputedStyle(workspace).scrollPaddingTop);
-        const controls = [toolbar.offsetHeight];
-        if (page) controls.push(page.offsetHeight);
-        for (const notice of Array.from(notices.children).reverse()) {
-          if (notice instanceof HTMLElement) controls.unshift(notice.offsetHeight);
-        }
-        if (numbers.offsetHeight) {
-          const lines = new Set<number>();
-          for (const child of numbers.children) {
-            if (child instanceof HTMLElement && child.offsetHeight) lines.add(child.offsetTop);
-          }
-          const count = Math.max(1, lines.size);
-          controls.unshift(...Array<number>(count).fill(numbers.offsetHeight / count));
-          if (separateClock) controls.unshift(clock.offsetHeight);
-        }
-        if (scrollClock && expandedWrap)
-          controls.unshift(
-            controlsHeight - fixed + parseFloat(getComputedStyle(transport).marginBottom),
-          );
-        const required = fixed + minimum + toolbar.offsetHeight;
-        workspace.style.setProperty("--required-height", required + "px");
-        const height = workspace.clientHeight;
-        const room = height - minimum - fixed;
-        const visible = visibleControlsHeight(room, controls);
-        editor.style.setProperty("--editor-basis", height - fixed - visible + "px");
-        // Tabで移動した操作が、上下に固定した再生欄や編集面の裏に隠れないようにする。
-        workspace.style.setProperty("--editor-height", editor.offsetHeight + "px");
-        // 高さの再計測で時刻も送れるようになると、ブラウザーが音色行に吸着する。
-        if (startsScrolling && (atStart || stamp === document.activeElement)) {
-          const focused = workspace.querySelector(
-            ".pTools :focus, .rollPage :focus, .studioNotice :focus",
-          );
-          if (focused) focused.scrollIntoView({ block: "nearest", inline: "nearest" });
-          else workspace.scrollTop = 0;
-        }
-        if (
-          notices.offsetHeight &&
-          noticeTop !== fixed &&
-          !workspace.querySelector("input:focus")
-        ) {
-          notices.scrollIntoView({ block: "start", inline: "nearest" });
-        }
-        noticeTop = notices.offsetHeight ? fixed : null;
-      }
       const unit = Number.parseFloat(style.getPropertyValue("--unit")) || 12;
       setViewport({
         left: element.scrollLeft,
@@ -189,14 +105,6 @@ export function StudioPianoRoll({
       });
     };
     const observer = new ResizeObserver(measure);
-    observer.observe(workspace.parentElement!);
-    observer.observe(workspace);
-    observer.observe(notices);
-    observer.observe(numbers);
-    observer.observe(slot);
-    observer.observe(toolbar);
-    observer.observe(editor);
-    observer.observe(transport);
     observer.observe(element);
     observer.observe(keyboard);
     measure();
@@ -297,43 +205,46 @@ export function StudioPianoRoll({
     cursor.page === grid.pageIndex ? cursor.column : columnAt(grid, seekTarget.tick);
   const column = Math.max(0, Math.min(targetColumn, Math.round(gridWidthPx / stepWidthPx) - 1));
   return (
-    <>
-      {grid.pages > 1 && (
-        <label className="rollPage line">
-          {t(locale, "rollPage")}
-          <span className="pageField">
-            <input
-              type="number"
-              onWheel={keepNumberOnWheel}
-              min={1}
-              max={grid.pages}
-              className="mono"
-              style={{ minWidth: `calc(${String(grid.pages).length}ch + 2em)` }}
-              key={grid.pageIndex}
-              defaultValue={grid.pageIndex + 1}
-              onKeyDown={(event) => {
-                if (event.key === "Enter" && !event.nativeEvent.isComposing)
-                  event.currentTarget.blur();
-              }}
-              onBlur={(event) => {
-                const input = event.currentTarget;
-                const page = input.valueAsNumber - 1;
-                if (!input.validity.valid || Number.isNaN(page))
-                  input.value = String(grid.pageIndex + 1);
-                else if (page !== grid.pageIndex) {
-                  placeCursor(rowIndex, 0, page);
-                  pane.current?.scrollTo({ left: 0 });
-                }
-              }}
-            />
-          </span>
-          / {grid.pages}
-        </label>
-      )}
-      <div
-        className="rollEditor"
-        style={{ "--row-height": "calc(var(--rh) * " + zoom.pitch / 100 + ")" } as CSSProperties}
-      >
+    <RollLayout
+      pitch={zoom.pitch}
+      controls={
+        <>
+          {controls}
+          {grid.pages > 1 && (
+            <label className="rollPage line">
+              {t(locale, "rollPage")}
+              <span className="pageField">
+                <input
+                  type="number"
+                  onWheel={keepNumberOnWheel}
+                  min={1}
+                  max={grid.pages}
+                  className="mono"
+                  style={{ minWidth: `calc(${String(grid.pages).length}ch + 2em)` }}
+                  key={grid.pageIndex}
+                  defaultValue={grid.pageIndex + 1}
+                  onKeyDown={(event) => {
+                    if (event.key === "Enter" && !event.nativeEvent.isComposing)
+                      event.currentTarget.blur();
+                  }}
+                  onBlur={(event) => {
+                    const input = event.currentTarget;
+                    const page = input.valueAsNumber - 1;
+                    if (!input.validity.valid || Number.isNaN(page))
+                      input.value = String(grid.pageIndex + 1);
+                    else if (page !== grid.pageIndex) {
+                      placeCursor(rowIndex, 0, page);
+                      pane.current?.scrollTo({ left: 0 });
+                    }
+                  }}
+                />
+              </span>
+              / {grid.pages}
+            </label>
+          )}
+        </>
+      }
+      matrix={
         <div
           className="matrix"
           ref={pane}
@@ -380,9 +291,10 @@ export function StudioPianoRoll({
             />
           </div>
         </div>
-        <Velocity notes={visible} grid={grid} scrollLeft={viewport.left} />
-        {children}
-      </div>
-    </>
+      }
+    >
+      <Velocity notes={visible} grid={grid} scrollLeft={viewport.left} />
+      {children}
+    </RollLayout>
   );
 }

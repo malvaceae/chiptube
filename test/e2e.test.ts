@@ -356,6 +356,88 @@ test("Studio wraps the clock in the same layout as a change of text size", async
   }
 });
 
+test("Studio keeps the ruler and playable rows in place from the initial HTML", async () => {
+  const browser = await CdpBrowser.launch();
+  try {
+    const page = await browser.openPage(568, 240);
+    await page.send("Network.setCacheDisabled", { cacheDisabled: true });
+    const url = new URL("/studio", baseUrl).href;
+    const geometry = () =>
+      page.eval<number[]>(`(async () => {
+        await document.fonts.ready;
+        const ruler = document.querySelector(".ruler").getBoundingClientRect();
+        const matrix = document.querySelector(".matrix");
+        const clock = document.querySelector(".clockField").getBoundingClientRect();
+        return [ruler.top, matrix.clientHeight - ruler.height, clock.x, clock.y, clock.width];
+      })()`);
+    for (const [width, height, inset, bottom, pitch] of [
+      [568, 240, 59, 21, 26],
+      [480, 320, 59, 21, 26],
+      [812, 375, 47, 21, 20],
+      [759, 390, 0, 0, 26],
+      [320, 200, 0, 0, 26],
+      [760, 390, 0, 0, 20],
+      [959, 560, 0, 0, 20],
+      [960, 560, 0, 0, 20],
+    ]) {
+      const size = width + "×" + height;
+      await page.setViewport(width, height, !!inset);
+      await page.setTouchEmulation(!!inset);
+      await page.send("Emulation.setSafeAreaInsetsOverride", {
+        insets: { left: inset, right: inset, bottom, top: 0 },
+      });
+      await page.send("Network.setBlockedURLs", { urls: ["*/_next/static/*.js*"] });
+      await page.goto(url);
+      await page.waitFor('!!document.querySelector(".pendingRoll")', "Studio skeleton");
+      const enlarge = async () => {
+        await page.eval(`document.querySelectorAll(".metrics input, .metrics .fieldSpace").forEach(field => {
+          field.style.fontSize = "32px";
+        })`);
+        await page.raf();
+        assert.equal(await page.eval('document.querySelector(".rollControls").scrollTop'), 0);
+      };
+      if (width === 480) await enlarge();
+      const initial = await geometry();
+      if (width === 568) {
+        // 目盛りと1音分を残して音色行がちょうど入る高さの前後を往復する。
+        for (const h of [270, 272, 320, 240]) {
+          await page.setViewport(width, h, true);
+          await page.raf();
+          const [top, usable] = await geometry();
+          assert.equal(top, h < 272 ? 143 : 189, `ruler at 568×${h}`);
+          assert.equal(usable, h - bottom - top - 36);
+        }
+      }
+      await page.send("Network.setBlockedURLs", { urls: [] });
+      await page.goto(url);
+      await page.waitFor('!!document.querySelector("#stamp")', "Studio editor");
+      await page.raf();
+      if (width === 480) await enlarge();
+      const editor = await geometry();
+      assert.deepEqual(editor, initial, size);
+      assert.ok(editor[1] >= pitch, size);
+      if (width === 568) {
+        await page.eval('document.querySelector(".pickPart").focus()');
+        await page.raf();
+        assert.equal(
+          await page.eval(`(() => {
+          const part = document.querySelector(".pickPart");
+          const box = part.getBoundingClientRect();
+          return [1, box.height / 2, box.height - 1].every(dy =>
+            part.contains(document.elementFromPoint(box.x + box.width / 2, box.y + dy)));
+        })()`),
+          true,
+        );
+        await page.eval('document.querySelector("#stamp").focus()');
+        await page.raf();
+        assert.deepEqual(await geometry(), initial);
+      }
+    }
+  } finally {
+    await browser.close();
+  }
+});
+
 test("direct navigation to Studio, upload and settings works alongside the upload overlay", async () => {
   for (const path of ["/studio", "/upload", "/settings?tab=tunes"]) {
     const response = await fetch(new URL(path, baseUrl));
