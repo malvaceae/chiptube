@@ -35,6 +35,41 @@ html:has(.dock [role="alert"]) {
   align-items: end;
   pointer-events: none;
 }
+/* アンカーの高さが使えない環境では、通知の基準と再生欄を同じ行に重ねる。 */
+@supports not (bottom: anchor-size(height)) {
+  body:has(.dockSlot) {
+    display: grid;
+    min-height: 100dvh;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto 1fr auto max-content;
+  }
+  #app:has(> .dockSlot) {
+    display: contents;
+  }
+  body:has(.dockSlot)::after {
+    content: "";
+    grid-area: 3 / 1 / 5;
+    min-height: calc(150px - 14px);
+    pointer-events: none;
+  }
+  .dockSlot,
+  body:has(.dockSlot) .toastSlot {
+    grid-area: 4 / 1;
+    min-height: calc(110px - 14px);
+    margin-top: 0;
+  }
+  body:has(.dockSlot) .toastSlot {
+    display: block;
+    position: sticky;
+    bottom: 0;
+    pointer-events: none;
+    z-index: 60;
+  }
+  body:has(.dockSlot) #toast {
+    position: absolute;
+    bottom: calc(100% + 14px);
+  }
+}
 .dock {
   anchor-name: --player;
   pointer-events: auto;

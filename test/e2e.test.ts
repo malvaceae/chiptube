@@ -744,6 +744,60 @@ test("a restored search link stays visible after reflow without following manual
   });
 });
 
+test("returning to a tab with a dock error preserves manual scroll until keyboard navigation", async () => {
+  await withBrowserPage(async (page) => {
+    await page.setViewport(316, 360);
+    await page.goto(baseUrl);
+    await page.send("Network.setBlockedURLs", { urls: ["*file-bucket*"] });
+    await page.eval('document.querySelector(".coverPlay").click()');
+    await page.waitFor('Boolean(document.querySelector(".dock [role=alert]"))', "preview error");
+    await page.eval(`(() => {
+      document.querySelector(".dock [role=alert]").textContent = "Synthetic playback error. ".repeat(40);
+      document.querySelector(".feedAbout a:last-child").focus({ preventScroll: true });
+    })()`);
+    await page.raf(2);
+    const checkLink = async (href: string) => {
+      await page.raf(2);
+      await page.assertActiveElement(`.feedAbout a[href="${href}"]`, "footer link");
+      assert.ok(
+        await page.eval(`(() => {
+        const box = document.activeElement.getBoundingClientRect();
+        return box.top >= document.querySelector(".top").getBoundingClientRect().bottom &&
+          box.bottom <= document.querySelector(".dock").getBoundingClientRect().top;
+      })()`),
+      );
+    };
+    await page.pressKey("Tab", { shift: true });
+    await checkLink("/terms");
+    await page.send("Input.dispatchMouseEvent", {
+      type: "mouseWheel",
+      x: 150,
+      y: 90,
+      deltaX: 0,
+      deltaY: -30000,
+    });
+    await page.waitFor(
+      "scrollY === 0 && document.activeElement.getBoundingClientRect().top >= innerHeight",
+      "wheel away from footer",
+    );
+    const { browser } = await ensureBrowserSession();
+    const other = await browser.openPage();
+    try {
+      await other.send("Page.bringToFront");
+      await page.waitFor("!document.hasFocus()", "switched tabs");
+      await page.send("Page.bringToFront");
+      await page.waitFor("document.hasFocus()", "returned to feed");
+      await page.raf(3);
+      await page.assertActiveElement('.feedAbout a[href="/terms"]', "same link after tab switch");
+      assert.equal(await page.eval("scrollY"), 0);
+      await page.pressKey("Tab");
+      await checkLink("/privacy");
+    } finally {
+      await other.close();
+    }
+  });
+});
+
 async function openFeedWithDock(page: CdpPage) {
   await page.goto(new URL("/", baseUrl).href);
   await page.eval('document.querySelector(".coverPlay").focus()');

@@ -118,9 +118,17 @@ function Dock({ tune }: { tune: TuneListItem }) {
       const overlap = target.getBoundingClientRect().bottom + ring - (innerHeight - height);
       if (overlap > 0) window.scrollBy(0, Math.ceil(overlap));
     }
+    // タブに戻ると同じ要素にもfocusinが届く。手動で送った本文の位置を保つ。
+    let focusAtBlur: Element | null = null;
+    const rememberFocus = () => {
+      focusAtBlur = document.activeElement;
+    };
     const revealFocus = (event: FocusEvent) => {
       const target = event.target;
+      const restored = target === focusAtBlur;
+      focusAtBlur = null;
       if (
+        !restored &&
         target instanceof HTMLElement &&
         target.matches("#body :focus-visible") &&
         !target.closest("dialog") &&
@@ -152,9 +160,11 @@ function Dock({ tune }: { tune: TuneListItem }) {
       previousHeight = height;
     });
     observer.observe(element, { box: "border-box" });
+    window.addEventListener("blur", rememberFocus);
     document.addEventListener("focusin", revealFocus);
     return () => {
       observer.disconnect();
+      window.removeEventListener("blur", rememberFocus);
       document.removeEventListener("focusin", revealFocus);
     };
   }, []);

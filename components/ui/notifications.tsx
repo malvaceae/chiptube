@@ -31,9 +31,11 @@ export function Notifications({
   return (
     <Notify value={(key, max) => setNotice({ key, max })}>
       {children}
-      <output id="toast" className={notice ? "up" : undefined}>
-        {notice && t(locale, notice.key).replace("{max}", String(notice.max ?? ""))}
-      </output>
+      <div className="toastSlot">
+        <output id="toast" className={notice ? "up" : undefined}>
+          {notice && t(locale, notice.key).replace("{max}", String(notice.max ?? ""))}
+        </output>
+      </div>
     </Notify>
   );
 }
