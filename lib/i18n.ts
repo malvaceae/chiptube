@@ -499,7 +499,7 @@ const MESSAGES = {
     tuneUpdated: "Tune updated.",
     fieldUsername: "Username",
     usernameHelp:
-      "Use 3 to 30 lowercase letters, digits, underscores or hyphens. Start and end with a letter or digit.",
+      "Use 3 to 30 lowercase letters, digits, underscores or hyphens. Start and end with a letter or digit. If you change your username, others can immediately claim it and use your old profile URL.",
     usernameInvalid: "Check the username format.",
     usernameTaken: "This username is already taken.",
     fieldDisplayName: "Display Name",
@@ -1015,7 +1015,7 @@ const MESSAGES = {
     tuneUpdated: "作品を更新しました。",
     fieldUsername: "ユーザー名",
     usernameHelp:
-      "半角の英小文字・数字・アンダースコア・ハイフンで3 ~ 30文字。先頭と末尾には英小文字か数字を使ってください。",
+      "半角の英小文字・数字・アンダースコア・ハイフンで3 ~ 30文字。先頭と末尾には英小文字か数字を使ってください。変更すると、他の人がすぐに元のユーザー名とプロフィールURLを使えるようになります。",
     usernameInvalid: "ユーザー名の形式を確認してください。",
     usernameTaken: "このユーザー名はすでに使われています。",
     fieldDisplayName: "表示名",

@@ -221,7 +221,7 @@ test("keeps the initial SMF tempo through drafts, publication, edits and catalog
   }
 });
 
-test("rejects transferred media types that differ from the signed MIDI type", async () => {
+test("finalization checks the signed size and MIDI type before accepting the upload", async () => {
   const input = await upload();
   const key = uploadKey("author", input.uploadId);
   const source = await files.get(key);
@@ -233,6 +233,18 @@ test("rejects transferred media types that differ from the signed MIDI type", as
     changed.get = async () => ({ ...source, contentType });
     await assert.rejects(finishUpload(db, changed, "author", input), { status: 400 });
   }
+  const shorter = Buffer.from(
+    encodeSmf({ format: 0, division: 480, tracks: [{ events: [], endTick: 0 }] }),
+  );
+  assert.ok(shorter.length < source.body.length);
+  changed.get = async () => ({ ...source, body: shorter });
+  await assert.rejects(finishUpload(db, changed, "author", input), { status: 400 });
+  const { id } = await finishUpload(db, files, "author", input);
+  const [tune] = await hydrateTunes(db, [await read(id)]);
+  assert.equal("trackCount" in tune, false);
+  assert.equal("noteCount" in tune, false);
+  const saved = await files.get((await storedTune(id)).midi_file_key);
+  assert.equal(saved?.contentType, MIDI_CONTENT_TYPE);
 });
 
 test("concurrent finalizations converge on one tune even with commit conflicts", async () => {
@@ -388,15 +400,74 @@ test("reading a session cannot create an account or restore a deleted one", asyn
     displayName: "Composer",
     bio: "new",
   });
-  assert.deepEqual(await publicProfile(db, user.username), renamed);
+  assert.equal(await publicProfile(db, user.username), null);
   assert.deepEqual(await publicProfile(db, "renamed"), renamed);
   const changed = await updateProfile(db, user.id, { bio: "second tab" });
   assert.deepEqual(changed, { ...renamed, bio: "second tab" });
   assert.equal((await lookupAccount(db, id.userSub, key))?.username, "renamed");
-  await assert.rejects(
-    updateProfile(db, "listener", { username: user.username, displayName: "Composer", bio: "" }),
-    { status: 409 },
+  await seedUser("claimant");
+  const claimed = await updateProfile(db, "claimant", { username: user.username });
+  assert.deepEqual(await publicProfile(db, user.username), claimed);
+  assert.deepEqual(await publicProfile(db, "renamed"), changed);
+});
+
+test("reusing a username leaves tunes, comments and edit rights with the original account", async () => {
+  await seedUser("original");
+  await seedUser("successor");
+  const owner = (await publicProfile(db, "original"))!;
+  const { id } = await finishUpload(db, files, owner.id, await upload(owner.id));
+  await addComment(db, owner, { tuneId: id, requestId: "original1", body: "Test" });
+  const renamed = await updateProfile(db, owner.id, { username: "new-name" });
+  assert.equal(await publicProfile(db, "original"), null);
+  await updateProfile(db, "successor", { username: "original" });
+  assert.equal((await publicProfile(db, "original"))?.id, "successor");
+  const [tune] = await hydrateTunes(db, [await read(id)]);
+  assert.equal(tune.author.id, owner.id);
+  assert.equal(tune.author.username, renamed.username);
+  const comments = await listComments(db, id, undefined, { limit: 1 });
+  assert.deepEqual(comments.items[0].author, tune.author);
+  await assert.rejects(updateTune(db, "successor", { id, title: "Changed" }), { status: 404 });
+});
+
+test("only one concurrent claim succeeds and the other profile stays intact", async () => {
+  const ids = ["first-claim", "second-claim"];
+  for (const id of ids) await seedUser(id);
+  const before = await Promise.all(ids.map((id) => publicProfile(db, id)));
+  const results = await Promise.allSettled(
+    ids.map((id) => updateProfile(db, id, { username: "shared", displayName: "Changed", bio: id })),
   );
+  assert.equal(results.filter((result) => result.status === "fulfilled").length, 1);
+  for (const [i, result] of results.entries()) {
+    if (result.status === "rejected") {
+      assert.equal(result.reason.status, 409);
+      assert.deepEqual(await publicProfile(db, ids[i]), before[i]);
+    } else {
+      assert.equal(await publicProfile(db, ids[i]), null);
+      assert.deepEqual(await publicProfile(db, "shared"), result.value);
+      assert.deepEqual(await updateProfile(db, ids[i], { username: "shared", bio: "edited" }), {
+        ...result.value,
+        bio: "edited",
+      });
+    }
+  }
+});
+
+test("registration redraws a generated username already in use", async (t) => {
+  await seedUser("composer-000000000000");
+  const candidates = [Buffer.alloc(6), Buffer.alloc(6, 1)];
+  const randomBytes = crypto.randomBytes;
+  t.mock.method(crypto, "randomBytes", (size: number) =>
+    size === 6 ? candidates.shift() : randomBytes(size),
+  );
+  syncBuiltinESMExports();
+  t.after(() => {
+    t.mock.restoreAll();
+    syncBuiltinESMExports();
+  });
+  const login = identity("redraw");
+  const key = await signInAccount(db, login);
+  assert.equal((await lookupAccount(db, login.userSub, key))?.username, "composer-010101010101");
+  assert.equal((await publicProfile(db, "composer-000000000000"))?.id, "composer-000000000000");
 });
 
 test("registration requires a verified email and concurrent sign-ins keep the same key", async () => {
@@ -572,6 +643,11 @@ test("account cleanup blocks new writes, removes all works and reconciles other 
   await assert.rejects(signInAccount(db, stranger), { status: 409 });
   assert.equal((await lookupAccount(db, subject.userSub, old, true))?.deleting, true);
   assert.equal(await publicProfile(db, me.username), null);
+  await seedUser("after-removal");
+  await assert.rejects(updateProfile(db, me.id, { username: "unavailable" }), { status: 403 });
+  await assert.rejects(updateProfile(db, "after-removal", { username: me.username }), {
+    status: 409,
+  });
   await assert.rejects(finishUpload(db, files, me.id, interrupted), { status: 403 });
   await assert.rejects(upload(me.id), { status: 403 });
   await assert.rejects(
@@ -585,14 +661,8 @@ test("account cleanup blocks new writes, removes all works and reconciles other 
     assert.equal(Number(row.like_count), 1);
   }
   assert.equal(await lookupAccount(db, subject.userSub, old, true), null);
-  assert.equal(
-    await db
-      .selectFrom("user_handles")
-      .select("username")
-      .where("user_id", "=", me.id)
-      .executeTakeFirst(),
-    undefined,
-  );
+  const claimed = await updateProfile(db, "after-removal", { username: me.username });
+  assert.deepEqual(await publicProfile(db, me.username), claimed);
   const fresh = await signInAccount(db, subject);
   assert.notEqual(fresh, old);
   assert.equal(await lookupAccount(db, subject.userSub, old), null);

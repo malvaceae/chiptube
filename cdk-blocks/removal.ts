@@ -176,22 +176,7 @@ export async function removeAccount(db: AppDatabase, files: MidiFiles, id: strin
           uploads.map((x) => x.id),
         )
         .execute();
-    const handles = await tx
-      .selectFrom("user_handles")
-      .select("username")
-      .where("user_id", "=", id)
-      .limit(BATCH)
-      .execute();
-    if (handles.length)
-      await tx
-        .deleteFrom("user_handles")
-        .where(
-          "username",
-          "in",
-          handles.map((x) => x.username),
-        )
-        .execute();
-    if (uploads.length === BATCH || handles.length === BATCH) return false;
+    if (uploads.length === BATCH) return false;
     await tx.deleteFrom("users").where("id", "=", id).execute();
     return true;
   });
