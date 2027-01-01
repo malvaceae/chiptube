@@ -7,7 +7,7 @@
 }
 html {
   --dock-clearance: max(110px, var(--dock-height, 0px) + 14px);
-  scroll-padding-top: calc(var(--h) + 14px);
+  scroll-padding-top: calc(var(--h) + var(--search-growth, 0px) + 14px);
   scroll-padding-bottom: var(--dock-clearance);
 }
 .top > .frame {

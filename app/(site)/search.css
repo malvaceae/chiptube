@@ -71,6 +71,13 @@
   display: none;
 }
 @media (max-width: 759px) {
+  html:has(.top.searching) {
+    /* ブラウザーの最小文字サイズは指定値やemに反映されないため、実際の行高も使う。 */
+    line-height: var(--body-line-height);
+    --search-line: max(1lh, var(--search-font-size) * var(--body-line-height));
+    --search-gap: clamp(0px, (var(--search-line) / var(--body-line-height) - 16px) * 4, 8px);
+    --search-growth: calc(max(0px, var(--search-line) - var(--target)) + 2 * var(--search-gap));
+  }
   .top.searching .frame {
     --frame-pad: 6px;
     height: auto;
@@ -86,8 +93,9 @@
     max-width: none;
     width: 100%;
     padding: 0 1px;
-    /* 拡大時はChromiumのタッチ補正で入力の角が隣のボタンに吸われないようにする。 */
-    column-gap: clamp(0px, (var(--search-font-size) - 16px) / 2, 8px);
+    /* Chromiumのタッチ補正で隣のボタンや下の一覧に触れないようにする。 */
+    column-gap: var(--search-gap);
+    margin-block: var(--search-gap);
     color: var(--fg);
   }
   .top.searching .search .ib {
