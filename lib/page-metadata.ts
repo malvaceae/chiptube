@@ -35,8 +35,8 @@ const descriptions = {
     en: "Learn how ChipTube handles your data.",
     ja: "ChipTubeでの個人情報の取り扱いを確認できます。",
   },
-  missing: { en: "This ChipTube page is unavailable.", ja: "このChipTubeページは表示できません。" },
-  tuneUnavailable: { en: "This tune is unavailable.", ja: "この作品は表示できません。" },
+  missing: { en: t("en", "pageMissing"), ja: t("ja", "pageMissing") },
+  draft: { en: "This tune is a draft on ChipTube.", ja: "ChipTubeの下書きです。" },
   error: {
     en: "ChipTube could not load this page.",
     ja: "ChipTubeでページを読み込めませんでした。",
@@ -57,7 +57,7 @@ export function fixedCopy(page: FixedPage, locale: Locale, query = ""): Copy {
     terms: t(locale, "terms"),
     privacy: t(locale, "privacy"),
     missing: locale === "ja" ? "ページを表示できません" : "Page unavailable",
-    tuneUnavailable: locale === "ja" ? "作品を表示できません" : "Tune unavailable",
+    draft: locale === "ja" ? "下書き" : "Draft",
     error: t(locale, "errorHeading"),
   };
   return {

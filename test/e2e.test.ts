@@ -187,6 +187,10 @@ test("metadata localizes crawler HTML and isolates search and Studio project URL
   assert.match(project, /<title>スタジオ \| ChipTube<\/title>/);
   const missing = await getHead("/watch?v=FakeABC123&v=OtherABC456", "ja");
   assert.match(missing, /<title>ページを表示できません \| ChipTube<\/title>/);
+  assert.match(
+    missing,
+    /name="description" content="このページは見つからないか、表示できません。"/,
+  );
   for (const head of [search, project, missing]) {
     assert.equal([...head.matchAll(/name="robots"/g)].length, 1);
     assert.match(head, /name="robots" content="noindex/);
@@ -228,6 +232,86 @@ test("language switching and upload history keep client metadata current", async
       "home metadata restored",
     );
   } finally {
+    await browser.close();
+  }
+});
+test("missing watch and profile metadata follows a same-document language switch", async () => {
+  const browser = await CdpBrowser.launch();
+  try {
+    const page = await browser.openPage(1280, 800);
+    for (const path of ["/watch?v=FakeABC1234", "/@nosuchuser_x"]) {
+      await page.goto(new URL(path, baseUrl).href);
+      await page.waitFor(`Boolean(document.querySelector(".user"))`, "missing page account menu");
+      await page.eval(`document.querySelector(".user").click()`);
+      const language = `[...document.querySelectorAll("#accountPanel button")].find(b => /Language|表示言語/.test(b.textContent))`;
+      await page.waitFor(`Boolean(${language})`, "language option");
+      await page.eval(`${language}.click()`);
+      const ja = path.startsWith("/watch");
+      await page.waitFor(
+        `document.title === ${JSON.stringify(ja ? "ページを表示できません | ChipTube" : "Page unavailable | ChipTube")} &&
+         document.querySelector('meta[name="description"]')?.content === ${JSON.stringify(ja ? "このページは見つからないか、表示できません。" : "This page is unavailable.")}`,
+        "localized missing metadata",
+      );
+      assert.equal(await page.eval(`document.querySelectorAll("title").length`), 1);
+    }
+  } finally {
+    await browser.close();
+  }
+});
+
+test("watch clears unpublished metadata in place and restores public metadata on navigation", async () => {
+  const { accountId, cookieHeader, tuneId } = await ensureBrowserSession();
+  const browser = await CdpBrowser.launch();
+  const path = "/watch?v=" + tuneId;
+  const publicMetadata = `document.title === "E2E Regression Tune | ChipTube" &&
+    document.querySelector('link[rel="canonical"]')?.href === ${JSON.stringify("https://chiptu.be" + path)} &&
+    document.querySelector('meta[property="og:url"]') &&
+    !document.querySelector('meta[name="robots"]')`;
+  const privateMetadata = `document.querySelectorAll('meta[name="robots"]').length === 1 &&
+    document.querySelector('meta[name="robots"]')?.content.includes("noindex") &&
+    !document.querySelector('link[rel="canonical"], meta[property^="og:"], meta[name^="twitter:"]')`;
+  const visibility = (status: "published" | "draft") =>
+    withAuth(() => api.tunes.update(accountId, { id: tuneId, status }), cookieHeader);
+  try {
+    const page = await browser.openPage(1280, 800);
+    await page.goto(new URL(path, baseUrl).href);
+    await page.waitFor(
+      `${publicMetadata} && document.querySelector(".centerplay:not(:disabled)") !== null`,
+      "public watch",
+    );
+    await visibility("draft");
+    await page.eval(`document.querySelector(".centerplay").click()`);
+    await page.waitFor(
+      `document.title === "Page unavailable | ChipTube" && ${privateMetadata}`,
+      "unpublished metadata cleared",
+    );
+    await page.eval(`document.querySelector('.top a[href="/upload"]').click()`);
+    await page.waitFor(`document.title === "Upload MIDI | ChipTube"`, "upload metadata");
+    await page.pressKey("Escape");
+    await page.waitFor(
+      `document.title === "Page unavailable | ChipTube" && ${privateMetadata}`,
+      "private metadata restored",
+    );
+    await withBrowserPage(async (ownerPage) => {
+      await ownerPage.goto(new URL(path, baseUrl).href);
+      await ownerPage.waitFor(
+        `document.title === "Draft | ChipTube" && ${privateMetadata}`,
+        "confirmed draft metadata",
+      );
+    });
+    await page.eval(`document.querySelector('main a[href="/"]').click()`);
+    await page.waitFor(
+      `document.title === "ChipTube" && document.querySelector('link[rel="canonical"]')?.href === "https://chiptu.be/"`,
+      "public home metadata",
+    );
+    await visibility("published");
+    await page.eval("history.back()");
+    await page.waitFor(
+      `location.pathname === "/watch" && ${publicMetadata}`,
+      "public watch metadata restored",
+    );
+  } finally {
+    await visibility("published");
     await browser.close();
   }
 });

@@ -6,7 +6,6 @@ import { withAuth } from "aws-cdk-blocks/server";
 import { tunes } from "cdk-blocks";
 import { initialDisplay } from "@/app/initial-display";
 import { metadataPreview } from "@/app/metadata-preview";
-import { PageCopy } from "@/components/shell/page-copy";
 import { fixedCopy, fixedMetadata, tuneMetadata } from "@/lib/page-metadata";
 import { singlePage } from "@/lib/pages";
 import { loadTuneSections } from "@/lib/tune-access";
@@ -25,7 +24,7 @@ export async function generateMetadata({ searchParams }: PageProps<"/watch">): P
   const { tune } = result;
   return tune
     ? tuneMetadata(tune, metadataPreview())
-    : fixedMetadata("tuneUnavailable", (await initialDisplay()).locale, metadataPreview());
+    : fixedMetadata("missing", (await initialDisplay()).locale, metadataPreview());
 }
 
 export default async function TunePage({ searchParams }: PageProps<"/watch">) {
@@ -38,10 +37,5 @@ export default async function TunePage({ searchParams }: PageProps<"/watch">) {
   const sections = result.tune
     ? await loadTuneSections(tunes.listComments(id, null), tunes.listRelated(id))
     : { comments: null, related: singlePage([]) };
-  return (
-    <>
-      {!result.tune && <PageCopy page="tuneUnavailable" path="/watch" />}
-      <TunePlayer key={id} id={id} initialTune={result.tune} {...sections} />
-    </>
-  );
+  return <TunePlayer key={id} id={id} initialTune={result.tune} {...sections} />;
 }

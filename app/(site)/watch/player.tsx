@@ -13,6 +13,7 @@ import {
 } from "react";
 import type { TuneCommentItem, TuneListItem } from "cdk-blocks";
 import { checkPlayback, loadTuneSong, playbackError } from "@/components/playback/tune-session";
+import { PageCopy } from "@/components/shell/page-copy";
 import { AccountProblem } from "@/components/shell/current-user";
 import { useCurrentUser } from "@/hooks/use-current-user";
 import { useMiniPlayer } from "@/hooks/use-mini-player";
@@ -200,11 +201,16 @@ function TuneView({
   );
 
   if (unavailable) {
-    return <NotFoundMessage>{problem && <AccountProblem />}</NotFoundMessage>;
+    return <NotFoundMessage privateWatch>{problem && <AccountProblem />}</NotFoundMessage>;
   }
 
   return (
     <main id="body" tabIndex={-1} className={full ? "frame view full" : "frame view"}>
+      {owner && tune?.status === "draft" ? (
+        <PageCopy page="draft" path="/watch" privateWatch />
+      ) : !initialTune ? (
+        <PageCopy page="missing" path="/watch" privateWatch />
+      ) : null}
       <div className="focusCol">
         {tune ? (
           <>

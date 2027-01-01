@@ -43,6 +43,9 @@ test("only the eligible public routes have canonical and social URLs on the trus
   assert.match(String(en.description), /Published MIDI tunes by/);
   assert.match(String(ja.description), /さんがChipTube/);
 
+  assert.equal(fixedMetadata("draft", "en", false).title, "Draft | ChipTube");
+  assert.equal(fixedMetadata("draft", "ja", false).title, "下書き | ChipTube");
+
   const studio = fixedMetadata("studio", "ja", false);
   assert.equal(studio.alternates?.canonical, "https://chiptu.be/studio");
   const project = fixedMetadata("studio", "ja", false, "", true);
@@ -52,7 +55,7 @@ test("only the eligible public routes have canonical and social URLs on the trus
     project,
     fixedMetadata("upload", "ja", false),
     fixedMetadata("settings", "en", false),
-    fixedMetadata("tuneUnavailable", "ja", false),
+    fixedMetadata("draft", "ja", false),
     fixedMetadata("error", "ja", false),
     fixedMetadata("home", "en", true),
     profileMetadata(profile, "ja", true),

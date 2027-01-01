@@ -1,12 +1,12 @@
 "use client";
 
-import { useEffect } from "react";
+import { useLayoutEffect } from "react";
 import { usePathname } from "next/navigation";
 import { useLocale } from "@/hooks/use-preferences";
 import { fixedCopy, profileCopy, websiteJsonLd, type FixedPage } from "@/lib/page-metadata";
 
 type Props =
-  | { path?: string; page: FixedPage; query?: string }
+  | { path?: string; page: FixedPage; query?: string; privateWatch?: boolean }
   | {
       path: string;
       profile: Parameters<typeof profileCopy>[0];
@@ -24,10 +24,34 @@ export function PageCopy(props: Props) {
       ? profileCopy(props.profile, locale)
       : fixedCopy(props.page, locale, props.query);
 
-  useEffect(() => {
+  const privateWatch = "privateWatch" in props && props.privateWatch;
+  useLayoutEffect(() => {
     if (!active) return;
     const head = document.head;
+    const hidden = new Map<Element, Map<string, string>>();
+    const robots = document.createElement("meta");
+    robots.name = "robots";
+    robots.content = "noindex, nofollow";
     const update = () => {
+      if (privateWatch) {
+        for (const node of head.querySelectorAll(
+          'link[rel="canonical"], meta[property^="og:"], meta[name^="twitter:"], meta[property^="twitter:"], meta[property^="music:"]',
+        )) {
+          const attributes = hidden.get(node) ?? new Map<string, string>();
+          for (const name of ["rel", "href", "property", "name", "content"]) {
+            const value = node.getAttribute(name);
+            if (value === null) continue;
+            attributes.set(name, value);
+            node.removeAttribute(name);
+          }
+          hidden.set(node, attributes);
+        }
+        const otherRobots = Array.from(head.querySelectorAll('meta[name="robots"]')).find(
+          (node) => node !== robots,
+        );
+        if (otherRobots?.getAttribute("content")?.includes("noindex")) robots.remove();
+        else if (!robots.isConnected) head.append(robots);
+      }
       const node = head.querySelector("title");
       if (node && node.textContent !== title) node.textContent = title;
       for (const selector of ['meta[name="description"]', 'meta[property="og:description"]']) {
@@ -44,11 +68,20 @@ export function PageCopy(props: Props) {
       subtree: true,
       characterData: true,
       attributes: true,
-      attributeFilter: ["content"],
+      attributeFilter: ["content", "rel", "property", "name", "href"],
     });
     update();
-    return () => observer.disconnect();
-  }, [active, title, description]);
+    return () => {
+      observer.disconnect();
+      robots.remove();
+      // Reactが管理する要素は残し、次の画面で再利用される属性を戻す。
+      for (const [node, attributes] of hidden) {
+        for (const [name, value] of attributes) {
+          if (node.isConnected && !node.hasAttribute(name)) node.setAttribute(name, value);
+        }
+      }
+    };
+  }, [active, title, description, privateWatch]);
   return null;
 }
 
