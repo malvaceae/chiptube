@@ -64,11 +64,11 @@ const sections = {
       ],
       [
         "いいねと閲覧数",
-        "いいねはアカウントに記録し、公開作品ごとにいいねの数と作品ページの閲覧数を表示します。閲覧数の重複を減らすため、ログイン中はアカウントを、ログインしていないときはChipTubeが設定するCookieを使います。",
+        "いいねはアカウントに記録し、公開作品ごとにいいねの数と作品ページの閲覧数を表示します。",
       ],
       [
         "Cookieと端末への保存",
-        "ログインと表示設定にCookieを使います。ブラウザには言語と配色を保存し、検索や投稿を再開するための情報を一時的に保存します。Studioで端末に保存したプロジェクト自体は送信しません。Studioから投稿するときに送信するのは、書き出したMIDIファイルと投稿内容だけです。",
+        "ログインと表示設定にCookieを使います。閲覧数の重複を減らすため、ログイン中はアカウントを、ログインしていないときはChipTubeが設定するCookieを使います。ブラウザには言語と配色を保存し、検索や投稿を再開するための情報を一時的に保存します。Studioで端末に保存したプロジェクト自体は送信しません。Studioから投稿するときに送信するのは、書き出したMIDIファイルと投稿内容だけです。",
       ],
       [
         "アカウントの削除",
@@ -90,11 +90,11 @@ const sections = {
       ],
       [
         "Likes and views",
-        "We save your likes to your account. For each public tune, we show the number of likes and how many times its page has been viewed. To reduce repeat counts, we use your account when you’re signed in and a cookie set by ChipTube when you’re signed out.",
+        "We save your likes to your account. For each public tune, we show the number of likes and how many times its page has been viewed.",
       ],
       [
         "Cookies and device storage",
-        "We use cookies for sign-in and display preferences. Your browser saves your language and theme and temporarily stores information to resume searches and uploads. Your saved Studio project stays on your device. When you upload from Studio, you send only the exported MIDI file and post details.",
+        "We use cookies for sign-in and display preferences. To reduce repeat view counts, we use your account when you’re signed in and a cookie set by ChipTube when you’re signed out. Your browser saves your language and theme and temporarily stores information to resume searches and uploads. Your saved Studio project stays on your device. When you upload from Studio, you send only the exported MIDI file and post details.",
       ],
       [
         "Deleting your account",
