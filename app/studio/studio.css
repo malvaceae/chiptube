@@ -39,9 +39,25 @@
 .workTop .expandRoll.placeholder {
   display: none;
 }
-@media (pointer: coarse) and (orientation: landscape) and (480px <= width <= 959px) and (max-height: 480px) {
-  .workTop .expandRoll.placeholder {
-    display: inline-flex;
+.expandRollEligibility {
+  position: absolute;
+  visibility: hidden;
+  width: 0;
+  height: 0;
+}
+@media (aspect-ratio > 1/1) and (480px <= width <= 959px) and (max-height: 480px) {
+  .expandRollEligibility {
+    width: 1px;
+  }
+  @media (pointer: coarse) {
+    .workTop .expandRoll.placeholder {
+      display: inline-flex;
+    }
+  }
+}
+@media (pointer: coarse) {
+  .expandRollEligibility {
+    height: 1px;
   }
 }
 .workTop {

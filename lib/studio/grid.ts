@@ -54,15 +54,14 @@ interface StudioViewport {
 }
 
 // 数値入力中にソフトキーボードが開いても、回転などで幅が変わるまでは元の高さで判定する。
-export function studioViewport(
-  previous: StudioViewport | undefined,
-  width: number,
-  height: number,
+export function studioViewport<T extends StudioViewport>(
+  previous: T | undefined,
+  next: T,
   typing: boolean,
 ) {
-  return typing && previous?.width === width && height < previous.height
+  return typing && previous?.width === next.width && next.height < previous.height
     ? previous
-    : { width, height };
+    : next;
 }
 
 export function canExpandRoll({ width, height }: StudioViewport, coarse: boolean) {
