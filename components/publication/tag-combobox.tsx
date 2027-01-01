@@ -36,6 +36,9 @@ export function TagCombobox({ field, value, onChange, active, setActive, disable
   const [popular, setPopular] = useState<string[]>([]);
   const [unavailable, setUnavailable] = useState(false);
   const list = useRef<HTMLDivElement>(null);
+  const row = useRef<HTMLDivElement>(null);
+  const anchorSize = useRef<HTMLSpanElement>(null);
+  const dialogSize = useRef<HTMLSpanElement>(null);
   const composing = useRef(false);
   const full = selected.length === MAX_TAGS_PER_TUNE;
   // 未選択のまま開いているときは-1、閉じているときはnull。
@@ -72,10 +75,38 @@ export function TagCombobox({ field, value, onChange, active, setActive, disable
   }, [setActive]);
 
   useLayoutEffect(() => {
+    const container = row.current;
+    const box = list.current?.parentElement;
+    if (!container || !box) return;
+    // Flexの行数はCSSで参照できないため、折り返し時だけ枠に余白を足す。
+    const syncWrapped = () => {
+      const firstToken = container.querySelector(".token");
+      const input = field.current;
+      if (!firstToken || !input) {
+        delete box.dataset.wrapped;
+        return;
+      }
+      const firstBottom = firstToken.getBoundingClientRect().bottom;
+      const lastToken = container.querySelector("#tokens")?.lastElementChild;
+      const wrapped =
+        firstBottom - 1 <= input.getBoundingClientRect().top ||
+        (lastToken instanceof HTMLElement &&
+          firstBottom - 1 <= lastToken.getBoundingClientRect().top);
+      box.toggleAttribute("data-wrapped", wrapped);
+    };
+    syncWrapped();
+    const observer = new ResizeObserver(syncWrapped);
+    observer.observe(container);
+    return () => observer.disconnect();
+  }, [selected, draft, field, locale]);
+
+  useLayoutEffect(() => {
     const choices = list.current;
     const anchor = choices?.parentElement;
     const dialog = anchor?.closest("dialog");
-    if (!open || !choices || !anchor || !dialog) return;
+    const anchorProbe = anchorSize.current;
+    const dialogProbe = dialogSize.current;
+    if (!open || !choices || !anchor || !dialog || !anchorProbe || !dialogProbe) return;
     const head = dialog.querySelector(".dialogHead");
     const submit = field.current?.form?.querySelector('button[type="submit"]');
     const viewport = window.visualViewport;
@@ -107,8 +138,9 @@ export function TagCombobox({ field, value, onChange, active, setActive, disable
       setActive(null);
     };
     const observer = new ResizeObserver(locate);
-    observer.observe(anchor);
-    observer.observe(dialog);
+    // 折り返しで祖先の高さが変わっても、行より深い要素なら同じ描画前に再計測できる。
+    observer.observe(anchorProbe);
+    observer.observe(dialogProbe);
     locate();
     dialog.addEventListener("pointerdown", outside);
     dialog.addEventListener("keydown", escape);
@@ -217,7 +249,8 @@ export function TagCombobox({ field, value, onChange, active, setActive, disable
         </small>
       </div>
       <div className="tagAnchor tagBox">
-        <div className="tagRow">
+        <div className="tagRow" ref={row}>
+          {open && <span ref={anchorSize} className="tagSizeProbe" aria-hidden="true" />}
           <div className="tagEntry">
             <span id="tokens">
               {selected.map((tag, i) => (
@@ -339,6 +372,7 @@ export function TagCombobox({ field, value, onChange, active, setActive, disable
       <small>
         <label id="tagHint" htmlFor="tagField">
           {t(locale, "tagHint")}
+          {open && <span ref={dialogSize} className="tagSizeProbe" aria-hidden="true" />}
         </label>
       </small>
       <output id="tagNotice">
