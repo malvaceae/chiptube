@@ -36,6 +36,7 @@ export function TagCombobox({ field, value, onChange, active, setActive, disable
   const [popular, setPopular] = useState<string[]>([]);
   const [unavailable, setUnavailable] = useState(false);
   const list = useRef<HTMLDivElement>(null);
+  const entry = useRef<HTMLDivElement>(null);
   const composing = useRef(false);
   const full = selected.length === MAX_TAGS_PER_TUNE;
   // 未選択のまま開いているときは-1、閉じているときはnull。
@@ -95,6 +96,9 @@ export function TagCombobox({ field, value, onChange, active, setActive, disable
     const outside = (event: PointerEvent) => {
       if (event.target instanceof Element && !event.target.closest(".tagEditor")) setActive(null);
     };
+    const keepFocus = (event: MouseEvent) => {
+      event.preventDefault();
+    };
     const escape = (event: globalThis.KeyboardEvent) => {
       if (event.key !== "Escape" || composing.current || event.isComposing || event.keyCode === 229)
         return;
@@ -110,6 +114,7 @@ export function TagCombobox({ field, value, onChange, active, setActive, disable
     dialog.addEventListener("pointerdown", outside);
     dialog.addEventListener("keydown", escape);
     dialog.addEventListener("scroll", locate, { passive: true });
+    choices.addEventListener("mousedown", keepFocus);
     window.addEventListener("resize", locate);
     viewport?.addEventListener("resize", locate);
     viewport?.addEventListener("scroll", locate);
@@ -118,6 +123,7 @@ export function TagCombobox({ field, value, onChange, active, setActive, disable
       dialog.removeEventListener("pointerdown", outside);
       dialog.removeEventListener("keydown", escape);
       dialog.removeEventListener("scroll", locate);
+      choices.removeEventListener("mousedown", keepFocus);
       window.removeEventListener("resize", locate);
       viewport?.removeEventListener("resize", locate);
       viewport?.removeEventListener("scroll", locate);
@@ -125,8 +131,33 @@ export function TagCombobox({ field, value, onChange, active, setActive, disable
   }, [open, field, setActive]);
 
   useLayoutEffect(() => {
+    const container = entry.current;
+    if (!container) return;
+    const syncWrapped = () => {
+      const firstToken = container.querySelector(".token");
+      const inputEl = field.current;
+      if (!firstToken || !inputEl) {
+        delete container.dataset.wrapped;
+        return;
+      }
+      const firstBottom = firstToken.getBoundingClientRect().bottom;
+      const lastToken = container.querySelector("#tokens")?.lastElementChild;
+      const wrapped =
+        firstBottom - 1 <= inputEl.getBoundingClientRect().top ||
+        (lastToken instanceof HTMLElement &&
+          firstBottom - 1 <= lastToken.getBoundingClientRect().top);
+      if (wrapped) container.dataset.wrapped = "";
+      else delete container.dataset.wrapped;
+    };
+    const observer = new ResizeObserver(syncWrapped);
+    observer.observe(container);
+    syncWrapped();
+    return () => observer.disconnect();
+  }, [selected, draft, field, locale]);
+
+  useLayoutEffect(() => {
     if (open && active >= 0) {
-      list.current?.children[active]?.scrollIntoView({ block: "nearest" });
+      list.current?.querySelector("#pickTag" + active)?.scrollIntoView({ block: "nearest" });
     } else if (list.current) {
       list.current.scrollTop = 0;
     }
@@ -213,7 +244,7 @@ export function TagCombobox({ field, value, onChange, active, setActive, disable
       </div>
       <div className="tagAnchor">
         <div className="tagBox">
-          <div className="tagEntry">
+          <div className="tagEntry" ref={entry}>
             <span id="tokens">
               {selected.map((tag, i) => (
                 <button
@@ -233,44 +264,45 @@ export function TagCombobox({ field, value, onChange, active, setActive, disable
                 </button>
               ))}
             </span>
-            <label className="tagInput">
-              <input
-                ref={field}
-                id="tagField"
-                role="combobox"
-                aria-autocomplete="list"
-                aria-controls="tagChoices"
-                aria-expanded={open}
-                aria-labelledby="tagLabel"
-                aria-describedby="tagHint tagCount tagNotice"
-                aria-invalid={error ? true : undefined}
-                aria-activedescendant={
-                  open && active >= 0 && options[active] ? "pickTag" + active : undefined
-                }
-                autoComplete="off"
-                enterKeyHint="done"
-                type="text"
-                disabled={disabled}
-                placeholder={
-                  full ? undefined : t(locale, selected.length ? "tagAdd" : "fieldTagsPlaceholder")
-                }
-                value={draft}
-                onFocus={() => expand(true)}
-                onClick={() => expand(true)}
-                onKeyDown={keyDown}
-                onCompositionStart={() => {
-                  composing.current = true;
-                }}
-                onCompositionEnd={(event) => {
-                  composing.current = false;
-                  input(event.currentTarget.value);
-                }}
-                onChange={(event) => {
-                  if (composing.current) onChange({ selected, draft: event.target.value });
-                  else input(event.target.value);
-                }}
-              />
-            </label>
+            {/* 入力欄を包むとタップ補正の候補から外れるため、直前の兄弟として空き領域を受ける。 */}
+            {/* oxlint-disable-next-line jsx-a11y/label-has-associated-control -- 見出しと別に欄内余白のタップを入力へ渡す空ラベル。 */}
+            <label className="tagInput" htmlFor="tagField" />
+            <input
+              ref={field}
+              id="tagField"
+              role="combobox"
+              aria-autocomplete="list"
+              aria-controls="tagChoices"
+              aria-expanded={open}
+              aria-labelledby="tagLabel"
+              aria-describedby="tagHint tagCount tagNotice"
+              aria-invalid={error ? true : undefined}
+              aria-activedescendant={
+                open && active >= 0 && options[active] ? "pickTag" + active : undefined
+              }
+              autoComplete="off"
+              enterKeyHint="done"
+              type="text"
+              disabled={disabled}
+              placeholder={
+                full ? undefined : t(locale, selected.length ? "tagAdd" : "fieldTagsPlaceholder")
+              }
+              value={draft}
+              onFocus={() => expand(true)}
+              onClick={() => expand(true)}
+              onKeyDown={keyDown}
+              onCompositionStart={() => {
+                composing.current = true;
+              }}
+              onCompositionEnd={(event) => {
+                composing.current = false;
+                input(event.currentTarget.value);
+              }}
+              onChange={(event) => {
+                if (composing.current) onChange({ selected, draft: event.target.value });
+                else input(event.target.value);
+              }}
+            />
           </div>
           <button
             type="button"
@@ -288,47 +320,46 @@ export function TagCombobox({ field, value, onChange, active, setActive, disable
             <Icon name="down" size={17} />
           </button>
         </div>
-        <div
-          ref={list}
-          tabIndex={-1}
-          // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- 編集欄にフォーカスを置きながら複数選択と新規入力を扱う。
-          role="listbox"
-          id="tagChoices"
-          aria-label={t(locale, "tagChoices")}
-          aria-multiselectable="true"
-          hidden={!open}
-          onMouseDown={(event) => event.preventDefault()}
-        >
-          {options.map(({ tag, slug, add }, i) => {
-            const chosen = indexOf(slug) >= 0;
-            return (
-              <div
-                tabIndex={-1}
-                // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- 選択状態と新規追加を区別するリストボックス内の候補。
-                role="option"
-                id={"pickTag" + i}
-                key={slug}
-                aria-selected={chosen}
-                aria-disabled={full && !chosen}
-                className={active === i ? "current" : undefined}
-                onClick={() => choose(i)}
-                onKeyDown={(event) => {
-                  if (event.key === "Enter" || event.key === " ") {
-                    event.preventDefault();
-                    choose(i);
-                  }
-                }}
-              >
-                {add ? <Icon name="plus" size={16} /> : <i>#</i>}
-                <span>
-                  {tag}
-                  {add && t(locale, "addTagSuffix")}
-                </span>
-                {chosen && <Icon name="check" size={17} />}
-              </div>
-            );
-          })}
-          {!options.length && <div className="tagEmpty">{t(locale, "tagEmpty")}</div>}
+        <div ref={list} tabIndex={-1} className="tagPopup" hidden={!open}>
+          <div
+            tabIndex={-1}
+            // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- 編集欄にフォーカスを置きながら複数選択と新規入力を扱う。
+            role="listbox"
+            id="tagChoices"
+            aria-label={t(locale, "tagChoices")}
+            aria-multiselectable="true"
+          >
+            {options.map(({ tag, slug, add }, i) => {
+              const chosen = indexOf(slug) >= 0;
+              return (
+                <div
+                  tabIndex={-1}
+                  // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- 選択状態と新規追加を区別するリストボックス内の候補。
+                  role="option"
+                  id={"pickTag" + i}
+                  key={slug}
+                  aria-selected={chosen}
+                  aria-disabled={full && !chosen}
+                  className={active === i ? "current" : undefined}
+                  onClick={() => choose(i)}
+                  onKeyDown={(event) => {
+                    if (event.key === "Enter" || event.key === " ") {
+                      event.preventDefault();
+                      choose(i);
+                    }
+                  }}
+                >
+                  {add ? <Icon name="plus" size={16} /> : <i>#</i>}
+                  <span>
+                    {tag}
+                    {add && t(locale, "addTagSuffix")}
+                  </span>
+                  {chosen && <Icon name="check" size={17} />}
+                </div>
+              );
+            })}
+          </div>
+          {!options.length && <output className="tagEmpty">{t(locale, "tagEmpty")}</output>}
         </div>
       </div>
       <small>
