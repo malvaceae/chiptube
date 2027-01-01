@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { tuneIdFromQuery } from "@/lib/tune-url";
 import { StudioWorkspace } from "./workspace";
 
 export const metadata: Metadata = {
@@ -8,10 +9,10 @@ export const metadata: Metadata = {
 };
 
 export default async function StudioPage({ searchParams }: PageProps<"/studio">) {
-  const { tune } = await searchParams;
+  const id = tuneIdFromQuery((await searchParams).v);
   return (
     <div className="studioViewport">
-      <StudioWorkspace key={typeof tune === "string" ? tune : null} />
+      <StudioWorkspace key={id ?? undefined} />
     </div>
   );
 }

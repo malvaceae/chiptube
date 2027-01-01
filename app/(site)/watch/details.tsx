@@ -11,6 +11,7 @@ import { Dialog } from "@/components/ui/dialog";
 import { Icon } from "@/components/ui/icon";
 import { panelActivation, preventRepeatEnter } from "@/components/ui/panel-activation";
 import { useCurrentUser } from "@/hooks/use-current-user";
+import { watchHref } from "@/lib/tune-url";
 import { useLocale } from "@/hooks/use-preferences";
 import { downloadMidi } from "@/lib/audio";
 import { formatBpm, formatCount } from "@/lib/format";
@@ -72,7 +73,7 @@ export function Details({
           {playbackOnly ? (
             <small>{t(locale, "smptePreview")}</small>
           ) : (
-            <Link href={"/studio?tune=" + encodeURIComponent(id)} className="primary">
+            <Link href={"/studio?v=" + encodeURIComponent(id)} className="primary">
               <Icon name="studio" />
               {t(locale, "openInStudio")}
             </Link>
@@ -145,7 +146,7 @@ export function Details({
 
 function Share({ tune, close }: { tune: TuneListItem; close: () => void }) {
   const locale = useLocale();
-  const url = new URL("/tunes/" + tune.id, window.location.origin).href;
+  const url = new URL(watchHref(tune.id), window.location.origin).href;
   const [result, setResult] = useState<"ready" | "copying" | "copied" | "manual">("ready");
   const copying = useRef(false);
   const manualInput = useRef<HTMLInputElement>(null);

@@ -47,17 +47,17 @@ it("honors an explicit import and discards the previous position after navigatio
     tick: 480,
     viewerId: "viewer",
   };
-  const url = new URL("?tune=source", studio);
+  const url = new URL("?v=source", studio);
   rememberStudioPosition(draft, position);
   assert.deepEqual(takeStudioEntry(url, library), { initialTuneId: "source" });
-  url.searchParams.delete("tune");
+  url.searchParams.delete("v");
   assert.equal(takeStudioEntry(url, library).initialPosition, undefined);
   rememberStudioPosition(draft, position);
   assert.deepEqual(takeStudioEntry(url, library), {
     initialTuneId: null,
     initialPosition: position,
   });
-  for (const query of ["?resume=publish", "?tune=a&tune=b", "?tune="]) {
+  for (const query of ["?resume=publish", "?v=a&v=b", "?v=", "?v=%20source", "?v=bad%2Fid"]) {
     rememberStudioPosition(draft, position);
     assert.deepEqual(takeStudioEntry(new URL(query, studio), library), { initialTuneId: null });
   }
@@ -74,7 +74,7 @@ it("resumes an import saved on exit only in its original history entry and versi
     viewerId: null,
     imported: { tuneId: "source", historyKey: "original" },
   };
-  const url = new URL("?tune=source", studio);
+  const url = new URL("?v=source", studio);
   rememberStudioPosition(draft, position);
   assert.deepEqual(takeStudioEntry(url, library, "original").initialPosition, position);
   assert.equal(takeStudioEntry(url, library, "original").initialPosition, undefined);
@@ -84,11 +84,7 @@ it("resumes an import saved on exit only in its original history entry and versi
     assert.equal(entry.initialTuneId, "source");
     assert.equal(entry.initialPosition, undefined);
   }
-  for (const query of [
-    "?tune=another",
-    "?tune=source&tune=source",
-    "?tune=source&resume=publish",
-  ]) {
+  for (const query of ["?v=another", "?v=source&v=source", "?v=source&resume=publish"]) {
     rememberStudioPosition(draft, position);
     assert.equal(
       takeStudioEntry(new URL(query, studio), library, "original").initialPosition,

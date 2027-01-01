@@ -5,6 +5,7 @@ import { usePathname, useSearchParams, useSelectedLayoutSegments } from "next/na
 import { FeedNavigation, useFeedNavigation } from "@/hooks/use-feed-navigation";
 import { useLocale } from "@/hooks/use-preferences";
 import { t } from "@/lib/i18n";
+import { tuneIdFromQuery, watchHref } from "@/lib/tune-url";
 import { Header } from "./header";
 
 export default function SiteLayout({ children }: { children: ReactNode }) {
@@ -25,13 +26,16 @@ export default function SiteLayout({ children }: { children: ReactNode }) {
     useSelectedLayoutSegments()
       .filter((s) => !s.startsWith("("))
       .join("/");
-  const previous = useRef(path);
+  const tuneId = path === "/watch" ? tuneIdFromQuery(search.getAll("v")) : null;
+  const destination = tuneId ? watchHref(tuneId) : path;
+  const previous = useRef(destination);
   useLayoutEffect(() => {
+    if (pathname === "/upload" && path !== "/upload") return;
     const from = previous.current;
-    previous.current = path;
-    if (path === from || path === "/upload" || from === "/upload") return;
+    previous.current = destination;
+    if (destination === from || path === "/upload" || from === "/upload") return;
     document.getElementById("body")?.focus({ preventScroll: true });
-  }, [path]);
+  }, [destination, path, pathname]);
   return (
     <FeedNavigation value={navigation}>
       <Header key={path} home={path === "/"} />

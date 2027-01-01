@@ -195,7 +195,13 @@ test("anonymous detail pages consistently reject missing and invalid ids without
   assert.equal(await tunes.open(id, null), null);
   assert.equal(await tunes.canPlay(id, null), false);
   assert.equal(await tunes.download(id, null), null);
-  for (const path of ["/tunes/" + id, "/tunes/%3Cbad%3E", "/users/%3Cbad%3E"]) {
+  for (const path of [
+    "/watch?v=" + id,
+    "/watch",
+    "/watch?v=",
+    "/watch?v=%3Cbad%3E",
+    "/users/%3Cbad%3E",
+  ]) {
     const response = await fetch(new URL(path, baseUrl));
     assert.equal(response.status, 404);
     await response.body?.cancel();
@@ -224,6 +230,53 @@ test("a supplied account id never replaces authentication", async () => {
   ])
     await assert.rejects(call, { status: 401 });
 });
+
+async function createTestTune(
+  accountId: string,
+  cookieHeader: string,
+  title: string,
+  status: "published" | "draft",
+) {
+  const midi = encodeSmf({
+    format: 0,
+    division: 480,
+    tracks: [
+      {
+        events: [
+          { type: "noteOn", tick: 0, channel: 0, pitch: 60, velocity: 100 },
+          { type: "noteOff", tick: 1920, channel: 0, pitch: 60, velocity: 0 },
+        ],
+        endTick: 1920,
+      },
+    ],
+  });
+  const upload = await withAuth(
+    () => api.tunes.requestUpload(accountId, { fileSize: midi.length }),
+    cookieHeader,
+  );
+  const putUrl =
+    typeof upload.uploadHandle?.getUrl === "function"
+      ? upload.uploadHandle.getUrl()
+      : (upload.uploadHandle as unknown as { url?: string })?.url;
+  assert.ok(typeof putUrl === "string" && putUrl.length > 0, "missing upload URL");
+  const put = await fetch(putUrl, {
+    method: "PUT",
+    headers: { "Content-Type": MIDI_CONTENT_TYPE },
+    body: Buffer.from(midi),
+  });
+  assert.ok(put.ok, `synthetic MIDI PUT failed with ${put.status}`);
+  return withAuth(
+    () =>
+      api.tunes.create(accountId, {
+        uploadId: upload.uploadId,
+        title,
+        description: "Synthetic tune for regression tests.",
+        tags: ["e2e-alpha"],
+        status,
+      }),
+    cookieHeader,
+  );
+}
 
 async function ensureBrowserSession(): Promise<BrowserSession> {
   if (browserSession) return browserSession;
@@ -272,45 +325,7 @@ async function ensureBrowserSession(): Promise<BrowserSession> {
     const me = await withAuth(() => api.users.me(), cookieHeader);
     assert.ok(me && !me.deleting, "expected signed-in Demo Composer account");
 
-    const midi = encodeSmf({
-      format: 0,
-      division: 480,
-      tracks: [
-        {
-          events: [
-            { type: "noteOn", tick: 0, channel: 0, pitch: 60, velocity: 100 },
-            { type: "noteOff", tick: 1920, channel: 0, pitch: 60, velocity: 0 },
-          ],
-          endTick: 1920,
-        },
-      ],
-    });
-    const upload = await withAuth(
-      () => api.tunes.requestUpload(me.id, { fileSize: midi.length }),
-      cookieHeader,
-    );
-    const putUrl =
-      typeof upload.uploadHandle?.getUrl === "function"
-        ? upload.uploadHandle.getUrl()
-        : (upload.uploadHandle as unknown as { url?: string })?.url;
-    assert.ok(typeof putUrl === "string" && putUrl.length > 0, "missing upload URL");
-    const put = await fetch(putUrl, {
-      method: "PUT",
-      headers: { "Content-Type": MIDI_CONTENT_TYPE },
-      body: Buffer.from(midi),
-    });
-    assert.ok(put.ok, `synthetic MIDI PUT failed with ${put.status}`);
-    const created = await withAuth(
-      () =>
-        api.tunes.create(me.id, {
-          uploadId: upload.uploadId,
-          title: "E2E Regression Tune",
-          description: "Synthetic tune for regression tests.",
-          tags: ["e2e-alpha"],
-          status: "published",
-        }),
-      cookieHeader,
-    );
+    const created = await createTestTune(me.id, cookieHeader, "E2E Regression Tune", "published");
     await page.close();
     page = null;
     browserSession = { browser, accountId: me.id, cookieHeader, tuneId: created.id };
@@ -335,7 +350,7 @@ async function withBrowserPage<T>(fn: (page: CdpPage, tuneId: string) => Promise
 async function openTunePage(page: CdpPage, tuneId: string) {
   await page.setTouchEmulation(false);
   await page.setViewport(1280, 800);
-  await page.goto(new URL(`/tunes/${encodeURIComponent(tuneId)}`, baseUrl).href);
+  await page.goto(new URL(`/watch?v=${encodeURIComponent(tuneId)}`, baseUrl).href);
   await page.waitFor(
     `Boolean(document.querySelector("main#body h1") && document.querySelector(".viewer") && document.querySelector(".ownerActions .minor") && document.querySelector(".frameBtn"))`,
     "owner tune page controls",
@@ -386,6 +401,75 @@ async function closeEditDialogIfOpen(page: CdpPage) {
   }
   await page.waitFor(`!document.querySelector("dialog[open]")`, "edit dialog closed");
 }
+
+test("watch keeps drafts private and switches tune state across related links and history", async () => {
+  const { accountId, cookieHeader } = await ensureBrowserSession();
+  const title = "Second E2E Tune";
+  const { id } = await createTestTune(accountId, cookieHeader, title, "draft");
+  const url = new URL("/watch?v=" + id, baseUrl);
+  try {
+    const anonymous = await fetch(url);
+    assert.equal(anonymous.status, 404);
+    await anonymous.body?.cancel();
+    const draft = await fetch(url, { headers: { cookie: cookieHeader } });
+    assert.equal(draft.status, 200);
+    const html = await draft.text();
+    assert.ok(!html.includes(title));
+    assert.doesNotMatch(html, /rel="canonical"|property="og:/);
+    assert.match(html, /name="robots" content="noindex, nofollow"/);
+
+    await withAuth(() => api.tunes.update(accountId, { id, status: "published" }), cookieHeader);
+    await withAuth(() => api.tunes.setLike(accountId, { tuneId: id, liked: true }), cookieHeader);
+    for (const path of ["/tunes/" + id, "/watch?v=" + id + "&v=" + id]) {
+      const res = await fetch(new URL(path, baseUrl), { redirect: "manual" });
+      assert.equal(res.status, 404);
+      await res.body?.cancel();
+    }
+    await withBrowserPage(async (page, firstId) => {
+      async function checkTune(expected: string, liked: boolean) {
+        const href = "/watch?v=" + expected;
+        const canonical = "https://chiptu.be" + href;
+        await page.waitFor(
+          `location.pathname + location.search === "${href}" &&
+           document.querySelector("main h1")?.textContent === ${JSON.stringify(expected === id ? title : "E2E Regression Tune")} &&
+           document.querySelector(".ownerActions") &&
+           document.querySelector(".channels .m") &&
+           document.querySelector('link[rel="canonical"]')?.href === "${canonical}" &&
+           document.querySelector('meta[property="og:url"]')?.content === "${canonical}"`,
+          "current watch page and metadata",
+        );
+        assert.equal(
+          await page.eval(`document.querySelector(".interact .heart").ariaPressed`),
+          String(liked),
+        );
+        assert.equal(
+          await page.eval(`document.querySelector(".channels .m").ariaPressed`),
+          "false",
+        );
+        assert.equal(
+          await page.eval(`document.querySelector(".interact a").getAttribute("href")`),
+          "/studio?v=" + expected,
+        );
+        assert.equal(await page.eval(`Boolean(document.querySelector(".dock"))`), false);
+      }
+      await openTunePage(page, firstId);
+      await checkTune(firstId, false);
+      await page.eval(`document.querySelector(".channels .m").click()`);
+      await page.waitFor(
+        `document.querySelector(".channels .m").ariaPressed === "true"`,
+        "first tune muted",
+      );
+      await page.eval(`document.querySelector('.related .name[href="/watch?v=${id}"]').click()`);
+      await checkTune(id, true);
+      await page.eval("history.back()");
+      await checkTune(firstId, false);
+      await page.eval("history.forward()");
+      await checkTune(id, true);
+    });
+  } finally {
+    await withAuth(() => api.tunes.remove(accountId, id), cookieHeader);
+  }
+});
 
 test("regression: held Enter opens narrow search on release without submitting", async () => {
   await withBrowserPage(async (page, tuneId) => {
@@ -867,6 +951,10 @@ test("regression: focus stays off BODY after like toggle and share URL copy", as
       })()`,
     );
     assert.notEqual(focusAfterCopy.tag, "BODY", "share URL copy dropped focus to BODY");
+    const shared = await page.eval<string>(
+      `document.querySelector('dialog[open] input[type="url"]')?.value ?? navigator.clipboard.readText()`,
+    );
+    assert.equal(shared, new URL("/watch?v=" + tuneId, baseUrl).href);
     assert.ok(
       focusAfterCopy.isManualInput || focusAfterCopy.isCloseBtn,
       `unexpected focus after share copy: ${JSON.stringify(focusAfterCopy)}`,

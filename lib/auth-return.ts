@@ -1,4 +1,5 @@
-import { idSchema, profileLookupSchema } from "./validation/schemas";
+import { profileLookupSchema } from "./validation/schemas";
+import { tuneIdFromQuery, watchHref } from "./tune-url";
 import { feedHref, tuneSearch } from "./tune-search";
 
 const feedKey = "chiptube:sign-in:feed";
@@ -60,12 +61,12 @@ export function signInReturnPath({ pathname, searchParams }: URL, publishTarget?
       ? "/settings?tab=" + tab
       : "/settings";
   }
+  if (pathname === "/watch") {
+    const id = tuneIdFromQuery(searchParams.getAll("v"));
+    return id ? watchHref(id) : "/";
+  }
   const [, kind, slug, ...rest] = pathname.split("/");
-  if (
-    !rest.length &&
-    ((kind === "tunes" && idSchema.safeParse(slug).success) ||
-      (kind === "users" && profileLookupSchema.safeParse(slug).success))
-  )
+  if (!rest.length && kind === "users" && profileLookupSchema.safeParse(slug).success)
     return pathname;
   return "/";
 }

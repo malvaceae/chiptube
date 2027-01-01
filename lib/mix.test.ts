@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { it } from "node:test";
 import { createElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { Mixer } from "@/app/(site)/tunes/[id]/mixer";
+import { Mixer } from "@/app/(site)/watch/mixer";
 import { DisplayContext } from "@/hooks/use-preferences";
 import { oneNote } from "./audio/player-fixture";
 import { TuneDisplay } from "./audio/tune-display";

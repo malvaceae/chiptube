@@ -7,6 +7,7 @@ import { Icon } from "@/components/ui/icon";
 import { DeleteButton } from "@/components/ui/delete-button";
 import { panelActivation, preventRepeatEnter } from "@/components/ui/panel-activation";
 import { useCurrentUser } from "@/hooks/use-current-user";
+import { watchHref } from "@/lib/tune-url";
 import { useLocale } from "@/hooks/use-preferences";
 import { usePublicationExit } from "@/hooks/use-publication";
 import { t, type MessageKey } from "@/lib/i18n";
@@ -194,7 +195,7 @@ function EditTuneDialog({
           <div className="line">
             <Link
               className="minor grow"
-              href={"/tunes/" + tuneId}
+              href={watchHref(tuneId)}
               onNavigate={(event) => {
                 if (saving) {
                   event.preventDefault();
@@ -202,7 +203,7 @@ function EditTuneDialog({
                 }
                 if (!edited) return;
                 event.preventDefault();
-                exit.confirm(() => router.push("/tunes/" + tuneId));
+                exit.confirm(() => router.push(watchHref(tuneId)));
               }}
             >
               {t(locale, "openTune")}

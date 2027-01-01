@@ -5,7 +5,7 @@
 @import "./(site)/(with-dock)/feed.css";
 @import "../components/catalog/catalog.css";
 @import "../components/playback/mini-player.css";
-@import "./(site)/tunes/[id]/player.css";
+@import "./(site)/watch/player.css";
 @import "./studio/studio.css";
 @import "./studio/_piano-roll/piano-roll.css";
 @import "../components/ui/dialog.css";
@@ -16,4 +16,4 @@
 @import "./studio/transport.css";
 @import "./(site)/search.css";
 @import "../components/publication/publication.css";
-@import "./(site)/tunes/[id]/deck.css";
+@import "./(site)/watch/deck.css";
