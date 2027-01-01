@@ -168,6 +168,10 @@ small,
 #toast.up {
   opacity: 1;
 }
+#toast[data-feed-top] {
+  top: max(8px, env(safe-area-inset-top));
+  bottom: auto;
+}
 
 .drop.dragging,
 .info.dragging,
