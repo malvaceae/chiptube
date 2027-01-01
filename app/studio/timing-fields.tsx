@@ -74,7 +74,11 @@ function Field({ id, label, value, min = 1, max, onCommit, onFinish }: FieldProp
       step={clock ? undefined : tempo ? "any" : 1}
       autoComplete="off"
       spellCheck={clock ? false : undefined}
-      style={id === "beat" && width === 1 ? undefined : { width: width + 0.25 + "ch" }}
+      style={
+        id === "beat" && width === 1
+          ? undefined
+          : { width: clock ? `calc(${width + 0.25} * max(1ch, 0.6em))` : width + 0.25 + "ch" }
+      }
       value={text}
       // 選択中の数値をブラウザがドラッグし始めると、BPM調整がpointercancelで中断される。
       onDragStart={(event) => {
@@ -226,16 +230,20 @@ export function TimingFields({
   const notify = useContext(Notify);
   return (
     <div className="metrics">
-      <label htmlFor="stamp" className="clockField" title={t(locale, "studioTimeHint")}>
-        <Field
-          id="stamp"
-          label="positionLabel"
-          min={0}
-          max={duration}
-          value={seconds}
-          onCommit={seekSeconds}
-        />
-      </label>
+      <div className="clockSlot">
+        <div>
+          <label htmlFor="stamp" className="clockField" title={t(locale, "studioTimeHint")}>
+            <Field
+              id="stamp"
+              label="positionLabel"
+              min={0}
+              max={duration}
+              value={seconds}
+              onCommit={seekSeconds}
+            />
+          </label>
+        </div>
+      </div>
       <div className="numbers">
         <div className="where">
           <label htmlFor="measure">

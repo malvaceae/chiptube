@@ -315,6 +315,35 @@ test("watch clears unpublished metadata in place and restores public metadata on
     await browser.close();
   }
 });
+test("Studio wraps the clock in the same layout as a change of text size", async () => {
+  const browser = await CdpBrowser.launch();
+  try {
+    const page = await browser.openPage(320, 600);
+    await page.goto(new URL("/studio", baseUrl).href);
+    await page.waitFor('document.querySelector("#stamp") !== null', "Studio clock");
+    await page.eval("document.fonts.ready.then(() => true)");
+    const rows = await page.eval<boolean[]>(`(() => {
+      const stamp = document.querySelector("#stamp");
+      const clock = stamp.closest("label");
+      const play = document.querySelector(".tools .pack");
+      const settings = document.querySelector(".tools .smProject");
+      const size = parseFloat(getComputedStyle(stamp).fontSize);
+      return [1, 1.3, 1].map(scale => {
+        stamp.style.fontSize = size * scale + "px";
+        const field = clock.getBoundingClientRect();
+        const left = play.getBoundingClientRect();
+        const right = settings.getBoundingClientRect();
+        return scale === 1
+          ? field.top === left.top && field.left >= left.right && field.right <= right.left
+          : field.top >= left.bottom && field.left === left.left && field.right === right.right;
+      });
+    })()`);
+    assert.deepEqual(rows, [true, true, true]);
+  } finally {
+    await browser.close();
+  }
+});
+
 test("direct navigation to Studio, upload and settings works alongside the upload overlay", async () => {
   for (const path of ["/studio", "/upload", "/settings?tab=tunes"]) {
     const response = await fetch(new URL(path, baseUrl));
