@@ -241,23 +241,9 @@
 }
 
 .pageControls {
-  --page-gap: 28px;
   justify-content: center;
   flex-wrap: wrap;
-  margin-block: var(--page-gap);
-}
-.feed:has(+ .dock) > .pageControls {
-  /* 通知の上下と操作との間を同じ余白にし、一覧の下余白で足りない分だけ増やす。 */
-  --notice-space: calc(var(--dock-clearance) + 2lh + 3 * var(--toast-padding));
-  --footer-space: max(var(--notice-space), var(--dock-padding) + var(--page-gap));
-  /* ボタンの上下に余白が取れないときはヘッダーとドックの間に文字を残す。 */
-  --room: calc(100dvh - var(--h) - max(var(--button), var(--target)));
-  --headroom: min(var(--toast-padding), (var(--room) - var(--dock-height, 0px)) / 2);
-  /* 低い画面でも後続のサービス説明にボタンを重ねない。 */
-  margin-bottom: max(
-    0px,
-    min(var(--footer-space), var(--room) - var(--headroom)) - var(--dock-padding)
-  );
+  margin-block: 28px;
 }
 .tagIn,
 .credit .artist {

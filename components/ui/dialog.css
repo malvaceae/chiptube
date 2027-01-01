@@ -151,7 +151,8 @@ small,
   --toast-left: max(12px, var(--site-left, 0px));
   --toast-right: max(12px, var(--site-right, 0px));
   position: fixed;
-  inset: auto auto var(--dock-clearance) calc((100% + var(--toast-left) - var(--toast-right)) / 2);
+  bottom: max(var(--dock-clearance), env(safe-area-inset-bottom) + 14px);
+  left: calc((100% + var(--toast-left) - var(--toast-right)) / 2);
   transform: translateX(-50%);
   width: max-content;
   max-width: calc(100% - var(--toast-left) - var(--toast-right));
@@ -167,10 +168,6 @@ small,
 }
 #toast.up {
   opacity: 1;
-}
-#toast[data-feed-top] {
-  top: max(8px, env(safe-area-inset-top));
-  bottom: auto;
 }
 
 .drop.dragging,
