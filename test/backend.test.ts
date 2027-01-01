@@ -1,4 +1,6 @@
 import assert from "node:assert/strict";
+import crypto from "node:crypto";
+import { syncBuiltinESMExports } from "node:module";
 import { after, before, test } from "node:test";
 import { mkdtempDisposableSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -31,6 +33,7 @@ import { listTunes, listComments, relatedTunes } from "../cdk-blocks/lists";
 import {
   MIDI_CONTENT_TYPE,
   cursorSchema,
+  idSchema,
   updateProfileInputSchema,
 } from "../lib/validation/schemas";
 import { encodeSmf, tempoEvent } from "../lib/midi";
@@ -117,6 +120,10 @@ test("publication is atomic with tags, protects the original and survives a lost
     .execute();
   assert.ok(await files.get(unused.file_key));
   const first = await finishUpload(db, files, "author", input);
+  assert.match(first.id, /^[A-Za-z0-9_-]{11}$/);
+  const bytes = Buffer.from(first.id, "base64url");
+  assert.equal(bytes.length, 8);
+  assert.equal(bytes.toString("base64url"), first.id);
   assert.deepEqual(await finishUpload(db, files, "author", input), first);
   assert.deepEqual(await cancelUpload(db, "author", input.uploadId), first);
   await assert.rejects(finishUpload(db, files, "author", { ...input, title: "Changed" }), {
@@ -153,6 +160,42 @@ test("publication is atomic with tags, protects the original and survives a lost
     fields.tags,
   );
   await assert.rejects(updateTune(db, "listener", { ...fields, id: first.id }), { status: 404 });
+});
+
+test("a colliding draft ID is redrawn without replacing the published tune", async (t) => {
+  const original = await finishUpload(db, files, "author", await upload());
+  const saved = await storedTune(original.id);
+  const input = { ...(await upload("listener")), status: "draft" as const };
+  const next = Buffer.from([0xfb, 0xff, 1, 2, 3, 4, 5, 6]);
+  const candidates = [Buffer.from(original.id, "base64url"), next];
+  const randomBytes = crypto.randomBytes;
+  t.mock.method(crypto, "randomBytes", (size: number) =>
+    size === 8 ? candidates.shift() : randomBytes(size),
+  );
+  syncBuiltinESMExports();
+  t.after(() => {
+    t.mock.restoreAll();
+    syncBuiltinESMExports();
+  });
+
+  const draft = await finishUpload(db, files, "listener", input);
+  assert.match(draft.id, /^[A-Za-z0-9_-]{11}$/);
+  assert.deepEqual(Buffer.from(draft.id, "base64url"), next);
+  assert.deepEqual(await finishUpload(db, files, "listener", input), draft);
+  assert.deepEqual(await storedTune(original.id), saved);
+  assert.equal((await read(original.id)).author_id, "author");
+  assert.equal((await read(draft.id)).author_id, "listener");
+  assert.equal((await updateTune(db, "listener", { ...fields, id: draft.id })).id, draft.id);
+});
+
+test("existing tune links keep their length and case", async () => {
+  for (const id of ["Ab_c-1234567", "ab_c-1234567", "Ab_c-12345678901234567"]) {
+    await db
+      .insertInto("tunes")
+      .values({ id, user_id: "author", title: id, midi_file_key: "tunes/" + id + ".mid" })
+      .execute();
+    assert.equal((await describeTune(db, idSchema.parse(id)))?.tune?.title, id);
+  }
 });
 
 test("keeps the initial SMF tempo through drafts, publication, edits and catalog reads", async () => {

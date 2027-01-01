@@ -8,6 +8,10 @@ export function generateId(byteLength = 9): string {
   return randomBytes(byteLength).toString("base64url");
 }
 
+export function generateTuneId(): string {
+  return generateId(8);
+}
+
 export function parseOrThrow<T>(schema: ZodType<T>, input: unknown): T {
   const result = schema.safeParse(input);
   if (!result.success) {
