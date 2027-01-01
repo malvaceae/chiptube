@@ -13,6 +13,9 @@
 html:has(.top:focus-within) {
   scroll-padding-top: 0;
 }
+html:has(.dock:focus-within) {
+  scroll-padding-bottom: 0;
+}
 /* 再生欄のない作品ページでは、ボタンより高い関連作品の画像に下余白を譲る。 */
 html:has(.related .artLink:focus-visible) {
   scroll-padding-bottom: var(--scroll-gap);
@@ -22,18 +25,18 @@ html {
   --header-shift: 0px;
   --control-height: max(var(--button), var(--target));
   --ring: calc(var(--focus-width) + var(--focus-offset));
-  --dock-clearance: max(110px, var(--dock-height, 0px) + 14px);
+  --dock-min: 0px;
+  --dock-clearance: max(110px, var(--dock-min) + 14px);
   --sticky-height: calc(var(--header-height) + var(--header-shift));
   --space: calc(100dvh - var(--sticky-height) - var(--control-height));
-  --scroll-gap: clamp(0px, (var(--space) - var(--dock-height, 0px)) / 2, 13px);
+  --scroll-gap: clamp(0px, (var(--space) - var(--dock-min)) / 2, 13px);
   scroll-padding-top: calc(var(--sticky-height) + var(--scroll-gap));
   scroll-padding-bottom: min(var(--dock-clearance), var(--space) - var(--scroll-gap));
 }
 /* 操作1つと輪郭が収まらないときだけ、ヘッダー全体を上端の外までスクロールさせる。 */
 html:has(.dock) {
   --remaining: calc(
-    100dvh - var(--dock-height, 0px) - var(--header-height) - var(--control-height) - 2 *
-      var(--ring)
+    100dvh - var(--dock-min) - var(--header-height) - var(--control-height) - 2 * var(--ring)
   );
   --header-shift: calc(min(0, sign(var(--remaining))) * var(--header-height));
 }

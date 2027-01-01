@@ -147,11 +147,14 @@ small,
 :root {
   --toast-padding: 9px;
 }
+.toastSlot {
+  display: contents;
+}
 #toast {
   --toast-left: max(12px, var(--site-left, 0px));
   --toast-right: max(12px, var(--site-right, 0px));
   position: fixed;
-  bottom: max(var(--dock-clearance), env(safe-area-inset-bottom) + 14px);
+  bottom: max(110px, env(safe-area-inset-bottom) + 14px);
   left: calc((100% + var(--toast-left) - var(--toast-right)) / 2);
   transform: translateX(-50%);
   width: max-content;
@@ -165,6 +168,11 @@ small,
   opacity: 0;
   pointer-events: none;
   z-index: 60;
+}
+@supports (bottom: anchor-size(height)) {
+  #toast {
+    bottom: max(110px, anchor-size(--player height, env(safe-area-inset-bottom)) + 14px);
+  }
 }
 #toast.up {
   opacity: 1;

@@ -92,7 +92,13 @@ export function MiniPlayerProvider({ children }: { children: ReactNode }) {
 }
 export function MiniPlayer() {
   const { currentTune } = useMiniPlayer();
-  return currentTune && <Dock tune={currentTune} />;
+  return (
+    currentTune && (
+      <div className="dockSlot">
+        <Dock tune={currentTune} />
+      </div>
+    )
+  );
 }
 function Dock({ tune }: { tune: TuneListItem }) {
   const { volume, stop, player, playTune } = useMiniPlayer();
@@ -100,69 +106,73 @@ function Dock({ tune }: { tune: TuneListItem }) {
   const locale = useLocale();
   const duration = status.durationSeconds || tune.durationMs / 1000;
   const dock = useRef<HTMLElement>(null);
-  const controls = useRef<HTMLDivElement>(null);
 
   useLayoutEffect(() => {
     const element = dock.current;
-    const row = controls.current;
-    if (!element || !row) return;
-    const root = document.documentElement;
-    let frame = 0;
+    if (!element) return;
     let previousHeight = 0;
-    const publish = () => {
-      const { height, top } = element.getBoundingClientRect();
-      root.style.setProperty("--dock-height", height + "px");
-      // 初回表示では押した位置を保ち、表示済みの再生欄が広がって隠れた末尾の操作だけを戻す。
-      if (previousHeight > 0 && height > previousHeight) {
-        const button = element.previousElementSibling?.querySelector(".pageControls button");
+    // scroll-paddingにはアンカーの高さを使えないため、折り返したエラーに隠れる分だけ送る。
+    function reveal(target: Element, height: number) {
+      const style = getComputedStyle(target);
+      const ring = Math.max(0, parseFloat(style.outlineWidth) + parseFloat(style.outlineOffset));
+      const overlap = target.getBoundingClientRect().bottom + ring - (innerHeight - height);
+      if (overlap > 0) window.scrollBy(0, Math.ceil(overlap));
+    }
+    // タブに戻ると同じ要素にもfocusinが届く。手動で送った本文の位置を保つ。
+    let focusAtBlur: Element | null = null;
+    const rememberFocus = () => {
+      focusAtBlur = document.activeElement;
+    };
+    const revealFocus = (event: FocusEvent) => {
+      const target = event.target;
+      const restored = target === focusAtBlur;
+      focusAtBlur = null;
+      if (
+        !restored &&
+        target instanceof HTMLElement &&
+        target.matches("#body :focus-visible") &&
+        !target.closest("dialog") &&
+        element.querySelector("[role=alert]")
+      ) {
+        reveal(target, previousHeight);
+      }
+    };
+    const observer = new ResizeObserver(([entry]) => {
+      const height = entry.borderBoxSize[0].blockSize;
+      // 初回表示では押した位置を保ち、再生欄が広がって隠れた末尾の操作だけを戻す。
+      if (
+        previousHeight > 0 &&
+        height > previousHeight &&
+        !document.querySelector("dialog[open]")
+      ) {
+        const button = document.querySelector("#body .pageControls button");
         const bounds = button?.getBoundingClientRect();
         if (
           button &&
           bounds &&
           bounds.bottom <= innerHeight &&
-          bounds.bottom > top &&
+          bounds.bottom > innerHeight - height &&
           (bounds.bottom <= innerHeight - previousHeight || button === document.activeElement)
         ) {
-          button.scrollIntoView({ block: "nearest", inline: "nearest" });
+          reveal(button, height);
         }
       }
       previousHeight = height;
-    };
-    let controlsHeight = 0;
-    const measureControls = () => {
-      controlsHeight = row.getBoundingClientRect().height;
-      element.style.setProperty("--controls-height", controlsHeight + "px");
-    };
-    // 幅の変更時は他の監視先にも最初から折り返し後の高さを通知する。
-    window.addEventListener("resize", measureControls);
-    measureControls();
-    publish();
-    const observer = new ResizeObserver((entries) => {
-      const height = entries.find((entry) => entry.target === row)?.borderBoxSize[0].blockSize;
-      if (height !== undefined && height !== controlsHeight) {
-        controlsHeight = height;
-        // エラーの高さも変わるので、親の再通知だけを次のフレームに送り、余白は今の描画に反映する。
-        observer.unobserve(element);
-        element.style.setProperty("--controls-height", height + "px");
-        cancelAnimationFrame(frame);
-        frame = requestAnimationFrame(() => observer.observe(element, { box: "border-box" }));
-      }
-      publish();
     });
-    observer.observe(row, { box: "border-box" });
     observer.observe(element, { box: "border-box" });
+    window.addEventListener("blur", rememberFocus);
+    document.addEventListener("focusin", revealFocus);
     return () => {
-      cancelAnimationFrame(frame);
-      window.removeEventListener("resize", measureControls);
       observer.disconnect();
-      root.style.removeProperty("--dock-height");
+      window.removeEventListener("blur", rememberFocus);
+      document.removeEventListener("focusin", revealFocus);
     };
   }, []);
 
   const url = watchHref(tune.id);
   return (
     <aside className="dock" aria-label={t(locale, "miniPlayer")} ref={dock}>
-      <div className="line frame" ref={controls}>
+      <div className="line frame">
         <PlayButton status={status} onClick={() => void playTune(tune)} />
         <div className="miniId grow">
           <Link className="name" href={url}>

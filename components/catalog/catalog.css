@@ -110,7 +110,7 @@
     position: fixed;
     position-anchor: --tune-info;
     top: anchor(bottom);
-    bottom: var(--dock-height, 0px);
+    bottom: anchor-size(--player height, 0px);
     left: anchor(left);
     height: fit-content;
     align-self: start;
@@ -125,7 +125,7 @@
   /* 上下とも空きがなければ、作者・タグの右でメニューに重ならない余白だけを使う。 */
   @position-try --beside-credit {
     top: max(calc(var(--h) + 1px), anchor(--tune-menu bottom), anchor(--credit-end top));
-    bottom: max(var(--dock-height, 0px), anchor(--credit-end bottom));
+    bottom: max(anchor-size(--player height, 0px), anchor(--credit-end bottom));
     left: anchor(--credit-end right);
     right: anchor(--tune-menu right);
     justify-self: end;
