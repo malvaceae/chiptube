@@ -1456,6 +1456,61 @@ test("regression: viewer keeps focus ring pseudo-element mounted and preserves d
   });
 });
 
+test("regression: fullscreen Watch fits the stage and keeps the seek and gear reachable", async () => {
+  await withBrowserPage(async (page, tuneId) => {
+    await openTunePage(page, tuneId);
+    await page.waitFor('Boolean(document.querySelector(".centerplay:enabled"))', "player ready");
+    await page.eval('document.querySelector(".expBtn").click()');
+    await page.waitFor('Boolean(document.querySelector(".view.full"))', "fullscreen entered");
+
+    for (const [width, height] of [
+      [1280, 900],
+      [568, 200],
+    ]) {
+      await page.setViewport(width!, height!);
+      await page.raf(2);
+      const layout = await page.eval<{ ratio: number; stageFits: boolean; seekHits: boolean }>(
+        `(() => {
+          const stage = document.querySelector(".stage").getBoundingClientRect();
+          const seek = document.querySelector(".deck .seek input").getBoundingClientRect();
+          return {
+            ratio: stage.width / stage.height,
+            stageFits: stage.top >= -1 && stage.bottom <= innerHeight + 1,
+            seekHits: Boolean(document.elementFromPoint(
+              seek.left + seek.width / 2, seek.top + seek.height / 2
+            )?.closest(".deck .seek")),
+          };
+        })()`,
+      );
+      assert.ok(Math.abs(layout.ratio - 16 / 9) < 0.01);
+      assert.ok(layout.stageFits);
+      assert.ok(layout.seekHits);
+      await page.eval('document.querySelector(".frameBtn").focus()');
+      await page.pressKey("Enter");
+      await page.waitFor(
+        'Boolean(document.querySelector("#ratePanel:popover-open"))',
+        "gear opened",
+      );
+      await page.assertActiveElement(
+        '#ratePanel [aria-pressed="true"]',
+        "selected frame rate focused",
+      );
+      assert.ok(
+        await page.eval<boolean>(`(() => {
+        const { top, left, right, bottom } = document.querySelector("#ratePanel").getBoundingClientRect();
+        return top >= 7 && left >= 7 && right <= innerWidth - 7 && bottom <= innerHeight - 7;
+      })()`),
+      );
+      await page.pressKey("Escape");
+      await page.assertActiveElement(".frameBtn", "gear restored focus");
+    }
+
+    await page.pressKey("Escape");
+    await page.waitFor('!document.querySelector(".view.full")', "fullscreen exited");
+    await page.assertActiveElement(".expBtn", "fullscreen restored focus");
+  });
+});
+
 test("regression: tapping tag gap or hint focuses #tagField without removing tags", async () => {
   await withBrowserPage(async (page, tuneId) => {
     await openTunePage(page, tuneId);
