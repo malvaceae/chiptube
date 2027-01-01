@@ -25,9 +25,8 @@ export function PageControls({
       return () => {
         // 取得完了でボタンが消えるときにフォーカスがbodyへ落ちないようにする。
         if (document.activeElement === button) {
-          (retryHeading?.current ?? document.getElementById("body"))?.focus({
-            preventScroll: true,
-          });
+          if (retryHeading?.current) retryHeading.current.focus();
+          else document.getElementById("body")?.focus({ preventScroll: true });
         }
       };
     },

@@ -15,6 +15,7 @@
   --button: 36px;
   --dense: 32px;
   --focus-width: 2.5px;
+  --focus-offset: 3px;
   --target: 28px;
   --field-height: max(40px, var(--target));
   --field-font-size: 14px;
@@ -237,7 +238,7 @@ button[aria-disabled="true"] {
   outline: var(--focus-width) solid var(--a);
 }
 :focus-visible {
-  outline-offset: 3px;
+  outline-offset: var(--focus-offset);
 }
 input,
 select,
