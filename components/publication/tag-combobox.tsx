@@ -36,6 +36,7 @@ export function TagCombobox({ field, value, onChange, active, setActive, disable
   const [popular, setPopular] = useState<string[]>([]);
   const [unavailable, setUnavailable] = useState(false);
   const list = useRef<HTMLDivElement>(null);
+  const entry = useRef<HTMLDivElement>(null);
   const composing = useRef(false);
   const full = selected.length === MAX_TAGS_PER_TUNE;
   // 未選択のまま開いているときは-1、閉じているときはnull。
@@ -70,6 +71,32 @@ export function TagCombobox({ field, value, onChange, active, setActive, disable
       live = false;
     };
   }, [setActive]);
+
+  useLayoutEffect(() => {
+    const container = entry.current;
+    const box = list.current?.parentElement;
+    if (!container || !box) return;
+    // Flexの行数はCSSで参照できないため、折り返し時だけ枠に余白を足す。
+    const syncWrapped = () => {
+      const firstToken = container.querySelector(".token");
+      const input = field.current;
+      if (!firstToken || !input) {
+        delete box.dataset.wrapped;
+        return;
+      }
+      const firstBottom = firstToken.getBoundingClientRect().bottom;
+      const lastToken = container.querySelector("#tokens")?.lastElementChild;
+      const wrapped =
+        firstBottom - 1 <= input.getBoundingClientRect().top ||
+        (lastToken instanceof HTMLElement &&
+          firstBottom - 1 <= lastToken.getBoundingClientRect().top);
+      box.toggleAttribute("data-wrapped", wrapped);
+    };
+    syncWrapped();
+    const observer = new ResizeObserver(syncWrapped);
+    observer.observe(container);
+    return () => observer.disconnect();
+  }, [selected, draft, field, locale]);
 
   useLayoutEffect(() => {
     const choices = list.current;
@@ -218,7 +245,7 @@ export function TagCombobox({ field, value, onChange, active, setActive, disable
       </div>
       <div className="tagAnchor tagBox">
         <div className="tagRow">
-          <div className="tagEntry">
+          <div className="tagEntry" ref={entry}>
             <span id="tokens">
               {selected.map((tag, i) => (
                 <button

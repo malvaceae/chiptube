@@ -15,19 +15,8 @@
   flex-direction: column;
   justify-content: center;
 }
-.tagBox:has(.token) {
-  /* 2行の操作域が占める最小の高さで、上下各6pxを確保する。 */
-  height: calc-size(auto, size + clamp(0px, size - 2 * var(--field-height) + 12px, 12px));
-}
-@supports not (height: calc-size(auto, size)) {
-  /* 高さに余白を足せない場合も、説明との間に輪郭の分を残す。 */
-  .tagBox:has(.token)::before {
-    inset-block: clamp(
-      1px,
-      2 * var(--field-height) - 100%,
-      (var(--field-height) - var(--button)) / 2
-    );
-  }
+.tagBox[data-wrapped] {
+  padding-block: 6px;
 }
 .tagRow {
   display: flex;

@@ -2436,6 +2436,9 @@ test("regression: tapping tag gap or hint focuses #tagField without removing tag
         frameHeight: number;
         fieldHeight: number;
         rowGap: number;
+        labelGap: number;
+        hintGap: number;
+        faceGap: number;
       }>(`
         (() => {
           const box = document.querySelector(".tagBox");
@@ -2444,6 +2447,8 @@ test("regression: tapping tag gap or hint focuses #tagField without removing tag
           const frame = getComputedStyle(box, "::before");
           const field = document.querySelector("#tagField").getBoundingClientRect();
           const tokens = box.querySelectorAll(".token");
+          const frameTop = rect.top + parseFloat(frame.top);
+          const frameBottom = rect.bottom - parseFloat(frame.bottom);
           return {
             topInset: tokens[0].getBoundingClientRect().top - rect.top,
             bottomInset: rect.bottom - field.bottom,
@@ -2451,6 +2456,9 @@ test("regression: tapping tag gap or hint focuses #tagField without removing tag
             frameHeight: rect.height - parseFloat(frame.top) - parseFloat(frame.bottom),
             fieldHeight: field.height,
             rowGap: field.top - tokens[tokens.length - 1].getBoundingClientRect().bottom,
+            labelGap: frameTop - document.querySelector("#tagLabel").parentElement.getBoundingClientRect().bottom,
+            hintGap: document.querySelector("#tagHint").getBoundingClientRect().top - frameBottom,
+            faceGap: tokens[0].getBoundingClientRect().top + parseFloat(getComputedStyle(tokens[0], "::before").top) - frameTop,
           };
         })()
       `);
@@ -2473,6 +2481,9 @@ test("regression: tapping tag gap or hint focuses #tagField without removing tag
     assert.equal(wrapped.fieldHeight, 44);
     assert.equal(wrapped.rowGap, 0);
     assert.equal(wrapped.toggleOffset, 6);
+    assert.equal(wrapped.labelGap, 6);
+    assert.equal(wrapped.hintGap, 6);
+    assert.equal(wrapped.faceGap, 8);
 
     await page.pressKey("Escape");
     await page.pressKey("ArrowDown");
@@ -2485,6 +2496,10 @@ test("regression: tapping tag gap or hint focuses #tagField without removing tag
     await page.waitFor(
       'document.querySelectorAll("#tokens .token").length === 2',
       "last tag removed",
+    );
+    await page.waitFor(
+      'document.querySelector(".tagBox").hasAttribute("data-wrapped")',
+      "narrow tags wrap",
     );
     await page.setTouchEmulation(false);
     await page.setViewport(1280, 800, false);
