@@ -564,7 +564,7 @@ body:has(#toolPanel:popover-open :is(.gridOptions, .selectionTools, .noteFields)
 .noteFeedback[role="alert"] {
   color: var(--red);
 }
-#toolPanel:has(.selectionTools, .copyNotes) {
+.toolContent:has(.selectionTools, .copyNotes) {
   scroll-padding-top: 60px;
 }
 #toolPanel:has(.selectionTools, .copyNotes) .dialogHead {

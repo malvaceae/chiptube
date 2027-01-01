@@ -503,6 +503,54 @@ test("Studio expand eligibility agrees across restore and live layouts", async (
   }
 });
 
+test("Studio grid panel moves beside the trigger and back on resize", async () => {
+  const browser = await CdpBrowser.launch();
+  try {
+    const page = await browser.openPage(1280, 420);
+    const url = new URL("/studio", baseUrl).href;
+    await page.send("Network.setCookie", {
+      name: "chiptube-display",
+      value: "ja.light.light",
+      url,
+    });
+    await page.goto(url);
+    await page.waitFor('!!document.querySelector("#stamp")', "Studio editor");
+    await page.eval(
+      'document.fonts.ready.then(() => document.querySelector(".snapValue").focus())',
+    );
+    await page.pressKey("Enter");
+    await page.waitFor('!!document.querySelector("#toolPanel:popover-open .gridOptions")', "Grid");
+    for (const [width, height] of [
+      [1280, 420],
+      [1280, 220],
+      [1280, 420],
+      [375, 220],
+    ] as const) {
+      await page.setViewport(width, height);
+      await page.raf(3);
+      const state = await page.eval<{ gap: number; inside: boolean; hit: boolean }>(`(() => {
+        const trigger = document.querySelector(".snapValue").getBoundingClientRect();
+        const panel = document.querySelector("#toolPanel .toolContent").getBoundingClientRect();
+        const active = document.activeElement;
+        const rect = active.getBoundingClientRect();
+        return {
+          gap: innerHeight === 220 ? trigger.left - panel.right : panel.top - trigger.bottom,
+          inside: panel.top >= 8 && panel.bottom <= innerHeight - 8,
+          hit: !!active.closest(".gridOptions") && active.contains(
+            document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2)
+          ),
+        };
+      })()`);
+      if (width === 1280) assert.ok(Math.abs(state.gap - 5) < 1, `grid panel gap at ${height}px`);
+      assert.ok(state.inside && state.hit, `grid panel reach at ${width}×${height}`);
+    }
+    await page.pressKey("Escape");
+    await page.assertActiveElement(".snapValue", "grid opener after resize");
+  } finally {
+    await browser.close();
+  }
+});
+
 test("Studio project replacement preserves keyboard focus on the menu opener", async () => {
   const browser = await CdpBrowser.launch();
   try {
