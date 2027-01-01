@@ -73,31 +73,65 @@ export function Stage({
     const deck = el?.querySelector<HTMLDivElement>(".deck");
     if (!el || !deck) return;
     el.classList.remove("asleep");
-    if (!playing || !full) return;
+    deck.inert = false;
+    if (!playing || !el.classList.contains("over")) return;
     timer.current = window.setTimeout(() => {
-      if (
-        !el.isConnected ||
-        getComputedStyle(el.querySelector(".stage")!).getPropertyValue("--overlaid") !== "1" ||
-        document.querySelector(":popover-open,dialog[open]")
-      )
-        return;
+      if (!el.isConnected || document.querySelector(":popover-open,dialog[open]")) return;
       if (
         deck.matches(":has(:focus-visible)") ||
         (deck.matches(":hover") && matchMedia("(hover:hover)").matches)
       )
         return;
       el.classList.add("asleep");
+      deck.inert = true;
     }, 2400);
-  }, [full, playing, viewer]);
+  }, [playing, viewer]);
 
   useLayoutEffect(() => {
-    wake();
-    window.addEventListener("resize", wake);
+    const el = viewer.current!;
+    const deck = el.querySelector<HTMLDivElement>(".deck")!;
+    const seek = deck.querySelector<HTMLDivElement>(".seek");
+    const stage = el.querySelector<HTMLDivElement>(".stage")!;
+    function adapt() {
+      const deckRect = deck.getBoundingClientRect();
+      const stageClearance = deckRect.height;
+      if (el.style.getPropertyValue("--stage-clearance") !== stageClearance + "px")
+        el.style.setProperty("--stage-clearance", stageClearance + "px");
+      const bottom = full ? parseFloat(getComputedStyle(el).getPropertyValue("--safe-bottom")) : 0;
+      const over =
+        full && window.innerHeight < (window.innerWidth * 9) / 16 + stageClearance + bottom;
+      const changed = el.classList.contains("over") !== over;
+      if (changed) el.classList.toggle("over", over);
+      const icon = over ? el.querySelector<SVGSVGElement>(".centerplay svg") : null;
+      let coverCenter = false;
+      if (icon) {
+        const iconRect = icon.getBoundingClientRect();
+        const box = changed ? deck.getBoundingClientRect() : deckRect;
+        const seekRect = seek?.getBoundingClientRect();
+        const top = seekRect ? Math.min(box.top, seekRect.top) : box.top;
+        const end = seekRect ? Math.max(box.bottom, seekRect.bottom) : box.bottom;
+        const left = seekRect ? Math.min(box.left, seekRect.left) : box.left;
+        const right = seekRect ? Math.max(box.right, seekRect.right) : box.right;
+        coverCenter =
+          top < iconRect.bottom &&
+          end > iconRect.top &&
+          left < iconRect.right &&
+          right > iconRect.left;
+      }
+      el.classList.toggle("coverCenter", coverCenter);
+      wake();
+    }
+    adapt();
+    const resize = new ResizeObserver(adapt);
+    resize.observe(deck);
+    resize.observe(stage);
+    window.addEventListener("resize", adapt);
     return () => {
-      window.removeEventListener("resize", wake);
+      resize.disconnect();
+      window.removeEventListener("resize", adapt);
       clearTimeout(timer.current);
     };
-  }, [wake]);
+  }, [wake, full, viewer]);
 
   useLayoutEffect(() => {
     if (!full) {
@@ -203,47 +237,43 @@ export function Stage({
         wake();
       }}
     >
-      <div className="stageLayout">
-        <div className="stageSlot">
-          <div className="stage">
-            <Visualizer
-              player={player}
-              display={display}
-              muted={muted}
-              frameRate={settings.frameRate}
-              playing={playing}
-              showHud={!failure}
-            />
-            <button
-              type="button"
-              className={playing ? "centerplay on" : "centerplay"}
-              title={label}
-              aria-busy={state === "loading" || state === "cancelStart"}
-              disabled={disabled}
-              onClick={onToggle}
-            >
-              <span className="sr">{label}</span>
-              {!playing && <Icon name={state === "cancelStart" ? "close" : "play"} size={32} />}
-            </button>
-            {failure && <div className="hud">{failure}</div>}
-          </div>
-        </div>
-        <Deck
+      <div className="stage">
+        <Visualizer
           player={player}
-          duration={duration}
-          settings={settings}
-          setSettings={setSettings}
-          full={full}
-          toggleFull={toggleFull}
-          onToggle={() => {
-            onToggle();
-            viewer.current
-              ?.querySelector<HTMLButtonElement>(".centerplay")
-              ?.focus({ preventScroll: true });
-          }}
-          wake={wake}
+          display={display}
+          muted={muted}
+          frameRate={settings.frameRate}
+          playing={playing}
+          showHud={!failure}
         />
+        <button
+          type="button"
+          className={playing ? "centerplay on" : "centerplay"}
+          title={label}
+          aria-busy={state === "loading" || state === "cancelStart"}
+          disabled={disabled}
+          onClick={onToggle}
+        >
+          <span className="sr">{label}</span>
+          {!playing && <Icon name={state === "cancelStart" ? "close" : "play"} size={32} />}
+        </button>
+        {failure && <div className="hud">{failure}</div>}
       </div>
+      <Deck
+        player={player}
+        duration={duration}
+        settings={settings}
+        setSettings={setSettings}
+        full={full}
+        toggleFull={toggleFull}
+        onToggle={() => {
+          onToggle();
+          viewer.current
+            ?.querySelector<HTMLButtonElement>(".centerplay")
+            ?.focus({ preventScroll: true });
+        }}
+        wake={wake}
+      />
     </fieldset>
   );
 }

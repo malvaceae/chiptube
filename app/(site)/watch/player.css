@@ -28,11 +28,7 @@
   overflow: hidden;
   border-radius: 5px 5px 0 0;
 }
-.stageLayout {
-  display: contents;
-}
 .view.full .viewer {
-  --full-stage-height: min(100dvh, 100vw * 9 / 16);
   /* 16:9の映像の外側にある黒帯と安全領域を二重に引かない。 */
   --stage-edge: max(0px, (100vw - 100dvh * 16 / 9) / 2);
   position: fixed;
@@ -41,7 +37,6 @@
   display: flex;
   justify-content: center;
   flex-direction: column;
-  padding-bottom: var(--safe-bottom);
   z-index: 50;
   background: #070a12;
 }
@@ -62,18 +57,17 @@
   border: 2.5px solid var(--a);
   visibility: hidden;
 }
-.view.full .stageSlot {
-  container: full-stage / size;
-  flex: 0 1 var(--full-stage-height);
+.view.full .viewer:not(.over) {
+  padding-bottom: var(--safe-bottom);
 }
 .view.full .stage {
-  height: var(--full-stage-height);
-  width: min(100%, 100dvh * 16 / 9);
-  margin-inline: auto;
+  width: 100%;
+  margin: 0 auto;
+  flex-shrink: 0;
 }
 .view.full .deck {
   margin-inline: max(var(--stage-edge), var(--site-left)) max(var(--stage-edge), var(--site-right));
-  background: color-mix(in srgb, var(--s) 94%, transparent);
+  background: var(--s);
 }
 body:has(.view.full) {
   overflow: hidden;
