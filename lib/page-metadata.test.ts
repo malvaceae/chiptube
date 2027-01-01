@@ -20,6 +20,7 @@ test("fixed metadata uses the display language, keeps search text out of social 
   assert.equal(meta.title, "検索 · <& 🎵 #chip | ChipTube");
   assert.deepEqual(meta.robots, { index: false, follow: false });
   assert.equal(meta.openGraph, null);
+  assert.equal(meta.twitter, null);
   assert.equal(meta.alternates, null);
   assert.deepEqual(feedMetadataState({ q: "hidden", resume: "feed" }), {
     page: "resume",
@@ -57,12 +58,16 @@ test("only the eligible public routes have canonical and social URLs on the trus
     fixedMetadata("settings", "en", false),
     fixedMetadata("draft", "ja", false),
     fixedMetadata("error", "ja", false),
+    fixedMetadata("missing", "ja", false),
+    fixedMetadata("resume", "ja", false),
+    fixedMetadata("studio", "ja", true),
     fixedMetadata("home", "en", true),
     profileMetadata(profile, "ja", true),
   ]) {
     assert.deepEqual(meta.robots, { index: false, follow: false });
     assert.equal(meta.alternates?.canonical, undefined);
-    assert.equal(meta.openGraph?.url, undefined);
+    assert.equal(meta.openGraph, null);
+    assert.equal(meta.twitter, null);
   }
 });
 
@@ -84,7 +89,22 @@ test("published watch metadata preserves ID case, title and summary and compacts
   assert.ok(description.length <= 160);
   assert.match(description.slice(prefix.length), /^(👩‍👩‍👧‍👧)+…$/u);
   assert.equal(metadata.openGraph?.description, description);
-  assert.equal(tuneMetadata(tune, true).openGraph, undefined);
+  const image = {
+    url: "https://chiptu.be/og/watch?v=MidiABC123",
+    alt: "<A & B> 🎵 — chip · 120 BPM · 01:02",
+    width: 1200,
+    height: 630,
+    type: "image/png",
+  };
+  assert.deepEqual(metadata.openGraph?.images, [image]);
+  assert.deepEqual(metadata.twitter?.images, [image]);
+  assert.equal(metadata.twitter?.card, "summary_large_image");
+  assert.deepEqual(tuneMetadata({ ...tune, id: "MiXeD+/&~" }, false).openGraph?.images, [
+    { ...image, url: "https://chiptu.be/og/watch?v=MiXeD%2B%2F%26~" },
+  ]);
+  const preview = tuneMetadata(tune, true);
+  assert.equal(preview.openGraph, null);
+  assert.equal(preview.twitter, null);
 });
 
 test("WebSite JSON-LD contains only website identity and safely serializes script text", () => {
@@ -97,4 +117,32 @@ test("WebSite JSON-LD contains only website identity and safely serializes scrip
   const value = { name: '</script><img src=x onerror="x"> & 🎵' };
   assert.ok(!scriptJson(value).includes("<"));
   assert.deepEqual(JSON.parse(scriptJson(value)), value);
+});
+
+test("public home, Studio and channel share the common image with Open Graph and X", () => {
+  const image = {
+    url: "https://chiptu.be/og",
+    alt: "ChipTube — Make MIDI music in your browser.",
+    width: 1200,
+    height: 630,
+    type: "image/png",
+  };
+  for (const metadata of [
+    fixedMetadata("home", "en", false),
+    fixedMetadata("studio", "ja", false),
+    profileMetadata({ displayName: "音", username: "chip_demo", bio: "" }, "ja", false),
+  ]) {
+    assert.deepEqual(metadata.openGraph?.images, [image]);
+    assert.deepEqual(metadata.twitter, {
+      title: metadata.title,
+      description: metadata.description,
+      card: "summary_large_image",
+      images: [image],
+    });
+  }
+  for (const page of ["terms", "privacy"] as const) {
+    const metadata = fixedMetadata(page, "en", false);
+    assert.equal(metadata.openGraph, null);
+    assert.equal(metadata.twitter, null);
+  }
 });

@@ -54,12 +54,16 @@ export function PageCopy(props: Props) {
       }
       const node = head.querySelector("title");
       if (node && node.textContent !== title) node.textContent = title;
-      for (const selector of ['meta[name="description"]', 'meta[property="og:description"]']) {
+      for (const [selector, content] of [
+        ['meta[name="description"]', description],
+        ['meta[property="og:description"]', description],
+        ['meta[name="twitter:description"]', description],
+        ['meta[property="og:title"]', title],
+        ['meta[name="twitter:title"]', title],
+      ]) {
         const meta = head.querySelector<HTMLMetaElement>(selector);
-        if (meta && meta.content !== description) meta.content = description;
+        if (meta && meta.content !== content) meta.content = content;
       }
-      const og = head.querySelector<HTMLMetaElement>('meta[property="og:title"]');
-      if (og && og.content !== title) og.content = title;
     };
     // Next.jsが遷移後にメタデータを差し替えたり、ストリーミングで追加したりする。
     const observer = new MutationObserver(update);
