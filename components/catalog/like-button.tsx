@@ -33,7 +33,10 @@ export function LikeButton({
   const [failed, setFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const button = useRef<HTMLButtonElement>(null);
+  const submitting = useRef(false);
   const account = user && !user.deleting ? user.id : null;
+  const checking = !!account && liked === undefined && !failed;
+  const unavailable = loading || !!problem || !!user?.deleting || pending || checking;
   useEffect(() => {
     if (!account || count !== undefined) return;
     let alive = true;
@@ -65,6 +68,7 @@ export function LikeButton({
     };
   }, [account, id, count, attempt, recheckAccount, cardLike]);
   async function toggle() {
+    if (unavailable || submitting.current) return;
     if (!account) {
       if (onDismiss) {
         // ダイアログを閉じてからヘッダーの操作を有効にする。
@@ -78,6 +82,7 @@ export function LikeButton({
       setAttempt((value) => value + 1);
       return;
     }
+    submitting.current = true;
     setPending(true);
     try {
       const send = () => tunes.setLike(account, { tuneId: id, liked: !liked });
@@ -93,37 +98,37 @@ export function LikeButton({
       recheckAccount(error);
       setFailed(true);
     } finally {
+      submitting.current = false;
       setPending(false);
     }
   }
 
   const label = t(locale, failed && liked === undefined ? "tryAgain" : liked ? "unlike" : "like");
+  const formattedTotal = total?.toLocaleString(locale);
+  const countLabel =
+    formattedTotal !== undefined
+      ? t(locale, "likeCount").replace("{count}", formattedTotal)
+      : undefined;
   return (
     <>
       <button
         ref={button}
         type="button"
         className={total === undefined ? "row" : "minor heart"}
-        aria-label={label}
-        title={label}
-        aria-pressed={!!liked}
-        disabled={
-          loading ||
-          !!problem ||
-          user?.deleting ||
-          pending ||
-          (!!account && liked === undefined && !failed)
-        }
+        aria-label={countLabel}
+        aria-pressed={total === undefined ? undefined : !!liked}
+        aria-disabled={unavailable || undefined}
+        aria-busy={pending || checking || undefined}
         onClick={toggle}
       >
         <Icon name="heart" />
-        {total === undefined ? (
+        {formattedTotal === undefined ? (
           <>
             {label}
             {!user && !loading && !problem && <Icon name="next" size={15} />}
           </>
         ) : (
-          total.toLocaleString(locale)
+          formattedTotal
         )}
       </button>
       {failed && <p role="alert">{t(locale, "likeFailed")}</p>}

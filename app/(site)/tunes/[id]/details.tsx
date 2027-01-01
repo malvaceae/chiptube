@@ -152,13 +152,22 @@ function Share({ tune, close }: { tune: TuneListItem; close: () => void }) {
   const locale = useLocale();
   const url = new URL("/tunes/" + tune.id, window.location.origin).href;
   const [result, setResult] = useState<"ready" | "copying" | "copied" | "manual">("ready");
+  const copying = useRef(false);
+  const manualInput = useRef<HTMLInputElement>(null);
+  useLayoutEffect(() => {
+    if (result === "manual") manualInput.current?.focus({ preventScroll: true });
+  }, [result]);
   async function copy() {
+    if (copying.current) return;
+    copying.current = true;
     setResult("copying");
     try {
       await navigator.clipboard.writeText(url);
       setResult("copied");
     } catch {
       setResult("manual");
+    } finally {
+      copying.current = false;
     }
   }
   return (
@@ -175,6 +184,7 @@ function Share({ tune, close }: { tune: TuneListItem; close: () => void }) {
       {result === "manual" && (
         <span className="fieldFrame">
           <input
+            ref={manualInput}
             type="url"
             readOnly
             aria-label={t(locale, "linkLabel")}
@@ -187,7 +197,8 @@ function Share({ tune, close }: { tune: TuneListItem; close: () => void }) {
         <button
           type="button"
           className="minor"
-          disabled={result === "copying"}
+          aria-disabled={result === "copying" || undefined}
+          aria-busy={result === "copying" || undefined}
           onClick={() => void copy()}
         >
           {t(locale, "copyUrl")}
@@ -254,7 +265,8 @@ function Download({
       <button
         type="button"
         className="primary"
-        disabled={state === "loading"}
+        aria-disabled={state === "loading" || undefined}
+        aria-busy={state === "loading" || undefined}
         onClick={() => void save()}
       >
         {t(

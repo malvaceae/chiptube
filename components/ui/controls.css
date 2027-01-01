@@ -147,7 +147,7 @@ button[aria-disabled="true"] {
 .empty .retry[aria-disabled="true"] {
   cursor: progress;
 }
-:is(button, a):active:not(:disabled) {
+:is(button, a):active:not(:disabled, [aria-disabled="true"]) {
   transform: translateY(1px);
 }
 @media (hover: hover) {
@@ -162,7 +162,7 @@ button[aria-disabled="true"] {
   .clearGenres:hover {
     --fill: var(--e);
   }
-  .row:hover:not(:disabled) {
+  .row:hover:not(:disabled, [aria-disabled="true"]) {
     background: var(--e);
   }
 }
@@ -357,7 +357,7 @@ kbd {
 }
 :where(.ib:not(:disabled, [aria-disabled="true"])):active,
 .clearGenres:active,
-.txtBtn:active:not(:disabled) {
+.txtBtn:active:not(:disabled, [aria-disabled="true"]) {
   --fill: var(--e);
 }
 .ib[aria-pressed="true"],
@@ -408,6 +408,14 @@ kbd {
 }
 [role="alert"] {
   overflow-wrap: anywhere;
+}
+fieldset[aria-disabled="true"],
+textarea[aria-disabled="true"],
+.fieldFrame:has(> :is(input, select)[aria-disabled="true"]) {
+  opacity: 0.55;
+}
+fieldset[aria-disabled="true"] .radio {
+  cursor: default;
 }
 input[type="range"]:disabled {
   cursor: default;

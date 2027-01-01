@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import type { useWebMidi } from "@/hooks/use-web-midi";
 import { useLocale } from "@/hooks/use-preferences";
 import { Icon } from "@/components/ui/icon";
@@ -25,12 +25,25 @@ export function MidiInput({
 }) {
   const locale = useLocale();
   const [waiting, setWaiting] = useState(false);
+  const waitingRef = useRef(false);
+  const connectionButton = useRef<HTMLButtonElement>(null);
+  const moveFocus = useRef(false);
+
+  useLayoutEffect(() => {
+    if (!moveFocus.current) return;
+    moveFocus.current = false;
+    connectionButton.current?.focus({ preventScroll: true });
+  }, [midi.connected]);
+
   async function connect() {
-    if (waiting) return;
+    if (waitingRef.current) return;
+    waitingRef.current = true;
     setWaiting(true);
+    moveFocus.current = document.activeElement === connectionButton.current;
     try {
       await midi.connect();
     } finally {
+      waitingRef.current = false;
       setWaiting(false);
     }
   }
@@ -49,6 +62,7 @@ export function MidiInput({
         {back}
       </>
     );
+  const recordUnavailable = !canRecord && !recording;
   return (
     <>
       {midi.connected ? (
@@ -62,9 +76,11 @@ export function MidiInput({
             </p>
           </div>
           <button
+            ref={connectionButton}
             type="button"
             className="minor"
             onClick={() => {
+              moveFocus.current = document.activeElement === connectionButton.current;
               onStop();
               midi.disconnect();
             }}
@@ -73,7 +89,14 @@ export function MidiInput({
           </button>
         </>
       ) : (
-        <button type="button" className="primary" disabled={waiting} onClick={() => void connect()}>
+        <button
+          ref={connectionButton}
+          type="button"
+          className="primary"
+          aria-disabled={waiting || undefined}
+          aria-busy={waiting || undefined}
+          onClick={() => void connect()}
+        >
           <Icon name="waves" />
           {t(locale, waiting ? "checkingWebMidi" : "connectWebMidi")}
         </button>
@@ -91,8 +114,8 @@ export function MidiInput({
       <button
         type="button"
         className="minor rec"
-        disabled={!canRecord && !recording}
-        onClick={onRecord}
+        aria-disabled={recordUnavailable || undefined}
+        onClick={recordUnavailable ? undefined : onRecord}
       >
         <Icon name={recording ? "stop" : "record"} />
         {t(locale, recording ? "studioStopRecording" : "studioRecord")}

@@ -182,7 +182,15 @@ function SubmissionDialog({
               <Link href="/settings?tab=tunes">{t(locale, "tabMyTunes")}</Link>
             </p>
           )}
-          <button type="button" className="primary" disabled={busy} onClick={() => void send()}>
+          <button
+            type="button"
+            className="primary"
+            aria-disabled={busy || undefined}
+            aria-busy={busy || undefined}
+            onClick={() => {
+              if (!busy) void send();
+            }}
+          >
             {t(locale, busy ? "loading" : "checkUpload")}
           </button>
         </>

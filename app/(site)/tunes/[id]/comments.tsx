@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { useRef, useState, type FormEvent } from "react";
+import { useLayoutEffect, useRef, useState, type FormEvent } from "react";
 import { tunes, type TuneCommentItem, type TuneListItem } from "cdk-blocks";
 import { PageControls } from "@/components/catalog/page-controls";
 import { PublishedDate } from "@/components/catalog/published-date";
@@ -24,10 +24,13 @@ export function Comments({
   const locale = useLocale();
   const { user, problem, recheckAccount } = useCurrentUser();
   const accountId = user && !user.deleting ? user.id : null;
+  const section = useRef<HTMLElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
   const { items, total, controls, loading, failed, update, append } = usePages(initial, (cursor) =>
     tunes.listComments(tune.id, accountId, { cursor }),
   );
+  const itemsRef = useRef(items);
+  const focusAfterRemove = useRef<string | null>(null);
   const [draft, setDraft] = useState({ open: false, body: "" });
   const [pending, setPending] = useState<{ body: string; requestId: string } | null>(null);
   const [submitting, setSubmitting] = useState(false);
@@ -35,6 +38,24 @@ export function Comments({
   const [deleteFailed, setDeleteFailed] = useState(false);
   const input = useRef<HTMLTextAreaElement>(null);
   const canPost = tune.status === "published" && !user?.deleting && !problem && !loading && !failed;
+
+  useLayoutEffect(() => {
+    itemsRef.current = items;
+    const target = focusAfterRemove.current;
+    if (!target) return;
+    focusAfterRemove.current = null;
+    if (target !== "__empty__") {
+      const selector = `[data-comment-id="${CSS.escape(target)}"]`;
+      const nextControl =
+        section.current?.querySelector<HTMLElement>(`${selector} .danger`) ??
+        section.current?.querySelector<HTMLElement>(`${selector} a`);
+      if (nextControl) {
+        nextControl.focus({ preventScroll: true });
+        return;
+      }
+    }
+    heading.current?.focus({ preventScroll: true });
+  }, [items]);
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -67,6 +88,10 @@ export function Comments({
     setDeleteFailed(false);
     try {
       await tunes.deleteComment(accountId, id);
+      const current = itemsRef.current;
+      const index = current.findIndex((comment) => comment.id === id);
+      const next = index >= 0 ? (current[index + 1]?.id ?? current[index - 1]?.id) : undefined;
+      focusAfterRemove.current = next ?? "__empty__";
       update((list) => list.filter((comment) => comment.id !== id));
     } catch (error) {
       recheckAccount(error);
@@ -74,8 +99,10 @@ export function Comments({
     }
   }
 
+  const cannotSubmit = submitting || (!pending && !draft.body.trim());
+
   return (
-    <section className="comments">
+    <section className="comments" ref={section}>
       <h2 ref={heading} tabIndex={-1}>
         {t(locale, "comments")} <span className="mono dim">{total ?? tune.commentCount}</span>
       </h2>
@@ -94,7 +121,7 @@ export function Comments({
         </button>
       )}
       {items.map(({ author, body, createdAt, id }) => (
-        <article key={id}>
+        <article key={id} data-comment-id={id}>
           <p>{body}</p>
           <div className="line dim">
             <Link href={"/users/" + encodeURIComponent(author.username)}>{author.displayName}</Link>
@@ -146,7 +173,8 @@ export function Comments({
             <button
               type="submit"
               className="primary"
-              disabled={submitting || (!pending && !draft.body.trim())}
+              aria-disabled={cannotSubmit || undefined}
+              aria-busy={submitting || undefined}
             >
               {t(locale, submitting ? "commentPosting" : pending ? "commentRetry" : "postComment")}
             </button>

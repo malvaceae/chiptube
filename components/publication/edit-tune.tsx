@@ -307,7 +307,13 @@ function VisibilityConfirmation({
         <p>{t(locale, draft ? "restoreDraftHint" : "publishHint")}</p>
       </div>
       {failed && <p role="alert">{t(locale, "updateFailed")}</p>}
-      <button className="primary" type="button" disabled={saving} onClick={onConfirm}>
+      <button
+        className="primary"
+        type="button"
+        aria-disabled={saving || undefined}
+        aria-busy={saving || undefined}
+        onClick={saving ? undefined : onConfirm}
+      >
         {t(locale, saving ? "saving" : draft ? "restoreDraft" : "publishTune")}
       </button>
     </>

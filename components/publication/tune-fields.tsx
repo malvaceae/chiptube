@@ -136,7 +136,8 @@ export function TuneFields({
                 aria-describedby={titleError ? "titleError" : undefined}
                 ref={titleField}
                 required
-                disabled={saving}
+                readOnly={saving}
+                aria-disabled={saving || undefined}
                 maxLength={MAX_TITLE_LENGTH}
                 value={name}
                 onChange={(event) => {
@@ -160,7 +161,8 @@ export function TuneFields({
               aria-describedby={invalid === "description" ? "descriptionError" : undefined}
               rows={2}
               maxLength={MAX_DESCRIPTION_LENGTH}
-              disabled={saving}
+              readOnly={saving}
+              aria-disabled={saving || undefined}
               value={description}
               onChange={(event) => {
                 setDescription(event.target.value);
@@ -185,7 +187,12 @@ export function TuneFields({
         </p>
       )}
       {ready && (
-        <button type="submit" className="primary" disabled={saving}>
+        <button
+          type="submit"
+          className="primary"
+          aria-disabled={saving || undefined}
+          aria-busy={saving || undefined}
+        >
           {t(locale, saving ? "saving" : initial ? "save" : "reviewButton")}
         </button>
       )}

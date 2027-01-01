@@ -82,9 +82,9 @@ export function Review({
         <button
           type="button"
           className="minor"
-          disabled={phase === "committing"}
+          aria-disabled={phase === "committing" || undefined}
           onClick={() => {
-            if (cancel()) onBack();
+            if (phase !== "committing" && cancel()) onBack();
           }}
         >
           {t(locale, phase === "sending" ? "cancel" : "back")}
@@ -92,8 +92,11 @@ export function Review({
         <button
           type="button"
           className="primary grow"
-          disabled={busy}
-          onClick={() => void send(file, fields)}
+          aria-disabled={busy || undefined}
+          aria-busy={busy || undefined}
+          onClick={() => {
+            if (!busy) void send(file, fields);
+          }}
         >
           {t(locale, action)}
         </button>

@@ -154,6 +154,7 @@ const MESSAGES = {
     frameLimit: "Frame rate limit",
     mixer: "Mixer",
     like: "Like",
+    likeCount: "Like {count}",
     downloadMidi: "Download MIDI",
     linkLabel: "Link to tune",
     updateFailed: "Could not save the changes.",
@@ -499,8 +500,13 @@ const MESSAGES = {
     fieldUsername: "Username",
     usernameHelp:
       "Use 3 to 30 lowercase letters, digits, underscores or hyphens. Start and end with a letter or digit.",
+    usernameInvalid: "Check the username format.",
+    usernameTaken: "This username is already taken.",
     fieldDisplayName: "Display Name",
+    displayNameRequired: "Enter a display name.",
+    checkDisplayName: "Check the characters and length of the display name.",
     fieldBio: "Bio",
+    checkBio: "Check the characters and length of the bio.",
     profileSaved: "Profile saved.",
     dangerZoneDesc:
       "Your profile and tunes will be hidden first. MIDI files, likes and comments are then removed. Local Studio projects are kept.",
@@ -670,6 +676,7 @@ const MESSAGES = {
     frameLimit: "描画の上限",
     mixer: "ミキサー",
     like: "いいね",
+    likeCount: "いいね {count}",
     downloadMidi: "MIDIを保存",
     linkLabel: "作品のリンク",
     updateFailed: "変更を保存できませんでした。",
@@ -1009,8 +1016,13 @@ const MESSAGES = {
     fieldUsername: "ユーザー名",
     usernameHelp:
       "半角の英小文字・数字・アンダースコア・ハイフンで3 ~ 30文字。先頭と末尾には英小文字か数字を使ってください。",
+    usernameInvalid: "ユーザー名の形式を確認してください。",
+    usernameTaken: "このユーザー名はすでに使われています。",
     fieldDisplayName: "表示名",
+    displayNameRequired: "表示名を入力してください。",
+    checkDisplayName: "表示名の文字と長さを確認してください。",
     fieldBio: "自己紹介",
+    checkBio: "自己紹介の文字と長さを確認してください。",
     profileSaved: "プロフィールを保存しました。",
     dangerZoneDesc:
       "プロフィールと投稿を非公開にしてから、MIDIファイル、いいね、コメントを順に削除します。この端末のStudioプロジェクトは残ります。",

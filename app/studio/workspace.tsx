@@ -740,15 +740,26 @@ function StudioEditor({
     }
   };
 
-  const deleteProject = async () => {
+  const deletedEntries = useRef<DraftInfo[] | null>(null);
+  const deleteProject = async (): Promise<string | void> => {
     const signal = startReplacement();
+    deletedEntries.current = null;
     try {
       const entries = await draft.remove(signal);
       if (signal.aborted) return;
-      openDraft(createEmptyStudioProject(t(locale, "studioUntitled")), 0, entries, false);
+      deletedEntries.current = entries;
     } catch {
-      if (!signal.aborted) setTuneLoadError("studioProjectFailed");
+      if (!signal.aborted) {
+        setTuneLoadError("studioProjectFailed");
+        return t(locale, "studioProjectFailed");
+      }
     }
+  };
+  const finishDeleteProject = () => {
+    const nextEntries = deletedEntries.current;
+    deletedEntries.current = null;
+    if (!nextEntries) return;
+    openDraft(createEmptyStudioProject(t(locale, "studioUntitled")), 0, nextEntries, false);
   };
 
   const handleUpdateSelectedNote = (patch: NoteChange, group?: string) => {
@@ -888,7 +899,7 @@ function StudioEditor({
   }
   function duplicate() {
     const copy = finishForOutput();
-    void replaceProject({
+    return replaceProject({
       ...copy,
       id: createStudioId("proj"),
       title: limitTitle(copy.title + " (" + t(locale, "studioCopy") + ")"),
@@ -1211,11 +1222,12 @@ function StudioEditor({
           canSave={canSave}
           canDelete={canSave && entries.some((entry) => entry.id === draft.id)}
           onSelect={openLocalProject}
-          onNew={() => void replaceProject(createEmptyStudioProject(t(locale, "studioUntitled")))}
-          onTemplate={() => void replaceProject(createDefaultStudioProject())}
+          onNew={() => replaceProject(createEmptyStudioProject(t(locale, "studioUntitled")))}
+          onTemplate={() => replaceProject(createDefaultStudioProject())}
           onImport={openImport}
           onDuplicate={duplicate}
           onDelete={deleteProject}
+          onDeleted={finishDeleteProject}
           onSave={saveProject}
           onDismiss={dismiss}
         />

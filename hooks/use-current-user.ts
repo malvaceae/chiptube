@@ -36,6 +36,7 @@ export const CurrentUser = createContext<
 
 const waiting: Session = { user: null, loading: true, problem: null };
 const signedOut: Session = { ...waiting, loading: false };
+const SIGN_IN_RECOVERY_MS = 3000;
 
 async function readSession(): Promise<Session> {
   try {
@@ -52,6 +53,13 @@ export function useAccountSession() {
   const pending = useRef<symbol | null>(null);
   const channel = useRef<BroadcastChannel | null>(null);
   const changing = useRef(false);
+  const signInTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const clearSignInTimer = useCallback(() => {
+    if (signInTimer.current !== null) {
+      clearTimeout(signInTimer.current);
+      signInTimer.current = null;
+    }
+  }, []);
   const accountId = session.user?.id;
   const currentId = useRef(accountId);
   useLayoutEffect(() => {
@@ -113,12 +121,17 @@ export function useAccountSession() {
     const visible = () => {
       if (!document.hidden) refresh();
     };
+    const leaving = () => {
+      clearSignInTimer();
+    };
     const restored = (event: PageTransitionEvent) => {
       if (event.persisted) {
+        clearSignInTimer();
         changing.current = false;
         resetSession();
       }
     };
+    window.addEventListener("pagehide", leaving);
     window.addEventListener("pageshow", restored);
     document.addEventListener("visibilitychange", visible);
     let live = true;
@@ -127,16 +140,19 @@ export function useAccountSession() {
     });
     return () => {
       live = false;
+      clearSignInTimer();
       pending.current = null;
       updates?.close();
       channel.current = null;
+      window.removeEventListener("pagehide", leaving);
       window.removeEventListener("pageshow", restored);
       document.removeEventListener("visibilitychange", visible);
     };
-  }, [resetSession, refresh]);
+  }, [resetSession, refresh, clearSignInTimer]);
 
   const signOut = async () => {
     if (!isCurrentAccount()) return false;
+    clearSignInTimer();
     changing.current = true;
     setSignOutVersion((version) => version + 1);
     pending.current = null;
@@ -182,7 +198,14 @@ export function useAccountSession() {
         signInReturnPath(new URL(window.location.href), publishTarget),
       );
       window.location.assign(target);
+      clearSignInTimer();
+      // 遷移が中断または未発生で同じ画面に残った場合、再ログインと再取得を再び受け付ける。
+      signInTimer.current = setTimeout(() => {
+        signInTimer.current = null;
+        changing.current = false;
+      }, SIGN_IN_RECOVERY_MS);
     } catch {
+      clearSignInTimer();
       changing.current = false;
       setSession({ ...signedOut, problem: "signInFailed" });
     }

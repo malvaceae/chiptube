@@ -70,18 +70,6 @@ nav :is(button, a) {
   pointer-events: none;
   outline: 2.5px solid var(--a);
 }
-nav :is(button, a)[aria-current] {
-  color: var(--fg);
-}
-nav :is(button, a)[aria-current]:after {
-  content: "";
-  height: 2px;
-  background: var(--a);
-  position: absolute;
-  bottom: -1px;
-  left: 0;
-  right: 0;
-}
 .top .end {
   margin-left: auto;
   gap: 20px;

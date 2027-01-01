@@ -1,6 +1,5 @@
 "use client";
 
-import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   useCallback,
@@ -23,6 +22,7 @@ import { TuneDisplay } from "@/lib/audio/tune-display";
 import { t } from "@/lib/i18n";
 import { midiChannelIndex, type MidiSong } from "@/lib/midi";
 import type { InitialPage } from "@/lib/pages";
+import NotFoundMessage from "@/app/(site)/not-found";
 import { Comments } from "./comments";
 import type { DeckSettings } from "./deck";
 import { Details } from "./details";
@@ -201,15 +201,12 @@ function TuneView({
     </div>
   );
 
+  if (unavailable) return <NotFoundMessage />;
+
   return (
     <main id="body" tabIndex={-1} className={full ? "frame view full" : "frame view"}>
       <div className="focusCol">
-        {unavailable ? (
-          <>
-            <h1>{t(locale, "tuneNotFound")}</h1>
-            <Link href="/">{t(locale, "backToHome")}</Link>
-          </>
-        ) : tune ? (
+        {tune ? (
           <>
             <Stage
               player={player}

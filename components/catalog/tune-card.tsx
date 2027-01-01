@@ -82,7 +82,7 @@ export function TuneCard({ tune, compact = false, selected, onTag, onUnlike }: T
     : 0;
   const dismiss = () => setMenu(false);
   return (
-    <article className={compact ? "song compact" : "song"} ref={card}>
+    <article className={compact ? "song compact" : "song"} ref={card} data-tune-id={id}>
       <div className={status.playing ? "cover live" : "cover"}>
         <Link
           className="artLink"

@@ -105,7 +105,7 @@ export function ToolPanel({
     el.scrollTop = 0;
     const first =
       el.querySelector<HTMLButtonElement>(".gridOptions [aria-pressed=true]") ??
-      el.querySelector<HTMLButtonElement>(".dialogIn button:enabled") ??
+      el.querySelector<HTMLButtonElement>('.dialogIn button:enabled:not([aria-disabled="true"])') ??
       el.querySelector<HTMLButtonElement>(".dialogHead button");
     first?.focus({ preventScroll: true });
     const observer = new ResizeObserver(place);
@@ -171,8 +171,8 @@ export function ToolItem({
       type="button"
       className="row"
       {...(opensPanel && panelActivation)}
-      disabled={disabled}
-      onClick={onClick}
+      aria-disabled={disabled || undefined}
+      onClick={disabled ? undefined : onClick}
     >
       <Icon name={icon} />
       {label}

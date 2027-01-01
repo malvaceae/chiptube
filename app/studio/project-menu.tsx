@@ -16,12 +16,13 @@ interface ProjectMenuProps {
   canSave: boolean;
   canDelete: boolean;
   problem: MessageKey | null;
-  onSelect: (id: string) => void;
-  onNew: () => void;
+  onSelect: (id: string) => Promise<void>;
+  onNew: () => Promise<void>;
   onImport: () => void;
-  onTemplate: () => void;
-  onDuplicate: () => void;
-  onDelete: () => Promise<void>;
+  onTemplate: () => Promise<void>;
+  onDuplicate: () => Promise<void>;
+  onDelete: () => Promise<string | void>;
+  onDeleted: () => void;
   onSave: (title: string) => Promise<boolean>;
   onDismiss: () => void;
 }
@@ -39,6 +40,7 @@ export function ProjectMenu({
   onTemplate,
   onDuplicate,
   onDelete,
+  onDeleted,
   onSave,
   onDismiss,
 }: ProjectMenuProps) {
@@ -46,15 +48,32 @@ export function ProjectMenu({
   const notify = useContext(Notify);
   const [name, setName] = useState(title);
   const [busy, setBusy] = useState(false);
+  const busyRef = useRef(false);
   const composing = useRef(false);
-  async function save() {
-    if (busy || !canSave) return;
+  async function run(action: () => Promise<unknown>) {
+    if (busyRef.current) return;
+    busyRef.current = true;
     setBusy(true);
-    const stored = await onSave(projectTitle(name, locale));
-    setBusy(false);
-    if (stored) {
-      onDismiss();
-      notify("studioSaved");
+    try {
+      await action();
+    } finally {
+      busyRef.current = false;
+      setBusy(false);
+    }
+  }
+  async function save() {
+    if (busyRef.current || !canSave) return;
+    busyRef.current = true;
+    setBusy(true);
+    try {
+      const stored = await onSave(projectTitle(name, locale));
+      if (stored) {
+        onDismiss();
+        notify("studioSaved");
+      }
+    } finally {
+      busyRef.current = false;
+      setBusy(false);
     }
   }
   return (
@@ -80,7 +99,8 @@ export function ProjectMenu({
               <input
                 id="draftName"
                 value={name}
-                disabled={busy}
+                readOnly={busy}
+                aria-disabled={busy || undefined}
                 onChange={(event) => setName(event.currentTarget.value)}
                 onKeyDown={(event) => {
                   if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) {
@@ -107,7 +127,12 @@ export function ProjectMenu({
               />
             </span>
           </label>
-          <button type="submit" className="primary" disabled={!canSave || busy}>
+          <button
+            type="submit"
+            className="primary"
+            aria-disabled={!canSave || busy || undefined}
+            aria-busy={busy || undefined}
+          >
             {t(locale, busy ? "studioSaving" : "saveLocal")}
           </button>
         </form>
@@ -115,7 +140,7 @@ export function ProjectMenu({
         <ToolItem
           icon="plus"
           label={t(locale, "studioNewProject")}
-          onClick={onNew}
+          onClick={() => void run(onNew)}
           disabled={busy}
         />
         <ToolItem
@@ -130,20 +155,20 @@ export function ProjectMenu({
             key={entry.id}
             icon="studio"
             label={entry.title || t(locale, "studioUntitled")}
-            onClick={() => onSelect(entry.id)}
+            onClick={() => void run(() => onSelect(entry.id))}
             disabled={busy || entry.id === id}
           />
         ))}
         <ToolItem
           icon="studio"
           label={t(locale, "studioTemplate")}
-          onClick={onTemplate}
+          onClick={() => void run(onTemplate)}
           disabled={busy}
         />
         <ToolItem
           icon="copy"
           label={t(locale, "studioDuplicate")}
-          onClick={onDuplicate}
+          onClick={() => void run(onDuplicate)}
           disabled={!canSave || busy}
         />
         {canDelete && (
@@ -153,6 +178,7 @@ export function ProjectMenu({
             locale={locale}
             prompt={t(locale, "studioConfirmDelete")}
             onDelete={onDelete}
+            onDeleted={onDeleted}
             disabled={busy}
           />
         )}
