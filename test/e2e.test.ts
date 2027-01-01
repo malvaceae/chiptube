@@ -10,7 +10,7 @@ import { encodeSmf } from "../lib/midi";
 import { createDefaultStudioProject } from "../lib/studio/project";
 import { MIDI_CONTENT_TYPE } from "../lib/validation/schemas";
 import { assertLocalBrowserUrl, CdpBrowser, type CdpPage } from "./cdp";
-import { verifyBrowserFonts } from "./font-verification";
+import { startFontReport, verifyBrowserFonts } from "./font-verification";
 
 const isWin = process.platform === "win32";
 
@@ -20,6 +20,7 @@ const baseUrl = process.env.TEST_URL || `http://localhost:${serverPort}`;
 let server: ChildProcess | null = null;
 let api: Awaited<ReturnType<typeof connectApi>>;
 let browserSession: BrowserSession | null = null;
+let fontReport: ReturnType<typeof startFontReport> | undefined;
 
 interface BrowserSession {
   browser: CdpBrowser;
@@ -47,20 +48,26 @@ async function waitForServer() {
 }
 
 test.before(async () => {
-  const ready = await isServerReady();
-  if (!process.env.TEST_URL && !ready) {
-    // Windowsではnpm.cmdの起動にシェルが必要なため、引数を含む固定コマンドを渡す。
-    server = spawn("npm run dev", {
-      stdio: "ignore",
-      detached: !isWin,
-      shell: true,
-      env: { ...process.env, NODE_OPTIONS: "" },
-    });
-    server.unref();
-  }
+  if (process.env.FONT_REPORT_PATH) fontReport = startFontReport();
+  try {
+    const ready = await isServerReady();
+    if (!process.env.TEST_URL && !ready) {
+      // Windowsではnpm.cmdの起動にシェルが必要なため、引数を含む固定コマンドを渡す。
+      server = spawn("npm run dev", {
+        stdio: "ignore",
+        detached: !isWin,
+        shell: true,
+        env: { ...process.env, NODE_OPTIONS: "" },
+      });
+      server.unref();
+    }
 
-  if (!ready) await waitForServer();
-  api = await connectApi();
+    if (!ready) await waitForServer();
+    api = await connectApi();
+  } catch (error) {
+    fontReport?.fail(error);
+    throw error;
+  }
 });
 
 function signalServer(pid: number, signal: NodeJS.Signals | 0) {
@@ -130,7 +137,7 @@ async function connectApi() {
 }
 
 test("browser renders the expected ChipTube fonts", async () => {
-  await verifyBrowserFonts(baseUrl);
+  await verifyBrowserFonts(baseUrl, undefined, fontReport);
 });
 
 test("home page renders the feed sort controls", async () => {
