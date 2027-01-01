@@ -166,6 +166,11 @@ small,
   pointer-events: none;
   z-index: 60;
 }
+@supports (bottom: anchor-size(height)) {
+  #toast {
+    bottom: max(110px, anchor-size(--player height, env(safe-area-inset-bottom)) + 14px);
+  }
+}
 #toast.up {
   opacity: 1;
 }

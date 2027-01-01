@@ -1,26 +1,60 @@
 .viewer,
-.dock {
+html:has(.dock) {
   --seek-gap: 11px;
 }
-.dock {
-  position: fixed;
+html:has(.dock) {
+  --dock-row: 75px;
+  --dock-base: calc(1px + var(--dock-row) + env(safe-area-inset-bottom));
+  --dock-min: var(--dock-base);
+}
+/* 操作行と最低1行のエラーを残し、収まらない分だけエラー内でスクロールする。 */
+html:has(.dock [role="alert"]) {
+  --dock-limit: calc(100dvh - var(--h) - var(--control-height) - 2 * var(--toast-padding) + 1px);
+  --alert-line: calc(14px * var(--body-line-height));
+  --alert-pad: clamp(0px, (var(--dock-limit) - var(--dock-base) - var(--alert-line)) / 2, 4px);
+  --dock-min: calc(var(--dock-base) + var(--alert-line) + 2 * var(--alert-pad));
+}
+#app:has(> .dockSlot) {
+  display: flex;
+  flex-direction: column;
+  min-height: 100dvh;
+}
+:is(.feed, .subpage):has(+ .dockSlot) {
+  width: 100%;
+  margin-block: 0;
+  padding-bottom: 14px;
+}
+/* 末尾に最低150pxを確保し、再生欄の手前の空きは本文の操作を通す。 */
+.dockSlot {
+  position: sticky;
   bottom: 0;
-  left: 0;
-  right: 0;
   z-index: 6;
+  margin-top: auto;
+  min-height: calc(150px - 14px);
+  display: grid;
+  align-items: end;
+  pointer-events: none;
+}
+.dock {
+  anchor-name: --player;
+  pointer-events: auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  min-height: var(--dock-min);
+  max-height: var(--dock-limit, none);
   background: var(--s);
   border-top: 1px solid var(--line);
-  padding-inline-end: var(--dialog-scrollbar-width, 0px);
   padding-bottom: env(safe-area-inset-bottom);
 }
 .dock > .frame {
-  height: 75px;
-  gap: 16px;
+  width: 100%;
+  margin-block: 0;
 }
-.feed:has(+ .dock),
-.subpage:has(+ .dock) {
-  --dock-padding: max(150px, var(--dock-clearance));
-  padding-bottom: var(--dock-padding);
+.dock > .line {
+  flex: none;
+  height: var(--dock-row);
+  gap: 16px;
 }
 .miniId {
   max-width: 220px;
@@ -99,14 +133,8 @@ input[type="range"] {
 }
 
 .dock .frame[role="alert"] {
-  height: auto;
-  /* 本文のボタンの上下に輪郭の余白を取り、エラーは最低1行ずつ読めるようにする。 */
-  --available: calc(
-    100dvh - var(--h) - max(var(--button), var(--target)) - 2 * var(--toast-padding) -
-      var(--controls-height, 0px) - env(safe-area-inset-bottom)
-  );
-  max-height: max(1lh, var(--available));
-  padding-block: clamp(0px, (var(--available) - 1lh) / 2, 4px);
+  min-height: 1lh;
+  padding-block: var(--alert-pad);
   overflow-y: auto;
   overscroll-behavior-y: contain;
   outline-offset: -2px;

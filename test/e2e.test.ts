@@ -652,29 +652,45 @@ test("dock clearance includes the resized controls and wrapped playback error be
           const observer = new ResizeObserver(() => {
             if (innerWidth !== ${width}) return;
             observer.disconnect();
-            const root = getComputedStyle(document.documentElement);
-            const height = dock.getBoundingClientRect().height;
-            resolve([height, parseFloat(root.getPropertyValue("--dock-height"))]);
+            const { height, bottom } = dock.getBoundingClientRect();
+            const toast = document.querySelector("#toast").getBoundingClientRect();
+            const alert = dock.querySelector("[role=alert]");
+            resolve([height, bottom, innerHeight - toast.bottom, alert.clientHeight, alert.scrollHeight]);
           });
           observer.observe(dock);
         });
       })()`);
       await page.setViewport(width, 237);
-      const [initial, clearance] = await page.eval<number[]>(
+      const [initial, bottom, clearance, visible, total] = await page.eval<number[]>(
         "Promise.race([window.dockResize, new Promise((_, reject) => setTimeout(() => reject(Error('Dock resize timeout')), 3000))])",
       );
       await page.raf();
-      assert.equal(clearance, initial);
+      assert.equal(Math.round(bottom), 237);
+      assert.equal(clearance, Math.max(110, initial + 14));
+      assert.ok(visible >= 21 && visible < total);
       assert.equal(
         await page.eval('document.querySelector(".dock").getBoundingClientRect().height'),
         initial,
       );
     }
+    await page.setViewport(759, 500);
+    await page.raf(2);
+    assert.deepEqual(
+      await page.eval(`(() => {
+        scrollTo(0, document.documentElement.scrollHeight);
+        const dock = document.querySelector(".dock").getBoundingClientRect();
+        const footer = document.querySelector(".feedAbout").getBoundingClientRect();
+        return [dock.height > 150, dock.top - footer.bottom >= 13, Math.round(dock.bottom)];
+      })()`),
+      [true, true, 500],
+    );
     await page.eval('document.querySelector(".dock > .line > button:last-child").click()');
     await page.raf();
     assert.equal(
-      await page.eval('document.documentElement.style.getPropertyValue("--dock-height")'),
-      "",
+      await page.eval(
+        'innerHeight - document.querySelector("#toast").getBoundingClientRect().bottom',
+      ),
+      110,
     );
   });
 });
@@ -857,18 +873,20 @@ test("card play preserves the list position and a growing dock reveals the pager
             window.pressedPlay.contains(document.elementFromPoint(${x}, ${y}))]`),
           [position, top, true],
         );
-        assert.equal(
-          await page.eval(
-            'parseFloat(document.documentElement.style.getPropertyValue("--dock-height"))',
-          ),
-          await page.eval(`${dock}.getBoundingClientRect().height`),
-        );
+        assert.equal(await page.eval(`${dock}.getBoundingClientRect().bottom`), 500);
         return position;
       };
 
       await page.eval("scrollTo(0, 720)");
       const middle = await checkMount();
       assert.equal(middle, 720);
+      await page.eval(`${dock}.querySelector("button").focus({ preventScroll: true })`);
+      for (const selector of [".miniId .name", ".dockSeek input", ".volBtn"]) {
+        await page.pressKey("Tab");
+        await page.raf(2);
+        await page.assertActiveElement(".dock " + selector, "next dock control");
+        assert.equal(await page.eval("scrollY"), middle);
+      }
       await page.setViewport(759, 500);
       await page.raf(2);
       assert.equal(await page.eval("scrollY"), middle);
@@ -1746,10 +1764,7 @@ test("regression: a site toast follows dock clearance without intercepting input
       page.eval(`document.querySelector(${JSON.stringify(selector)}).click()`);
     await page.waitFor(`!!document.querySelector(${JSON.stringify(card)})`, "fixture card");
     await click(card + " .coverPlay");
-    await page.waitFor(
-      `parseFloat(document.documentElement.style.getPropertyValue("--dock-height")) > 0`,
-      "dock clearance",
-    );
+    await page.waitFor('Boolean(document.querySelector(".dock"))', "dock mounted");
     await click(card + " button.more");
     await page.waitFor(
       `!!document.querySelector('dialog[open] button.row:not([aria-disabled="true"]):not([aria-busy="true"])')`,
@@ -1786,7 +1801,7 @@ test("regression: a site toast follows dock clearance without intercepting input
 
     await page.setViewport(759, 350);
     await page.waitFor(
-      `parseFloat(document.documentElement.style.getPropertyValue("--dock-height")) > ${wide.dock}`,
+      `document.querySelector(".dock").getBoundingClientRect().height > ${wide.dock}`,
       "two-row dock clearance",
     );
     const narrow = await position();
