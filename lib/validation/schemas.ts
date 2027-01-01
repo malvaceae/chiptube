@@ -148,24 +148,21 @@ export const updateTuneInputSchema = z
   );
 export type UpdateTuneInput = z.infer<typeof updateTuneInputSchema>;
 
+const timeCursorSchema = z.strictObject({
+  id: idSchema,
+  at: z.iso
+    .datetime({ offset: true })
+    .max(32)
+    .refine(
+      (value) =>
+        !value.startsWith("0000") &&
+        !/[+-](?:1[6-9]|2\d):\d\d$/.test(value) &&
+        Number.isFinite(Date.parse(value)),
+    ),
+});
 export const cursorSchema = z.union([
-  z.strictObject({
-    id: idSchema,
-    at: z.iso
-      .datetime({ offset: true })
-      .max(32)
-      .refine(
-        (value) =>
-          !value.startsWith("0000") &&
-          !/[+-](?:1[6-9]|2\d):\d\d$/.test(value) &&
-          Number.isFinite(Date.parse(value)),
-      ),
-  }),
-  z.strictObject({
-    id: idSchema,
-    likes: z.number().int().nonnegative(),
-    plays: z.number().int().nonnegative(),
-  }),
+  timeCursorSchema,
+  timeCursorSchema.extend({ likes: z.number().int().nonnegative() }),
 ]);
 export type PageCursor = z.infer<typeof cursorSchema>;
 export const pageSchema = z.strictObject({
