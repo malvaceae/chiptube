@@ -4,10 +4,12 @@ import {
   accessSync,
   constants,
   existsSync,
+  mkdirSync,
   mkdtempSync,
   readdirSync,
   rmSync,
   statSync,
+  writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -353,11 +355,23 @@ export class CdpBrowser {
     });
   }
 
-  static async launch(): Promise<CdpBrowser> {
+  static async launch({ minimumFontSize }: { minimumFontSize?: number } = {}): Promise<CdpBrowser> {
     const executable = findBrowserExecutable();
     const profileDir = mkdtempSync(join(tmpdir(), "chiptube-cdp-"));
     let child: ChildProcess | null = null;
     try {
+      if (minimumFontSize !== undefined) {
+        const profile = join(profileDir, "Default");
+        mkdirSync(profile);
+        writeFileSync(
+          join(profile, "Preferences"),
+          JSON.stringify({
+            webkit: {
+              webprefs: { minimum_font_size: minimumFontSize, minimum_logical_font_size: 0 },
+            },
+          }),
+        );
+      }
       try {
         child = spawn(
           executable,

@@ -1268,6 +1268,62 @@ test("regression: enlarged compact search corners keep the query and adjacent ac
   });
 });
 
+test("regression: compact search edges work with the browser minimum font size", async () => {
+  const minimumFontSize = 20;
+  const browser = await CdpBrowser.launch({ minimumFontSize });
+  try {
+    const page = await browser.openPage(375, 900);
+    await page.setViewport(375, 900, true);
+    await page.setTouchEmulation(true);
+    await page.goto(baseUrl);
+    await page.waitFor('document.readyState === "complete"', "Home loaded");
+    await page.eval('document.querySelector(".smSearch").click()');
+    await page.waitFor('!!document.querySelector(".top.searching")', "compact search open");
+    await page.eval("document.fonts.ready.then(() => true)");
+    const applied = await page.eval(`(() => {
+      const probe = document.createElement("span");
+      probe.style.cssText = "position:fixed;display:inline-block;font-size:10px;line-height:1";
+      probe.textContent = "A";
+      document.body.append(probe);
+      const height = probe.getBoundingClientRect().height;
+      probe.remove();
+      return height;
+    })()`);
+    assert.equal(applied, minimumFontSize, "Chromium applies the profile's minimum font size");
+    await page.assertActiveElement(".search input", "compact search open");
+    const query = "edge";
+    await page.insertText(query);
+    const url = await page.eval("location.href");
+    const { left, right, top, bottom } = await page.eval<DOMRect>(
+      'document.querySelector(".search input").getBoundingClientRect().toJSON()',
+    );
+    const points = [
+      [(left + right) / 2, bottom - 1],
+      [left + 1, top + 1],
+      [right - 1, top + 1],
+      [left + 1, bottom - 1],
+      [right - 1, bottom - 1],
+    ];
+    for (const [x, y] of points) {
+      await page.eval('document.querySelector(".search input").blur()');
+      await page.raf(2);
+      await page.tapAt(x, y);
+      await page.raf(2);
+      const point = `touch at (${x}, ${y}) with a ${minimumFontSize}px browser minimum`;
+      await page.assertActiveElement(".search input", point);
+      assert.deepEqual(
+        await page.eval(
+          '({ query: document.querySelector(".search input").value, url: location.href })',
+        ),
+        { query, url },
+        point,
+      );
+    }
+  } finally {
+    await browser.close();
+  }
+});
+
 test("regression: compact search leaves room for a scrolled focus outline", async () => {
   await withBrowserPage(async (page) => {
     await page.setViewport(320, 740);
