@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { feedHref, parseTuneSearch, toggleTag, tuneSearch } from "./tune-search";
+import { feedHref, parseTuneSearch, readFeedSearch, toggleTag, tuneSearch } from "./tune-search";
 import { addTags } from "./tune-tags";
 import { listTunesInputSchema, publishFields } from "./validation/schemas";
 
@@ -74,6 +74,30 @@ test("search reports the invalid field and checks the term before tags", () => {
   assert.equal(parseTuneSearch("x".repeat(101), []), "term");
   assert.equal(parseTuneSearch("x".repeat(101) + " #!!!", []), "term");
   assert.equal(parseTuneSearch("x".repeat(100) + " #" + "x".repeat(33), []), "tag");
+});
+
+test("invalid feed searches keep valid tags removable and bad input editable", () => {
+  for (const query of ["x".repeat(101), "game #!!!"]) {
+    const initial = readFeedSearch(`＃ＭＩＤＩ ${query} #midi`);
+    assert.deepEqual(initial, { filters: { query, tags: ["midi"] }, invalidSearch: true });
+    const toggle = (tags: string[]) =>
+      feedHref({ sort: "popular", query, tags: toggleTag(tags, "chip") });
+    const url = new URL(toggle(initial.filters.tags), "https://example.test");
+    assert.deepEqual(
+      [...url.searchParams],
+      [
+        ["sort", "popular"],
+        ["q", `${query} #midi #chip`],
+      ],
+    );
+    const after = readFeedSearch(url.searchParams.get("q")!);
+    assert.equal(after.invalidSearch, true);
+    assert.equal(toggle(after.filters.tags), feedHref({ ...initial.filters, sort: "popular" }));
+    assert.deepEqual(parseTuneSearch("game", after.filters.tags), {
+      query: "game",
+      tags: ["midi", "chip"],
+    });
+  }
 });
 
 test("toggling a tag preserves the remaining filters, including an explicit default sort", () => {

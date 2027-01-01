@@ -13,13 +13,28 @@ export function tuneSearch(query: string, names: readonly string[]) {
   return { query: term.data, tags: tagSlugs(names) };
 }
 
+const tagPattern = /(?:^|\s)[#＃](\S+)/gu;
+
 export function parseTuneSearch(text: string, selected: readonly string[] = []) {
   const names = [...selected];
-  const query = text.replace(/(?:^|\s)[#＃](\S+)/gu, (_, name: string) => {
+  const query = text.replace(tagPattern, (_, name: string) => {
     names.push(name);
     return "";
   });
   return tuneSearch(query, names);
+}
+
+export function readFeedSearch(text: string) {
+  const search = parseTuneSearch(text);
+  if (typeof search !== "string") return { filters: search, invalidSearch: false };
+
+  const names: string[] = [];
+  const query = text.replace(tagPattern, (match, name: string) => {
+    if (!tagInputSchema.safeParse(name).success) return match;
+    names.push(name);
+    return "";
+  });
+  return { filters: { query: query.trim(), tags: tagSlugs(names) }, invalidSearch: true };
 }
 
 export function toggleTag(tags: string[], slug: string) {

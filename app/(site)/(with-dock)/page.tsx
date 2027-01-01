@@ -1,5 +1,5 @@
 import { tunes } from "cdk-blocks";
-import { parseTuneSearch, type TuneFilters } from "@/lib/tune-search";
+import { readFeedSearch, type TuneFilters } from "@/lib/tune-search";
 import { Feed, ResumeFeed } from "./feed";
 
 export default async function HomePage({ searchParams }: PageProps<"/">) {
@@ -7,11 +7,10 @@ export default async function HomePage({ searchParams }: PageProps<"/">) {
   if (params.resume === "feed") return <ResumeFeed />;
   const sort = Array.isArray(params.sort) ? params.sort[0] : params.sort;
   const q = Array.isArray(params.q) ? params.q[0] : params.q;
-  const search = parseTuneSearch(q ?? "");
-  const invalidSearch = typeof search === "string";
+  const { filters: search, invalidSearch } = readFeedSearch(q ?? "");
   const filters: TuneFilters = {
     sort: sort === "popular" || sort === "latest" ? sort : undefined,
-    ...(invalidSearch ? { query: q?.trim() ?? "", tags: [] } : search),
+    ...search,
   };
   const [initialPage, popularTags] = await Promise.all([
     invalidSearch ? { items: [], next: null, total: null } : tunes.list(filters),

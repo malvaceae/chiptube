@@ -11,7 +11,7 @@ import {
 import { FeedNavigation } from "@/hooks/use-feed-navigation";
 import { useLocale } from "@/hooks/use-preferences";
 import { t } from "@/lib/i18n";
-import { parseTuneSearch } from "@/lib/tune-search";
+import { parseTuneSearch, readFeedSearch } from "@/lib/tune-search";
 import { Icon } from "@/components/ui/icon";
 
 interface SearchProps {
@@ -27,9 +27,9 @@ export function Search({ home, searching, input, onOpen, onClose }: SearchProps)
   const uploading = usePathname() === "/upload";
   const { pending, navigate } = useContext(FeedNavigation)!;
   const q = home ? (params.get("q") ?? "") : "";
-  const search = useMemo(() => parseTuneSearch(q), [q]);
-  const selected = home ? (pending ?? (typeof search === "string" ? null : search)) : null;
-  const query = selected?.query ?? q;
+  const search = useMemo(() => readFeedSearch(q), [q]);
+  const selected = home && pending ? pending : search.filters;
+  const query = selected.query;
   const back = useRef<HTMLButtonElement>(null);
   const composing = useRef(false);
   const [lastQuery, setLastQuery] = useState(query);
@@ -86,7 +86,7 @@ export function Search({ home, searching, input, onOpen, onClose }: SearchProps)
         event.preventDefault();
         if (composing.current) return;
         const field = input.current!;
-        const filters = parseTuneSearch(text, selected?.tags);
+        const filters = parseTuneSearch(text, selected.tags);
         if (typeof filters === "string") {
           setError(filters);
           field.focus();
