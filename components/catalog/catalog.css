@@ -253,8 +253,9 @@
   /* ボタンの上下に余白が取れないときはヘッダーとドックの間に文字を残す。 */
   --room: calc(100dvh - var(--h) - max(var(--button), var(--target)));
   --headroom: min(var(--toast-padding), (var(--room) - var(--dock-height, 0px)) / 2);
-  /* 一覧の下余白も含めて制限するため、狭いときはその一部を相殺する。 */
-  margin-bottom: calc(
+  /* 低い画面でも後続のサービス説明にボタンを重ねない。 */
+  margin-bottom: max(
+    0px,
     min(var(--footer-space), var(--room) - var(--headroom)) - var(--dock-padding)
   );
 }

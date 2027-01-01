@@ -1,0 +1,117 @@
+"use client";
+
+import { useLocale } from "@/hooks/use-preferences";
+import { t } from "@/lib/i18n";
+import "./policy.css";
+
+const sections = {
+  terms: {
+    ja: [
+      [
+        "作品を投稿するとき",
+        "投稿する権利のある作品だけを投稿してください。公開すると、誰でもMIDIファイルを再生・保存できます。楽曲や編曲、演奏データをこの形で共有できることを、公開前に確認してください。",
+      ],
+      [
+        "作品の権利",
+        "投稿後も作品の権利は作者に残ります。投稿者は、ChipTubeが作品を保存し、設定した公開範囲に応じて表示・再生・ダウンロードを提供するために必要な利用だけを許可します。",
+      ],
+      [
+        "MIDIファイルを利用するとき",
+        "個人での鑑賞や練習には、法令や権利者が認める範囲で利用してください。ダウンロードできても、再投稿や再配布まで許可されているとは限りません。共有する前に必要な許可を得てください。",
+      ],
+      [
+        "禁止事項と対応",
+        "他の人の権利を侵害する行為、なりすまし、嫌がらせ、スパム、サービスの運営を妨げる行為は禁止します。違反の内容や影響に応じて、投稿の非公開や削除、利用の制限を行うことがあります。",
+      ],
+    ],
+    en: [
+      [
+        "Posting a tune",
+        "Only upload work you have the right to post. Anyone can play and download a published MIDI file. Before publishing, check that you can share the composition, arrangement, and performance data this way.",
+      ],
+      [
+        "Rights to your work",
+        "Creators keep their rights when they post. By uploading a tune, you give ChipTube permission to use it only as needed to store and display it and enable playback and downloads according to your visibility settings.",
+      ],
+      [
+        "Using MIDI files",
+        "For personal listening or practice, follow applicable law and the permissions granted by the rights holders. Being able to download a file does not give you permission to repost or redistribute it. Get any permission you need before sharing.",
+      ],
+      [
+        "Conduct and moderation",
+        "Do not infringe anyone’s rights, impersonate others, harass people, send spam, or disrupt the service. Depending on the violation and its impact, we may hide or remove posts or limit access to ChipTube.",
+      ],
+    ],
+  },
+  privacy: {
+    ja: [
+      [
+        "Googleでのログイン",
+        "ChipTubeはGoogleからアカウントの識別子、メールアドレスとその確認状況、名前や画像などの基本プロフィール情報を受け取ります。本人確認とアカウント管理のため、識別子と登録時の確認済みメールアドレスを保存します。ログイン状態を保つため、プロフィール情報と認証トークンをサーバーに保存します。",
+      ],
+      [
+        "データの処理と共有",
+        "認証のためにGoogleと通信し、サイトの配信とデータの処理・保存にAmazon Web Services (AWS) を利用します。Googleから受け取った情報を他の利用者に公開することはありません。",
+      ],
+      [
+        "投稿と公開範囲",
+        "ChipTubeのユーザー名、表示名、自己紹介、公開作品へのコメントは誰でも見られます。投稿時には下書きも含め、MIDIファイル、タイトル、説明、タグをサーバーに保存します。下書きは本人だけが閲覧でき、公開作品は誰でも再生・保存できます。公開を取り消しても、保存済みのコピーは回収できません。",
+      ],
+      [
+        "いいねと再生回数",
+        "いいねはアカウントに記録し、公開作品にはいいねの数と再生回数を表示します。再生回数を集計するために作品IDを送信します。同じブラウザでの重複集計を30分間抑えるため、作品IDと期限をブラウザに保存します。",
+      ],
+      [
+        "Cookieと端末への保存",
+        "ログインと表示設定にCookieを使います。ブラウザには言語と配色を保存し、検索や投稿を再開するための情報を一時的に保存します。Studioで端末に保存した制作データは、投稿するまでサーバーに送信されません。",
+      ],
+      [
+        "アカウントの削除",
+        "「プロフィール設定」で「アカウントを削除」を選ぶと、プロフィールと作品を非公開にします。その後、作品と下書き、MIDIファイル、いいね、コメント、アカウントを順に削除します。中断した場合は「削除を再開」を選んでください。端末のStudioプロジェクトは残ります。",
+      ],
+    ],
+    en: [
+      [
+        "Signing in with Google",
+        "ChipTube receives your Google account identifier, email address, email verification status, and basic profile details such as your name and picture. We store your identifier and the verified email address you registered with to identify you and manage your account. We store profile details and authentication tokens on the server to keep you signed in.",
+      ],
+      [
+        "Processing and sharing data",
+        "We communicate with Google to verify your identity and use Amazon Web Services (AWS) to deliver the site and process and store data. We do not show other users the information we receive from Google.",
+      ],
+      [
+        "Posts and visibility",
+        "Anyone can see your ChipTube username, display name, bio, and comments on public tunes. We store the MIDI file, title, description, and tags on the server for every upload, including drafts. Only you can view your drafts. Anyone can play and download public tunes. Making a tune private cannot recall copies already saved.",
+      ],
+      [
+        "Likes and plays",
+        "We record likes under your account and show total likes and plays for public tunes. Your browser sends the tune ID to count a play and stores the ID and an expiry time to limit repeat counts in that browser for 30 minutes.",
+      ],
+      [
+        "Cookies and device storage",
+        "We use cookies for sign-in and display preferences. Your browser saves your language and theme and temporarily stores information to resume searches and uploads. Saving a Studio project on your device does not send it to ChipTube. Uploading a tune sends its MIDI file and post details.",
+      ],
+      [
+        "Deleting your account",
+        "Choose “Delete Account” under “Edit profile”. We hide your profile and tunes, then delete your uploads, including drafts and MIDI files, your likes and comments, and your account. If the process stops, choose “Resume deletion”. Studio projects stay on your device.",
+      ],
+    ],
+  },
+};
+
+export function Policy({ page }: { page: keyof typeof sections }) {
+  const locale = useLocale();
+  return (
+    <main id="body" className="frame subpage" tabIndex={-1}>
+      <h1>{t(locale, page)}</h1>
+      <div className="stack policy">
+        {sections[page][locale].map(([heading, text]) => (
+          <section key={heading}>
+            <h2>{heading}</h2>
+            <p>{text}</p>
+          </section>
+        ))}
+      </div>
+    </main>
+  );
+}

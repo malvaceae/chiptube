@@ -82,3 +82,15 @@
 .empty .actions {
   justify-content: center;
 }
+.feedAbout {
+  margin-top: 28px;
+  text-align: center;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.feedAbout a {
+  min-height: var(--target);
+  margin-inline: 10px;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}

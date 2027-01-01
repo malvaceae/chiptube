@@ -131,6 +131,11 @@ export function Feed({ popularTags, ...props }: ResultsProps & { popularTags: Po
         onTag={(tag, card) => apply({ tags: toggleTag(tags, tag) }, { card })}
         onClear={() => apply({ tags: [], query: "" }, 0)}
       />
+      <footer className="feedAbout dim">
+        <p>{t(locale, "aboutChipTube")}</p>
+        <Link href="/terms">{t(locale, "terms")}</Link>
+        <Link href="/privacy">{t(locale, "privacy")}</Link>
+      </footer>
     </main>
   );
 }

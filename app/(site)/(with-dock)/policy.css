@@ -1,0 +1,10 @@
+.policy {
+  max-width: 42rem;
+  padding-bottom: max(42px, env(safe-area-inset-bottom));
+  gap: 24px;
+}
+.policy p {
+  margin-top: 6px;
+  font-size: 15px;
+  line-height: 1.75;
+}
