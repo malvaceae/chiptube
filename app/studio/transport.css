@@ -5,7 +5,7 @@
   padding: 0;
   left: calc(var(--studio-left) + var(--panel-left, 0px));
   inline-size: min(360px, calc(var(--studio-width) - 16px));
-  max-height: calc(100dvh - 24px);
+  max-height: min(var(--studio-height) - 20px, max(160px, var(--panel-room, var(--studio-height))));
   overflow: auto;
   overscroll-behavior: contain;
   border: 1px solid var(--line);
