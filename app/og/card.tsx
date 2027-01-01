@@ -62,6 +62,8 @@ function card(copy: Copy) {
             lineHeight: 1.36,
             lineClamp: 2,
             wordBreak: "break-word",
+            // Satoriの行末の省略記号と線幅が右余白にはみ出さないようにする。
+            paddingRight: 80,
             WebkitTextStroke: "4.5px " + ink,
           }}
         >
@@ -75,6 +77,8 @@ function card(copy: Copy) {
             color: muted,
             wordBreak: "break-all",
             lineClamp: 1,
+            paddingRight: 46,
+            ...(copy.subtitle ? {} : { minHeight: 64.4 }),
             WebkitTextStroke: "1.6px " + muted,
           }}
         >
@@ -109,11 +113,8 @@ function card(copy: Copy) {
 const headers = { "Cache-Control": "private, no-store", "Content-Type": "image/png" };
 
 async function draw(copy: Copy) {
-  const { fonts, text } = await cardFont();
-  const image = new ImageResponse(
-    card({ ...copy, title: text(copy.title), subtitle: text(copy.subtitle) }),
-    { width: 1200, height: 630, fonts },
-  );
+  const { fonts } = await cardFont();
+  const image = new ImageResponse(card(copy), { width: 1200, height: 630, fonts });
   // 描画はストリームの読み出し中にも失敗するため、応答を送る前に完了させる。
   const bytes = await image.arrayBuffer();
   if (!image.ok || bytes.byteLength === 0) throw new Error("Empty image");
@@ -121,7 +122,16 @@ async function draw(copy: Copy) {
 }
 
 export async function renderCard(copy: Copy) {
-  return new Response(await draw(copy), { headers });
+  const { text } = await cardFont();
+  const title = text(copy.title);
+  if (!title.drawn || title.replaced > title.drawn) return commonCard();
+  const author = text(copy.subtitle);
+  const image = await draw({
+    ...copy,
+    title: title.value,
+    subtitle: author.replaced ? "" : author.value,
+  });
+  return new Response(image, { headers });
 }
 
 // 不正なIDのリクエストでも毎回描画しないよう、共通画像だけを5分間再利用する。

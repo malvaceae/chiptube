@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { registerHooks } from "node:module";
 import { test } from "node:test";
 import { ImageResponse } from "next/og";
+import { cardFont } from "../app/og/font";
 import { GET as common } from "../app/og/route";
 
 async function png(response: Response) {
@@ -67,6 +68,25 @@ test("social cards only draw public metadata, with no tracking or remote assets"
   result = { tune: { ...tune, title: "月の光 <&> ♪ ♪ ♪" } };
   assert.deepEqual(await png(await watch(query)), first);
   assert.deepEqual(await png(await watch("v=abc_-1")), fallback);
+  const glyphs = "ﾊﾞﾝﾄﾞ 𠮷野家 𩸽 か゚ ™ © ® ♥ ♠ ♯ ♭ ♮ ♩ ♪ ♫ ♬ ★";
+  const { text } = await cardFont();
+  assert.equal(text(glyphs).value, glyphs);
+  assert.equal(text("葛󠄀城 ♥︎ ♥️ A\u200bB").value, "葛城 ♥ ♥ AB");
+  assert.equal(text("🎹 👩‍🚀 🇯🇵 1️⃣").value, "♪ ♪ ♪ ♪");
+  result = { tune: { ...tune, title: glyphs, author: { displayName: "葛󠄀城 ♥️" } } };
+  const supported = await png(await watch(query));
+  assert.notDeepEqual(supported, fallback);
+  result = { tune: { ...tune, title: glyphs, author: { displayName: "葛城 ♥" } } };
+  assert.deepEqual(await png(await watch(query)), supported);
+  for (const title of ["봄의 노래", "A🎹🎹", "\u200b"]) {
+    result = { tune: { ...tune, title } };
+    assert.deepEqual(await png(await watch(query)), fallback);
+  }
+  result = { tune: { ...tune, title: "音乐", author: { displayName: "A김" } } };
+  const mixed = await png(await watch(query));
+  assert.notDeepEqual(mixed, fallback);
+  result = { tune: { ...tune, title: "音♪", author: { displayName: "" } } };
+  assert.deepEqual(await png(await watch(query)), mixed);
   for (const title of ["夜の音楽会".repeat(20), "W".repeat(100)]) {
     result = { tune: { ...tune, title, author: { displayName: title.slice(0, 60) } } };
     const image = await png(await watch(query));
@@ -82,6 +102,17 @@ test("social cards only draw public metadata, with no tracking or remote assets"
     throw new Error("Private lookup error");
   });
   assert.deepEqual(await png(await watch(query)), fallback);
+  let rejectLate!: (error: Error) => void;
+  get.mock.mockImplementationOnce(
+    () =>
+      new Promise((_, reject) => {
+        rejectLate = reject;
+      }),
+  );
+  const start = performance.now();
+  assert.deepEqual(await png(await watch(query)), fallback);
+  assert.ok(performance.now() - start < 3000);
+  rejectLate(new Error("Late lookup error"));
   const read = t.mock.method(ImageResponse.prototype, "arrayBuffer");
   read.mock.mockImplementationOnce(() =>
     new Response(
@@ -93,7 +124,7 @@ test("social cards only draw public metadata, with no tracking or remote assets"
     ).arrayBuffer(),
   );
   assert.deepEqual(await png(await watch(query)), fallback);
-  assert.equal(warn.mock.callCount(), 2);
+  assert.equal(warn.mock.callCount(), 3);
   assert.equal(open.mock.callCount(), 0);
   assert.equal(remote.mock.callCount(), 0);
 });

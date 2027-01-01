@@ -14,7 +14,7 @@ function supportedCharacters(data: Buffer) {
       const start = cmap + data.readUInt32BE(record + 4);
       if (data.readUInt16BE(start) !== 12) break;
       const ranges = data.readUInt32BE(start + 12);
-      const supported = new Uint8Array(65536);
+      const supported = new Uint8Array(0x110000);
       for (let j = 0; j < ranges; j++) {
         const offset = start + 16 + j * 12;
         const first = data.readUInt32BE(offset);
@@ -29,6 +29,7 @@ function supportedCharacters(data: Buffer) {
 }
 
 const segmenter = new Intl.Segmenter("ja");
+const invisible = /[\p{Default_Ignorable_Code_Point}\p{Cc}]/gu;
 
 async function loadFont() {
   const data = await readFile(join(process.cwd(), "assets/og/NotoSansJP-Thin.ttf"));
@@ -38,15 +39,25 @@ async function loadFont() {
     text(value: string) {
       const normalized = value.normalize("NFC").replace(/\s+/gu, " ").trim();
       let result = "";
+      let drawn = 0;
+      let replaced = 0;
       for (const { segment } of segmenter.segment(normalized)) {
-        result +=
-          segment.length === 1 &&
-          supported[segment.charCodeAt(0)] &&
-          !/\p{Extended_Pictographic}/u.test(segment)
-            ? segment
-            : "♪";
+        const visible = segment.replace(invisible, "");
+        if (!visible) continue;
+        if (visible === " ") {
+          result += visible;
+        } else if (
+          !/\p{Extended_Pictographic}.*\u200d.*\p{Extended_Pictographic}/u.test(segment) &&
+          Array.from(visible).every((character) => supported[character.codePointAt(0) ?? 0])
+        ) {
+          result += visible;
+          drawn++;
+        } else {
+          result += "♪";
+          replaced++;
+        }
       }
-      return result;
+      return { value: result.trim().replace(/ +/g, " "), drawn, replaced };
     },
   };
 }
