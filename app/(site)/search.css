@@ -19,6 +19,7 @@
 }
 .search input {
   flex: 1;
+  min-width: 0;
   font-size: var(--search-font-size);
   outline: none;
   border: 0;
