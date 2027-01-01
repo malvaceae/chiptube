@@ -26,27 +26,26 @@ export default function SiteLayout({ children }: { children: ReactNode }) {
   const previous = useRef(current);
   useEffect(() => {
     let frame = 0;
-    let scrolledAway = false;
-    const reveal = (event: Event) => {
-      if (event.type === "focusin") scrolledAway = false;
-      if (event.type === "resize" && scrolledAway) return;
+    let scrolledAway: HTMLElement | null = null;
+    const focusedControl = () => {
       const target = document.activeElement;
-      if (
-        !(target instanceof HTMLElement) ||
-        target.closest("dialog") ||
-        !target.matches(
+      return target instanceof HTMLElement &&
+        !target.closest("dialog") &&
+        target.matches(
           ".song a, .song .more, .pageControls button, .feedAbout a, .comments > h2, .related > h2",
         )
-      )
-        return;
-      // 手動で画面外に送った操作は、次のサイズ変更でも追いかけない。
-      if (event.type === "scrollend") {
-        if (frame) return;
-        const bounds = target.getBoundingClientRect();
-        scrolledAway = bounds.bottom <= 0 || bounds.top >= innerHeight;
-        return;
-      }
-      // 履歴のスクロール復元と再取得後のDOM更新が終わってから、隠れた操作だけを戻す。
+        ? target
+        : null;
+    };
+    const rememberScroll = () => {
+      if (frame) return;
+      const target = focusedControl();
+      const bounds = target?.getBoundingClientRect();
+      scrolledAway = bounds && (bounds.bottom <= 0 || bounds.top >= innerHeight) ? target : null;
+    };
+    const revealAfterResize = () => {
+      const target = focusedControl();
+      if (!target || target === scrolledAway) return;
       cancelAnimationFrame(frame);
       frame = requestAnimationFrame(() => {
         frame = 0;
@@ -62,14 +61,12 @@ export default function SiteLayout({ children }: { children: ReactNode }) {
         else if (below > 0 && above <= 0) window.scrollBy(0, below);
       });
     };
-    window.addEventListener("resize", reveal);
-    document.addEventListener("focusin", reveal);
-    document.addEventListener("scrollend", reveal);
+    window.addEventListener("resize", revealAfterResize);
+    document.addEventListener("scrollend", rememberScroll);
     return () => {
       cancelAnimationFrame(frame);
-      window.removeEventListener("resize", reveal);
-      document.removeEventListener("focusin", reveal);
-      document.removeEventListener("scrollend", reveal);
+      window.removeEventListener("resize", revealAfterResize);
+      document.removeEventListener("scrollend", rememberScroll);
     };
   }, []);
   useLayoutEffect(() => {

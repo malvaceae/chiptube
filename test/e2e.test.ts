@@ -700,11 +700,94 @@ test("a restored search link stays visible after reflow without following manual
           box.bottom <= innerHeight;
       })()`),
     );
-    await page.eval("scrollTo(0, 0)");
+    await page.send("Input.dispatchMouseEvent", {
+      type: "mouseWheel",
+      x: 150,
+      y: 120,
+      deltaX: 0,
+      deltaY: -3000,
+    });
+    await page.waitFor("scrollY === 0", "wheel away from the restored link");
     await page.raf(3);
     await page.setViewport(316, 200);
     await page.raf(3);
     assert.equal(await page.eval("scrollY"), 0);
+    const { browser } = await ensureBrowserSession();
+    const other = await browser.openPage();
+    try {
+      await other.send("Page.bringToFront");
+      await page.waitFor("!document.hasFocus()", "switched tabs");
+      await page.send("Page.bringToFront");
+      await page.waitFor("document.hasFocus()", "returned to search");
+      await page.raf(3);
+      await page.assertActiveElement(link, "same search link after tab switch");
+      assert.equal(await page.eval("scrollY"), 0);
+    } finally {
+      await other.close();
+    }
+  });
+});
+
+async function openFeedWithDock(page: CdpPage) {
+  await page.goto(new URL("/", baseUrl).href);
+  await page.eval('document.querySelector(".coverPlay").focus()');
+  await page.pressKey("Enter");
+  await page.waitFor('Boolean(document.querySelector(".dock .seek input:enabled"))', "dock ready");
+  await page.setViewport(316, 191);
+  await page.raf(3);
+}
+
+test("pressing a title just above the dock keeps it under the pointer until activation", async () => {
+  await withBrowserPage(async (page) => {
+    await openFeedWithDock(page);
+    const { x, y, href, before } = await page.eval<{
+      x: number;
+      y: number;
+      href: string;
+      before: number;
+    }>(`(() => {
+      const link = document.querySelector(".song a.name");
+      const dock = document.querySelector(".dock").getBoundingClientRect();
+      scrollBy(0, link.getBoundingClientRect().top - dock.top + 6);
+      const box = link.getBoundingClientRect();
+      const x = box.left + box.width / 2, y = dock.top - 3;
+      if (!link.contains(document.elementFromPoint(x, y))) throw Error("Missing title hit");
+      return { x, y, href: link.href, before: scrollY };
+    })()`);
+    const point = { x, y, button: "left", clickCount: 1 };
+    await page.send("Input.dispatchMouseEvent", { type: "mousePressed", ...point });
+    await page.raf(3);
+    const held = await page.eval("scrollY");
+    await page.send("Input.dispatchMouseEvent", { type: "mouseReleased", ...point });
+    assert.equal(held, before);
+    await page.waitFor(`location.href === ${JSON.stringify(href)}`, "clicked title");
+  });
+});
+
+test("reverse tab through the header keeps the feed still with a dock", async () => {
+  await withBrowserPage(async (page) => {
+    await openFeedWithDock(page);
+    await page.eval('document.querySelector(".sort button").focus()');
+    for (
+      let i = 0;
+      i < 20 && !(await page.eval('document.activeElement.closest(".top") !== null'));
+      i++
+    )
+      await page.pressKey("Tab", { shift: true });
+    await page.assertActiveElement(".top .user", "last header control");
+    await page.raf(2);
+    const top = await page.eval("scrollY");
+    for (const selector of [
+      ".top a[href='/upload']",
+      ".top .smSearch",
+      ".top .gotoStudio",
+      ".top .logo",
+    ]) {
+      await page.pressKey("Tab", { shift: true });
+      await page.raf(2);
+      await page.assertActiveElement(selector, "previous header control");
+      assert.equal(await page.eval("scrollY"), top);
+    }
   });
 });
 

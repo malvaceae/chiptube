@@ -9,6 +9,14 @@
 .top:focus-within {
   top: 0;
 }
+/* ヘッダー内の移動では、本文用の上余白を確保するためにページを送らない。 */
+html:has(.top:focus-within) {
+  scroll-padding-top: 0;
+}
+/* 再生欄のない作品ページでは、ボタンより高い関連作品の画像に下余白を譲る。 */
+html:has(.related .artLink:focus-visible) {
+  scroll-padding-bottom: var(--scroll-gap);
+}
 html {
   --header-height: calc(var(--h) + 1px);
   --header-shift: 0px;
