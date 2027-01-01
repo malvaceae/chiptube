@@ -168,6 +168,17 @@ small,
 #toast.up {
   opacity: 1;
 }
+#toast[data-feed-scroll] {
+  inset: auto auto var(--feed-notice-bottom) var(--feed-notice-left);
+  transform: none;
+  width: var(--feed-notice-width);
+  max-height: var(--feed-notice-height);
+  overflow: auto;
+  overscroll-behavior: contain;
+  overflow-wrap: anywhere;
+  padding-inline: 6px;
+  pointer-events: auto;
+}
 
 .drop.dragging,
 .info.dragging,
