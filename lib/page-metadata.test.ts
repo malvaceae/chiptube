@@ -98,7 +98,8 @@ test("published watch metadata preserves ID case, title and summary and compacts
   };
   assert.deepEqual(metadata.openGraph?.images, [image]);
   assert.deepEqual(metadata.twitter?.images, [image]);
-  assert.equal(metadata.twitter?.card, "summary_large_image");
+  assert.ok(metadata.twitter && "card" in metadata.twitter);
+  assert.equal(metadata.twitter.card, "summary_large_image");
   assert.deepEqual(tuneMetadata({ ...tune, id: "MiXeD+/&~" }, false).openGraph?.images, [
     { ...image, url: "https://chiptu.be/og/watch?v=MiXeD%2B%2F%26~" },
   ]);
