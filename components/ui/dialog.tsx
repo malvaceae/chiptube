@@ -51,7 +51,9 @@ export function Dialog({
     const panel = modal.current!;
     panel.scrollTop = 0;
     const target =
-      initialFocus?.current ?? panel.querySelector<HTMLButtonElement>(".dialogHead .ib:enabled");
+      initialFocus?.current ??
+      panel.querySelector<HTMLButtonElement>('.dialogHead .ib:not([aria-disabled="true"])') ??
+      panel.querySelector<HTMLButtonElement>(".dialogHead .ib");
     target?.focus({ preventScroll: true });
   }, [title, initialFocus]);
   return (
@@ -90,8 +92,8 @@ export function Dialog({
           aria-label={close}
           title={close}
           {...(deferCloseEnter && panelActivation)}
-          onClick={onDismiss}
-          disabled={locked}
+          onClick={locked ? undefined : onDismiss}
+          aria-disabled={locked || undefined}
         >
           <Icon name="close" />
         </button>

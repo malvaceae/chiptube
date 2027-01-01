@@ -10,6 +10,7 @@ import {
 } from "@/hooks/use-preferences";
 import { MidiImportContext, type MidiImport } from "@/hooks/use-midi-import";
 import { Notifications } from "@/components/ui/notifications";
+import { preventRepeatEnter } from "@/components/ui/panel-activation";
 import { t } from "@/lib/i18n";
 
 export function AppProviders({
@@ -76,6 +77,7 @@ export function AccountProblem({
         className="minor"
         aria-describedby={descriptionId}
         aria-disabled={loading || undefined}
+        onKeyDown={preventRepeatEnter}
         onClick={loading ? undefined : reset ? signOut : retry}
       >
         {t(locale, reset ? "signOut" : "tryAgain")}

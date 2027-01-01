@@ -13,7 +13,7 @@ export function Visibility({
 }) {
   const locale = useLocale();
   return (
-    <fieldset disabled={disabled}>
+    <fieldset aria-disabled={disabled || undefined}>
       <legend>{t(locale, "fieldVisibility")}</legend>
       {(["draft", "published"] as const).map((value) => (
         <label key={value} className="radio">
@@ -22,7 +22,18 @@ export function Visibility({
             name="vis"
             value={value}
             checked={value === status}
-            onChange={() => onChange(value)}
+            aria-disabled={disabled || undefined}
+            onClick={(event) => {
+              if (disabled) event.preventDefault();
+            }}
+            onKeyDown={(event) => {
+              if (event.repeat && event.key === "Enter") event.preventDefault();
+              if (disabled && (event.key.startsWith("Arrow") || event.key === " "))
+                event.preventDefault();
+            }}
+            onChange={() => {
+              if (!disabled) onChange(value);
+            }}
           />
           {t(locale, value === "draft" ? "visibilityDraftShort" : "visibilityPublic")}
           <small>{t(locale, value === "draft" ? "savePrivate" : "makePublic")}</small>

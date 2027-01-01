@@ -1,8 +1,9 @@
 import { useRouter } from "next/navigation";
-import { useContext, useState, type FormEvent } from "react";
+import { useContext, useRef, useState, type FormEvent } from "react";
 import { users, type UserProfile } from "cdk-blocks";
 import { DeleteButton } from "@/components/ui/delete-button";
 import { Notify } from "@/components/ui/notifications";
+import { preventRepeatEnter } from "@/components/ui/panel-activation";
 import { useCurrentUser } from "@/hooks/use-current-user";
 import { useLocale } from "@/hooks/use-preferences";
 import { t, type MessageKey } from "@/lib/i18n";
@@ -15,16 +16,43 @@ import {
   type ProfileChanges,
 } from "@/lib/validation/schemas";
 
+type ProfileField = "displayName" | "bio" | "username";
+
 export function Profile({ user }: { user: UserProfile }) {
   const { profileSaved, signOut, refresh, recheckAccount, isCurrentAccount } = useCurrentUser();
   const router = useRouter();
   const locale = useLocale();
   const notify = useContext(Notify);
+  const displayNameField = useRef<HTMLInputElement>(null);
+  const bioField = useRef<HTMLTextAreaElement>(null);
+  const usernameField = useRef<HTMLInputElement>(null);
+  const busyRef = useRef(false);
   const [changes, setChanges] = useState<ProfileChanges>({});
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<MessageKey | null>(null);
+  const [fieldError, setFieldError] = useState<{ field: ProfileField; message: MessageKey } | null>(
+    null,
+  );
+  const hasChanges = Object.keys(changes).length > 0;
+  const displayNameError = fieldError?.field === "displayName" ? fieldError.message : null;
+  const bioError = fieldError?.field === "bio" ? fieldError.message : null;
+  const usernameError = fieldError?.field === "username" ? fieldError.message : null;
+
+  function focusField(field: ProfileField) {
+    const input =
+      field === "displayName"
+        ? displayNameField.current
+        : field === "bio"
+          ? bioField.current
+          : usernameField.current;
+    input?.focus({ preventScroll: true });
+    input?.scrollIntoView({ block: "center" });
+  }
+
   function change(name: keyof ProfileChanges, value: string) {
+    if (busyRef.current) return;
     setError(null);
+    if (fieldError?.field === name) setFieldError(null);
     setChanges((previous) => {
       const next = { ...previous, [name]: value };
       if (user[name] === value) delete next[name];
@@ -34,11 +62,35 @@ export function Profile({ user }: { user: UserProfile }) {
 
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (busy) return;
+    if (busyRef.current || !hasChanges) return;
+    const checked = profileChangesSchema.safeParse(changes);
+    if (!checked.success) {
+      setError(null);
+      const field = checked.error.issues[0]?.path[0];
+      if (field === "username") {
+        setFieldError({ field: "username", message: "usernameInvalid" });
+        focusField("username");
+      } else if (field === "displayName") {
+        const value = changes.displayName ?? user.displayName;
+        setFieldError({
+          field: "displayName",
+          message: value.trim() ? "checkDisplayName" : "displayNameRequired",
+        });
+        focusField("displayName");
+      } else if (field === "bio") {
+        setFieldError({ field: "bio", message: "checkBio" });
+        focusField("bio");
+      } else {
+        setError("updateFailed");
+      }
+      return;
+    }
+    busyRef.current = true;
     setBusy(true);
     setError(null);
+    setFieldError(null);
     try {
-      const next = await users.updateProfile(user.id, profileChangesSchema.parse(changes));
+      const next = await users.updateProfile(user.id, checked.data);
       if (!isCurrentAccount()) return;
       profileSaved(next);
       setChanges({});
@@ -46,14 +98,27 @@ export function Profile({ user }: { user: UserProfile }) {
       router.refresh();
     } catch (failure) {
       recheckAccount(failure);
-      setError("updateFailed");
+      if (
+        checked.data.username !== undefined &&
+        failure &&
+        typeof failure === "object" &&
+        "status" in failure &&
+        failure.status === 409
+      ) {
+        setFieldError({ field: "username", message: "usernameTaken" });
+        focusField("username");
+      } else {
+        setError("updateFailed");
+      }
     } finally {
+      busyRef.current = false;
       setBusy(false);
     }
   }
 
   async function remove() {
-    if (busy) return;
+    if (busyRef.current) return;
+    busyRef.current = true;
     setBusy(true);
     setError(null);
     try {
@@ -66,6 +131,7 @@ export function Profile({ user }: { user: UserProfile }) {
       setError("deleteFailed");
       if (isCurrentAccount() && !user.deleting) refresh();
     } finally {
+      busyRef.current = false;
       setBusy(false);
     }
   }
@@ -75,54 +141,97 @@ export function Profile({ user }: { user: UserProfile }) {
       <div className="narrow stack">
         <p>{t(locale, "removalPending")}</p>
         {error && <p role="alert">{t(locale, error)}</p>}
-        <button type="button" className="minor danger" disabled={busy} onClick={remove}>
+        <button
+          type="button"
+          className="minor danger"
+          aria-disabled={busy || undefined}
+          aria-busy={busy || undefined}
+          onKeyDown={preventRepeatEnter}
+          onClick={remove}
+        >
           {t(locale, busy ? "deletingAccount" : "resumeRemoval")}
         </button>
       </div>
     );
 
   return (
-    <form className="narrow stack" onSubmit={save}>
+    <form className="narrow stack" noValidate onSubmit={save}>
       <label>
         {t(locale, "fieldDisplayName")}
         <span className="fieldFrame">
           <input
             id="displayName"
+            ref={displayNameField}
             required
             maxLength={MAX_DISPLAY_NAME_LENGTH}
-            disabled={busy}
+            readOnly={busy}
+            aria-disabled={busy || undefined}
+            aria-invalid={displayNameError ? true : undefined}
+            aria-describedby={displayNameError ? "displayNameError" : undefined}
             value={changes.displayName ?? user.displayName}
+            onKeyDown={preventRepeatEnter}
             onChange={(event) => change("displayName", event.target.value)}
           />
         </span>
+        {displayNameError && (
+          <span id="displayNameError" role="alert">
+            {t(locale, displayNameError)}
+          </span>
+        )}
       </label>
       <label>
         {t(locale, "fieldBio")}
         <textarea
           id="bio"
+          ref={bioField}
           rows={3}
           maxLength={MAX_BIO_LENGTH}
-          disabled={busy}
+          readOnly={busy}
+          aria-disabled={busy || undefined}
+          aria-invalid={bioError ? true : undefined}
+          aria-describedby={bioError ? "bioError" : undefined}
           value={changes.bio ?? user.bio}
           onChange={(event) => change("bio", event.target.value)}
         />
+        {bioError && (
+          <span id="bioError" role="alert">
+            {t(locale, bioError)}
+          </span>
+        )}
       </label>
       <label>
         {t(locale, "fieldUsername")}
         <span className="fieldFrame">
           <input
+            id="username"
+            ref={usernameField}
             required
             autoCapitalize="none"
             spellCheck={false}
-            disabled={busy}
+            readOnly={busy}
+            aria-disabled={busy || undefined}
+            aria-invalid={usernameError ? true : undefined}
+            aria-describedby={usernameError ? "usernameError usernameHelp" : "usernameHelp"}
             maxLength={MAX_USERNAME_LENGTH}
             value={changes.username ?? user.username}
+            onKeyDown={preventRepeatEnter}
             onChange={(event) => change("username", event.target.value)}
           />
         </span>
-        <small>{t(locale, "usernameHelp")}</small>
+        {usernameError && (
+          <span id="usernameError" role="alert">
+            {t(locale, usernameError)}
+          </span>
+        )}
+        <small id="usernameHelp">{t(locale, "usernameHelp")}</small>
       </label>
-      <button type="submit" className="primary" disabled={busy || !Object.keys(changes).length}>
+      <button
+        type="submit"
+        className="primary"
+        aria-disabled={busy || !hasChanges || undefined}
+        aria-busy={busy || undefined}
+        onKeyDown={preventRepeatEnter}
+      >
         {t(locale, busy ? "saving" : "saveChanges")}
       </button>
       {error && <p role="alert">{t(locale, error)}</p>}

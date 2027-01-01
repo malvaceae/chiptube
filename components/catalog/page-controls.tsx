@@ -1,4 +1,5 @@
 import { useCallback, type RefObject } from "react";
+import { preventRepeatEnter } from "@/components/ui/panel-activation";
 import { useLocale } from "@/hooks/use-preferences";
 import { t } from "@/lib/i18n";
 
@@ -18,13 +19,16 @@ export function PageControls({
   retryHeading,
 }: PageControlsProps) {
   const locale = useLocale();
-  const retryButton = useCallback(
+  const actionButton = useCallback(
     (button: HTMLButtonElement | null) => {
       if (!button) return;
       return () => {
-        // 初回取得に成功すると再試行ボタンは消えるか、追加読み込みに変わる。
-        if (document.activeElement === button)
-          retryHeading?.current?.focus({ preventScroll: true });
+        // 取得完了でボタンが消えるときにフォーカスがbodyへ落ちないようにする。
+        if (document.activeElement === button) {
+          (retryHeading?.current ?? document.getElementById("body"))?.focus({
+            preventScroll: true,
+          });
+        }
       };
     },
     [retryHeading],
@@ -35,12 +39,13 @@ export function PageControls({
       {failed && !loading && <p role="alert">{t(locale, "errorHeading")}</p>}
       <button
         key={retryHeading ? "retry" : "more"}
-        ref={retryHeading ? retryButton : undefined}
+        ref={actionButton}
         type="button"
         className="minor"
+        onKeyDown={preventRepeatEnter}
         onClick={loading ? undefined : more}
-        disabled={loading && !retryHeading}
-        aria-disabled={loading && retryHeading ? true : undefined}
+        aria-disabled={loading || undefined}
+        aria-busy={loading || undefined}
       >
         {t(locale, loading ? "loading" : failed ? "tryAgain" : "loadMore")}
       </button>

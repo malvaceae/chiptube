@@ -1,5 +1,6 @@
 "use client";
 import { useEffect, useRef, useTransition } from "react";
+import { preventRepeatEnter } from "@/components/ui/panel-activation";
 import { useLocale } from "@/hooks/use-preferences";
 import { t } from "@/lib/i18n";
 
@@ -20,6 +21,7 @@ export default function ErrorPage({ retry }: { retry: () => void }) {
         className="primary retry"
         aria-disabled={pending}
         aria-busy={pending}
+        onKeyDown={preventRepeatEnter}
         onClick={() => {
           if (!pending) startRetry(retry);
         }}

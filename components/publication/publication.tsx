@@ -2,6 +2,7 @@ import Link from "next/link";
 import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { AccountProblem } from "@/components/shell/current-user";
 import { Dialog } from "@/components/ui/dialog";
+import { preventRepeatEnter } from "@/components/ui/panel-activation";
 import { useCurrentUser } from "@/hooks/use-current-user";
 import { useLocale } from "@/hooks/use-preferences";
 import {
@@ -182,7 +183,16 @@ function SubmissionDialog({
               <Link href="/settings?tab=tunes">{t(locale, "tabMyTunes")}</Link>
             </p>
           )}
-          <button type="button" className="primary" disabled={busy} onClick={() => void send()}>
+          <button
+            type="button"
+            className="primary"
+            aria-disabled={busy || undefined}
+            aria-busy={busy || undefined}
+            onKeyDown={preventRepeatEnter}
+            onClick={() => {
+              if (!busy) void send();
+            }}
+          >
             {t(locale, busy ? "loading" : "checkUpload")}
           </button>
         </>

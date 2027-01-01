@@ -1,3 +1,4 @@
+import { preventRepeatEnter } from "@/components/ui/panel-activation";
 import type { usePublication } from "@/hooks/use-publication";
 import { useLocale } from "@/hooks/use-preferences";
 import { formatBpm, formatDurationMs } from "@/lib/format";
@@ -82,9 +83,10 @@ export function Review({
         <button
           type="button"
           className="minor"
-          disabled={phase === "committing"}
+          aria-disabled={phase === "committing" || undefined}
+          onKeyDown={preventRepeatEnter}
           onClick={() => {
-            if (cancel()) onBack();
+            if (phase !== "committing" && cancel()) onBack();
           }}
         >
           {t(locale, phase === "sending" ? "cancel" : "back")}
@@ -92,8 +94,12 @@ export function Review({
         <button
           type="button"
           className="primary grow"
-          disabled={busy}
-          onClick={() => void send(file, fields)}
+          aria-disabled={busy || undefined}
+          aria-busy={busy || undefined}
+          onKeyDown={preventRepeatEnter}
+          onClick={() => {
+            if (!busy) void send(file, fields);
+          }}
         >
           {t(locale, action)}
         </button>

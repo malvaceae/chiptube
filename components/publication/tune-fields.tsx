@@ -1,4 +1,5 @@
 import { useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { preventRepeatEnter } from "@/components/ui/panel-activation";
 import { useLocale } from "@/hooks/use-preferences";
 import { t, type MessageKey } from "@/lib/i18n";
 import { hasTuneEdits, hasUploadEdits } from "@/lib/publication";
@@ -136,9 +137,11 @@ export function TuneFields({
                 aria-describedby={titleError ? "titleError" : undefined}
                 ref={titleField}
                 required
-                disabled={saving}
+                readOnly={saving}
+                aria-disabled={saving || undefined}
                 maxLength={MAX_TITLE_LENGTH}
                 value={name}
+                onKeyDown={preventRepeatEnter}
                 onChange={(event) => {
                   setTitle(event.target.value);
                   if (titleError && event.target.value.trim()) setInvalid(null);
@@ -160,7 +163,8 @@ export function TuneFields({
               aria-describedby={invalid === "description" ? "descriptionError" : undefined}
               rows={2}
               maxLength={MAX_DESCRIPTION_LENGTH}
-              disabled={saving}
+              readOnly={saving}
+              aria-disabled={saving || undefined}
               value={description}
               onChange={(event) => {
                 setDescription(event.target.value);
@@ -185,7 +189,13 @@ export function TuneFields({
         </p>
       )}
       {ready && (
-        <button type="submit" className="primary" disabled={saving}>
+        <button
+          type="submit"
+          className="primary"
+          aria-disabled={saving || undefined}
+          aria-busy={saving || undefined}
+          onKeyDown={preventRepeatEnter}
+        >
           {t(locale, saving ? "saving" : initial ? "save" : "reviewButton")}
         </button>
       )}

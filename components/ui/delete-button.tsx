@@ -62,10 +62,11 @@ export function DeleteButton({
       <button
         type="button"
         className="minor danger"
-        disabled={disabled}
+        aria-disabled={disabled || undefined}
         aria-describedby={describedBy}
         {...(deferEnter && panelActivation)}
         onClick={() => {
+          if (disabled) return;
           setError(null);
           setState("confirm");
         }}
@@ -84,7 +85,12 @@ export function DeleteButton({
             </p>
           )}
           <div className="line">
-            <button type="button" className="minor" disabled={pending} onClick={cancel}>
+            <button
+              type="button"
+              className="minor"
+              aria-disabled={pending || undefined}
+              onClick={pending ? undefined : cancel}
+            >
               {t(locale, "cancel")}
             </button>
             <button

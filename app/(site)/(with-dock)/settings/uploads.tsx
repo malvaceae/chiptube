@@ -1,10 +1,19 @@
 import Link from "next/link";
-import { useContext, useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
+import {
+  useCallback,
+  useContext,
+  useEffect,
+  useEffectEvent,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import { tunes, users, type TuneListItem } from "cdk-blocks";
 import { PageControls } from "@/components/catalog/page-controls";
 import { EditTune, ChangeVisibility } from "@/components/publication/edit-tune";
 import { Icon } from "@/components/ui/icon";
 import { Notify } from "@/components/ui/notifications";
+import { preventRepeatEnter } from "@/components/ui/panel-activation";
 import { useCurrentUser } from "@/hooks/use-current-user";
 import { usePages } from "@/hooks/use-pages";
 import { useLocale } from "@/hooks/use-preferences";
@@ -23,11 +32,20 @@ export function Uploads({ id }: { id: string }) {
   const [removingId, setRemovingId] = useState<string | null>(null);
   const removingRef = useRef(false);
   const listRef = useRef<HTMLDivElement>(null);
+  const itemsRef = useRef(items);
   const focusAfterRemove = useRef<string | null>(null);
   const [retry, setRetry] = useState(0);
   const [error, setError] = useState<MessageKey | null>(null);
   const [unavailable, setUnavailable] = useState(false);
   const removing = removingId !== null;
+  const resumeButton = useCallback((button: HTMLButtonElement | null) => {
+    if (!button) return;
+    return () => {
+      if (document.activeElement === button) {
+        document.getElementById("body")?.focus({ preventScroll: true });
+      }
+    };
+  }, []);
 
   const reloadUploads = useEffectEvent(() => reload());
   useEffect(
@@ -39,6 +57,7 @@ export function Uploads({ id }: { id: string }) {
   );
 
   useLayoutEffect(() => {
+    itemsRef.current = items;
     const target = focusAfterRemove.current;
     if (!target) return;
     focusAfterRemove.current = null;
@@ -83,8 +102,9 @@ export function Uploads({ id }: { id: string }) {
     try {
       const done = await finishRemoval(() => tunes.remove(id, tuneId));
       if (fromDialog) {
-        const index = items.findIndex((tune) => tune.id === tuneId);
-        const next = index >= 0 ? (items[index + 1]?.id ?? items[index - 1]?.id) : undefined;
+        const current = itemsRef.current;
+        const index = current.findIndex((tune) => tune.id === tuneId);
+        const next = index >= 0 ? (current[index + 1]?.id ?? current[index - 1]?.id) : undefined;
         focusAfterRemove.current = next ?? "__empty__";
       }
       update((tunes) => tunes.filter((tune) => tune.id !== tuneId));
@@ -121,9 +141,12 @@ export function Uploads({ id }: { id: string }) {
       )}
       {pending.length > 0 && (
         <button
+          ref={resumeButton}
           type="button"
           className="minor danger"
           aria-disabled={removing || undefined}
+          aria-busy={removing || undefined}
+          onKeyDown={preventRepeatEnter}
           onClick={() => void remove(pending[0])}
         >
           {t(locale, removing ? "deletePending" : "resumeRemoval")} ({pending.length})

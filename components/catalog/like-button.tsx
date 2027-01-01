@@ -6,6 +6,7 @@ import { useCurrentUser } from "@/hooks/use-current-user";
 import { useLocale } from "@/hooks/use-preferences";
 import { Notify } from "@/components/ui/notifications";
 import { Icon } from "@/components/ui/icon";
+import { preventRepeatEnter } from "@/components/ui/panel-activation";
 import { t } from "@/lib/i18n";
 import type { CardLike } from "@/lib/card-like";
 
@@ -28,12 +29,25 @@ export function LikeButton({
   const locale = useLocale();
   const notify = use(Notify);
   const [liked, setLiked] = useState(initial);
+  const [syncedInitial, setSyncedInitial] = useState(initial);
+  if (initial !== syncedInitial) {
+    setSyncedInitial(initial);
+    if (initial !== undefined) setLiked(initial);
+  }
   const [total, setTotal] = useState(count);
+  const [syncedCount, setSyncedCount] = useState(count);
+  if (count !== syncedCount) {
+    setSyncedCount(count);
+    if (count !== undefined) setTotal(count);
+  }
   const [pending, setPending] = useState(false);
   const [failed, setFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const button = useRef<HTMLButtonElement>(null);
+  const submitting = useRef(false);
   const account = user && !user.deleting ? user.id : null;
+  const checking = !!account && liked === undefined && !failed;
+  const unavailable = loading || !!problem || !!user?.deleting || pending || checking;
   useEffect(() => {
     if (!account || count !== undefined) return;
     let alive = true;
@@ -65,6 +79,7 @@ export function LikeButton({
     };
   }, [account, id, count, attempt, recheckAccount, cardLike]);
   async function toggle() {
+    if (unavailable || submitting.current) return;
     if (!account) {
       if (onDismiss) {
         // ダイアログを閉じてからヘッダーの操作を有効にする。
@@ -78,6 +93,7 @@ export function LikeButton({
       setAttempt((value) => value + 1);
       return;
     }
+    submitting.current = true;
     setPending(true);
     try {
       const send = () => tunes.setLike(account, { tuneId: id, liked: !liked });
@@ -93,37 +109,38 @@ export function LikeButton({
       recheckAccount(error);
       setFailed(true);
     } finally {
+      submitting.current = false;
       setPending(false);
     }
   }
 
   const label = t(locale, failed && liked === undefined ? "tryAgain" : liked ? "unlike" : "like");
+  const formattedTotal = total?.toLocaleString(locale);
+  const countLabel =
+    formattedTotal !== undefined
+      ? t(locale, "likeCount").replace("{count}", formattedTotal)
+      : undefined;
   return (
     <>
       <button
         ref={button}
         type="button"
         className={total === undefined ? "row" : "minor heart"}
-        aria-label={label}
-        title={label}
-        aria-pressed={!!liked}
-        disabled={
-          loading ||
-          !!problem ||
-          user?.deleting ||
-          pending ||
-          (!!account && liked === undefined && !failed)
-        }
+        aria-label={countLabel}
+        aria-pressed={total === undefined ? undefined : !!liked}
+        aria-disabled={unavailable || undefined}
+        aria-busy={pending || checking || undefined}
+        onKeyDown={preventRepeatEnter}
         onClick={toggle}
       >
         <Icon name="heart" />
-        {total === undefined ? (
+        {formattedTotal === undefined ? (
           <>
             {label}
             {!user && !loading && !problem && <Icon name="next" size={15} />}
           </>
         ) : (
-          total.toLocaleString(locale)
+          formattedTotal
         )}
       </button>
       {failed && <p role="alert">{t(locale, "likeFailed")}</p>}

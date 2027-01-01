@@ -6,7 +6,7 @@ import { PageControls } from "@/components/catalog/page-controls";
 import { DisplayContext } from "@/hooks/use-preferences";
 import { appendPost, mergePage } from "./pages";
 
-test("a pending section retry stays focusable without changing regular page controls", () => {
+test("pending page controls stay focusable with aria-disabled for both section retry and load more", () => {
   const display = {
     locale: "en",
     theme: "dark",
@@ -26,12 +26,16 @@ test("a pending section retry stays focusable without changing regular page cont
   }
   const retry = render(createRef<HTMLHeadingElement>());
   assert.match(retry, / aria-disabled="true"/);
+  assert.match(retry, / aria-busy="true"/);
   assert.doesNotMatch(retry, / disabled=/);
   assert.doesNotMatch(retry, /role="alert"/);
   const failed = render(createRef<HTMLHeadingElement>(), false);
   assert.match(failed, /role="alert"/);
   assert.doesNotMatch(failed, /disabled=/);
-  assert.match(render(), / disabled=/);
+  const more = render();
+  assert.match(more, / aria-disabled="true"/);
+  assert.match(more, / aria-busy="true"/);
+  assert.doesNotMatch(more, / disabled=/);
 });
 
 test("later pages place local comments at their server position exactly once", () => {

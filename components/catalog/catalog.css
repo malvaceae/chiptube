@@ -208,6 +208,11 @@
 .empty :is(button, a) {
   margin-top: 16px;
 }
+.empty > .info {
+  max-width: 440px;
+  margin: 28px auto 0;
+  text-align: start;
+}
 .miniId .name {
   max-width: 100%;
   text-overflow: ellipsis;

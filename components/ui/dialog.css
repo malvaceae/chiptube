@@ -163,7 +163,7 @@ small,
   font-size: 13px;
   opacity: 0;
   pointer-events: none;
-  z-index: 12;
+  z-index: 60;
 }
 #toast.up {
   opacity: 1;

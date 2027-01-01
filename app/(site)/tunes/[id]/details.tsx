@@ -9,7 +9,7 @@ import { Avatar } from "@/components/ui/avatar";
 import { DeleteButton } from "@/components/ui/delete-button";
 import { Dialog } from "@/components/ui/dialog";
 import { Icon } from "@/components/ui/icon";
-import { panelActivation } from "@/components/ui/panel-activation";
+import { panelActivation, preventRepeatEnter } from "@/components/ui/panel-activation";
 import { useCurrentUser } from "@/hooks/use-current-user";
 import { useLocale } from "@/hooks/use-preferences";
 import { downloadMidi } from "@/lib/audio";
@@ -79,12 +79,7 @@ export function Details({
           )}
           {published && (
             <>
-              <LikeButton
-                key={String(liked !== undefined)}
-                id={id}
-                initial={liked}
-                count={tune.likeCount}
-              />
+              <LikeButton id={id} initial={liked} count={tune.likeCount} />
               <button
                 type="button"
                 className="minor"
@@ -152,17 +147,26 @@ function Share({ tune, close }: { tune: TuneListItem; close: () => void }) {
   const locale = useLocale();
   const url = new URL("/tunes/" + tune.id, window.location.origin).href;
   const [result, setResult] = useState<"ready" | "copying" | "copied" | "manual">("ready");
+  const copying = useRef(false);
+  const manualInput = useRef<HTMLInputElement>(null);
+  useLayoutEffect(() => {
+    if (result === "manual") manualInput.current?.focus({ preventScroll: true });
+  }, [result]);
   async function copy() {
+    if (copying.current) return;
+    copying.current = true;
     setResult("copying");
     try {
       await navigator.clipboard.writeText(url);
       setResult("copied");
     } catch {
       setResult("manual");
+    } finally {
+      copying.current = false;
     }
   }
   return (
-    <Dialog title={t(locale, "share")} onDismiss={close}>
+    <Dialog title={t(locale, "share")} deferCloseEnter onDismiss={close}>
       <div className="info">
         <strong>{tune.title}</strong>
         <p aria-live="polite">
@@ -175,6 +179,7 @@ function Share({ tune, close }: { tune: TuneListItem; close: () => void }) {
       {result === "manual" && (
         <span className="fieldFrame">
           <input
+            ref={manualInput}
             type="url"
             readOnly
             aria-label={t(locale, "linkLabel")}
@@ -187,13 +192,15 @@ function Share({ tune, close }: { tune: TuneListItem; close: () => void }) {
         <button
           type="button"
           className="minor"
-          disabled={result === "copying"}
+          aria-disabled={result === "copying" || undefined}
+          aria-busy={result === "copying" || undefined}
+          onKeyDown={preventRepeatEnter}
           onClick={() => void copy()}
         >
           {t(locale, "copyUrl")}
         </button>
       ) : (
-        <button type="button" className="minor" onClick={close}>
+        <button type="button" className="minor" onKeyDown={preventRepeatEnter} onClick={close}>
           {t(locale, "close")}
         </button>
       )}
@@ -254,7 +261,9 @@ function Download({
       <button
         type="button"
         className="primary"
-        disabled={state === "loading"}
+        aria-disabled={state === "loading" || undefined}
+        aria-busy={state === "loading" || undefined}
+        onKeyDown={preventRepeatEnter}
         onClick={() => void save()}
       >
         {t(

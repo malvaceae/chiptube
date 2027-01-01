@@ -5,7 +5,7 @@ import { tunes, type TuneListItem } from "cdk-blocks";
 import { Dialog } from "@/components/ui/dialog";
 import { Icon } from "@/components/ui/icon";
 import { DeleteButton } from "@/components/ui/delete-button";
-import { panelActivation } from "@/components/ui/panel-activation";
+import { panelActivation, preventRepeatEnter } from "@/components/ui/panel-activation";
 import { useCurrentUser } from "@/hooks/use-current-user";
 import { useLocale } from "@/hooks/use-preferences";
 import { usePublicationExit } from "@/hooks/use-publication";
@@ -307,7 +307,14 @@ function VisibilityConfirmation({
         <p>{t(locale, draft ? "restoreDraftHint" : "publishHint")}</p>
       </div>
       {failed && <p role="alert">{t(locale, "updateFailed")}</p>}
-      <button className="primary" type="button" disabled={saving} onClick={onConfirm}>
+      <button
+        className="primary"
+        type="button"
+        aria-disabled={saving || undefined}
+        aria-busy={saving || undefined}
+        onKeyDown={preventRepeatEnter}
+        onClick={saving ? undefined : onConfirm}
+      >
         {t(locale, saving ? "saving" : draft ? "restoreDraft" : "publishTune")}
       </button>
     </>
