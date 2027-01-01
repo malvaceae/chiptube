@@ -4,6 +4,11 @@ import { useLocale } from "@/hooks/use-preferences";
 import { t } from "@/lib/i18n";
 import "./policy.css";
 
+const contact = {
+  ja: { heading: "お問い合わせ", link: "運営者のGitHubプロフィール（@malvaceae）" },
+  en: { heading: "Contact", link: "Operator’s GitHub profile (@malvaceae)" },
+};
+
 const sections = {
   terms: {
     ja: [
@@ -47,11 +52,11 @@ const sections = {
     ja: [
       [
         "Googleでのログイン",
-        "ChipTubeはGoogleからアカウントの識別子、メールアドレスとその確認状況、名前や画像などの基本プロフィール情報を受け取ります。本人確認とアカウント管理のため、識別子と登録時の確認済みメールアドレスを保存します。ログイン状態を保つため、プロフィール情報と認証トークンをサーバーに保存します。",
+        "ChipTubeはGoogleからアカウントID、メールアドレスとその確認状況、名前やプロフィール画像などを受け取ります。本人確認とアカウント管理のためにIDと登録時の確認済みメールアドレスを保存します。ログイン状態を保つために、プロフィール情報とログイン情報も保存します。",
       ],
       [
         "データの処理と共有",
-        "認証のためにGoogleと通信し、サイトの配信とデータの処理・保存にAmazon Web Services (AWS) を利用します。Googleから受け取った情報を他の利用者に公開することはありません。",
+        "本人確認にはGoogleを、サイトの配信やデータの処理・保存にはAmazon Web Services (AWS) を利用します。Googleから受け取った情報を他の利用者に公開することはありません。",
       ],
       [
         "投稿と公開範囲",
@@ -59,7 +64,7 @@ const sections = {
       ],
       [
         "いいねと再生回数",
-        "いいねはアカウントに記録し、公開作品にはいいねの数と再生回数を表示します。再生回数を集計するために作品IDを送信します。同じブラウザでの重複集計を30分間抑えるため、作品IDと期限をブラウザに保存します。",
+        "いいねはアカウントに記録し、公開作品にはいいねの数と再生回数を表示します。再生回数の重複を抑えるため、ブラウザに情報を保存します。",
       ],
       [
         "Cookieと端末への保存",
@@ -67,17 +72,17 @@ const sections = {
       ],
       [
         "アカウントの削除",
-        "「プロフィール設定」で「アカウントを削除」を選ぶと、プロフィールと作品を非公開にします。その後、作品と下書き、MIDIファイル、いいね、コメント、アカウントを順に削除します。中断した場合は「削除を再開」を選んでください。端末のStudioプロジェクトは残ります。",
+        "「プロフィール設定」から「アカウントを削除」を選べます。アカウントを削除すると、プロフィール、作品、下書き、MIDIファイル、いいね、コメントも削除されます。削除が中断した場合は「削除を再開」を選んでください。端末のStudioプロジェクトは残ります。",
       ],
     ],
     en: [
       [
         "Signing in with Google",
-        "ChipTube receives your Google account identifier, email address, email verification status, and basic profile details such as your name and picture. We store your identifier and the verified email address you registered with to identify you and manage your account. We store profile details and authentication tokens on the server to keep you signed in.",
+        "ChipTube receives your account ID, email address, and profile details such as your name and picture from Google. Google also tells us whether it has verified your email address. We save your ID and the verified email address you registered with to identify you and manage your account. We also save profile and sign-in information to keep you signed in.",
       ],
       [
         "Processing and sharing data",
-        "We communicate with Google to verify your identity and use Amazon Web Services (AWS) to deliver the site and process and store data. We do not show other users the information we receive from Google.",
+        "We use Google to verify your identity and Amazon Web Services (AWS) to deliver the site and process and store data. We do not show other users the information we receive from Google.",
       ],
       [
         "Posts and visibility",
@@ -85,7 +90,7 @@ const sections = {
       ],
       [
         "Likes and plays",
-        "We record likes under your account and show total likes and plays for public tunes. Your browser sends the tune ID to count a play and stores the ID and an expiry time to limit repeat counts in that browser for 30 minutes.",
+        "We save your likes to your account and show how many likes and plays each public tune has. We store information in your browser to help avoid counting the same play more than once.",
       ],
       [
         "Cookies and device storage",
@@ -93,7 +98,7 @@ const sections = {
       ],
       [
         "Deleting your account",
-        "Choose “Delete Account” under “Edit profile”. We hide your profile and tunes, then delete your uploads, including drafts and MIDI files, your likes and comments, and your account. If the process stops, choose “Resume deletion”. Studio projects stay on your device.",
+        "Choose “Delete Account” under “Edit profile”. Deleting your account also removes your profile, tunes, drafts, MIDI files, likes, and comments. If the process stops, choose “Resume deletion”. Studio projects stay on your device.",
       ],
     ],
   },
@@ -111,6 +116,12 @@ export function Policy({ page }: { page: keyof typeof sections }) {
             <p>{text}</p>
           </section>
         ))}
+        <section>
+          <h2>{contact[locale].heading}</h2>
+          <p>
+            <a href="https://github.com/malvaceae">{contact[locale].link}</a>
+          </p>
+        </section>
       </div>
     </main>
   );

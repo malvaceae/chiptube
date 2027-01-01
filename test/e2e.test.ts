@@ -156,7 +156,10 @@ test("signed-out visitors can read both policies from the home page in either la
       const page = await fetch(new URL(path, baseUrl), { headers });
       assert.equal(page.status, 200);
       assert.equal(page.redirected, false);
-      assert.ok((await page.text()).includes(`<h1>${title}</h1>`));
+      const html = await page.text();
+      assert.ok(html.includes(`<h1>${title}</h1>`));
+      assert.ok(html.includes(`<h2>${locale === "ja" ? "お問い合わせ" : "Contact"}</h2>`));
+      assert.ok(html.includes('href="https://github.com/malvaceae"'));
     }
   }
 });

@@ -8,3 +8,10 @@
   font-size: 15px;
   line-height: 1.75;
 }
+.policy a {
+  max-width: 100%;
+  min-height: var(--target);
+  color: var(--a);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
