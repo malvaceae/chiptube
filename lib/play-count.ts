@@ -3,7 +3,21 @@ import type { PlaybackSession } from "./audio";
 
 const PREFIX = "chiptube:play:";
 const COOLDOWN_MS = 30 * 60 * 1000;
+const SEND_TIMEOUT_MS = 15_000;
 type RecordPlay = (id: string) => Promise<boolean>;
+
+async function waitForCount(request: Promise<boolean>) {
+  // 加算APIは中断できない。応答を待つ間だけロックを保持し、期限後の応答は使わない。
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<false>((resolve) => {
+    timer = setTimeout(() => resolve(false), SEND_TIMEOUT_MS);
+  });
+  try {
+    return await Promise.race([request, timeout]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
 
 function active(expiry: number, now: number) {
   return expiry > now && expiry <= now + COOLDOWN_MS;
@@ -40,7 +54,7 @@ export class PlayCooldown {
       }
       if (stored(key) || this.expires.has(key) || !current()) return false;
       submitted = true;
-      if (!(await send(id))) return false;
+      if (!(await waitForCount(send(id)))) return false;
       const expiry = Date.now() + COOLDOWN_MS;
       this.expires.set(key, expiry);
       try {
@@ -72,15 +86,12 @@ export class PlayCooldown {
 
 type Tune = Pick<TuneListItem, "id" | "status"> & { author: { id: string } };
 
-export function trackPlays(
-  player: PlaybackSession,
-  accountId: string | null,
-  isCurrentAccount: () => boolean,
-  cooldown: PlayCooldown,
-  send: RecordPlay,
-) {
-  let selection: { id: string } | null = null;
+export function trackPlays(player: PlaybackSession, cooldown: PlayCooldown, send: RecordPlay) {
+  let selection: { id: string; authorId: string } | null = null;
   let unsubscribe: (() => void) | undefined;
+  let accountId: string | null | undefined;
+  let confirmed: (() => boolean) | undefined;
+  let pending: (() => void) | undefined;
   let seconds = 0;
   let songSeconds = 0;
 
@@ -88,18 +99,47 @@ export function trackPlays(
     unsubscribe?.();
     unsubscribe = undefined;
     selection = null;
+    pending = undefined;
     seconds = songSeconds = 0;
   }
 
+  function setAccount(id: string | null | undefined, isCurrentAccount: () => boolean) {
+    // 未確定と匿名を区別し、再確認後に直前の利用者と照合する。
+    if (id === undefined) {
+      confirmed = undefined;
+      return;
+    }
+    if ((accountId !== undefined && accountId !== id) || selection?.authorId === id) clear();
+    accountId = id;
+    confirmed = isCurrentAccount;
+    // 親の認証フックが同じ描画のレイアウト効果で本人確認用の参照を更新する。
+    if (pending)
+      queueMicrotask(() => {
+        if (!confirmed?.()) return;
+        const submit = pending;
+        pending = undefined;
+        submit?.();
+      });
+  }
+
   function start(tune: Tune, onCounted?: () => void) {
-    if (tune.status !== "published" || accountId === tune.author.id || !isCurrentAccount())
-      return clear();
+    if (tune.status !== "published" || accountId === tune.author.id) return clear();
     if (selection?.id !== tune.id) {
       clear();
-      selection = { id: tune.id };
+      selection = { id: tune.id, authorId: tune.author.id };
     } else unsubscribe?.();
     const selected = selection;
-    const current = () => selection === selected && isCurrentAccount();
+    const current = () => selection === selected && confirmed?.() === true;
+    function submit() {
+      function canSend() {
+        // ロック取得中に再確認が始まった場合も、未送信の分だけ保留する。
+        if (selection === selected && !confirmed) pending = submit;
+        return current();
+      }
+      void cooldown.record(tune.id, send, canSend).then((counted) => {
+        if (counted && current()) onCounted?.();
+      });
+    }
     const previousSeconds = seconds;
     const previousSongSeconds = songSeconds;
     let finished = false;
@@ -116,9 +156,8 @@ export function trackPlays(
       ) {
         finished = true;
         seconds = songSeconds = 0;
-        void cooldown.record(tune.id, send, current).then((counted) => {
-          if (counted && current()) onCounted?.();
-        });
+        if (confirmed) submit();
+        else pending = submit;
       } else if (status.ended) {
         finished = true;
         seconds = songSeconds = 0;
@@ -126,5 +165,5 @@ export function trackPlays(
     });
   }
 
-  return { start, clear };
+  return { start, clear, setAccount };
 }

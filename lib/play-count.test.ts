@@ -1,5 +1,10 @@
 import assert from "node:assert/strict";
+import { registerHooks } from "node:module";
 import { it, type TestContext } from "node:test";
+import { createElement, useLayoutEffect, type ContextType } from "react";
+import { flushSync } from "react-dom";
+import { createRoot } from "react-dom/client";
+import type { TuneListItem } from "cdk-blocks";
 import { PlaybackManager } from "./audio/playback-manager";
 import { PlaybackSession } from "./audio/playback-session";
 import { mockAudio, oneNote } from "./audio/player-fixture";
@@ -33,7 +38,7 @@ function browser(t: TestContext) {
       else Reflect.deleteProperty(globalThis, name);
     });
   }
-  t.mock.timers.enable({ apis: ["Date"], now: 1000 });
+  t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: 1000 });
   return { values, browser, nav };
 }
 
@@ -46,7 +51,8 @@ function playback(t: TestContext, account: string | null = null) {
   const player = new PlaybackSession(manager);
   const send = t.mock.fn(async (_id: string) => true);
   const counted = t.mock.fn();
-  const tracker = trackPlays(player, account, current, new PlayCooldown(), send);
+  const tracker = trackPlays(player, new PlayCooldown(), send);
+  tracker.setAccount(account, current);
   const load = (seconds: number) =>
     player.load(oneNote(seconds * 960), {
       psgByChannel: new Map([[0, "triangle"]]),
@@ -80,6 +86,200 @@ function playback(t: TestContext, account: string | null = null) {
   }
   return { ...env, player, send, counted, start, load, report };
 }
+
+async function mountedPlayer(t: TestContext) {
+  // t.afterは登録順に実行されるので、windowを戻す前にアンマウントする。
+  let unmount: (() => void) | undefined;
+  t.after(() => unmount?.());
+  const fixture = playback(t);
+  const api = registerHooks({
+    resolve(name, context, next) {
+      if (name === "cdk-blocks")
+        return {
+          url: "data:text/javascript,export const users={},authApi={},tunes={}",
+          shortCircuit: true,
+        };
+      return next(name, context);
+    },
+  });
+  t.after(() => api.deregister());
+  const { tunes } = await import("cdk-blocks");
+  const { CurrentUser } = await import("../hooks/use-current-user");
+  const { useRecordPlay } = await import("../hooks/use-record-play");
+  Object.assign(tunes, { recordPlay: fixture.send });
+  // DOMを描画しないフックでもReactのイベント登録とフォーカス確認にコンテナーが必要。
+  const root = createRoot({
+    nodeType: 11,
+    addEventListener() {},
+    ownerDocument: { addEventListener() {}, defaultView: { HTMLIFrameElement: class {} } },
+  } as unknown as DocumentFragment);
+  unmount = () => root.unmount();
+  let record: ReturnType<typeof useRecordPlay>;
+  function Probe() {
+    const start = useRecordPlay(fixture.player);
+    useLayoutEffect(() => {
+      record = start;
+    });
+    return null;
+  }
+  type Session = NonNullable<ContextType<typeof CurrentUser>>;
+  function render(
+    id: string | null | undefined,
+    problem: Session["problem"] = null,
+    signOutVersion = 0,
+  ) {
+    let committed = false;
+    const value = {
+      user: id ? { id } : null,
+      loading: id === undefined && !problem,
+      problem,
+      signOutVersion,
+      isCurrentAccount: () => committed,
+    } as Session;
+    flushSync(() => root.render(createElement(CurrentUser, { value }, createElement(Probe))));
+    committed = true;
+  }
+  async function play(item: Parameters<ReturnType<typeof trackPlays>["start"]>[0]) {
+    await fixture.load(40);
+    assert.ok(await fixture.player.play());
+    record(item as TuneListItem, fixture.counted);
+  }
+  return { ...fixture, render, play };
+}
+
+it("tracks starts before identity resolves and waits for an eligible listener even at end", async (t) => {
+  const { render, play, report, send, counted } = await mountedPlayer(t);
+  render(undefined);
+  await play({ ...tune, id: "Pending0001" });
+  report(10, 10, true);
+  assert.equal(send.mock.callCount(), 0);
+  render(null);
+  await turn();
+  assert.deepEqual(
+    send.mock.calls.map((c) => c.arguments),
+    [["Pending0001"]],
+  );
+  assert.equal(counted.mock.callCount(), 1);
+});
+
+it("holds progress through a transient refresh and discards it on a different identity", async (t) => {
+  const { render, play, report, send } = await mountedPlayer(t);
+  render("listener");
+  await play({ ...tune, id: "Refresh0001" });
+  report(7, 7);
+  render(undefined, "sessionFailed");
+  report(10, 10);
+  assert.equal(send.mock.callCount(), 0);
+  render("listener");
+  await turn();
+  assert.equal(send.mock.callCount(), 1);
+  await play({ ...tune, id: "Refresh0002" });
+  report(8, 8);
+  render(undefined, "sessionFailed");
+  report(10, 10);
+  render("different");
+  report(12, 12);
+  await turn();
+  assert.equal(send.mock.callCount(), 1);
+});
+
+it("drops pending plays on tune replacement, owner confirmation, draft or sign-out", async (t) => {
+  const { render, play, report, send } = await mountedPlayer(t);
+  render(undefined);
+  await play(tune);
+  report(10, 10);
+  await play(other);
+  report(9, 9);
+  render("listener");
+  await turn();
+  assert.equal(send.mock.callCount(), 0);
+  report(10, 10);
+  await turn();
+  assert.deepEqual(
+    send.mock.calls.map((c) => c.arguments),
+    [[other.id]],
+  );
+  render(undefined, null, 1);
+  await play(tune);
+  report(10, 10);
+  render(tune.author.id, null, 1);
+  await turn();
+  render(undefined, null, 2);
+  await play({ ...tune, status: "draft" });
+  report(10, 10);
+  render(null, null, 2);
+  await turn();
+  render(undefined, "sessionFailed", 2);
+  await play(tune);
+  report(10, 10);
+  render(null, null, 3);
+  await turn();
+  assert.equal(send.mock.callCount(), 1);
+});
+
+it("rechecks identity when the lock arrives during a temporary account failure", async (t) => {
+  const { nav, render, play, report, send } = await mountedPlayer(t);
+  const grant = Promise.withResolvers<void>();
+  nav.locks = {
+    async request(_key: string, _options: LockOptions, run: (lock: object) => Promise<boolean>) {
+      await grant.promise;
+      return run({});
+    },
+  };
+  render("listener");
+  await play({ ...tune, id: "Delayed0001" });
+  report(10, 10);
+  render(undefined, "sessionFailed");
+  grant.resolve();
+  await turn();
+  assert.equal(send.mock.callCount(), 0);
+  render("listener");
+  await turn();
+  assert.equal(send.mock.callCount(), 1);
+});
+
+it("releases the tab lock and pending ID after a stalled send and ignores its late success", async (t) => {
+  const { nav, values, send, counted, load, start, report, player } = playback(t);
+  let locked = false;
+  nav.locks = {
+    async request(_key: string, _options: LockOptions, run: (lock: object) => Promise<boolean>) {
+      assert.equal(locked, false);
+      locked = true;
+      try {
+        return await run({});
+      } finally {
+        locked = false;
+      }
+    },
+  };
+  const old = Promise.withResolvers<boolean>();
+  const next = Promise.withResolvers<boolean>();
+  send.mock.mockImplementationOnce(() => old.promise);
+  await load(40);
+  await start();
+  report(10, 10);
+  t.mock.timers.tick(14999);
+  assert.ok(locked);
+  t.mock.timers.tick(1);
+  await turn();
+  assert.equal(locked, false);
+  report(30, 30);
+  assert.equal(send.mock.callCount(), 1);
+  player.pause();
+  send.mock.mockImplementationOnce(() => next.promise);
+  await start();
+  report(10, 10);
+  assert.equal(send.mock.callCount(), 2);
+  old.resolve(true);
+  await turn();
+  assert.ok(locked);
+  assert.equal(values.size, 0);
+  assert.equal(counted.mock.callCount(), 0);
+  next.resolve(true);
+  await turn();
+  assert.equal(values.size, 1);
+  assert.equal(counted.mock.callCount(), 1);
+});
 
 it("counts 10 real playing seconds across pause, rate changes and seek, once per manual start", async (t) => {
   const { player, send, counted, load, start, report } = playback(t);
