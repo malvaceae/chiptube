@@ -88,12 +88,31 @@
     background: #070a12;
   }
   .view:not(.full) .stageLayout {
+    --stage-cap: 56.25cqw;
+    --stage-floor: min(96px, var(--stage-cap));
+    --stage-available: calc(100dvh - var(--h) - 1px - var(--safe-bottom));
     display: grid;
-    grid-template-rows: minmax(min(96px, 56.25cqw), 1fr) max-content;
-    /* 通常の操作欄74pxを基準に、映像の最大高で余分な空きを止める。 */
-    height: min(calc(100dvh - var(--h) - 1px - var(--safe-bottom)), calc(56.25cqw + 74px));
-    /* 画面に収まらないときも操作欄の下にミキサーの場所を残す。 */
+    grid-template-rows: minmax(var(--stage-floor), 1fr) max-content;
+    /* calc-size() に未対応の環境では、通常の操作欄の高さを基準にする。 */
+    height: min(var(--stage-available), calc(var(--stage-cap) + 74px));
     min-height: min-content;
+  }
+  @supports (min-height: calc-size(min-content, size)) {
+    .view:not(.full) .stageLayout {
+      display: flex;
+      flex-direction: column;
+      height: auto;
+      max-height: var(--stage-available);
+      /* 内在高に含まれるステージの基準高を最小高に置き換え、操作欄の実高を残す。 */
+      min-height: calc-size(min-content, size - var(--stage-cap) + var(--stage-floor));
+    }
+    .view:not(.full) .stageSlot {
+      flex: 0 1 var(--stage-cap);
+      min-height: var(--stage-floor);
+    }
+    .view:not(.full) .deck {
+      flex: none;
+    }
   }
   .view:not(.full) .stageSlot {
     container-type: size;
