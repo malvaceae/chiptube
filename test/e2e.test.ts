@@ -459,12 +459,41 @@ test("watch keeps drafts private and switches tune state across related links an
         `document.querySelector(".channels .m").ariaPressed === "true"`,
         "first tune muted",
       );
+      const searchText = () => page.eval<string>(`document.querySelector(".search input").value`);
+      await page.eval(`document.querySelector(".search input").focus()`);
+      await page.insertText("unsent");
+      await page.eval(`document.querySelector('.top a[href="/upload"]').click()`);
+      await page.waitFor(
+        `location.pathname === "/upload" && !!document.querySelector("dialog[open]")`,
+        "upload overlay",
+      );
+      assert.equal(await searchText(), "unsent");
+      await page.pressKey("Escape");
+      await page.waitFor(
+        `location.pathname === "/watch" && !document.querySelector("dialog[open]")`,
+        "upload dismissed",
+      );
+      assert.equal(await searchText(), "unsent");
       await page.eval(`document.querySelector('.related .name[href="/watch?v=${id}"]').click()`);
       await checkTune(id, true);
+      assert.equal(await searchText(), "");
+      await page.setViewport(375, 740);
+      await page.eval(`document.querySelector(".smSearch").click()`);
+      await page.waitFor(`!!document.querySelector(".top.searching")`, "narrow search open");
       await page.eval("history.back()");
       await checkTune(firstId, false);
+      assert.equal(await page.eval(`!!document.querySelector(".top.searching")`), false);
+      await page.eval(`document.querySelector(".user").click()`);
+      await page.eval(
+        `[...document.querySelectorAll("#accountPanel .menu button")].find(b => /Preview a MIDI file|手元のMIDIを試聴/.test(b.textContent)).click()`,
+      );
+      await page.waitFor(
+        `!!document.querySelector("dialog[open] input[type=file]")`,
+        "local preview",
+      );
       await page.eval("history.forward()");
       await checkTune(id, true);
+      assert.equal(await page.eval(`!!document.querySelector("dialog[open]")`), false);
     });
   } finally {
     await withAuth(() => api.tunes.remove(accountId, id), cookieHeader);
