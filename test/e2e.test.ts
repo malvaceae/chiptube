@@ -1781,6 +1781,152 @@ test("regression: viewer keeps focus ring pseudo-element mounted and preserves d
   });
 });
 
+test("regression: short Watch keeps the deck and mixer in normal flow", async () => {
+  await withBrowserPage(async (page, tuneId) => {
+    await openTunePage(page, tuneId);
+    await page.setViewport(316, 191);
+    await page.waitFor('Boolean(document.querySelector(".channels .s"))', "mixer ready");
+    await page.eval(`(() => {
+      const channels = document.querySelector(".channels");
+      const solo = channels.querySelector(".s").getBoundingClientRect();
+      channels.scrollLeft += Math.max(0, solo.right - channels.getBoundingClientRect().right + 1);
+      const mixer = document.querySelector(".mixbar").getBoundingClientRect();
+      window.scrollBy(0, mixer.bottom - innerHeight + 4);
+    })()`);
+    await page.raf(2);
+    const layout = await page.eval<{
+      stageHeight: number;
+      deckFits: boolean;
+      mixerHit: boolean;
+      soloHit: boolean;
+    }>(
+      `(() => {
+        const rect = selector => document.querySelector(selector).getBoundingClientRect();
+        const hits = selector => {
+          const { left, top, width, height } = rect(selector);
+          return Boolean(document.elementFromPoint(left + width / 2, top + height / 2)?.closest(selector));
+        };
+        const deck = rect(".deck");
+        const viewer = rect(".viewer");
+        const mixer = rect(".mixbar");
+        return {
+          stageHeight: rect(".stage").height,
+          deckFits: deck.bottom <= viewer.bottom + 1 && deck.bottom <= mixer.top + 1,
+          mixerHit: hits(".mixOpen"),
+          soloHit: hits(".channels .s"),
+        };
+      })()`,
+    );
+    const { stageHeight, ...controls } = layout;
+    assert.ok(Math.abs(stageHeight - 96) < 0.1, "stage shrinks to its landscape minimum");
+    assert.deepEqual(controls, { deckFits: true, mixerHit: true, soloHit: true });
+  });
+});
+
+test("regression: fullscreen Watch centers the overlay and keeps the seek and gear reachable", async () => {
+  await withBrowserPage(async (page, tuneId) => {
+    await openTunePage(page, tuneId);
+    await page.waitFor('Boolean(document.querySelector(".centerplay:enabled"))', "player ready");
+    await page.eval('document.querySelector(".expBtn").click()');
+    await page.waitFor('Boolean(document.querySelector(".view.full"))', "fullscreen entered");
+
+    const anchors = await page.eval<boolean>(
+      'CSS.supports("position-try-fallbacks: flip-block") && CSS.supports("position-area: block-start span-inline-start")',
+    );
+    for (const [width, height, overlay, hideIcon] of [
+      [1280, 900, false, false],
+      [800, 500, true, false],
+      [568, 200, true, true],
+    ] as const) {
+      await page.setViewport(width, height);
+      await page.raf(2);
+      const layout = await page.eval<{
+        ratio: number;
+        stageFits: boolean;
+        centered: boolean;
+        iconHidden: boolean;
+        seekHits: boolean;
+      }>(
+        `(() => {
+          const stage = document.querySelector(".stage").getBoundingClientRect();
+          const seek = document.querySelector(".deck .seek input").getBoundingClientRect();
+          return {
+            ratio: stage.width / stage.height,
+            stageFits: stage.top >= -1 && stage.bottom <= innerHeight + 1,
+            centered: Math.abs(stage.top + stage.height / 2 - innerHeight / 2) < 1,
+            iconHidden: getComputedStyle(document.querySelector(".centerplay svg")).visibility === "hidden",
+            seekHits: Boolean(document.elementFromPoint(
+              seek.left + seek.width / 2, seek.top + seek.height / 2
+            )?.closest(".deck .seek")),
+          };
+        })()`,
+      );
+      assert.ok(Math.abs(layout.ratio - 16 / 9) < 0.01);
+      assert.ok(layout.stageFits);
+      assert.ok(layout.seekHits);
+      if (overlay) assert.ok(layout.centered, "overlay stage is vertically centered");
+      assert.equal(layout.iconHidden, hideIcon, "center icon clears the seek");
+      await page.eval('document.querySelector(".frameBtn").focus()');
+      await page.pressKey("Enter");
+      await page.waitFor(
+        'Boolean(document.querySelector("#ratePanel:popover-open"))',
+        "gear opened",
+      );
+      await page.assertActiveElement(
+        '#ratePanel [aria-pressed="true"]',
+        "selected frame rate focused",
+      );
+      assert.ok(
+        await page.eval<boolean>(`(() => {
+        const { top, left, right, bottom } = document.querySelector("#ratePanel").getBoundingClientRect();
+        return top >= 7 && left >= 7 && right <= innerWidth - 7 && bottom <= innerHeight - 7;
+      })()`),
+      );
+      if (!overlay) {
+        assert.ok(
+          await page.eval<boolean>(`(() => {
+            const panel = document.querySelector("#ratePanel").getBoundingClientRect();
+            const gear = document.querySelector(".frameBtn").getBoundingClientRect();
+            return ${anchors}
+              ? Math.abs(gear.top - panel.bottom - 8) < 1 && Math.abs(gear.right - panel.right) < 1
+              : Math.abs((panel.left + panel.right) / 2 - innerWidth / 2) < 1;
+          })()`),
+          anchors ? "panel is 8px above and right-aligned to gear" : "fallback is centered",
+        );
+      }
+      await page.pressKey("Escape");
+      await page.assertActiveElement(".frameBtn", "gear restored focus");
+    }
+
+    await page.pressKey("Escape");
+    await page.waitFor('!document.querySelector(".view.full")', "fullscreen exited");
+    await page.assertActiveElement(".expBtn", "fullscreen restored focus");
+    if (anchors) {
+      await page.setViewport(1280, 500);
+      await page.eval(
+        'scrollBy(0, document.querySelector(".frameBtn").getBoundingClientRect().top - 90)',
+      );
+      await page.raf(2);
+      await page.eval('document.querySelector(".frameBtn").focus({ preventScroll: true })');
+      await page.pressKey("Enter");
+      await page.waitFor(
+        'Boolean(document.querySelector("#ratePanel:popover-open"))',
+        "gear opened below",
+      );
+      assert.ok(
+        await page.eval<boolean>(`(() => {
+          const panel = document.querySelector("#ratePanel").getBoundingClientRect();
+          const gear = document.querySelector(".frameBtn").getBoundingClientRect();
+          return Math.abs(panel.top - gear.bottom - 8) < 1 && panel.bottom <= innerHeight - 7;
+        })()`),
+        "panel opens below when the upper side is too short",
+      );
+      await page.pressKey("Escape");
+      await page.assertActiveElement(".frameBtn", "gear restored focus from below");
+    }
+  });
+});
+
 test("regression: tapping tag gap or hint focuses #tagField without removing tags", async () => {
   await withBrowserPage(async (page, tuneId) => {
     await openTunePage(page, tuneId);

@@ -7,7 +7,6 @@ import { useMiniPlayer, type LastTune } from "@/hooks/use-mini-player";
 import { usePlaybackStatus } from "@/hooks/use-playback";
 import type { PlaybackSession } from "@/lib/audio";
 import { formatSeconds } from "@/lib/format";
-import { framePanelPosition } from "@/lib/frame-panel";
 import { t } from "@/lib/i18n";
 
 const rates = [1, 1.25, 1.5, 0.5, 0.75];
@@ -50,39 +49,9 @@ export function Deck({
 
   useLayoutEffect(() => {
     if (!panelOpen) return;
-    const settings = panel.current!;
-    const button = gear.current!;
-    function align() {
-      const style = getComputedStyle(settings);
-      const { left, top } = framePanelPosition(
-        button.getBoundingClientRect(),
-        settings.getBoundingClientRect(),
-        {
-          width: document.documentElement.clientWidth,
-          height: window.innerHeight,
-          safeLeft: parseFloat(style.getPropertyValue("--site-left")),
-          safeRight: parseFloat(style.getPropertyValue("--site-right")),
-          safeBottom: parseFloat(style.getPropertyValue("--safe-bottom")),
-        },
-      );
-      settings.style.left = left + "px";
-      settings.style.top = top + "px";
-    }
-    align();
-    settings
-      .querySelector<HTMLButtonElement>('button[aria-pressed="true"]')
+    panel.current
+      ?.querySelector<HTMLButtonElement>('button[aria-pressed="true"]')
       ?.focus({ preventScroll: true });
-    const resize = new ResizeObserver(align);
-    resize.observe(settings);
-    resize.observe(button);
-    resize.observe(settings.parentElement!);
-    window.addEventListener("resize", align);
-    window.addEventListener("scroll", align, { capture: true, passive: true });
-    return () => {
-      resize.disconnect();
-      window.removeEventListener("resize", align);
-      window.removeEventListener("scroll", align, true);
-    };
   }, [panelOpen]);
 
   function closeRates() {
@@ -144,7 +113,6 @@ export function Deck({
             popoverTarget="ratePanel"
             {...panelActivation}
             onClick={(event) => {
-              // toggle通知は初回描画より遅れるため、開閉した操作の中で配置を確定する。
               event.preventDefault();
               const settings = panel.current!;
               settings.togglePopover({ source: event.currentTarget });
