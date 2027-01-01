@@ -1823,6 +1823,62 @@ test("regression: short Watch keeps the deck and mixer in normal flow", async ()
   });
 });
 
+test("regression: short Watch sizes the stage against the intrinsic deck height", async () => {
+  await withBrowserPage(async (page, tuneId) => {
+    await openTunePage(page, tuneId);
+    await page.setViewport(481, 440, true);
+    await page.setTouchEmulation(true);
+    await page.send("Emulation.setSafeAreaInsetsOverride", {
+      insets: { top: 0, left: 24, right: 24, bottom: 16 },
+    });
+    await page.raf(2);
+    await page.eval(`(async () => {
+      await document.fonts.ready;
+      const sizes = [...document.querySelectorAll(".deck, .deck *")].map(
+        node => [node, parseFloat(getComputedStyle(node).fontSize)]
+      );
+      for (const [node, size] of sizes) node.style.fontSize = size * 2 + "px";
+    })()`);
+
+    for (const height of [440, 420, 350, 191]) {
+      await page.setViewport(481, height, true);
+      await page.raf(2);
+      const { cap, expected, stage, deckGap, mixerGap } = await page.eval<{
+        cap: number;
+        expected: number;
+        stage: number;
+        deckGap: number;
+        mixerGap: number;
+      }>(`(() => {
+        const rect = selector => document.querySelector(selector).getBoundingClientRect();
+        const stage = rect(".stage");
+        const slot = rect(".stageSlot");
+        const deck = rect(".deck");
+        const cap = slot.width * 9 / 16;
+        const viewer = getComputedStyle(document.querySelector(".viewer"));
+        const bottomInset = parseFloat(viewer.getPropertyValue("--safe-bottom"));
+        const available = innerHeight - rect(".viewer").top - parseFloat(viewer.borderTopWidth) - bottomInset - deck.height;
+        return {
+          cap,
+          expected: Math.max(Math.min(96, cap), Math.min(cap, available)),
+          stage: stage.height,
+          deckGap: deck.top - stage.bottom,
+          mixerGap: rect(".mixbar").top - deck.bottom,
+        };
+      })()`);
+      if (height === 440) assert.ok(Math.abs(expected - cap) < 1, "width cap fits");
+      assert.ok(
+        Math.abs(stage - expected) < 1,
+        `${height}px viewport: ${stage}px stage, expected ${expected}px`,
+      );
+      assert.ok(
+        Math.abs(deckGap) < 1 && Math.abs(mixerGap - 1) < 1,
+        "deck and mixer follow the stage",
+      );
+    }
+  });
+});
+
 test("regression: fullscreen Watch centers the overlay and keeps the seek and gear reachable", async () => {
   await withBrowserPage(async (page, tuneId) => {
     await openTunePage(page, tuneId);

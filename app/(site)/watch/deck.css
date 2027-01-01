@@ -88,15 +88,22 @@
     background: #070a12;
   }
   .view:not(.full) .stageLayout {
-    display: grid;
-    grid-template-rows: minmax(min(96px, 56.25cqw), 1fr) max-content;
-    /* 通常の操作欄74pxを基準に、映像の最大高で余分な空きを止める。 */
-    height: min(calc(100dvh - var(--h) - 1px - var(--safe-bottom)), calc(56.25cqw + 74px));
-    /* 画面に収まらないときも操作欄の下にミキサーの場所を残す。 */
-    min-height: min-content;
+    --stage-cap: 56.25cqw;
+    --stage-floor: min(96px, var(--stage-cap));
+    display: flex;
+    flex-direction: column;
+  }
+  @supports (min-height: calc-size(min-content, size)) {
+    .view:not(.full) .stageLayout {
+      max-height: calc(100dvh - var(--h) - 1px - var(--safe-bottom));
+      /* 内在高に含まれるステージの基準高を最小高に置き換え、操作欄の実高を残す。 */
+      min-height: calc-size(min-content, size - var(--stage-cap) + var(--stage-floor));
+    }
   }
   .view:not(.full) .stageSlot {
     container-type: size;
+    flex: 0 1 var(--stage-cap);
+    min-height: var(--stage-floor);
   }
   .view:not(.full) .stage {
     width: min(100%, 100cqh * 16 / 9);
@@ -104,6 +111,7 @@
   }
   .view:not(.full) .deck {
     background: var(--s);
+    flex: none;
   }
 }
 @container (width < 625px) {
