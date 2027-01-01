@@ -5,6 +5,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Logo } from "@/components/shell/logo";
 import { AccountMenu } from "@/components/shell/account-menu";
 import { Icon } from "@/components/ui/icon";
+import { panelActivation } from "@/components/ui/panel-activation";
 import { useLocale } from "@/hooks/use-preferences";
 import { t } from "@/lib/i18n";
 import { Search } from "./search";
@@ -105,6 +106,7 @@ export function Header({ home }: { home: boolean }) {
             className="ib smSearch"
             aria-label={t(locale, "searchButton")}
             title={t(locale, "searchButton")}
+            {...panelActivation}
             onClick={() => setSearching(true)}
           >
             <Icon name="search" />

@@ -313,12 +313,33 @@ it("activates a tool once on Enter release while the trigger keeps focus", () =>
   assert.equal(clicks, 1);
   for (const key of [" ", "Escape", "Tab", "ArrowDown"]) assert.equal(down(key), false);
 });
-it("shares Enter release activation only with menu rows that open a panel", () => {
+it("lets an ordinary menu row activate on the first Enter press and suppresses repeats", () => {
+  let clicks = 0;
+  const { onClick, onKeyDown, onKeyUp } = ToolItem({
+    icon: "plus",
+    label: "Paste",
+    onClick: () => clicks++,
+  }).props;
+  function down(key: string, repeat: boolean) {
+    const event = new Event("keydown", { cancelable: true });
+    onKeyDown({ key, repeat, preventDefault: () => event.preventDefault() });
+    if (key === "Enter" && !event.defaultPrevented) onClick();
+    return event.defaultPrevented;
+  }
+  assert.equal(onKeyUp, undefined);
+  assert.equal(down("Enter", false), false);
+  assert.equal(clicks, 1);
+  for (let i = 0; i < 3; i++) assert.ok(down("Enter", true));
+  assert.equal(clicks, 1);
+  for (const key of [" ", "Escape", "Tab", "ArrowDown"]) assert.equal(down(key, true), false);
+  assert.equal(down("Enter", false), false);
+  assert.equal(clicks, 2);
+});
+it("activates a menu row that opens a panel only on Enter release", () => {
   let clicks = 0;
   const item = { icon: "search", label: "Zoom", onClick: () => clicks++ } as const;
   const button = ToolItem({ ...item, opensPanel: true });
   const { onKeyDown, onKeyUp, onBlur } = button.props;
-  assert.equal(ToolItem(item).props.onKeyDown, undefined);
   const event = {
     key: "Enter",
     repeat: false,

@@ -38,6 +38,8 @@ export function Toolbar({
 }) {
   const locale = useLocale();
   const { octave } = tools;
+  const atMin = octave <= MIN_OCTAVE;
+  const atMax = octave >= MAX_OCTAVE;
   const switchTrack = t(locale, "switchTrack") + " " + label;
   const snap = [
     t(locale, "grid") + " 1/" + grid,
@@ -65,8 +67,10 @@ export function Toolbar({
           className="ib small"
           aria-label={t(locale, "octaveDown")}
           title={t(locale, "octaveDown")}
-          disabled={octave <= MIN_OCTAVE || track.isDrum}
-          onClick={() => tools.onOctave(octave - 1)}
+          disabled={track.isDrum}
+          aria-disabled={atMin || undefined}
+          tabIndex={atMin ? -1 : undefined}
+          onClick={atMin ? undefined : () => tools.onOctave(octave - 1)}
         >
           <Icon name="minus" size={15} />
         </button>
@@ -79,8 +83,10 @@ export function Toolbar({
           className="ib small"
           aria-label={t(locale, "octaveUp")}
           title={t(locale, "octaveUp")}
-          disabled={octave >= MAX_OCTAVE || track.isDrum}
-          onClick={() => tools.onOctave(octave + 1)}
+          disabled={track.isDrum}
+          aria-disabled={atMax || undefined}
+          tabIndex={atMax ? -1 : undefined}
+          onClick={atMax ? undefined : () => tools.onOctave(octave + 1)}
         >
           <Icon name="plus" size={15} />
         </button>

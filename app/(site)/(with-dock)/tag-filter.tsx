@@ -2,6 +2,7 @@ import { useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
 import type { PopularTagItem } from "cdk-blocks";
 import { useLocale } from "@/hooks/use-preferences";
 import { Icon } from "@/components/ui/icon";
+import { preventRepeatEnter } from "@/components/ui/panel-activation";
 import { t } from "@/lib/i18n";
 import { toggleTag } from "@/lib/tune-search";
 
@@ -26,8 +27,18 @@ export function TagFilter({ items, selected, onSelect }: Props) {
   useLayoutEffect(() => {
     const list = ref.current!;
     const update = () => {
-      setPrev(list.scrollLeft > 1);
-      setNext(list.scrollLeft + list.clientWidth < list.scrollWidth - 1);
+      const hasPrev = list.scrollLeft > 1;
+      const hasNext = list.scrollLeft + list.clientWidth < list.scrollWidth - 1;
+      const focused = document.activeElement;
+      const target =
+        !hasPrev && focused === list.previousElementSibling
+          ? list.firstElementChild
+          : !hasNext && focused === list.nextElementSibling
+            ? list.lastElementChild
+            : null;
+      if (target instanceof HTMLElement) target.focus({ preventScroll: true });
+      setPrev(hasPrev);
+      setNext(hasNext);
     };
     const watch = new ResizeObserver(update);
     watch.observe(list);
@@ -56,6 +67,7 @@ export function TagFilter({ items, selected, onSelect }: Props) {
       event.shiftKey
     )
       return;
+    preventRepeatEnter(event);
     const list = ref.current!;
     const current = event.currentTarget;
     const target =
