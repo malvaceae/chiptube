@@ -292,6 +292,10 @@ export class CdpBrowser {
   private readonly ws: WebSocket;
   private readonly profileDir: string;
   private nextId = 1;
+  private readonly eventListeners = new Map<
+    string,
+    Set<(method: string, params: Record<string, unknown>) => void>
+  >();
   private readonly pending = new Map<
     number,
     {
@@ -310,6 +314,11 @@ export class CdpBrowser {
     });
     ws.addEventListener("message", (event) => {
       const payload = JSON.parse(String(event.data)) as CdpResponse;
+      if (payload.sessionId && payload.method) {
+        for (const listener of this.eventListeners.get(payload.sessionId) ?? []) {
+          listener(payload.method, payload.params ?? {});
+        }
+      }
       if (
         payload.method === "Page.javascriptDialogOpening" &&
         payload.sessionId &&
@@ -431,6 +440,19 @@ export class CdpBrowser {
     }
   }
 
+  onPageEvent(
+    sessionId: string,
+    listener: (method: string, params: Record<string, unknown>) => void,
+  ): () => void {
+    const listeners = this.eventListeners.get(sessionId) ?? new Set();
+    listeners.add(listener);
+    this.eventListeners.set(sessionId, listeners);
+    return () => {
+      listeners.delete(listener);
+      if (!listeners.size) this.eventListeners.delete(sessionId);
+    };
+  }
+
   async openPage(width = 1280, height = 800): Promise<CdpPage> {
     const { targetId } = (await this.send("Target.createTarget", { url: "about:blank" })) as {
       targetId: string;
@@ -470,8 +492,12 @@ export class CdpPage {
     this.sessionId = sessionId;
   }
 
-  send(method: string, params: Record<string, unknown> = {}) {
-    return this.browser.send(method, params, this.sessionId);
+  send(method: string, params: Record<string, unknown> = {}, timeoutMs?: number) {
+    return this.browser.send(method, params, this.sessionId, timeoutMs);
+  }
+
+  onEvent(listener: (method: string, params: Record<string, unknown>) => void): () => void {
+    return this.browser.onPageEvent(this.sessionId, listener);
   }
 
   async close(): Promise<void> {

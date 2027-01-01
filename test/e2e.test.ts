@@ -10,6 +10,7 @@ import { encodeSmf } from "../lib/midi";
 import { createDefaultStudioProject } from "../lib/studio/project";
 import { MIDI_CONTENT_TYPE } from "../lib/validation/schemas";
 import { assertLocalBrowserUrl, CdpBrowser, type CdpPage } from "./cdp";
+import { verifyBrowserFonts } from "./font-verification";
 
 const isWin = process.platform === "win32";
 
@@ -127,6 +128,10 @@ async function connectApi() {
     users: ApiNamespaceClient<typeof usersType>("users", { url }),
   };
 }
+
+test("browser renders the expected ChipTube fonts", async () => {
+  await verifyBrowserFonts(baseUrl);
+});
 
 test("home page renders the feed sort controls", async () => {
   const res = await fetch(baseUrl);
