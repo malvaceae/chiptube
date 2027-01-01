@@ -2316,6 +2316,12 @@ test("regression: tapping tag gap or hint focuses #tagField without removing tag
     await openTunePage(page, tuneId);
     await page.eval(`document.querySelector(".ownerActions .minor").click()`);
     await page.waitFor(`Boolean(document.querySelector("#tagField"))`, "tag field");
+    await page.eval(`
+      window.tagResizeErrors = [];
+      addEventListener("error", (event) => {
+        if (event.message.includes("ResizeObserver")) window.tagResizeErrors.push(event.message);
+      });
+    `);
 
     // タグをもう1件追加し、複数タグと余白がある状態にする。
     await page.eval(`document.querySelector("#tagField").focus()`);
@@ -2469,6 +2475,27 @@ test("regression: tapping tag gap or hint focuses #tagField without removing tag
     assert.equal(single.fieldHeight, 40);
     assert.equal(single.toggleOffset, 0);
     assert.equal(single.frameHeight, 36);
+
+    await page.pressKey("Escape");
+    await page.pressKey("ArrowDown");
+    for (const width of [320, 1280]) {
+      await page.setViewport(width, 800, width === 320);
+      await page.raf(2);
+      const placement = await page.eval(`(() => {
+        const box = document.querySelector(".tagBox");
+        const popup = box.querySelector(".tagPopup");
+        const anchor = box.getBoundingClientRect();
+        const bounds = popup.getBoundingClientRect();
+        return {
+          wrapped: box.hasAttribute("data-wrapped"),
+          open: !popup.hidden,
+          gap: popup.classList.contains("above") ? anchor.top - bounds.bottom : bounds.top - anchor.bottom,
+        };
+      })()`);
+      assert.deepEqual(placement, { wrapped: width === 320, open: true, gap: 4 });
+      await page.assertActiveElement("#tagField", "resizing retains combobox focus");
+    }
+    assert.deepEqual(await page.eval("window.tagResizeErrors"), []);
 
     await page.setViewport(320, 620, true);
     await page.setTouchEmulation(true);
