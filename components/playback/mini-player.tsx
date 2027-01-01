@@ -112,8 +112,8 @@ function Dock({ tune }: { tune: TuneListItem }) {
     const publish = () => {
       const { height, top } = element.getBoundingClientRect();
       root.style.setProperty("--dock-height", height + "px");
-      // 一覧の途中では位置を保ち、再生欄が広がって隠れた末尾の操作だけを戻す。
-      if (height > previousHeight) {
+      // 初回表示では押した位置を保ち、表示済みの再生欄が広がって隠れた末尾の操作だけを戻す。
+      if (previousHeight > 0 && height > previousHeight) {
         const button = element.previousElementSibling?.querySelector(".pageControls button");
         const bounds = button?.getBoundingClientRect();
         if (
