@@ -5,7 +5,7 @@ import { t } from "@/lib/i18n";
 import "./policy.css";
 
 const contact = {
-  ja: { heading: "お問い合わせ", link: "運営者のGitHubプロフィール（@malvaceae）" },
+  ja: { heading: "お問い合わせ", link: "運営者のGitHubプロフィール (@malvaceae)" },
   en: { heading: "Contact", link: "Operator’s GitHub profile (@malvaceae)" },
 };
 
@@ -14,11 +14,11 @@ const sections = {
     ja: [
       [
         "作品を投稿するとき",
-        "投稿する権利のある作品だけを投稿してください。公開すると、誰でもMIDIファイルを再生・保存できます。楽曲や編曲、演奏データをこの形で共有できることを、公開前に確認してください。",
+        "投稿に必要な権利や許可があることを確認してください。公開すると、誰でもMIDIファイルを再生・保存できます。楽曲や編曲、演奏データをこの形で共有できることを、公開前に確認してください。",
       ],
       [
         "作品の権利",
-        "投稿後も作品の権利は作者に残ります。投稿者は、ChipTubeが作品を保存し、設定した公開範囲に応じて表示・再生・ダウンロードを提供するために必要な利用だけを許可します。",
+        "投稿後も作品の権利は作者に残ります。投稿時にChipTubeに許可するのは、作品の保存と、選んだ公開範囲での表示・再生・ダウンロードに必要な利用だけです。",
       ],
       [
         "MIDIファイルを利用するとき",
@@ -32,7 +32,7 @@ const sections = {
     en: [
       [
         "Posting a tune",
-        "Only upload work you have the right to post. Anyone can play and download a published MIDI file. Before publishing, check that you can share the composition, arrangement, and performance data this way.",
+        "Make sure you have the rights or permissions you need to upload a tune. Anyone can play and download a published MIDI file. Before publishing, check that you can share the composition, arrangement, and performance data this way.",
       ],
       [
         "Rights to your work",
@@ -56,11 +56,11 @@ const sections = {
       ],
       [
         "データの処理と共有",
-        "本人確認にはGoogleを、サイトの配信やデータの処理・保存にはAmazon Web Services (AWS) を利用します。Googleから受け取った情報を他の利用者に公開することはありません。",
+        "本人確認にはGoogleを、サイトの配信やデータの処理・保存にはAmazon Web Services (AWS) を利用します。Googleから受け取った情報を他の利用者に公開することはありません。サイトにアクセスすると、IPアドレス、ブラウザの種類、アクセスしたページのURLが記録されます。URLには検索語が含まれることがあります。",
       ],
       [
         "投稿と公開範囲",
-        "ChipTubeのユーザー名、表示名、自己紹介、公開作品へのコメントは誰でも見られます。投稿時には下書きも含め、MIDIファイル、タイトル、説明、タグをサーバーに保存します。下書きは本人だけが閲覧でき、公開作品は誰でも再生・保存できます。公開を取り消しても、保存済みのコピーは回収できません。",
+        "ChipTubeのユーザー名、表示名、自己紹介、公開作品へのコメントは誰でも見られます。投稿時には下書きも含め、MIDIファイル、タイトル、説明、タグをサーバーに保存します。下書きは他の利用者には表示されません。公開作品は誰でもタイトル、説明、タグを閲覧でき、MIDIファイルを再生・保存できます。公開を取り消しても、保存済みのコピーは回収できません。",
       ],
       [
         "いいねと再生回数",
@@ -68,11 +68,11 @@ const sections = {
       ],
       [
         "Cookieと端末への保存",
-        "ログインと表示設定にCookieを使います。ブラウザには言語と配色を保存し、検索や投稿を再開するための情報を一時的に保存します。Studioで端末に保存した制作データは、投稿するまでサーバーに送信されません。",
+        "ログインと表示設定にCookieを使います。ブラウザには言語と配色を保存し、検索や投稿を再開するための情報を一時的に保存します。Studioで端末に保存したプロジェクト自体は送信しません。Studioから投稿するときに送信するのは、書き出したMIDIファイルと投稿内容だけです。",
       ],
       [
         "アカウントの削除",
-        "「プロフィール設定」から「アカウントを削除」を選べます。アカウントを削除すると、プロフィール、作品、下書き、MIDIファイル、いいね、コメントも削除されます。削除が中断した場合は「削除を再開」を選んでください。端末のStudioプロジェクトは残ります。",
+        "「プロフィール設定」から「アカウントを削除」を選べます。アカウントを削除すると、プロフィール、作品、下書き、MIDIファイル、いいね、コメントも削除されます。削除が中断した場合は「削除を再開」を選んでください。他の端末でもログインしていた場合、そのログイン情報は削除後も一時的に残ることがあります。端末のStudioプロジェクトは残ります。",
       ],
     ],
     en: [
@@ -82,11 +82,11 @@ const sections = {
       ],
       [
         "Processing and sharing data",
-        "We use Google to verify your identity and Amazon Web Services (AWS) to deliver the site and process and store data. We do not show other users the information we receive from Google.",
+        "We use Google to verify your identity and Amazon Web Services (AWS) to deliver the site and process and store data. We do not show other users the information we receive from Google. When you visit, we log your IP address, browser type, and the URLs of the pages you request. These URLs may include your search terms.",
       ],
       [
         "Posts and visibility",
-        "Anyone can see your ChipTube username, display name, bio, and comments on public tunes. We store the MIDI file, title, description, and tags on the server for every upload, including drafts. Only you can view your drafts. Anyone can play and download public tunes. Making a tune private cannot recall copies already saved.",
+        "Anyone can see your ChipTube username, display name, bio, and comments on public tunes. We store the MIDI file, title, description, and tags on the server for every upload, including drafts. Other users cannot see your drafts. Anyone can see a public tune’s title, description, and tags and play or download its MIDI file. Making a tune private cannot recall copies already saved.",
       ],
       [
         "Likes and plays",
@@ -94,11 +94,11 @@ const sections = {
       ],
       [
         "Cookies and device storage",
-        "We use cookies for sign-in and display preferences. Your browser saves your language and theme and temporarily stores information to resume searches and uploads. Saving a Studio project on your device does not send it to ChipTube. Uploading a tune sends its MIDI file and post details.",
+        "We use cookies for sign-in and display preferences. Your browser saves your language and theme and temporarily stores information to resume searches and uploads. Your saved Studio project stays on your device. When you upload from Studio, you send only the exported MIDI file and post details.",
       ],
       [
         "Deleting your account",
-        "Choose “Delete Account” under “Edit profile”. Deleting your account also removes your profile, tunes, drafts, MIDI files, likes, and comments. If the process stops, choose “Resume deletion”. Studio projects stay on your device.",
+        "Choose “Delete Account” under “Edit profile”. Deleting your account also removes your profile, tunes, drafts, MIDI files, likes, and comments. If the process stops, choose “Resume deletion”. If you were signed in on other devices, sign-in information from those devices may remain temporarily after deletion. Studio projects stay on your device.",
       ],
     ],
   },
