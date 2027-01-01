@@ -40,9 +40,7 @@ export function SettingsPanel({ tab }: { tab: (typeof tabs)[number][0] }) {
             {t(locale, "signIn")}
           </button>
         </div>
-      ) : user.deleting ? (
-        <Profile key={user.id} user={user} />
-      ) : (
+      ) : !user.deleting ? (
         <>
           <fieldset aria-label={t(locale, "settingsTabs")} className="line stabs">
             {tabs.map(([id, label]) => (
@@ -62,12 +60,13 @@ export function SettingsPanel({ tab }: { tab: (typeof tabs)[number][0] }) {
           </fieldset>
           {tab === "likes" ? (
             <Likes key={user.id} id={user.id} />
-          ) : tab === "profile" ? (
-            <Profile key={user.id} user={user} />
-          ) : (
+          ) : tab === "tunes" ? (
             <Uploads key={user.id} id={user.id} />
-          )}
+          ) : null}
         </>
+      ) : null}
+      {!problem && !loading && user && (user.deleting || tab === "profile") && (
+        <Profile key={user.id} user={user} />
       )}
     </main>
   );

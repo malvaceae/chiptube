@@ -1,4 +1,4 @@
-import { useId, useState } from "react";
+import { useId, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { t, type Locale } from "@/lib/i18n";
 import { panelActivation } from "@/components/ui/panel-activation";
@@ -31,6 +31,7 @@ export function DeleteButton({
 }: DeleteButtonProps) {
   const [state, setState] = useState<"idle" | "confirm" | "pending">("idle");
   const [error, setError] = useState<string | null>(null);
+  const submitting = useRef(false);
   const alertId = useId();
   const pending = state === "pending";
   const reason = blockedReason ?? error;
@@ -39,7 +40,8 @@ export function DeleteButton({
     setState("idle");
   };
   async function remove() {
-    if (state !== "confirm" || blockedReason) return;
+    if (state !== "confirm" || blockedReason || submitting.current) return;
+    submitting.current = true;
     setState("pending");
     setError(null);
     try {
@@ -55,6 +57,8 @@ export function DeleteButton({
     } catch {
       setError(t(locale, "deleteFailed"));
       setState("confirm");
+    } finally {
+      submitting.current = false;
     }
   }
   return (
@@ -101,7 +105,7 @@ export function DeleteButton({
               {...panelActivation}
               onClick={remove}
             >
-              {pending ? t(locale, "deletePending") : label}
+              {pending ? t(locale, "deletePending") : error ? t(locale, "tryAgain") : label}
             </button>
           </div>
         </Dialog>

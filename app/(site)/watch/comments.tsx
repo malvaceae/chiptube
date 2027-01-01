@@ -23,7 +23,7 @@ export function Comments({
   initial: InitialPage<TuneCommentItem> | null;
 }) {
   const locale = useLocale();
-  const { user, problem, recheckAccount } = useCurrentUser();
+  const { user, problem, recheckAccount, isCurrentAccount } = useCurrentUser();
   const accountId = user && !user.deleting ? user.id : null;
   const section = useRef<HTMLElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
@@ -84,18 +84,22 @@ export function Comments({
   }
 
   async function remove(id: string) {
-    if (!accountId) return t(locale, "deleteFailed");
+    if (!accountId || !isCurrentAccount()) return t(locale, "deleteFailed");
     try {
       await tunes.deleteComment(accountId, id);
-      const current = itemsRef.current;
-      const index = current.findIndex((comment) => comment.id === id);
-      const next = index >= 0 ? (current[index + 1]?.id ?? current[index - 1]?.id) : undefined;
-      focusAfterRemove.current = next ?? "__empty__";
-      update((list) => list.filter((comment) => comment.id !== id));
     } catch (error) {
-      recheckAccount(error);
+      recheckAccount(error, "delete");
       return t(locale, "deleteFailed");
     }
+  }
+
+  function commentDeleted(id: string) {
+    if (!isCurrentAccount()) return;
+    const current = itemsRef.current;
+    const index = current.findIndex((comment) => comment.id === id);
+    const next = index >= 0 ? (current[index + 1]?.id ?? current[index - 1]?.id) : undefined;
+    focusAfterRemove.current = next ?? "__empty__";
+    update((list) => list.filter((comment) => comment.id !== id));
   }
 
   const cannotSubmit = submitting || (!pending && !draft.body.trim());
@@ -131,6 +135,7 @@ export function Comments({
                 subject={body}
                 prompt={t(locale, "deleteCommentPrompt")}
                 onDelete={() => remove(id)}
+                onDeleted={() => commentDeleted(id)}
               />
             )}
           </div>

@@ -1,5 +1,5 @@
 import { useRouter } from "next/navigation";
-import { useContext, useRef, useState, type FormEvent } from "react";
+import { useContext, useLayoutEffect, useRef, useState, type FormEvent } from "react";
 import { users, type UserProfile } from "cdk-blocks";
 import { DeleteButton } from "@/components/ui/delete-button";
 import { Notify } from "@/components/ui/notifications";
@@ -26,10 +26,12 @@ export function Profile({ user }: { user: UserProfile }) {
   const displayNameField = useRef<HTMLInputElement>(null);
   const bioField = useRef<HTMLTextAreaElement>(null);
   const usernameField = useRef<HTMLInputElement>(null);
+  const resume = useRef<HTMLButtonElement>(null);
   const busyRef = useRef(false);
   const [changes, setChanges] = useState<ProfileChanges>({});
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<MessageKey | null>(null);
+  const [removalFailed, setRemovalFailed] = useState(false);
   const [fieldError, setFieldError] = useState<{ field: ProfileField; message: MessageKey } | null>(
     null,
   );
@@ -37,6 +39,10 @@ export function Profile({ user }: { user: UserProfile }) {
   const displayNameError = fieldError?.field === "displayName" ? fieldError.message : null;
   const bioError = fieldError?.field === "bio" ? fieldError.message : null;
   const usernameError = fieldError?.field === "username" ? fieldError.message : null;
+
+  useLayoutEffect(() => {
+    if (user.deleting && document.activeElement === document.body) resume.current?.focus();
+  }, [user.deleting]);
 
   function focusField(field: ProfileField) {
     const input =
@@ -117,19 +123,20 @@ export function Profile({ user }: { user: UserProfile }) {
   }
 
   async function remove() {
-    if (busyRef.current) return;
+    if (busyRef.current || !isCurrentAccount()) return t(locale, "deleteFailed");
     busyRef.current = true;
     setBusy(true);
-    setError(null);
+    setRemovalFailed(false);
     try {
       const complete = await finishRemoval(() => users.deleteAccount(user.id));
       if (!isCurrentAccount()) return;
       if (!complete) profileSaved({ ...user, deleting: true });
       else if (await signOut()) router.replace("/");
     } catch (failure) {
-      recheckAccount(failure);
-      setError("deleteFailed");
-      if (isCurrentAccount() && !user.deleting) refresh();
+      const expired = recheckAccount(failure, "deleteAccount");
+      setRemovalFailed(true);
+      if (!expired && isCurrentAccount() && !user.deleting) refresh();
+      return t(locale, "deleteFailed");
     } finally {
       busyRef.current = false;
       setBusy(false);
@@ -140,12 +147,18 @@ export function Profile({ user }: { user: UserProfile }) {
     return (
       <div className="narrow stack">
         <p>{t(locale, "removalPending")}</p>
-        {error && <p role="alert">{t(locale, error)}</p>}
+        {removalFailed && (
+          <p id="removalFailed" role="alert">
+            {t(locale, "deleteFailed")}
+          </p>
+        )}
         <button
+          ref={resume}
           type="button"
           className="minor danger"
           aria-disabled={busy || undefined}
           aria-busy={busy || undefined}
+          aria-describedby={removalFailed ? "removalFailed" : undefined}
           onKeyDown={preventRepeatEnter}
           onClick={remove}
         >
