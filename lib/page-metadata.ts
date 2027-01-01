@@ -88,17 +88,29 @@ function publicMetadata(
   url: string,
   type: "website" | "music.song",
   preview: boolean,
+  image = {
+    url: siteOrigin + "/og",
+    alt: "ChipTube — Make MIDI music in your browser.",
+  },
 ): Metadata {
-  if (preview) return { ...copy, robots: noIndex };
+  if (preview) return genericMetadata(copy, false);
+  const images = [{ ...image, width: 1200, height: 630, type: "image/png" }];
   return {
     ...copy,
     alternates: { canonical: url },
-    openGraph: { ...copy, type, url, siteName: "ChipTube" },
+    openGraph: { ...copy, type, url, siteName: "ChipTube", images },
+    twitter: { ...copy, card: "summary_large_image", images },
   };
 }
 
 function genericMetadata(copy: Copy, indexable: boolean): Metadata {
-  return { ...copy, robots: indexable ? null : noIndex, alternates: null, openGraph: null };
+  return {
+    ...copy,
+    robots: indexable ? null : noIndex,
+    alternates: null,
+    openGraph: null,
+    twitter: null,
+  };
 }
 
 type Query = Record<string, string | string[] | undefined>;
@@ -156,11 +168,13 @@ export function tuneMetadata(tune: TuneCopyFields, preview: boolean) {
   const summary = `${tune.author.displayName} · ${formatBpm(tune.bpm)} BPM · ${formatDurationMs(tune.durationMs)}`;
   const detail = compact(tune.description, Math.max(0, 157 - summary.length));
   const description = detail ? summary + " — " + detail : summary;
+  const path = watchHref(tune.id);
   return publicMetadata(
     { title: chipTubeTitle(tune.title), description },
-    siteOrigin + watchHref(tune.id),
+    siteOrigin + path,
     "music.song",
     preview,
+    { url: siteOrigin + "/og" + path, alt: `${tune.title} — ${summary}` },
   );
 }
 
