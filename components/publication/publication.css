@@ -9,14 +9,27 @@
 .tagEditor #tagCount {
   font-variant-numeric: tabular-nums;
 }
-.tagAnchor {
-  position: relative;
-  isolation: isolate;
-  min-width: 0;
-}
 .tagBox {
-  /* 候補一覧の影が入力枠とフォーカスの輪郭に重ならないようにする。 */
-  z-index: 1;
+  align-self: start;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+}
+.tagBox:has(.token) {
+  /* 2行の操作域が占める最小の高さで、上下各6pxを確保する。 */
+  height: calc-size(auto, size + clamp(0px, size - 2 * var(--field-height) + 12px, 12px));
+}
+@supports not (height: calc-size(auto, size)) {
+  /* 高さに余白を足せない場合も、説明との間に輪郭の分を残す。 */
+  .tagBox:has(.token)::before {
+    inset-block: clamp(
+      1px,
+      2 * var(--field-height) - 100%,
+      (var(--field-height) - var(--button)) / 2
+    );
+  }
+}
+.tagRow {
   display: flex;
   align-items: center;
   cursor: text;
@@ -30,10 +43,6 @@
   flex: 1;
   min-width: 0;
   padding-left: 8px;
-}
-/* 入力と矢印が同じ余白を共有し、折り返しても最下段でそろう。 */
-.tagBox[data-wrapped] {
-  padding-block: 6px;
 }
 #tokens {
   display: contents;
@@ -111,6 +120,8 @@
 }
 .tagPopup {
   position: absolute;
+  /* 候補一覧の影を入力枠とフォーカスの輪郭の後ろに置く。 */
+  z-index: -2;
   inset: calc(100% + 4px) 0 auto;
   max-height: clamp(62px, calc(var(--tag-popup-space, 205px) - 10px), 195px);
   overflow: auto;

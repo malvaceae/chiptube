@@ -1574,22 +1574,36 @@ test("regression: tapping tag gap or hint focuses #tagField without removing tag
     await verifyPoints("desktop click", false);
 
     async function fieldGeometry() {
-      return page.eval<{ padded: number; toggleOffset: number; frameHeight: number }>(`
+      return page.eval<{
+        topInset: number;
+        bottomInset: number;
+        toggleOffset: number;
+        frameHeight: number;
+        fieldHeight: number;
+        rowGap: number;
+      }>(`
         (() => {
           const box = document.querySelector(".tagBox");
           const toggle = document.querySelector(".tagToggle").getBoundingClientRect();
           const rect = box.getBoundingClientRect();
           const frame = getComputedStyle(box, "::before");
+          const field = document.querySelector("#tagField").getBoundingClientRect();
+          const tokens = box.querySelectorAll(".token");
           return {
-            padded: parseFloat(getComputedStyle(box).paddingBottom),
+            topInset: tokens[0].getBoundingClientRect().top - rect.top,
+            bottomInset: rect.bottom - field.bottom,
             toggleOffset: rect.bottom - toggle.bottom,
             frameHeight: rect.height - parseFloat(frame.top) - parseFloat(frame.bottom),
+            fieldHeight: field.height,
+            rowGap: field.top - tokens[tokens.length - 1].getBoundingClientRect().bottom,
           };
         })()
       `);
     }
     const single = await fieldGeometry();
-    assert.equal(single.padded, 0);
+    assert.equal(single.topInset, 0);
+    assert.equal(single.bottomInset, 0);
+    assert.equal(single.fieldHeight, 40);
     assert.equal(single.toggleOffset, 0);
     assert.equal(single.frameHeight, 36);
 
@@ -1599,7 +1613,10 @@ test("regression: tapping tag gap or hint focuses #tagField without removing tag
     await page.pressKey("Enter");
     await page.waitFor('document.querySelectorAll("#tokens .token").length === 3', "third tag");
     const wrapped = await fieldGeometry();
-    assert.equal(wrapped.padded, 6);
+    assert.equal(wrapped.topInset, 6);
+    assert.equal(wrapped.bottomInset, 6);
+    assert.equal(wrapped.fieldHeight, 44);
+    assert.equal(wrapped.rowGap, 0);
     assert.equal(wrapped.toggleOffset, 6);
 
     await page.pressKey("Escape");
@@ -1614,9 +1631,10 @@ test("regression: tapping tag gap or hint focuses #tagField without removing tag
       'document.querySelectorAll("#tokens .token").length === 2',
       "last tag removed",
     );
+    await page.setTouchEmulation(false);
     await page.setViewport(1280, 800, false);
     await page.raf(3);
-    assert.equal((await fieldGeometry()).padded, 0);
+    assert.deepEqual(await fieldGeometry(), single);
     await page.assertActiveElement("#tagField", "tag removal retains combobox focus");
 
     await closeEditDialogIfOpen(page);
