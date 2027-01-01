@@ -61,6 +61,7 @@ it("keeps timing inputs visible when a keyboard shortens the viewport, but accep
   const short = { width: 600, height: 364, fits: true };
   assert.equal(studioViewport(tall, short, true), tall);
   assert.equal(studioViewport(tall, short, false), short);
+  assert.equal(studioViewport(short, tall, true), tall);
   const rotated = { width: 820, height: 375, fits: true };
   assert.equal(studioViewport(tall, rotated, true), rotated);
 });

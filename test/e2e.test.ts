@@ -7,6 +7,7 @@ import { ApiNamespaceClient } from "aws-cdk-blocks/client";
 import { withAuth } from "aws-cdk-blocks/server";
 import type { tunes as tunesType, users as usersType } from "../cdk-blocks/index.js";
 import { encodeSmf } from "../lib/midi";
+import { canExpandRoll } from "../lib/studio/grid";
 import { createDefaultStudioProject } from "../lib/studio/project";
 import { MIDI_CONTENT_TYPE } from "../lib/validation/schemas";
 import { assertLocalBrowserUrl, CdpBrowser, type CdpPage } from "./cdp";
@@ -433,6 +434,70 @@ test("Studio keeps the ruler and playable rows in place from the initial HTML", 
         assert.deepEqual(await geometry(), initial);
       }
     }
+  } finally {
+    await browser.close();
+  }
+});
+
+test("Studio expand eligibility agrees across restore and live layouts", async () => {
+  const browser = await CdpBrowser.launch();
+  try {
+    const page = await browser.openPage(600, 820);
+    const url = new URL("/studio", baseUrl).href;
+    await page.send("Network.setCacheDisabled", { cacheDisabled: true });
+    const sizes = [
+      [479, 400, false],
+      [480, 479, true],
+      [480, 480, false],
+      [481, 480, true],
+      [959, 480, true],
+      [959, 481, false],
+      [960, 480, false],
+    ] as const;
+    const visible = (selector: string) =>
+      page.eval<boolean>(
+        `!!document.querySelector(${JSON.stringify(selector)})?.getClientRects().length`,
+      );
+
+    for (const restoring of [true, false]) {
+      await page.setViewport(600, 820, false);
+      await page.setTouchEmulation(false);
+      await page.send("Network.setBlockedURLs", {
+        urls: restoring ? ["*/_next/static/*.js*"] : [],
+      });
+      await page.goto(url);
+      await page.waitFor(
+        `!!document.querySelector(${JSON.stringify(restoring ? ".pendingRoll" : "#stamp")})`,
+        restoring ? "Studio skeleton" : "Studio editor",
+      );
+      const command = restoring ? ".expandRoll.placeholder" : "button.expandRoll";
+      for (const coarse of [true, false]) {
+        await page.setTouchEmulation(coarse);
+        for (const [width, height, compact] of sizes) {
+          await page.setViewport(width, height, false);
+          await page.raf(3);
+          const label = `${command}, ${width}×${height}, ${coarse ? "coarse" : "fine"}`;
+          assert.equal(await page.eval('matchMedia("(pointer: coarse)").matches'), coarse, label);
+          assert.equal(await visible(command), coarse && compact, label);
+          // 選択音のスクロール判定は同じ寸法を使い、ポインターの種類には依存しない。
+          assert.equal(canExpandRoll({ width, height }, true), compact, label);
+        }
+      }
+    }
+
+    await page.setTouchEmulation(true);
+    await page.setViewport(600, 820, false);
+    await page.raf(3);
+    const timing = ".tools .numbers input";
+    await page.eval(`document.querySelector(${JSON.stringify(timing)}).focus()`);
+    await page.assertActiveElement(timing, "timing field before keyboard shrink");
+    await page.setViewport(600, 364, false);
+    await page.raf(3);
+    assert.equal(await visible("button.expandRoll"), false, "same-width shrink while typing");
+    await page.assertActiveElement(timing, "timing field after keyboard shrink");
+    await page.setViewport(820, 375, false);
+    await page.raf(3);
+    assert.equal(await visible("button.expandRoll"), true, "rotation while typing");
   } finally {
     await browser.close();
   }
