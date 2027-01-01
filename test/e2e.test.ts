@@ -1153,7 +1153,7 @@ test("regression: a site toast follows dock clearance without intercepting input
     );
     await click(card + " button.more");
     await page.waitFor(
-      `document.querySelector("dialog[open] button.row")?.getAttribute("aria-busy") === null`,
+      `!!document.querySelector('dialog[open] button.row:not([aria-disabled="true"]):not([aria-busy="true"])')`,
       "card like action",
     );
     await click("dialog[open] button.row");
