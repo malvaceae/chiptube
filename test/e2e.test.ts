@@ -137,6 +137,33 @@ test("home page renders the feed sort controls", async () => {
   );
 });
 
+test("signed-out visitors can read both policies from the home page in either language", async () => {
+  for (const [locale, terms, privacy] of [
+    ["en", "Terms of Use", "Privacy Policy"],
+    ["ja", "利用規約", "プライバシーポリシー"],
+  ]) {
+    const headers = { cookie: `chiptube-display=${locale}.light.light` };
+    const home = await fetch(baseUrl, { headers });
+    assert.equal(home.status, 200);
+    const footer = (await home.text()).match(/<footer\b[^>]*>[\s\S]*?<\/footer>/)?.[0];
+    assert.ok(footer);
+    assert.ok(footer.includes("ChipTube") && footer.includes("MIDI"));
+    for (const [path, title] of [
+      ["/terms", terms],
+      ["/privacy", privacy],
+    ]) {
+      assert.match(footer, new RegExp(`<a [^>]*href="${path}"[^>]*>${title}</a>`));
+      const page = await fetch(new URL(path, baseUrl), { headers });
+      assert.equal(page.status, 200);
+      assert.equal(page.redirected, false);
+      const html = await page.text();
+      assert.ok(html.includes(`<h1>${title}</h1>`));
+      assert.ok(html.includes(`<h2>${locale === "ja" ? "お問い合わせ" : "Contact"}</h2>`));
+      assert.ok(html.includes('href="https://github.com/malvaceae"'));
+    }
+  }
+});
+
 test("direct navigation to Studio, upload and settings works alongside the upload overlay", async () => {
   for (const path of ["/studio", "/upload", "/settings?tab=tunes"]) {
     const response = await fetch(new URL(path, baseUrl));
