@@ -410,6 +410,20 @@ export class CdpBrowser {
     });
   }
 
+  onEvent(
+    sessionId: string,
+    method: string,
+    listener: (params: Record<string, unknown>) => void,
+  ): () => void {
+    const receive = (event: MessageEvent) => {
+      const message = JSON.parse(String(event.data)) as CdpResponse;
+      if (message.sessionId === sessionId && message.method === method && message.params)
+        listener(message.params);
+    };
+    this.ws.addEventListener("message", receive);
+    return () => this.ws.removeEventListener("message", receive);
+  }
+
   async grantPermissions(
     origin: string,
     permissions: string[],
@@ -472,6 +486,10 @@ export class CdpPage {
 
   send(method: string, params: Record<string, unknown> = {}) {
     return this.browser.send(method, params, this.sessionId);
+  }
+
+  onEvent(method: string, listener: (params: Record<string, unknown>) => void) {
+    return this.browser.onEvent(this.sessionId, method, listener);
   }
 
   async close(): Promise<void> {

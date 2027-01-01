@@ -3,6 +3,8 @@ import {
   useContext,
   useEffect,
   useEffectEvent,
+  useImperativeHandle,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -31,20 +33,25 @@ export function Search({ home, searching, input, onOpen, onClose }: SearchProps)
   const selected = home && pending ? pending : search.filters;
   const query = selected.query;
   const back = useRef<HTMLButtonElement>(null);
+  const fieldRef = useRef<HTMLInputElement>(null);
+  useImperativeHandle(input, () => fieldRef.current!, []);
   const composing = useRef(false);
-  const [lastQuery, setLastQuery] = useState(query);
-  const [lastSelection, setLastSelection] = useState(pending);
-  const [text, setText] = useState(query);
+  const [initialQuery] = useState(query);
+  const previous = useRef({ query, pending });
   const [error, setError] = useState<"term" | "tag" | null>(null);
   const locale = useLocale();
-  if (pending !== lastSelection) setLastSelection(pending);
-  if (!uploading && (query !== lastQuery || (pending && pending !== lastSelection))) {
-    setLastQuery(query);
-    setText(query);
-    setError(null);
-  }
+  useLayoutEffect(() => {
+    const last = previous.current;
+    if (!uploading && (query !== last.query || (pending && pending !== last.pending))) {
+      last.query = query;
+      const field = fieldRef.current!;
+      if (field.value !== query) field.value = query;
+      setError(null);
+    }
+    last.pending = pending;
+  }, [pending, query, uploading]);
   function cancel() {
-    setText(query);
+    fieldRef.current!.value = query;
     setError(null);
     onClose(true);
   }
@@ -73,8 +80,9 @@ export function Search({ home, searching, input, onOpen, onClose }: SearchProps)
       role="search"
       aria-label={t(locale, "searchButton")}
       className="search"
-      onReset={() => {
-        setText("");
+      onReset={(event) => {
+        event.preventDefault();
+        fieldRef.current!.value = "";
         setError(null);
         onClose(false);
       }}
@@ -85,15 +93,15 @@ export function Search({ home, searching, input, onOpen, onClose }: SearchProps)
       onSubmit={(event) => {
         event.preventDefault();
         if (composing.current) return;
-        const field = input.current!;
-        const filters = parseTuneSearch(text, selected.tags);
+        const field = fieldRef.current!;
+        const filters = parseTuneSearch(field.value, selected.tags);
         if (typeof filters === "string") {
           setError(filters);
           field.focus();
           return;
         }
         const sort = home ? (pending?.sort ?? params.get("sort")) : null;
-        setText(filters.query);
+        if (field.value !== filters.query) field.value = filters.query;
         setError(null);
         onClose(false);
         if (home) {
@@ -125,14 +133,15 @@ export function Search({ home, searching, input, onOpen, onClose }: SearchProps)
         <Icon name="search" />
       </button>
       <input
-        ref={input}
+        ref={fieldRef}
         type="search"
         name="q"
         placeholder={t(locale, "searchPlaceholder")}
         aria-label={t(locale, "searchLabel")}
         aria-describedby="searchProblem"
         aria-invalid={!!error}
-        value={text}
+        // ハイドレーション前の入力や変換中の文字列はブラウザーが保持する。
+        defaultValue={initialQuery}
         enterKeyHint="search"
         autoComplete="off"
         onCompositionStart={() => {
@@ -141,10 +150,7 @@ export function Search({ home, searching, input, onOpen, onClose }: SearchProps)
         onCompositionEnd={() => {
           composing.current = false;
         }}
-        onChange={(event) => {
-          setText(event.currentTarget.value);
-          setError(null);
-        }}
+        onInput={() => setError(null)}
         onFocus={onOpen}
       />
       <button
@@ -153,9 +159,10 @@ export function Search({ home, searching, input, onOpen, onClose }: SearchProps)
         aria-label={t(locale, "clearSearch")}
         title={t(locale, "clearSearch")}
         onClick={() => {
-          setText("");
+          const field = fieldRef.current!;
+          field.value = "";
           setError(null);
-          input.current!.focus();
+          field.focus();
         }}
       >
         <Icon name="close" size={16} />

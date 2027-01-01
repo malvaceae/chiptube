@@ -696,6 +696,74 @@ test("watch keeps drafts private and switches tune state across related links an
   }
 });
 
+test("regression: search keeps first-paint edits and submits them after hydration", async () => {
+  const browser = await CdpBrowser.launch();
+  try {
+    for (const { path, initial, edit, query } of [
+      { path: "/", initial: "", edit: "Early #fresh", query: "Early #fresh" },
+      { path: "/?q=Existing+%23selected", initial: "Existing", edit: "", query: "#selected" },
+    ]) {
+      const page = await browser.openPage();
+      const scripts = Promise.withResolvers<void>();
+      const continued: Promise<unknown>[] = [];
+      const stopListening = page.onEvent("Fetch.requestPaused", ({ requestId }) => {
+        const request = scripts.promise.then(() =>
+          page.send("Fetch.continueRequest", { requestId }),
+        );
+        void request.catch(() => {});
+        continued.push(request);
+      });
+      try {
+        await page.send("Fetch.enable", {
+          patterns: [{ urlPattern: "*/_next/*", resourceType: "Script" }],
+        });
+        const url = assertLocalBrowserUrl(new URL(path, baseUrl).href);
+        await page.send("Page.navigate", { url: url.href });
+        const field = 'document.querySelector(".search input")';
+        const center = await page.waitFor<{ x: number; y: number }>(
+          `(() => {
+            const rect = ${field}?.getBoundingClientRect();
+            return rect?.width && { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 };
+          })()`,
+          "visible server-rendered search field",
+        );
+        assert.equal(await page.eval(`${field}.value`), initial);
+        await page.clickAt(center.x, center.y);
+        await page.eval(`${field}.select()`);
+        if (edit) await page.insertText(edit);
+        else await page.pressKey("Backspace");
+        assert.equal(await page.eval(`${field}.value`), edit);
+        assert.ok(continued.length, "application scripts intercepted during the edit");
+        assert.equal(await page.eval('!!document.querySelector(".top.searching")'), false);
+
+        scripts.resolve();
+        await page.waitFor('document.readyState === "complete"', "search scripts loaded");
+        await Promise.all(continued);
+        await page.assertActiveElement(".search input", "focus preserved through hydration");
+        await page.waitFor(
+          `(() => {
+            ${field}.dispatchEvent(new FocusEvent("focusin", { bubbles: true }));
+            return !!document.querySelector(".top.searching");
+          })()`,
+          "hydrated search focus handler",
+        );
+        assert.equal(await page.eval(`${field}.value`), edit);
+        await page.pressKey("Enter");
+        await page.waitFor(
+          `new URLSearchParams(location.search).get("q") === ${JSON.stringify(query)}`,
+          "early edit submitted",
+        );
+      } finally {
+        scripts.resolve();
+        stopListening();
+        await page.close();
+      }
+    }
+  } finally {
+    await browser.close();
+  }
+});
+
 test("regression: held Enter opens narrow search on release without submitting", async () => {
   await withBrowserPage(async (page, tuneId) => {
     await openTunePage(page, tuneId);
