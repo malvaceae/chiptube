@@ -10,35 +10,12 @@ import { useLocale } from "@/hooks/use-preferences";
 import { t } from "@/lib/i18n";
 import { Search } from "./search";
 
-function watchLogo(frame: HTMLDivElement) {
-  const logo = frame.querySelector<HTMLElement>(".logo")!;
-  const text = logo.querySelector("span")!;
-  const nav = frame.querySelector("nav")!;
-  const studio = nav.querySelector("a")!;
-  const end = frame.querySelector<HTMLElement>(".end")!;
-  function fit() {
-    if (!logo.offsetWidth) return;
-    const fits = () => studio.getBoundingClientRect().right <= nav.getBoundingClientRect().right;
-    logo.classList.remove("mark");
-    frame.removeAttribute("data-compact");
-    if (fits()) return;
-    frame.setAttribute("data-compact", "");
-    if (!fits()) logo.classList.add("mark");
-  }
-  const observer = new ResizeObserver(fit);
-  for (const node of [frame, text, studio, end]) observer.observe(node);
-  fit();
-  return () => observer.disconnect();
-}
-
 export function Header({ home }: { home: boolean }) {
-  const frame = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLInputElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   const [searching, setSearching] = useState(false);
   const locale = useLocale();
 
-  useLayoutEffect(() => watchLogo(frame.current!), []);
   useLayoutEffect(() => {
     if (searching && document.activeElement !== input.current) {
       input.current?.focus({ preventScroll: true });
@@ -72,7 +49,7 @@ export function Header({ home }: { home: boolean }) {
   }, []);
   return (
     <header className={searching ? "top searching" : "top"}>
-      <div className="frame line" ref={frame}>
+      <div className="frame line">
         <Logo
           home={home}
           onNavigate={() => {

@@ -708,6 +708,81 @@ test("watch keeps drafts private and switches tune state across related links an
   }
 });
 
+test("regression: site header fits before hydration with safe insets and enlarged text", async () => {
+  const browser = await CdpBrowser.launch();
+  try {
+    const page = await browser.openPage(320, 568);
+    await page.send("Network.setBlockedURLs", { urls: ["*/_next/static/*.js*"] });
+    await page.goto(new URL("/", baseUrl).href);
+    for (const [width, rootSize, logoSize, left = 0, right = 0] of [
+      [320, 16, 0],
+      [332, 16, 0],
+      [333, 16, 16],
+      [367, 16, 16],
+      [368, 16, 18],
+      [375, 16, 18],
+      [375, 16, 0, 40, 40],
+      [759, 32, 36],
+      [760, 32, 42],
+      [761, 32, 42],
+      [760, 32, 32, 56, 48],
+      [760, 32, 0, 80, 80],
+    ]) {
+      await page.setViewport(width, 568);
+      const layout = await page.eval<{
+        name: string;
+        wordmark: number;
+        studioSize: number;
+        contentLeft: number;
+        contentRight: number;
+        inputWidth: number;
+        controls: { left: number; right: number; width: number; height: number }[];
+      }>(`(() => {
+        const frame = document.querySelector(".top > .frame");
+        frame.style.setProperty("--site-left", "${left}px");
+        frame.style.setProperty("--site-right", "${right}px");
+        document.documentElement.style.fontSize = "${rootSize}px";
+        const logo = frame.querySelector(".logo");
+        const studio = frame.querySelector(".gotoStudio");
+        const search = frame.querySelector("${width < 760 ? ".smSearch" : ".search"}");
+        const wordmark = getComputedStyle(logo.querySelector("span"));
+        const style = getComputedStyle(frame);
+        const box = frame.getBoundingClientRect();
+        return {
+          name: logo.getAttribute("aria-label"),
+          wordmark: wordmark.display === "none" ? 0 : parseFloat(wordmark.fontSize),
+          studioSize: parseFloat(getComputedStyle(studio).fontSize),
+          contentLeft: box.left + parseFloat(style.paddingLeft),
+          contentRight: box.right - parseFloat(style.paddingRight),
+          inputWidth: frame.querySelector(".search input").getBoundingClientRect().width,
+          controls: [logo, studio, search, frame.querySelector(".end > .minor"), frame.querySelector(".user")]
+            .map(control => control.getBoundingClientRect().toJSON()),
+        };
+      })()`);
+      const context = `${width}px, root ${rootSize}px, insets ${left}/${right}px`;
+      assert.equal(layout.name, "ChipTube", context);
+      assert.equal(layout.wordmark, logoSize, context);
+      assert.equal(layout.studioSize, rootSize * 0.875, context);
+      assert.ok(layout.contentLeft >= left && layout.contentRight <= width - right, context);
+      let previousRight = layout.contentLeft;
+      for (const control of layout.controls) {
+        assert.ok(control.width >= 44 && control.height >= 44, context);
+        assert.ok(control.left >= previousRight - 0.05, context);
+        previousRight = control.right;
+      }
+      assert.ok(previousRight <= layout.contentRight + 0.05, context);
+      const [, studio, search] = layout.controls;
+      assert.ok(search.left - studio.right >= 6, context);
+      if (width >= 760) {
+        assert.ok(search.width >= 130, context);
+        assert.ok(layout.inputWidth >= 42, context);
+      }
+    }
+  } finally {
+    await browser.close();
+  }
+});
+
 test("regression: held Enter opens narrow search on release without submitting", async () => {
   await withBrowserPage(async (page, tuneId) => {
     await openTunePage(page, tuneId);

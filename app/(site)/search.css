@@ -4,15 +4,6 @@
 .top .end {
   flex: none;
 }
-.top .logo {
-  position: relative;
-}
-.top .logo.mark span {
-  position: absolute;
-  visibility: hidden;
-  inset-inline-end: 0;
-  white-space: nowrap;
-}
 .search {
   --field-height: max(var(--button), var(--target));
   margin-inline: auto;
@@ -28,6 +19,7 @@
 }
 .search input {
   flex: 1;
+  min-width: 0;
   font-size: var(--search-font-size);
   outline: none;
   border: 0;
@@ -74,32 +66,6 @@
   display: none;
 }
 @media (max-width: 759px) {
-  .top > .frame {
-    --frame-pad: clamp(8px, calc(16vw - 43px), var(--pad));
-    gap: clamp(6px, calc(10vw - 26px), 16px);
-  }
-  /* ロゴを縮める前にStudio手前の追加分だけを詰める。 */
-  .top nav {
-    min-width: 0;
-  }
-  .top nav::before {
-    content: "";
-    width: clamp(0px, 10vw - 33px, 6px);
-  }
-  .top .logo {
-    gap: 5px;
-  }
-  .top .logo span {
-    font-size: 18px;
-    letter-spacing: -1px;
-  }
-  .top .logo svg {
-    width: 28px;
-    height: 28px;
-  }
-  .top .end {
-    gap: 2px;
-  }
   .top.searching .frame {
     --frame-pad: 6px;
     gap: 0;
@@ -133,22 +99,5 @@
   .top.searching .search .erase {
     order: 2;
     color: var(--muted);
-  }
-  .top [data-compact] .logo {
-    gap: 4px;
-  }
-  .top [data-compact] .logo span {
-    font-size: 16px;
-    letter-spacing: -0.9px;
-  }
-  .top [data-compact] .logo svg {
-    width: 24px;
-    height: 24px;
-  }
-  .top [data-compact] .end {
-    gap: 0;
-  }
-  .top [data-compact] .gotoStudio {
-    gap: 4px;
   }
 }

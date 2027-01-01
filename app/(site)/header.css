@@ -11,6 +11,7 @@ html {
   scroll-padding-bottom: var(--dock-clearance);
 }
 .top > .frame {
+  container: site-header / inline-size;
   height: var(--h);
   gap: clamp(22px, 5vw - 26px, 30px);
 }
@@ -38,6 +39,7 @@ nav :is(button, a) {
 }
 .top nav .gotoStudio {
   color: var(--fg);
+  font-size: 0.875rem;
 }
 .top nav .gotoStudio:hover {
   color: var(--a);
@@ -47,6 +49,10 @@ nav :is(button, a) {
   font-size: 21px;
   letter-spacing: -1.1px;
   font-weight: 850;
+}
+.top .logo span {
+  font-size: 1.3125rem;
+  letter-spacing: -0.06875rem;
 }
 nav {
   display: flex;
@@ -103,4 +109,74 @@ kbd {
 .smSearch,
 .smProject {
   display: none;
+}
+@media (max-width: 759px) {
+  .top > .frame {
+    --frame-pad: clamp(8px, calc(16vw - 43px), var(--pad));
+    gap: 6px;
+  }
+  .top nav {
+    flex: none;
+    margin-inline-start: clamp(0px, 25cqi - 76px, 10px);
+  }
+  .top nav .gotoStudio {
+    gap: 4px;
+  }
+  .top .logo {
+    gap: 5px;
+  }
+  .top .logo span {
+    inline-size: 4.42em;
+    font-size: 1.125rem;
+    letter-spacing: -0.055em;
+  }
+  .top .logo svg {
+    width: 28px;
+    height: 28px;
+  }
+  .top > .frame > .end {
+    gap: 2px;
+  }
+  /* 右側の操作域と間隔をpx、Studioとロゴに必要な文字幅をremで見込む。 */
+  @container site-header (inline-size < calc(188px + 9.25rem)) {
+    .top .logo {
+      gap: 4px;
+    }
+    .top .logo span {
+      font-size: 1rem;
+    }
+    .top .logo svg {
+      width: 24px;
+      height: 24px;
+    }
+    .top > .frame > .end {
+      gap: 0;
+    }
+  }
+  @container site-header (inline-size < calc(173px + 8.69rem)) {
+    .top .logo span {
+      display: none;
+    }
+  }
+}
+@media (width > 759px) {
+  /* 常設の検索欄の最小幅130pxも操作域に含める。 */
+  @container site-header (inline-size < calc(412px + 8.69rem)) {
+    .top .logo {
+      gap: 4px;
+    }
+    .top .logo span {
+      font-size: 1rem;
+      letter-spacing: -0.055em;
+    }
+    .top .logo svg {
+      width: 24px;
+      height: 24px;
+    }
+  }
+  @container site-header (inline-size < calc(401px + 7.25rem)) {
+    .top .logo span {
+      display: none;
+    }
+  }
 }
