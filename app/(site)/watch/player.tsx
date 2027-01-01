@@ -175,7 +175,9 @@ function TuneView({
     if (!retryError || (!ready && !error)) return;
     if (ready && document.activeElement === retryButton.current) {
       const stage = viewer.current;
-      const selector = stage?.classList.contains("coverCenter") ? ".transport" : ".centerplay";
+      const icon = stage?.querySelector(".centerplay svg");
+      const selector =
+        icon && getComputedStyle(icon).visibility === "hidden" ? ".transport" : ".centerplay";
       stage?.querySelector<HTMLButtonElement>(selector)?.focus({ preventScroll: true });
     }
     // oxlint-disable-next-line react/set-state-in-effect -- 再生ボタンが有効になった描画でフォーカスを移してから再試行ボタンを外す。

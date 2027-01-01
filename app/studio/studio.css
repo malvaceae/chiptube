@@ -36,6 +36,30 @@
   }
 }
 
+.workTop .expandRoll.placeholder {
+  display: none;
+}
+.expandRollEligibility {
+  position: absolute;
+  visibility: hidden;
+  width: 0;
+  height: 0;
+}
+@media (aspect-ratio > 1/1) and (480px <= width <= 959px) and (max-height: 480px) {
+  .expandRollEligibility {
+    width: 1px;
+  }
+  @media (pointer: coarse) {
+    .workTop .expandRoll.placeholder {
+      display: inline-flex;
+    }
+  }
+}
+@media (pointer: coarse) {
+  .expandRollEligibility {
+    height: 1px;
+  }
+}
 .workTop {
   background: var(--bg);
   flex: none;
@@ -142,7 +166,7 @@
   width: auto;
 }
 .projname .bone {
-  height: 14px;
+  height: 1lh;
 }
 .projname.placeholder::after,
 .partBtn.placeholder::after {
@@ -196,15 +220,17 @@
 }
 .pendingRoll {
   display: grid;
-  overflow: hidden;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+  pointer-events: none;
 }
 .pendingRoll .paper,
 .pendingRoll output {
   grid-area: 1/1;
 }
+/* 標準曲の4小節と25鍵に合わせ、常時表示のスクロールバーも復元前から同じ領域を使う。 */
 .pendingRoll .paper {
-  width: 100%;
-  pointer-events: none;
+  width: max(100%, var(--left) + 4 * 16 * var(--unit, 12px));
+  min-height: calc(var(--bar) + 25 * var(--rh));
 }
 .pendingRoll .ruler {
   box-shadow: none;
@@ -234,11 +260,6 @@
 }
 .rec {
   color: var(--red);
-}
-.area {
-  display: flex;
-  flex: 1;
-  min-height: 0;
 }
 .rack {
   width: var(--rack);

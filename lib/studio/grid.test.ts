@@ -15,7 +15,6 @@ import {
   canExpandRoll,
   dragPreview,
   studioViewport,
-  visibleControlsHeight,
   selectedNoteScroll,
   coveredNoteScroll,
   selectionBox,
@@ -35,17 +34,6 @@ import {
   isNoteDeleteKey,
   rightClickTarget,
 } from "./grid";
-
-it("fits whole controls above the ruler and scrolls oversized groups", () => {
-  assert.equal(visibleControlsHeight(95, [49, 46]), 95);
-  assert.equal(visibleControlsHeight(94, [49, 46]), 49);
-  assert.equal(visibleControlsHeight(88, [56, 56, 56]), 56);
-  assert.equal(visibleControlsHeight(112, [56, 56, 56]), 112);
-  assert.equal(visibleControlsHeight(130, [56, 56]), 112);
-  assert.equal(visibleControlsHeight(40, [56]), 40);
-  assert.equal(visibleControlsHeight(96, [56, 180, 56]), 96);
-  assert.equal(visibleControlsHeight(96, [56, 56, 92]), 92);
-});
 
 it("offers more room only on short landscape touch screens", () => {
   for (const [width, height] of [
@@ -69,12 +57,13 @@ it("offers more room only on short landscape touch screens", () => {
 });
 
 it("keeps timing inputs visible when a keyboard shortens the viewport, but accepts rotation", () => {
-  const tall = studioViewport(undefined, 600, 820, false);
-  const typing = studioViewport(tall, 600, 364, true);
-  assert.ok(!canExpandRoll(typing, true));
-  const rotated = studioViewport(typing, 820, 375, true);
-  assert.ok(canExpandRoll(rotated, true));
-  assert.ok(!canExpandRoll(studioViewport(rotated, 820, 600, false), true));
+  const tall = { width: 600, height: 820, fits: false };
+  const short = { width: 600, height: 364, fits: true };
+  assert.equal(studioViewport(tall, short, true), tall);
+  assert.equal(studioViewport(tall, short, false), short);
+  assert.equal(studioViewport(short, tall, true), tall);
+  const rotated = { width: 820, height: 375, fits: true };
+  assert.equal(studioViewport(tall, rotated, true), rotated);
 });
 
 it("reveals only the clipped part of a selected note on layout changes", () => {

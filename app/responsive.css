@@ -141,12 +141,16 @@
   .compact .songInfo {
     gap: 0;
   }
-  .dock .frame {
+  html:has(.dock) {
+    --dock-top: 7px;
+    --dock-row: calc(var(--dock-top) + var(--control-height) + 2 * var(--seek-gap) + var(--button));
+  }
+  .dock .line.frame {
     display: grid;
     height: auto;
     grid-template-columns: auto 1fr auto auto;
     gap: var(--seek-gap) 10px;
-    padding-block: 7px var(--seek-gap);
+    padding-block: var(--dock-top) var(--seek-gap);
   }
   .miniId {
     max-width: none;
@@ -313,7 +317,7 @@
     padding-inline: 12px;
   }
   .dock input {
-    min-height: 36px;
+    min-height: var(--button);
   }
   .smallProgress {
     height: 4px;
@@ -355,7 +359,7 @@
   .roll .footline button.mono {
     min-width: var(--target);
   }
-  .roll .footline :is(button, input) {
+  .roll .footline :is(button, input, .placeholder) {
     min-height: var(--target);
     margin-block: -4px;
   }

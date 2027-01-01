@@ -7,6 +7,7 @@ interface Point {
 }
 
 export function useRollZoom(
+  editorKey: number,
   pane: RefObject<HTMLDivElement | null>,
   keys: RefObject<HTMLFieldSetElement | null>,
   zoom: RollZoom,
@@ -24,6 +25,14 @@ export function useRollZoom(
     onScrollLeft(element.scrollLeft);
   }
   const syncScroll = useEffectEvent(rememberScroll);
+  const currentZoom = useEffectEvent(() => zoom);
+
+  useLayoutEffect(() => {
+    previous.current = currentZoom();
+    center.current = null;
+    scroll.current = { x: 0, y: 0 };
+    residual.current = { x: 0, y: 0 };
+  }, [editorKey]);
 
   useLayoutEffect(() => {
     const element = pane.current;
@@ -60,7 +69,6 @@ export function useRollZoom(
     residual.current = { x: left - element.scrollLeft, y: top - element.scrollTop };
   }, [zoom, pane, keys]);
 
-  const currentZoom = useEffectEvent(() => zoom);
   const change = useEffectEvent((axis: keyof RollZoom, percent: number, point: Point) => {
     const value = zoomValue(axis, percent);
     if (value === zoom[axis]) return;
@@ -211,6 +219,6 @@ export function useRollZoom(
       controller.abort();
       reset();
     };
-  }, [pane]);
+  }, [editorKey, pane]);
   return rememberScroll;
 }

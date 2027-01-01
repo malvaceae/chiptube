@@ -1,6 +1,6 @@
 "use client";
 
-import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { usePathname, useSearchParams, useSelectedLayoutSegments } from "next/navigation";
 import { FeedNavigation, useFeedNavigation } from "@/hooks/use-feed-navigation";
 import { useWatchVisit, WatchVisit } from "@/hooks/use-watch-visit";
@@ -24,6 +24,51 @@ export default function SiteLayout({ children }: { children: ReactNode }) {
   if (!overlay && current !== destination) setCurrent(destination);
   const visit = useWatchVisit(current);
   const previous = useRef(current);
+  useEffect(() => {
+    let frame = 0;
+    let scrolledAway: HTMLElement | null = null;
+    const focusedControl = () => {
+      const target = document.activeElement;
+      return target instanceof HTMLElement &&
+        !target.closest("dialog") &&
+        target.matches(
+          ".song a, .song .more, .pageControls button, .feedAbout a, .comments > h2, .related > h2",
+        )
+        ? target
+        : null;
+    };
+    const rememberScroll = () => {
+      if (frame) return;
+      const target = focusedControl();
+      const bounds = target?.getBoundingClientRect();
+      scrolledAway = bounds && (bounds.bottom <= 0 || bounds.top >= innerHeight) ? target : null;
+    };
+    const revealAfterResize = () => {
+      const target = focusedControl();
+      if (!target || target === scrolledAway) return;
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => {
+        frame = 0;
+        if (document.activeElement !== target) return;
+        const bounds = target.getBoundingClientRect();
+        const top = document.querySelector(".top")?.getBoundingClientRect().bottom ?? 0;
+        const bottom = document.querySelector(".dock")?.getBoundingClientRect().top ?? innerHeight;
+        const style = getComputedStyle(target);
+        const ring = Math.max(0, parseFloat(style.outlineWidth) + parseFloat(style.outlineOffset));
+        const above = top + ring - bounds.top;
+        const below = bounds.bottom + ring - bottom;
+        if (above > 0 && below <= 0) window.scrollBy(0, -above);
+        else if (below > 0 && above <= 0) window.scrollBy(0, below);
+      });
+    };
+    window.addEventListener("resize", revealAfterResize);
+    document.addEventListener("scrollend", rememberScroll);
+    return () => {
+      cancelAnimationFrame(frame);
+      window.removeEventListener("resize", revealAfterResize);
+      document.removeEventListener("scrollend", rememberScroll);
+    };
+  }, []);
   useLayoutEffect(() => {
     const from = previous.current;
     previous.current = current;

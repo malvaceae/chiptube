@@ -1,14 +1,53 @@
+/* 1lhを含む検索欄の増分はルートで長さに確定し、ヘッダーの移動とスクロール余白で共有する。 */
+@property --search-growth {
+  syntax: "<length>";
+  inherits: true;
+  initial-value: 0px;
+}
 .top {
   position: sticky;
-  top: 0;
+  top: var(--header-shift);
   z-index: 6;
   background: var(--bg);
   border-bottom: 1px solid var(--bd);
 }
+/* /で検索を開いたときも一覧を動かさずに入力欄を見せる。 */
+.top:focus-within {
+  top: 0;
+}
+/* ヘッダー内の移動では、本文用の上余白を確保するためにページを送らない。 */
+html:has(.top:focus-within) {
+  scroll-padding-top: 0;
+}
+html:has(.dock:focus-within) {
+  scroll-padding-bottom: 0;
+}
+/* 再生欄のない作品ページでは、ボタンより高い関連作品の画像に下余白を譲る。 */
+html:has(.related .artLink:focus-visible) {
+  scroll-padding-bottom: var(--scroll-gap);
+}
 html {
-  --dock-clearance: max(110px, var(--dock-height, 0px) + 14px);
-  scroll-padding-top: calc(var(--h) + var(--search-growth, 0px) + 14px);
-  scroll-padding-bottom: var(--dock-clearance);
+  --header-height: calc(var(--h) + 1px + var(--search-growth, 0px));
+  --header-shift: 0px;
+  --control-height: max(var(--button), var(--target));
+  --ring: calc(var(--focus-width) + var(--focus-offset));
+  --dock-min: 0px;
+  --dock-clearance: max(110px, var(--dock-min) + 14px);
+  --sticky-height: calc(var(--header-height) + var(--header-shift));
+  --space: calc(100dvh - var(--sticky-height) - var(--control-height));
+  --scroll-gap: clamp(0px, (var(--space) - var(--dock-min)) / 2, 13px);
+  scroll-padding-top: calc(var(--sticky-height) + var(--scroll-gap));
+  scroll-padding-bottom: min(var(--dock-clearance), var(--space) - var(--scroll-gap));
+}
+/* 操作1つと輪郭が収まらないときだけ、ヘッダー全体を上端の外までスクロールさせる。 */
+html:has(.dock) {
+  --remaining: calc(
+    100dvh - var(--dock-min) - var(--header-height) - var(--control-height) - 2 * var(--ring)
+  );
+  /* 100dvhの計算誤差で残りがわずかに負になっても、ちょうど収まる場合は動かさない。 */
+  --header-shift: calc(
+    min(0, sign(round(nearest, var(--remaining), 0.001px))) * var(--header-height)
+  );
 }
 .top > .frame {
   container: site-header / inline-size;

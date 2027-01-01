@@ -38,8 +38,14 @@ export function Dialog({
       document.documentElement.style.setProperty("--dialog-scrollbar-width", `${scrollbarWidth}px`);
     }
     panel.showModal();
+    const head = panel.querySelector(".dialogHead")!;
+    const observer = new ResizeObserver(([entry]) => {
+      panel.style.scrollPaddingTop = entry.borderBoxSize[0].blockSize + "px";
+    });
+    observer.observe(head, { box: "border-box" });
     window.scrollTo(0, modalScrollY);
     return () => {
+      observer.disconnect();
       panel.close();
       if (--openModals === 0) {
         document.documentElement.style.removeProperty("--dialog-scrollbar-width");

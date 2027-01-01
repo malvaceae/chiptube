@@ -1,5 +1,5 @@
-import { useLayoutEffect, useState } from "react";
-import { canExpandRoll, studioViewport } from "@/lib/studio/grid";
+import { useLayoutEffect, useRef, useState } from "react";
+import { studioViewport } from "@/lib/studio/grid";
 import { Logo } from "@/components/shell/logo";
 import { AccountMenu } from "@/components/shell/account-menu";
 import { Icon } from "@/components/ui/icon";
@@ -17,23 +17,24 @@ interface ProjectActions {
 }
 
 function useRollExpansion(editorKey: number) {
+  const eligibility = useRef<HTMLSpanElement>(null);
   const [available, setAvailable] = useState(false);
   const [expandedFor, setExpandedFor] = useState<number | null>(null);
   const requested = expandedFor === editorKey;
   useLayoutEffect(() => {
     const controller = new AbortController();
     let frame = 0;
-    const pointer = matchMedia("(pointer: coarse)");
-    let viewport: ReturnType<typeof studioViewport> | undefined;
+    const probe = eligibility.current!;
+    let viewport: { width: number; height: number; fits: boolean } | undefined;
     function measure() {
       const active = document.activeElement;
+      // 入力中の縮小では画面の適合判定だけを保持し、ポインターの変更は反映する。
       viewport = studioViewport(
         viewport,
-        innerWidth,
-        innerHeight,
+        { width: innerWidth, height: innerHeight, fits: probe.offsetWidth > 0 },
         !!active?.matches("input, textarea, select, [contenteditable=true]"),
       );
-      const next = canExpandRoll(viewport, pointer.matches);
+      const next = viewport.fits && probe.offsetHeight > 0;
       // 回転で拡大表示に戻るとき、入力中の欄を隠すと意図せず確定してしまう。
       if (
         next &&
@@ -55,14 +56,21 @@ function useRollExpansion(editorKey: number) {
     }
     measure();
     window.addEventListener("resize", measure, { signal: controller.signal });
-    pointer.addEventListener("change", measure, { signal: controller.signal });
+    const observer = new ResizeObserver(measure);
+    observer.observe(probe);
     return () => {
+      observer.disconnect();
       controller.abort();
       cancelAnimationFrame(frame);
     };
   }, [requested]);
   const expanded = available && requested;
-  return { available, expanded, toggle: () => setExpandedFor(expanded ? null : editorKey) };
+  return {
+    eligibility,
+    available,
+    expanded,
+    toggle: () => setExpandedFor(expanded ? null : editorKey),
+  };
 }
 
 export function StudioHeader({
@@ -88,7 +96,7 @@ export function StudioHeader({
   openTool: OpenTool;
 }) {
   const locale = useLocale();
-  const { available, expanded, toggle } = useRollExpansion(editorKey);
+  const { eligibility, available, expanded, toggle } = useRollExpansion(editorKey);
   const expandLabel = t(locale, expanded ? "restoreStudio" : "expandRoll");
   const state = loading
     ? "studioOpening"
@@ -101,6 +109,7 @@ export function StudioHeader({
           : "studioUnsaved";
   return (
     <header className={expanded ? "workTop line expanded" : "workTop line"}>
+      <span ref={eligibility} className="expandRollEligibility" aria-hidden="true" />
       <Logo />
       <div className="project line grow">
         <button

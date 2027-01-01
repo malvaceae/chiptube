@@ -1,29 +1,26 @@
-.viewer.over .deck {
-  position: absolute;
-  inset: auto 0 0;
-  background: color-mix(in srgb, var(--s) 94%, transparent);
-  z-index: 1;
+@container full-stage (height < min(100dvh, 100vw * 9 / 16)) {
+  .stage {
+    --overlaid: 1;
+    top: calc((100dvh - min(100dvh, 100vw * 9 / 16)) / 2);
+    border-radius: inherit;
+  }
 }
-.viewer.over .stage {
-  border-radius: inherit;
+
+/* 中央アイコンの下端26pxと、操作欄から上に出るシークの14pxを含める。 */
+@container full-stage (height < min(100dvh, 100vw * 9 / 16)) and (height < calc(50dvh + 40px)) {
+  .viewer:not(.asleep) .centerplay svg {
+    visibility: hidden;
+  }
 }
-.viewer.over.asleep .deck {
+
+.view.full .viewer.asleep .deck {
+  visibility: hidden;
   pointer-events: none;
-  visibility: hidden;
-}
-.viewer.over.coverCenter:not(.asleep) .centerplay svg {
-  visibility: hidden;
-}
-.view.full .viewer.over .stage {
-  width: min(100%, calc(100dvh * 16 / 9));
-}
-.view.full .viewer.over .deck {
-  bottom: max(var(--safe-bottom), (100dvh - 100vw * 9 / 16) / 2);
 }
 #ratePanel {
   position: fixed;
-  margin: 0;
-  inset: auto;
+  margin: auto;
+  inset: 8px max(8px, var(--site-right)) max(8px, var(--safe-bottom)) max(8px, var(--site-left));
   width: max-content;
   max-width: calc(100% - max(8px, var(--site-left)) - max(8px, var(--site-right)));
   padding: 12px 14px;
@@ -35,9 +32,39 @@
   background: var(--s);
   color: var(--fg);
 }
+@supports (position-try-fallbacks: flip-block) {
+  .frameBtn {
+    anchor-name: --frame-button;
+  }
+  #ratePanel {
+    position-anchor: --frame-button;
+    position-area: block-start span-inline-start;
+    inset: auto;
+    justify-self: end;
+    align-self: end;
+    margin: 8px 0 8px max(8px, var(--site-left));
+    position-try-fallbacks: --frame-below, --frame-edge;
+  }
+  @position-try --frame-below {
+    position-area: block-end span-inline-start;
+    align-self: start;
+    margin-bottom: max(8px, var(--safe-bottom));
+  }
+  @position-try --frame-edge {
+    position-area: none;
+    top: 8px;
+    right: max(8px, var(--site-right));
+    bottom: max(8px, var(--safe-bottom));
+    left: max(8px, var(--site-left));
+    align-self: center;
+    justify-self: center;
+    margin: auto;
+  }
+}
 #ratePanel .line {
   margin-block: 8px;
   gap: 4px;
+  flex-wrap: wrap;
 }
 #ratePanel .chip {
   flex: 1;
@@ -60,12 +87,38 @@
   .view:not(.full) .viewer {
     background: #070a12;
   }
+  .view:not(.full) .stageLayout {
+    --stage-cap: 56.25cqw;
+    --stage-floor: min(96px, var(--stage-cap));
+    --stage-available: calc(100dvh - var(--h) - 1px - var(--safe-bottom));
+    display: grid;
+    grid-template-rows: minmax(var(--stage-floor), 1fr) max-content;
+    /* calc-size() に未対応の環境では、通常の操作欄の高さを基準にする。 */
+    height: min(var(--stage-available), calc(var(--stage-cap) + 74px));
+    min-height: min-content;
+  }
+  @supports (min-height: calc-size(min-content, size)) {
+    .view:not(.full) .stageLayout {
+      display: flex;
+      flex-direction: column;
+      height: auto;
+      max-height: var(--stage-available);
+      /* 内在高に含まれるステージの基準高を最小高に置き換え、操作欄の実高を残す。 */
+      min-height: calc-size(min-content, size - var(--stage-cap) + var(--stage-floor));
+    }
+    .view:not(.full) .stageSlot {
+      flex: 0 1 var(--stage-cap);
+      min-height: var(--stage-floor);
+    }
+    .view:not(.full) .deck {
+      flex: none;
+    }
+  }
+  .view:not(.full) .stageSlot {
+    container-type: size;
+  }
   .view:not(.full) .stage {
-    /* 操作欄の実高に加え、ヘッダーと再生領域の境界線を残す。 */
-    --stage-height: calc(
-      100dvh - var(--h) - var(--stage-clearance, 74px) - 3px - var(--safe-bottom)
-    );
-    width: min(100%, max(96px, var(--stage-height)) * 16 / 9);
+    width: min(100%, 100cqh * 16 / 9);
     margin-inline: auto;
   }
   .view:not(.full) .deck {

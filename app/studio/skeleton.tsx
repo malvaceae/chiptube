@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useState, type RefObject } from "react";
+import { RollLayout } from "./roll-layout";
 import { Logo } from "@/components/shell/logo";
 import { useLocale } from "@/hooks/use-preferences";
 import { formatBarUnit } from "@/lib/format";
@@ -122,47 +123,55 @@ export function StudioSkeleton({ focusTarget }: { focusTarget: RefObject<string 
           <span className="minor placeholder">{t(locale, "exportMid")}</span>
           <span className="primary placeholder">{t(locale, "navUpload")}</span>
         </div>
+        <span aria-hidden="true" className="ib expandRoll placeholder" />
         <span aria-hidden="true" className="ib smProject placeholder" />
         <span aria-hidden="true" className="user placeholder" />
       </header>
       <main id="body" tabIndex={-1} className="workspace">
-        <TransportSkeleton />
-        <div className="area">
-          <TrackSkeleton />
-          <div className="roll">
-            <div className="pTools line" aria-hidden="true" inert>
-              <span className="pickPart placeholder">
-                <i className="swatch" />
-                <strong>{DEFAULT_LEAD_NAME}</strong>
-                <span style={{ width: 14 }} />
-              </span>
-              <div className="line octave">
-                <span className="ib small placeholder" />
-                <span className="mono bone" />
-                <span className="ib small placeholder" />
+        <div className="roll">
+          <RollLayout
+            controls={
+              <>
+                <TransportSkeleton />
+                <TrackSkeleton />
+                <div className="pTools line" aria-hidden="true" inert>
+                  <span className="pickPart placeholder">
+                    <i className="swatch" />
+                    <strong>{DEFAULT_LEAD_NAME}</strong>
+                    <span style={{ width: 14 }} />
+                  </span>
+                  <div className="line octave">
+                    <span className="ib small placeholder" />
+                    <span className="mono bone" />
+                    <span className="ib small placeholder" />
+                  </div>
+                  <div className="grow" />
+                  <span className="chip desktop placeholder">{t(locale, "ghost")}</span>
+                  <span className="chip snapValue placeholder">
+                    <span className="desktop">{t(locale, "grid")}</span>
+                    <span className="mono" />
+                  </span>
+                  <div className="line pack history">
+                    <span className="ib small placeholder" />
+                    <span className="desktop">
+                      <span className="ib small placeholder" />
+                    </span>
+                  </div>
+                  <span className="ib small editTrigger placeholder" />
+                </div>
+              </>
+            }
+            matrix={
+              <div className="matrix pendingRoll" tabIndex={-1}>
+                <section className="paper" aria-label={t(locale, "roll")} aria-busy="true">
+                  <div className="ruler" aria-hidden="true" />
+                  <div className="keys" aria-hidden="true" />
+                  <div className="notes" aria-hidden="true" />
+                </section>
+                <output>{waiting && t(locale, "studioLoading")}</output>
               </div>
-              <div className="grow" />
-              <span className="chip desktop placeholder">{t(locale, "ghost")}</span>
-              <span className="chip snapValue placeholder">
-                <span className="desktop">{t(locale, "grid")}</span>
-                <span className="mono" />
-              </span>
-              <div className="line pack history">
-                <span className="ib small placeholder" />
-                <span className="desktop">
-                  <span className="ib small placeholder" />
-                </span>
-              </div>
-              <span className="ib small editTrigger placeholder" />
-            </div>
-            <div className="matrix pendingRoll">
-              <section className="paper" aria-label={t(locale, "roll")} aria-busy="true">
-                <div className="ruler" aria-hidden="true" />
-                <div className="keys" aria-hidden="true" />
-                <div className="notes" aria-hidden="true" />
-              </section>
-              <output>{waiting && t(locale, "studioLoading")}</output>
-            </div>
+            }
+          >
             <div className="velocity" aria-hidden="true">
               <b />
               <span className="bone" />
@@ -172,7 +181,7 @@ export function StudioSkeleton({ focusTarget }: { focusTarget: RefObject<string 
               <span className="chip placeholder">{t(locale, "soundLevels")}</span>
               <span className="guideBtn placeholder">{t(locale, "howTo")}</span>
             </div>
-          </div>
+          </RollLayout>
         </div>
       </main>
     </>

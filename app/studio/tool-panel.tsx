@@ -84,8 +84,8 @@ export function ToolPanel({
         (name === "grid" || name === "zoom" || name === "edit") &&
         el.scrollHeight + 2 > Math.max(above, below) &&
         Math.max(start, width - end) >= w + 13;
-      el.style.maxHeight =
-        Math.min(height - 20, beside ? height : Math.max(160, down ? below : above)) + "px";
+      if (beside) el.style.removeProperty("--panel-room");
+      else el.style.setProperty("--panel-room", (down ? below : above) + "px");
       const h = el.offsetHeight;
       const left = start > width / 2;
       const x = beside ? (left ? start - w - 5 : end + 5) : left ? end - w : start;

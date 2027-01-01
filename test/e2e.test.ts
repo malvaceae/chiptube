@@ -7,6 +7,7 @@ import { ApiNamespaceClient } from "aws-cdk-blocks/client";
 import { withAuth } from "aws-cdk-blocks/server";
 import type { tunes as tunesType, users as usersType } from "../cdk-blocks/index.js";
 import { encodeSmf } from "../lib/midi";
+import { canExpandRoll } from "../lib/studio/grid";
 import { createDefaultStudioProject } from "../lib/studio/project";
 import { MIDI_CONTENT_TYPE } from "../lib/validation/schemas";
 import { assertLocalBrowserUrl, CdpBrowser, type CdpPage } from "./cdp";
@@ -356,6 +357,235 @@ test("Studio wraps the clock in the same layout as a change of text size", async
   }
 });
 
+test("Studio keeps the ruler and playable rows in place from the initial HTML", async () => {
+  const browser = await CdpBrowser.launch();
+  try {
+    const page = await browser.openPage(568, 240);
+    await page.send("Network.setCacheDisabled", { cacheDisabled: true });
+    const url = new URL("/studio", baseUrl).href;
+    const geometry = () =>
+      page.eval<number[]>(`(async () => {
+        await document.fonts.ready;
+        const ruler = document.querySelector(".ruler").getBoundingClientRect();
+        const matrix = document.querySelector(".matrix");
+        const clock = document.querySelector(".clockField").getBoundingClientRect();
+        return [ruler.top, matrix.clientHeight - ruler.height, clock.x, clock.y, clock.width];
+      })()`);
+    for (const [width, height, inset, bottom, pitch] of [
+      [568, 240, 59, 21, 26],
+      [480, 320, 59, 21, 26],
+      [812, 375, 47, 21, 20],
+      [759, 390, 0, 0, 26],
+      [320, 200, 0, 0, 26],
+      [760, 390, 0, 0, 20],
+      [959, 560, 0, 0, 20],
+      [960, 560, 0, 0, 20],
+    ]) {
+      const size = width + "×" + height;
+      await page.setViewport(width, height, !!inset);
+      await page.setTouchEmulation(!!inset);
+      await page.send("Emulation.setSafeAreaInsetsOverride", {
+        insets: { left: inset, right: inset, bottom, top: 0 },
+      });
+      await page.send("Network.setBlockedURLs", { urls: ["*/_next/static/*.js*"] });
+      await page.goto(url);
+      await page.waitFor('!!document.querySelector(".pendingRoll")', "Studio skeleton");
+      const enlarge = async () => {
+        await page.eval(`document.querySelectorAll(".metrics input, .metrics .fieldSpace").forEach(field => {
+          field.style.fontSize = "32px";
+        })`);
+        await page.raf();
+        assert.equal(await page.eval('document.querySelector(".rollControls").scrollTop'), 0);
+      };
+      if (width === 480) await enlarge();
+      const initial = await geometry();
+      if (width === 568) {
+        // 目盛りと1音分を残して音色行がちょうど入る高さの前後を往復する。
+        for (const h of [270, 272, 320, 240]) {
+          await page.setViewport(width, h, true);
+          await page.raf();
+          const [top, usable] = await geometry();
+          assert.equal(top, h < 272 ? 143 : 189, `ruler at 568×${h}`);
+          assert.equal(usable, h - bottom - top - 36);
+        }
+      }
+      await page.send("Network.setBlockedURLs", { urls: [] });
+      await page.goto(url);
+      await page.waitFor('!!document.querySelector("#stamp")', "Studio editor");
+      await page.raf();
+      if (width === 480) await enlarge();
+      const editor = await geometry();
+      assert.deepEqual(editor, initial, size);
+      assert.ok(editor[1] >= pitch, size);
+      if (width === 568) {
+        await page.eval('document.querySelector(".pickPart").focus()');
+        await page.raf();
+        assert.equal(
+          await page.eval(`(() => {
+          const part = document.querySelector(".pickPart");
+          const box = part.getBoundingClientRect();
+          return [1, box.height / 2, box.height - 1].every(dy =>
+            part.contains(document.elementFromPoint(box.x + box.width / 2, box.y + dy)));
+        })()`),
+          true,
+        );
+        await page.eval('document.querySelector("#stamp").focus()');
+        await page.raf();
+        assert.deepEqual(await geometry(), initial);
+      }
+    }
+  } finally {
+    await browser.close();
+  }
+});
+
+test("Studio expand eligibility agrees across restore and live layouts", async () => {
+  const browser = await CdpBrowser.launch();
+  try {
+    const page = await browser.openPage(600, 820);
+    const url = new URL("/studio", baseUrl).href;
+    await page.send("Network.setCacheDisabled", { cacheDisabled: true });
+    const sizes = [
+      [479, 400, false],
+      [480, 479, true],
+      [480, 480, false],
+      [481, 480, true],
+      [959, 480, true],
+      [959, 481, false],
+      [960, 480, false],
+    ] as const;
+    const visible = (selector: string) =>
+      page.eval<boolean>(
+        `!!document.querySelector(${JSON.stringify(selector)})?.getClientRects().length`,
+      );
+
+    for (const restoring of [true, false]) {
+      await page.setViewport(600, 820, false);
+      await page.setTouchEmulation(false);
+      await page.send("Network.setBlockedURLs", {
+        urls: restoring ? ["*/_next/static/*.js*"] : [],
+      });
+      await page.goto(url);
+      await page.waitFor(
+        `!!document.querySelector(${JSON.stringify(restoring ? ".pendingRoll" : "#stamp")})`,
+        restoring ? "Studio skeleton" : "Studio editor",
+      );
+      const command = restoring ? ".expandRoll.placeholder" : "button.expandRoll";
+      for (const coarse of [true, false]) {
+        await page.setTouchEmulation(coarse);
+        for (const [width, height, compact] of sizes) {
+          await page.setViewport(width, height, false);
+          await page.raf(3);
+          const label = `${command}, ${width}×${height}, ${coarse ? "coarse" : "fine"}`;
+          assert.equal(await page.eval('matchMedia("(pointer: coarse)").matches'), coarse, label);
+          assert.equal(await visible(command), coarse && compact, label);
+          // 選択音のスクロール判定は同じ寸法を使い、ポインターの種類には依存しない。
+          assert.equal(canExpandRoll({ width, height }, true), compact, label);
+        }
+      }
+    }
+
+    await page.setTouchEmulation(true);
+    await page.setViewport(600, 820, false);
+    await page.raf(3);
+    const timing = ".tools .numbers input";
+    await page.eval(`document.querySelector(${JSON.stringify(timing)}).focus()`);
+    await page.assertActiveElement(timing, "timing field before keyboard shrink");
+    await page.setViewport(600, 364, false);
+    await page.raf(3);
+    assert.equal(await visible("button.expandRoll"), false, "same-width shrink while typing");
+    await page.assertActiveElement(timing, "timing field after keyboard shrink");
+    await page.setViewport(820, 375, false);
+    await page.raf(3);
+    assert.equal(await visible("button.expandRoll"), true, "rotation while typing");
+  } finally {
+    await browser.close();
+  }
+});
+
+test("Studio project replacement preserves keyboard focus on the menu opener", async () => {
+  const browser = await CdpBrowser.launch();
+  try {
+    const page = await browser.openPage(568, 320);
+    const url = new URL("/studio", baseUrl).href;
+    await page.setViewport(568, 320, true);
+    await page.setTouchEmulation(true);
+    await page.send("Network.setCookie", {
+      name: "chiptube-display",
+      value: "ja.light.light",
+      url,
+    });
+    await page.goto(url);
+    await page.waitFor('!!document.querySelector("#stamp")', "Studio editor");
+    const settings = '.tools button[aria-label="編集設定"]';
+    const title = '.workTop button[aria-label="端末のプロジェクト"]';
+    const keyRow = () =>
+      page.eval<number>(
+        `[...document.querySelectorAll(".keys button")].findIndex(key => key.tabIndex === 0)`,
+      );
+    const tabTo = async (condition: string, label: string) => {
+      for (let i = 0; i < 40; i++) {
+        if (await page.eval<boolean>(condition)) return;
+        await page.pressKey("Tab");
+      }
+      assert.fail(label + " was not reached by Tab");
+    };
+    const tabToSelector = (selector: string) =>
+      tabTo(`document.activeElement.matches(${JSON.stringify(selector)})`, selector);
+    const tabToButton = (container: string, text: string) =>
+      tabTo(
+        `document.activeElement.matches(${JSON.stringify(container + " button")}) &&
+          document.activeElement.textContent.trim() === ${JSON.stringify(text)}`,
+        text,
+      );
+    for (const [opener, action, tracks] of [
+      [settings, null, 3],
+      [settings, "新規プロジェクト", 1],
+      [settings, "テンプレートから新規作成", 3],
+      [settings, "無題のプロジェクト", 1],
+      [title, "新規プロジェクト", 1],
+    ] as const) {
+      await tabToSelector(".keys button[tabindex='0']");
+      const row = await keyRow();
+      await page.pressKey("ArrowDown");
+      assert.equal(await keyRow(), row + 1);
+      await tabToSelector(opener);
+      await page.eval(`void Object.assign(window, {
+        studioOpener: document.activeElement,
+        studioMatrix: document.querySelector(".matrix")
+      })`);
+      await page.pressKey("Enter");
+      if (opener === settings) {
+        await page.waitFor('!!document.querySelector("#toolPanel:popover-open")', "Edit settings");
+        await tabToButton("#toolPanel", "端末のプロジェクト");
+        await page.pressKey("Enter");
+      }
+      await page.waitFor('!!document.querySelector("dialog[open]")', "Local projects");
+      if (action) {
+        await tabToButton("dialog[open]", action);
+        await page.pressKey("Enter");
+      } else await page.pressKey("Escape");
+      await page.waitFor('!document.querySelector("dialog[open]")', "Local projects closed");
+      await page.assertActiveElement(opener, action ?? "cancel");
+      assert.equal(await page.eval("document.activeElement === window.studioOpener"), true);
+      assert.equal(
+        await page.eval('document.querySelector(".matrix") !== window.studioMatrix'),
+        action !== null,
+      );
+      assert.equal(await page.eval('document.querySelectorAll(".rack .strip").length'), tracks);
+      assert.equal(await keyRow(), action ? 9 : row + 1);
+      await page.pressKey("Tab");
+      await page.raf();
+      await page.assertActiveElement(
+        opener === settings ? ".pickPart" : '.workTop button[aria-label="編集面を広げる"]',
+        "next Tab after Local projects",
+      );
+    }
+  } finally {
+    await browser.close();
+  }
+});
+
 test("direct navigation to Studio, upload and settings works alongside the upload overlay", async () => {
   for (const path of ["/studio", "/upload", "/settings?tab=tunes"]) {
     const response = await fetch(new URL(path, baseUrl));
@@ -652,29 +882,237 @@ test("dock clearance includes the resized controls and wrapped playback error be
           const observer = new ResizeObserver(() => {
             if (innerWidth !== ${width}) return;
             observer.disconnect();
-            const root = getComputedStyle(document.documentElement);
-            const height = dock.getBoundingClientRect().height;
-            resolve([height, parseFloat(root.getPropertyValue("--dock-height"))]);
+            const { height, bottom } = dock.getBoundingClientRect();
+            const toast = document.querySelector("#toast").getBoundingClientRect();
+            const alert = dock.querySelector("[role=alert]");
+            resolve([height, bottom, innerHeight - toast.bottom, alert.clientHeight, alert.scrollHeight]);
           });
           observer.observe(dock);
         });
       })()`);
       await page.setViewport(width, 237);
-      const [initial, clearance] = await page.eval<number[]>(
+      const [initial, bottom, clearance, visible, total] = await page.eval<number[]>(
         "Promise.race([window.dockResize, new Promise((_, reject) => setTimeout(() => reject(Error('Dock resize timeout')), 3000))])",
       );
       await page.raf();
-      assert.equal(clearance, initial);
+      assert.equal(Math.round(bottom), 237);
+      assert.equal(clearance, Math.max(110, initial + 14));
+      assert.ok(visible >= 21 && visible < total);
       assert.equal(
         await page.eval('document.querySelector(".dock").getBoundingClientRect().height'),
         initial,
       );
     }
+    await page.setViewport(759, 500);
+    await page.raf(2);
+    assert.deepEqual(
+      await page.eval(`(() => {
+        scrollTo(0, document.documentElement.scrollHeight);
+        const dock = document.querySelector(".dock").getBoundingClientRect();
+        const footer = document.querySelector(".feedAbout").getBoundingClientRect();
+        return [dock.height > 150, dock.top - footer.bottom >= 13, Math.round(dock.bottom)];
+      })()`),
+      [true, true, 500],
+    );
     await page.eval('document.querySelector(".dock > .line > button:last-child").click()');
     await page.raf();
     assert.equal(
-      await page.eval('document.documentElement.style.getPropertyValue("--dock-height")'),
-      "",
+      await page.eval(
+        'innerHeight - document.querySelector("#toast").getBoundingClientRect().bottom',
+      ),
+      110,
+    );
+  });
+});
+
+test("a restored search link stays visible after reflow without following manual scroll", async () => {
+  await withBrowserPage(async (page, tuneId) => {
+    await page.goto(new URL("/?q=Regression", baseUrl).href);
+    const link = `.song[data-tune-id="${tuneId}"] a.name`;
+    const target = `document.querySelector('${link}')`;
+    await page.waitFor(`Boolean(${target})`, "search result");
+    await page.eval(`${target}.focus()`);
+    await page.pressKey("Enter");
+    await page.waitFor('Boolean(document.querySelector(".transport"))', "opened tune");
+    await page.eval("history.back()");
+    await page.waitFor(`document.activeElement === ${target}`, "restored search link");
+    await page.setViewport(316, 191);
+    await page.raf(3);
+    assert.ok(
+      await page.eval(`(() => {
+        const box = ${target}.getBoundingClientRect();
+        return document.activeElement === ${target} &&
+          box.top >= document.querySelector(".top").getBoundingClientRect().bottom &&
+          box.bottom <= innerHeight;
+      })()`),
+    );
+    await page.send("Input.dispatchMouseEvent", {
+      type: "mouseWheel",
+      x: 150,
+      y: 120,
+      deltaX: 0,
+      deltaY: -3000,
+    });
+    await page.waitFor("scrollY === 0", "wheel away from the restored link");
+    await page.raf(3);
+    await page.setViewport(316, 200);
+    await page.raf(3);
+    assert.equal(await page.eval("scrollY"), 0);
+    const { browser } = await ensureBrowserSession();
+    const other = await browser.openPage();
+    try {
+      await other.send("Page.bringToFront");
+      await page.waitFor("!document.hasFocus()", "switched tabs");
+      await page.send("Page.bringToFront");
+      await page.waitFor("document.hasFocus()", "returned to search");
+      await page.raf(3);
+      await page.assertActiveElement(link, "same search link after tab switch");
+      assert.equal(await page.eval("scrollY"), 0);
+    } finally {
+      await other.close();
+    }
+  });
+});
+
+test("returning to a tab with a dock error preserves manual scroll until keyboard navigation", async () => {
+  await withBrowserPage(async (page) => {
+    await page.setViewport(316, 360);
+    await page.goto(baseUrl);
+    await page.send("Network.setBlockedURLs", { urls: ["*file-bucket*"] });
+    await page.eval('document.querySelector(".coverPlay").click()');
+    await page.waitFor('Boolean(document.querySelector(".dock [role=alert]"))', "preview error");
+    await page.eval(`(() => {
+      document.querySelector(".dock [role=alert]").textContent = "Synthetic playback error. ".repeat(40);
+      document.querySelector(".feedAbout a:last-child").focus({ preventScroll: true });
+    })()`);
+    await page.raf(2);
+    const checkLink = async (href: string) => {
+      await page.raf(2);
+      await page.assertActiveElement(`.feedAbout a[href="${href}"]`, "footer link");
+      assert.ok(
+        await page.eval(`(() => {
+        const box = document.activeElement.getBoundingClientRect();
+        return box.top >= document.querySelector(".top").getBoundingClientRect().bottom &&
+          box.bottom <= document.querySelector(".dock").getBoundingClientRect().top;
+      })()`),
+      );
+    };
+    await page.pressKey("Tab", { shift: true });
+    await checkLink("/terms");
+    await page.send("Input.dispatchMouseEvent", {
+      type: "mouseWheel",
+      x: 150,
+      y: 90,
+      deltaX: 0,
+      deltaY: -30000,
+    });
+    await page.waitFor(
+      "scrollY === 0 && document.activeElement.getBoundingClientRect().top >= innerHeight",
+      "wheel away from footer",
+    );
+    const { browser } = await ensureBrowserSession();
+    const other = await browser.openPage();
+    try {
+      await other.send("Page.bringToFront");
+      await page.waitFor("!document.hasFocus()", "switched tabs");
+      await page.send("Page.bringToFront");
+      await page.waitFor("document.hasFocus()", "returned to feed");
+      await page.raf(3);
+      await page.assertActiveElement('.feedAbout a[href="/terms"]', "same link after tab switch");
+      assert.equal(await page.eval("scrollY"), 0);
+      await page.pressKey("Tab");
+      await checkLink("/privacy");
+    } finally {
+      await other.close();
+    }
+  });
+});
+
+async function openFeedWithDock(page: CdpPage) {
+  await page.goto(new URL("/", baseUrl).href);
+  await page.eval('document.querySelector(".coverPlay").focus()');
+  await page.pressKey("Enter");
+  await page.waitFor('Boolean(document.querySelector(".dock .seek input:enabled"))', "dock ready");
+  await page.setViewport(316, 191);
+  await page.raf(3);
+}
+
+test("pressing a title just above the dock keeps it under the pointer until activation", async () => {
+  await withBrowserPage(async (page) => {
+    await openFeedWithDock(page);
+    const { x, y, href, before } = await page.eval<{
+      x: number;
+      y: number;
+      href: string;
+      before: number;
+    }>(`(() => {
+      const link = document.querySelector(".song a.name");
+      const dock = document.querySelector(".dock").getBoundingClientRect();
+      scrollBy(0, link.getBoundingClientRect().top - dock.top + 6);
+      const box = link.getBoundingClientRect();
+      const x = box.left + box.width / 2, y = dock.top - 3;
+      if (!link.contains(document.elementFromPoint(x, y))) throw Error("Missing title hit");
+      return { x, y, href: link.href, before: scrollY };
+    })()`);
+    const point = { x, y, button: "left", clickCount: 1 };
+    await page.send("Input.dispatchMouseEvent", { type: "mousePressed", ...point });
+    await page.raf(3);
+    const held = await page.eval("scrollY");
+    await page.send("Input.dispatchMouseEvent", { type: "mouseReleased", ...point });
+    assert.equal(held, before);
+    await page.waitFor(`location.href === ${JSON.stringify(href)}`, "clicked title");
+  });
+});
+
+test("reverse tab through the header keeps the feed still with a dock", async () => {
+  await withBrowserPage(async (page) => {
+    await openFeedWithDock(page);
+    await page.eval('document.querySelector(".sort button").focus()');
+    for (
+      let i = 0;
+      i < 20 && !(await page.eval('document.activeElement.closest(".top") !== null'));
+      i++
+    )
+      await page.pressKey("Tab", { shift: true });
+    await page.assertActiveElement(".top .user", "last header control");
+    await page.raf(2);
+    const top = await page.eval("scrollY");
+    for (const selector of [
+      ".top a[href='/upload']",
+      ".top .smSearch",
+      ".top .gotoStudio",
+      ".top .logo",
+    ]) {
+      await page.pressKey("Tab", { shift: true });
+      await page.raf(2);
+      await page.assertActiveElement(selector, "previous header control");
+      assert.equal(await page.eval("scrollY"), top);
+    }
+  });
+});
+
+test("reverse tab keeps the edited title below the sticky dialog heading", async () => {
+  await withBrowserPage(async (page, tuneId) => {
+    await openTunePage(page, tuneId);
+    await page.eval('document.querySelector(".ownerActions .minor").click()');
+    await page.waitFor('Boolean(document.querySelector("dialog[open] #titleField"))', "title");
+    await page.eval('document.querySelector("#titleField").select()');
+    await page.insertText("Retained title");
+    await page.setViewport(316, 191);
+    await page.raf(2);
+    await page.pressKey("Tab");
+    await page.assertActiveElement("dialog[open] textarea", "description");
+    await page.pressKey("Tab", { shift: true });
+    await page.raf(2);
+    await page.assertActiveElement("#titleField", "edited title");
+    assert.deepEqual(
+      await page.eval(`(() => {
+        const field = document.activeElement;
+        const bounds = field.getBoundingClientRect();
+        const head = document.querySelector("dialog[open] .dialogHead").getBoundingClientRect();
+        return [field.value, bounds.top >= head.bottom, bounds.bottom <= innerHeight];
+      })()`),
+      ["Retained title", true, true],
     );
   });
 });
@@ -719,18 +1157,20 @@ test("card play preserves the list position and a growing dock reveals the pager
             window.pressedPlay.contains(document.elementFromPoint(${x}, ${y}))]`),
           [position, top, true],
         );
-        assert.equal(
-          await page.eval(
-            'parseFloat(document.documentElement.style.getPropertyValue("--dock-height"))',
-          ),
-          await page.eval(`${dock}.getBoundingClientRect().height`),
-        );
+        assert.equal(await page.eval(`${dock}.getBoundingClientRect().bottom`), 500);
         return position;
       };
 
       await page.eval("scrollTo(0, 720)");
       const middle = await checkMount();
       assert.equal(middle, 720);
+      await page.eval(`${dock}.querySelector("button").focus({ preventScroll: true })`);
+      for (const selector of [".miniId .name", ".dockSeek input", ".volBtn"]) {
+        await page.pressKey("Tab");
+        await page.raf(2);
+        await page.assertActiveElement(".dock " + selector, "next dock control");
+        assert.equal(await page.eval("scrollY"), middle);
+      }
       await page.setViewport(759, 500);
       await page.raf(2);
       assert.equal(await page.eval("scrollY"), middle);
@@ -780,6 +1220,28 @@ test("card play preserves the list position and a growing dock reveals the pager
       })()`),
         Array(11).fill(true),
       );
+      await page.setViewport(316, 191);
+      await page.raf(2);
+      await page.eval("scrollTo(0, document.documentElement.scrollHeight)");
+      await page.pressKey("Tab");
+      await page.assertActiveElement('.feedAbout a[href="/terms"]', "terms after pager");
+      // ヘッダー56px、操作44px、上下の輪郭11px、再生欄110pxが収まる境界。
+      for (const height of [191, 220, 221, 222]) {
+        await page.setViewport(316, height);
+        await page.raf(3);
+        assert.deepEqual(
+          await page.eval(`(() => {
+            const header = document.querySelector(".top").getBoundingClientRect();
+            const link = document.activeElement.getBoundingClientRect();
+            const dock = document.querySelector(".dock").getBoundingClientRect();
+            const style = getComputedStyle(document.activeElement);
+            const ring = parseFloat(style.outlineWidth) + parseFloat(style.outlineOffset);
+            return [header.bottom > 0, link.top - ring >= header.bottom - 1,
+              link.bottom + ring <= dock.top + 1];
+          })()`),
+          [height >= 221, true, true],
+        );
+      }
     });
   } finally {
     await Promise.all(
@@ -1664,6 +2126,254 @@ test("regression: viewer keeps focus ring pseudo-element mounted and preserves d
   });
 });
 
+test("regression: short Watch keeps the deck and mixer in normal flow", async () => {
+  await withBrowserPage(async (page, tuneId) => {
+    await openTunePage(page, tuneId);
+    await page.setViewport(316, 191);
+    await page.waitFor('Boolean(document.querySelector(".channels .s"))', "mixer ready");
+    await page.eval(`(() => {
+      const channels = document.querySelector(".channels");
+      const solo = channels.querySelector(".s").getBoundingClientRect();
+      channels.scrollLeft += Math.max(0, solo.right - channels.getBoundingClientRect().right + 1);
+      const mixer = document.querySelector(".mixbar").getBoundingClientRect();
+      window.scrollBy(0, mixer.bottom - innerHeight + 4);
+    })()`);
+    await page.raf(2);
+    const layout = await page.eval<{
+      stageHeight: number;
+      deckFits: boolean;
+      mixerHit: boolean;
+      soloHit: boolean;
+    }>(
+      `(() => {
+        const rect = selector => document.querySelector(selector).getBoundingClientRect();
+        const hits = selector => {
+          const { left, top, width, height } = rect(selector);
+          return Boolean(document.elementFromPoint(left + width / 2, top + height / 2)?.closest(selector));
+        };
+        const deck = rect(".deck");
+        const viewer = rect(".viewer");
+        const mixer = rect(".mixbar");
+        return {
+          stageHeight: rect(".stage").height,
+          deckFits: deck.bottom <= viewer.bottom + 1 && deck.bottom <= mixer.top + 1,
+          mixerHit: hits(".mixOpen"),
+          soloHit: hits(".channels .s"),
+        };
+      })()`,
+    );
+    const { stageHeight, ...controls } = layout;
+    assert.ok(Math.abs(stageHeight - 96) < 0.1, "stage shrinks to its landscape minimum");
+    assert.deepEqual(controls, { deckFits: true, mixerHit: true, soloHit: true });
+  });
+});
+
+test("regression: short Watch sizes the stage against the intrinsic deck height", async () => {
+  await withBrowserPage(async (page, tuneId) => {
+    await openTunePage(page, tuneId);
+    await page.setViewport(481, 440, true);
+    await page.setTouchEmulation(true);
+    await page.send("Emulation.setSafeAreaInsetsOverride", {
+      insets: { top: 0, left: 24, right: 24, bottom: 16 },
+    });
+    await page.raf(2);
+    await page.eval(`(async () => {
+      await document.fonts.ready;
+      const sizes = [...document.querySelectorAll(".deck, .deck *")].map(
+        node => [node, parseFloat(getComputedStyle(node).fontSize)]
+      );
+      for (const [node, size] of sizes) node.style.fontSize = size * 2 + "px";
+    })()`);
+
+    for (const height of [440, 420, 350, 191]) {
+      await page.setViewport(481, height, true);
+      await page.raf(2);
+      const { cap, expected, stage, deckGap, mixerGap } = await page.eval<{
+        cap: number;
+        expected: number;
+        stage: number;
+        deckGap: number;
+        mixerGap: number;
+      }>(`(() => {
+        const rect = selector => document.querySelector(selector).getBoundingClientRect();
+        const stage = rect(".stage");
+        const slot = rect(".stageSlot");
+        const deck = rect(".deck");
+        const cap = slot.width * 9 / 16;
+        const viewer = getComputedStyle(document.querySelector(".viewer"));
+        const bottomInset = parseFloat(viewer.getPropertyValue("--safe-bottom"));
+        const available = innerHeight - rect(".viewer").top - parseFloat(viewer.borderTopWidth) - bottomInset - deck.height;
+        return {
+          cap,
+          expected: Math.max(Math.min(96, cap), Math.min(cap, available)),
+          stage: stage.height,
+          deckGap: deck.top - stage.bottom,
+          mixerGap: rect(".mixbar").top - deck.bottom,
+        };
+      })()`);
+      if (height === 440) assert.ok(Math.abs(expected - cap) < 1, "width cap fits");
+      assert.ok(
+        Math.abs(stage - expected) < 1,
+        `${height}px viewport: ${stage}px stage, expected ${expected}px`,
+      );
+      assert.ok(
+        Math.abs(deckGap) < 1 && Math.abs(mixerGap - 1) < 1,
+        "deck and mixer follow the stage",
+      );
+    }
+  });
+});
+
+test("regression: short Watch keeps the stage floor without calc-size", async () => {
+  await withBrowserPage(async (page, tuneId) => {
+    await openTunePage(page, tuneId);
+    await page.setViewport(568, 240, true);
+    await page.setTouchEmulation(true);
+    await page.send("Emulation.setSafeAreaInsetsOverride", {
+      insets: { top: 0, left: 24, right: 24, bottom: 16 },
+    });
+    const disabled = await page.eval<number>(`(() => {
+      let count = 0;
+      function disable(container) {
+        for (let index = container.cssRules.length - 1; index >= 0; index--) {
+          const rule = container.cssRules[index];
+          if (rule instanceof CSSSupportsRule && rule.conditionText.includes("calc-size(")) {
+            container.deleteRule(index);
+            count++;
+          } else if (rule instanceof CSSGroupingRule) {
+            disable(rule);
+          }
+        }
+      }
+      for (const sheet of document.styleSheets) disable(sheet);
+      return count;
+    })()`);
+    assert.ok(disabled > 0, "the served feature branch was disabled");
+    await page.waitFor('Boolean(document.querySelector(".mixOpen"))', "mixer ready");
+    await page.raf(2);
+    const { stage, deckGap, mixerGap } = await page.eval<{
+      stage: number;
+      deckGap: number;
+      mixerGap: number;
+    }>(`(() => {
+      const rect = selector => document.querySelector(selector).getBoundingClientRect();
+      const stage = rect(".stage");
+      const deck = rect(".deck");
+      return {
+        stage: stage.height,
+        deckGap: deck.top - stage.bottom,
+        mixerGap: rect(".mixbar").top - deck.bottom,
+      };
+    })()`);
+    assert.ok(Math.abs(stage - 96) < 0.1, `fallback stage is ${stage}px, expected 96px`);
+    assert.ok(Math.abs(deckGap) < 0.1 && Math.abs(mixerGap - 1) < 0.1);
+  });
+});
+
+test("regression: fullscreen Watch centers the overlay and keeps the seek and gear reachable", async () => {
+  await withBrowserPage(async (page, tuneId) => {
+    await openTunePage(page, tuneId);
+    await page.waitFor('Boolean(document.querySelector(".centerplay:enabled"))', "player ready");
+    await page.eval('document.querySelector(".expBtn").click()');
+    await page.waitFor('Boolean(document.querySelector(".view.full"))', "fullscreen entered");
+
+    const anchors = await page.eval<boolean>(
+      'CSS.supports("position-try-fallbacks: flip-block") && CSS.supports("position-area: block-start span-inline-start")',
+    );
+    for (const [width, height, overlay, hideIcon] of [
+      [1280, 900, false, false],
+      [800, 500, true, false],
+      [568, 200, true, true],
+    ] as const) {
+      await page.setViewport(width, height);
+      await page.raf(2);
+      const layout = await page.eval<{
+        ratio: number;
+        stageFits: boolean;
+        centered: boolean;
+        iconHidden: boolean;
+        seekHits: boolean;
+      }>(
+        `(() => {
+          const stage = document.querySelector(".stage").getBoundingClientRect();
+          const seek = document.querySelector(".deck .seek input").getBoundingClientRect();
+          return {
+            ratio: stage.width / stage.height,
+            stageFits: stage.top >= -1 && stage.bottom <= innerHeight + 1,
+            centered: Math.abs(stage.top + stage.height / 2 - innerHeight / 2) < 1,
+            iconHidden: getComputedStyle(document.querySelector(".centerplay svg")).visibility === "hidden",
+            seekHits: Boolean(document.elementFromPoint(
+              seek.left + seek.width / 2, seek.top + seek.height / 2
+            )?.closest(".deck .seek")),
+          };
+        })()`,
+      );
+      assert.ok(Math.abs(layout.ratio - 16 / 9) < 0.01);
+      assert.ok(layout.stageFits);
+      assert.ok(layout.seekHits);
+      if (overlay) assert.ok(layout.centered, "overlay stage is vertically centered");
+      assert.equal(layout.iconHidden, hideIcon, "center icon clears the seek");
+      await page.eval('document.querySelector(".frameBtn").focus()');
+      await page.pressKey("Enter");
+      await page.waitFor(
+        'Boolean(document.querySelector("#ratePanel:popover-open"))',
+        "gear opened",
+      );
+      await page.assertActiveElement(
+        '#ratePanel [aria-pressed="true"]',
+        "selected frame rate focused",
+      );
+      assert.ok(
+        await page.eval<boolean>(`(() => {
+        const { top, left, right, bottom } = document.querySelector("#ratePanel").getBoundingClientRect();
+        return top >= 7 && left >= 7 && right <= innerWidth - 7 && bottom <= innerHeight - 7;
+      })()`),
+      );
+      if (!overlay) {
+        assert.ok(
+          await page.eval<boolean>(`(() => {
+            const panel = document.querySelector("#ratePanel").getBoundingClientRect();
+            const gear = document.querySelector(".frameBtn").getBoundingClientRect();
+            return ${anchors}
+              ? Math.abs(gear.top - panel.bottom - 8) < 1 && Math.abs(gear.right - panel.right) < 1
+              : Math.abs((panel.left + panel.right) / 2 - innerWidth / 2) < 1;
+          })()`),
+          anchors ? "panel is 8px above and right-aligned to gear" : "fallback is centered",
+        );
+      }
+      await page.pressKey("Escape");
+      await page.assertActiveElement(".frameBtn", "gear restored focus");
+    }
+
+    await page.pressKey("Escape");
+    await page.waitFor('!document.querySelector(".view.full")', "fullscreen exited");
+    await page.assertActiveElement(".expBtn", "fullscreen restored focus");
+    if (anchors) {
+      await page.setViewport(1280, 500);
+      await page.eval(
+        'scrollBy(0, document.querySelector(".frameBtn").getBoundingClientRect().top - 90)',
+      );
+      await page.raf(2);
+      await page.eval('document.querySelector(".frameBtn").focus({ preventScroll: true })');
+      await page.pressKey("Enter");
+      await page.waitFor(
+        'Boolean(document.querySelector("#ratePanel:popover-open"))',
+        "gear opened below",
+      );
+      assert.ok(
+        await page.eval<boolean>(`(() => {
+          const panel = document.querySelector("#ratePanel").getBoundingClientRect();
+          const gear = document.querySelector(".frameBtn").getBoundingClientRect();
+          return Math.abs(panel.top - gear.bottom - 8) < 1 && panel.bottom <= innerHeight - 7;
+        })()`),
+        "panel opens below when the upper side is too short",
+      );
+      await page.pressKey("Escape");
+      await page.assertActiveElement(".frameBtn", "gear restored focus from below");
+    }
+  });
+});
+
 test("regression: tapping tag gap or hint focuses #tagField without removing tags", async () => {
   await withBrowserPage(async (page, tuneId) => {
     await openTunePage(page, tuneId);
@@ -1794,10 +2504,7 @@ test("regression: a site toast follows dock clearance without intercepting input
       page.eval(`document.querySelector(${JSON.stringify(selector)}).click()`);
     await page.waitFor(`!!document.querySelector(${JSON.stringify(card)})`, "fixture card");
     await click(card + " .coverPlay");
-    await page.waitFor(
-      `parseFloat(document.documentElement.style.getPropertyValue("--dock-height")) > 0`,
-      "dock clearance",
-    );
+    await page.waitFor('Boolean(document.querySelector(".dock"))', "dock mounted");
     await click(card + " button.more");
     await page.waitFor(
       `!!document.querySelector('dialog[open] button.row:not([aria-disabled="true"]):not([aria-busy="true"])')`,
@@ -1834,7 +2541,7 @@ test("regression: a site toast follows dock clearance without intercepting input
 
     await page.setViewport(759, 350);
     await page.waitFor(
-      `parseFloat(document.documentElement.style.getPropertyValue("--dock-height")) > ${wide.dock}`,
+      `document.querySelector(".dock").getBoundingClientRect().height > ${wide.dock}`,
       "two-row dock clearance",
     );
     const narrow = await position();
