@@ -26,16 +26,8 @@ const STYLES = `
   --fg: #f1f5f9;
   --a: #22d3ee;
   --aText: #071821;
+  --red: #ff7187;
   --target: 28px;
-}
-@media (prefers-color-scheme: light) {
-  :root:not([data-theme="dark"]) {
-    color-scheme: light;
-    --bg: #f5f5f0;
-    --fg: #18181b;
-    --a: #086c83;
-    --aText: #ffffff;
-  }
 }
 :root[data-theme="light"] {
   color-scheme: light;
@@ -43,6 +35,7 @@ const STYLES = `
   --fg: #18181b;
   --a: #086c83;
   --aText: #ffffff;
+  --red: #b51e39;
 }
 @media (max-width: 959px), (pointer: coarse) {
   :root { --target: 44px; }
@@ -65,6 +58,9 @@ h1 {
   letter-spacing: -0.02em;
   overflow-wrap: anywhere;
 }
+h1[role="alert"] {
+  color: var(--red);
+}
 button {
   position: relative;
   isolation: isolate;
@@ -79,7 +75,10 @@ button {
   border-radius: 4px;
   background: none;
   color: var(--aText);
-  font: 650 13px/1.3 inherit;
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 650;
+  line-height: 1.3;
   cursor: pointer;
   touch-action: manipulation;
 }
@@ -114,8 +113,8 @@ button:focus-visible {
 `;
 
 function readClientDisplay(): { locale: Locale; color: Color } {
-  let locale: Locale | null = null;
-  let color: Color | null = null;
+  let locale: Locale = "en";
+  let color: Color = "dark";
   try {
     const entry = document.cookie
       .split("; ")
@@ -128,7 +127,7 @@ function readClientDisplay(): { locale: Locale; color: Color } {
       else if (mode === "system" && (resolved === "light" || resolved === "dark")) color = resolved;
     }
   } catch {
-    // Cookieが読めない環境では保存値とブラウザー既定値にフォールバックする。
+    // Cookieが読めない環境では保存値と既定値 (英語・ダーク) を使う。
   }
   try {
     const storedLocale = localStorage.getItem("chiptube:locale");
@@ -140,13 +139,10 @@ function readClientDisplay(): { locale: Locale; color: Color } {
   } catch {
     // localStorageが使えない場合は既定値を使う。
   }
-  if (!locale) locale = navigator.language?.toLowerCase().startsWith("ja") ? "ja" : "en";
-  if (!color)
-    color = window.matchMedia?.("(prefers-color-scheme: light)").matches ? "light" : "dark";
   return { locale, color };
 }
 
-const SERVER_DISPLAY: { locale: Locale; color?: Color } = { locale: "en" };
+const SERVER_DISPLAY: { locale: Locale; color: Color } = { locale: "en", color: "dark" };
 const subscribeNoop = () => () => {};
 let clientDisplay: { locale: Locale; color: Color } | null = null;
 
@@ -181,6 +177,9 @@ export default function GlobalError({ retry }: { error?: unknown; retry: () => v
             type="button"
             aria-disabled={pending}
             aria-busy={pending}
+            onKeyDown={(event) => {
+              if (event.repeat && event.key === "Enter") event.preventDefault();
+            }}
             onClick={() => {
               if (!pending) startRetry(retry);
             }}

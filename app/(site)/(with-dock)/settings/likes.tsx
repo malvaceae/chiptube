@@ -33,10 +33,15 @@ export function Likes({ id }: { id: string }) {
   }, [items]);
 
   function handleUnlike(tuneId: string) {
-    const current = itemsRef.current;
-    const index = current.findIndex((item) => item.id === tuneId);
-    const next = index >= 0 ? (current[index + 1]?.id ?? current[index - 1]?.id) : undefined;
-    focusAfterUnlike.current = next ?? "__empty__";
+    const card = cardsRef.current?.querySelector(`[data-tune-id="${CSS.escape(tuneId)}"]`);
+    const active = document.activeElement;
+    // 解除中にメニューを閉じて別の欄へ移っていた場合はフォーカスを奪わない。
+    if (active === document.body || (active instanceof Node && !!card?.contains(active))) {
+      const current = itemsRef.current;
+      const index = current.findIndex((item) => item.id === tuneId);
+      const next = index >= 0 ? (current[index + 1]?.id ?? current[index - 1]?.id) : undefined;
+      focusAfterUnlike.current = next ?? "__empty__";
+    }
     update((rows) => rows.filter((item) => item.id !== tuneId));
   }
 

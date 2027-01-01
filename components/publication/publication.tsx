@@ -2,6 +2,7 @@ import Link from "next/link";
 import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { AccountProblem } from "@/components/shell/current-user";
 import { Dialog } from "@/components/ui/dialog";
+import { preventRepeatEnter } from "@/components/ui/panel-activation";
 import { useCurrentUser } from "@/hooks/use-current-user";
 import { useLocale } from "@/hooks/use-preferences";
 import {
@@ -187,6 +188,7 @@ function SubmissionDialog({
             className="primary"
             aria-disabled={busy || undefined}
             aria-busy={busy || undefined}
+            onKeyDown={preventRepeatEnter}
             onClick={() => {
               if (!busy) void send();
             }}

@@ -6,7 +6,7 @@ import { PublishedDate } from "@/components/catalog/published-date";
 import { openAccount } from "@/components/shell/account-menu";
 import { DeleteButton } from "@/components/ui/delete-button";
 import { Dialog } from "@/components/ui/dialog";
-import { panelActivation } from "@/components/ui/panel-activation";
+import { panelActivation, preventRepeatEnter } from "@/components/ui/panel-activation";
 import { useCurrentUser } from "@/hooks/use-current-user";
 import { usePages } from "@/hooks/use-pages";
 import { useLocale } from "@/hooks/use-preferences";
@@ -175,6 +175,7 @@ export function Comments({
               className="primary"
               aria-disabled={cannotSubmit || undefined}
               aria-busy={submitting || undefined}
+              onKeyDown={preventRepeatEnter}
             >
               {t(locale, submitting ? "commentPosting" : pending ? "commentRetry" : "postComment")}
             </button>

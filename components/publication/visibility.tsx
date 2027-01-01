@@ -27,6 +27,7 @@ export function Visibility({
               if (disabled) event.preventDefault();
             }}
             onKeyDown={(event) => {
+              if (event.repeat && event.key === "Enter") event.preventDefault();
               if (disabled && (event.key.startsWith("Arrow") || event.key === " "))
                 event.preventDefault();
             }}

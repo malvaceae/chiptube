@@ -201,7 +201,9 @@ function TuneView({
     </div>
   );
 
-  if (unavailable) return <NotFoundMessage />;
+  if (unavailable) {
+    return <NotFoundMessage>{problem && <AccountProblem />}</NotFoundMessage>;
+  }
 
   return (
     <main id="body" tabIndex={-1} className={full ? "frame view full" : "frame view"}>

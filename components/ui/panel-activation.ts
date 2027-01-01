@@ -5,6 +5,12 @@ type PanelKeyEvent = Pick<KeyboardEvent, "key"> & {
   nativeEvent: Pick<KeyboardEvent, "isComposing" | "keyCode">;
 };
 
+export function preventRepeatEnter(
+  event: Pick<KeyboardEvent, "key" | "repeat" | "preventDefault">,
+) {
+  if (event.repeat && event.key === "Enter") event.preventDefault();
+}
+
 export const panelActivation = {
   onKeyDown(event: PanelKeyEvent & Pick<KeyboardEvent, "repeat" | "preventDefault">) {
     if (event.key !== "Enter") return;

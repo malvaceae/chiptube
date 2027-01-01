@@ -3,6 +3,7 @@ import { useContext, useRef, useState, type FormEvent } from "react";
 import { users, type UserProfile } from "cdk-blocks";
 import { DeleteButton } from "@/components/ui/delete-button";
 import { Notify } from "@/components/ui/notifications";
+import { preventRepeatEnter } from "@/components/ui/panel-activation";
 import { useCurrentUser } from "@/hooks/use-current-user";
 import { useLocale } from "@/hooks/use-preferences";
 import { t, type MessageKey } from "@/lib/i18n";
@@ -145,6 +146,7 @@ export function Profile({ user }: { user: UserProfile }) {
           className="minor danger"
           aria-disabled={busy || undefined}
           aria-busy={busy || undefined}
+          onKeyDown={preventRepeatEnter}
           onClick={remove}
         >
           {t(locale, busy ? "deletingAccount" : "resumeRemoval")}
@@ -167,6 +169,7 @@ export function Profile({ user }: { user: UserProfile }) {
             aria-invalid={displayNameError ? true : undefined}
             aria-describedby={displayNameError ? "displayNameError" : undefined}
             value={changes.displayName ?? user.displayName}
+            onKeyDown={preventRepeatEnter}
             onChange={(event) => change("displayName", event.target.value)}
           />
         </span>
@@ -211,6 +214,7 @@ export function Profile({ user }: { user: UserProfile }) {
             aria-describedby={usernameError ? "usernameError usernameHelp" : "usernameHelp"}
             maxLength={MAX_USERNAME_LENGTH}
             value={changes.username ?? user.username}
+            onKeyDown={preventRepeatEnter}
             onChange={(event) => change("username", event.target.value)}
           />
         </span>
@@ -226,6 +230,7 @@ export function Profile({ user }: { user: UserProfile }) {
         className="primary"
         aria-disabled={busy || !hasChanges || undefined}
         aria-busy={busy || undefined}
+        onKeyDown={preventRepeatEnter}
       >
         {t(locale, busy ? "saving" : "saveChanges")}
       </button>

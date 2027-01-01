@@ -6,6 +6,7 @@ import { useCurrentUser } from "@/hooks/use-current-user";
 import { useLocale } from "@/hooks/use-preferences";
 import { Notify } from "@/components/ui/notifications";
 import { Icon } from "@/components/ui/icon";
+import { preventRepeatEnter } from "@/components/ui/panel-activation";
 import { t } from "@/lib/i18n";
 import type { CardLike } from "@/lib/card-like";
 
@@ -28,6 +29,11 @@ export function LikeButton({
   const locale = useLocale();
   const notify = use(Notify);
   const [liked, setLiked] = useState(initial);
+  const [syncedInitial, setSyncedInitial] = useState(initial);
+  if (initial !== syncedInitial) {
+    setSyncedInitial(initial);
+    if (initial !== undefined) setLiked(initial);
+  }
   const [total, setTotal] = useState(count);
   const [pending, setPending] = useState(false);
   const [failed, setFailed] = useState(false);
@@ -119,6 +125,7 @@ export function LikeButton({
         aria-pressed={total === undefined ? undefined : !!liked}
         aria-disabled={unavailable || undefined}
         aria-busy={pending || checking || undefined}
+        onKeyDown={preventRepeatEnter}
         onClick={toggle}
       >
         <Icon name="heart" />

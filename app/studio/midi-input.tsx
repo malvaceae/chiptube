@@ -2,6 +2,7 @@ import { useLayoutEffect, useRef, useState } from "react";
 import type { useWebMidi } from "@/hooks/use-web-midi";
 import { useLocale } from "@/hooks/use-preferences";
 import { Icon } from "@/components/ui/icon";
+import { preventRepeatEnter } from "@/components/ui/panel-activation";
 import { t } from "@/lib/i18n";
 
 export function MidiInput({
@@ -32,7 +33,11 @@ export function MidiInput({
   useLayoutEffect(() => {
     if (!moveFocus.current) return;
     moveFocus.current = false;
-    connectionButton.current?.focus({ preventScroll: true });
+    // 待機中に別の操作へ移っていたらフォーカスを引き戻さない。
+    const active = document.activeElement;
+    if (active === document.body || active === connectionButton.current) {
+      connectionButton.current?.focus({ preventScroll: true });
+    }
   }, [midi.connected]);
 
   async function connect() {
@@ -79,6 +84,7 @@ export function MidiInput({
             ref={connectionButton}
             type="button"
             className="minor"
+            onKeyDown={preventRepeatEnter}
             onClick={() => {
               moveFocus.current = document.activeElement === connectionButton.current;
               onStop();
@@ -95,6 +101,7 @@ export function MidiInput({
           className="primary"
           aria-disabled={waiting || undefined}
           aria-busy={waiting || undefined}
+          onKeyDown={preventRepeatEnter}
           onClick={() => void connect()}
         >
           <Icon name="waves" />
@@ -115,6 +122,7 @@ export function MidiInput({
         type="button"
         className="minor rec"
         aria-disabled={recordUnavailable || undefined}
+        onKeyDown={preventRepeatEnter}
         onClick={recordUnavailable ? undefined : onRecord}
       >
         <Icon name={recording ? "stop" : "record"} />

@@ -13,6 +13,7 @@ import { PageControls } from "@/components/catalog/page-controls";
 import { EditTune, ChangeVisibility } from "@/components/publication/edit-tune";
 import { Icon } from "@/components/ui/icon";
 import { Notify } from "@/components/ui/notifications";
+import { preventRepeatEnter } from "@/components/ui/panel-activation";
 import { useCurrentUser } from "@/hooks/use-current-user";
 import { usePages } from "@/hooks/use-pages";
 import { useLocale } from "@/hooks/use-preferences";
@@ -145,6 +146,7 @@ export function Uploads({ id }: { id: string }) {
           className="minor danger"
           aria-disabled={removing || undefined}
           aria-busy={removing || undefined}
+          onKeyDown={preventRepeatEnter}
           onClick={() => void remove(pending[0])}
         >
           {t(locale, removing ? "deletePending" : "resumeRemoval")} ({pending.length})

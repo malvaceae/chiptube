@@ -1,4 +1,5 @@
 import { useCallback, type RefObject } from "react";
+import { preventRepeatEnter } from "@/components/ui/panel-activation";
 import { useLocale } from "@/hooks/use-preferences";
 import { t } from "@/lib/i18n";
 
@@ -41,6 +42,7 @@ export function PageControls({
         ref={actionButton}
         type="button"
         className="minor"
+        onKeyDown={preventRepeatEnter}
         onClick={loading ? undefined : more}
         aria-disabled={loading || undefined}
         aria-busy={loading || undefined}

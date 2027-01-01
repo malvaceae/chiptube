@@ -65,9 +65,12 @@ test("like button announces a fixed count-bearing name and conveys state via ari
   }
 });
 
-test("global-error renders standalone html and body with alert heading and retry button", () => {
+test("global-error defaults to English dark with alert heading color and valid button font", () => {
   const html = renderToStaticMarkup(createElement(GlobalError, { retry() {} }));
-  assert.match(html, /^<html lang="en">/);
+  assert.match(html, /^<html lang="en" data-theme="dark">/);
+  assert.match(html, /h1\[role="alert"\]\s*\{\s*color:\s*var\(--red\);/);
+  assert.match(html, /font-family:\s*inherit;\s*font-size:\s*13px;\s*font-weight:\s*650;/);
+  assert.doesNotMatch(html, /prefers-color-scheme/);
   assert.match(html, /<body>.*<main id="body" tabindex="-1">/);
   assert.match(html, /<h1 role="alert">Something went wrong<\/h1>/);
   assert.match(html, /<button[^>]*type="button"[^>]*>Try again<\/button>/);

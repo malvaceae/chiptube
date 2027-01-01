@@ -3,6 +3,7 @@ import { useLocale } from "@/hooks/use-preferences";
 import { DeleteButton } from "@/components/ui/delete-button";
 import { Dialog } from "@/components/ui/dialog";
 import { Notify } from "@/components/ui/notifications";
+import { preventRepeatEnter } from "@/components/ui/panel-activation";
 import { t, type MessageKey } from "@/lib/i18n";
 import type { DraftInfo } from "@/lib/studio/storage";
 import { MAX_TITLE_LENGTH } from "@/lib/validation/schemas";
@@ -132,6 +133,7 @@ export function ProjectMenu({
             className="primary"
             aria-disabled={!canSave || busy || undefined}
             aria-busy={busy || undefined}
+            onKeyDown={preventRepeatEnter}
           >
             {t(locale, busy ? "studioSaving" : "saveLocal")}
           </button>

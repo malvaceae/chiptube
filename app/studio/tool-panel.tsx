@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef, type MouseEvent, type ReactNode } from "react";
 import { ClearSolos } from "@/components/playback/controls";
-import { panelActivation } from "@/components/ui/panel-activation";
+import { panelActivation, preventRepeatEnter } from "@/components/ui/panel-activation";
 import { Icon, type IconName } from "@/components/ui/icon";
 import { useLocale } from "@/hooks/use-preferences";
 import { t } from "@/lib/i18n";
@@ -170,7 +170,7 @@ export function ToolItem({
     <button
       type="button"
       className="row"
-      {...(opensPanel && panelActivation)}
+      {...(opensPanel ? panelActivation : { onKeyDown: preventRepeatEnter })}
       aria-disabled={disabled || undefined}
       onClick={disabled ? undefined : onClick}
     >
