@@ -4,11 +4,43 @@
   --rh: clamp(20px, calc((100dvh - 327px) / 25), 42px);
   flex: 1;
   min-width: 0;
-  display: flex;
-  flex-direction: column;
+  min-height: 0;
+  display: grid;
+  grid-template:
+    "tools tools" auto
+    "notices notices" auto
+    "rack toolbar" auto
+    "rack page" auto
+    "rack matrix" minmax(0, 1fr)
+    "rack velocity" auto
+    "rack footer" auto / auto minmax(0, 1fr);
   overflow: hidden;
 }
+.rollEditor,
+.rollControls {
+  display: contents;
+}
+.tools {
+  grid-area: tools;
+}
+.studioNotices {
+  grid-area: notices;
+}
+.rack {
+  grid-area: rack;
+  min-height: 0;
+}
+.rollPage {
+  grid-area: page;
+}
+.velocity {
+  grid-area: velocity;
+}
+.footline {
+  grid-area: footer;
+}
 .pTools {
+  grid-area: toolbar;
   justify-content: flex-start;
   background: var(--s);
   gap: 12px;
@@ -101,15 +133,8 @@
   opacity: 0.42;
   cursor: default;
 }
-/* 上の行を送っても編集座標を変えず、目盛りの直前の1pxを区切りにする。 */
-.rollEditor::before {
-  content: "";
-  position: relative;
-  margin-top: -1px;
-  border-top: 1px solid var(--bd);
-  pointer-events: none;
-}
 .matrix {
+  grid-area: matrix;
   overflow-anchor: none;
   min-height: 0;
   flex: 1;

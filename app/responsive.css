@@ -355,7 +355,7 @@
   .roll .footline button.mono {
     min-width: var(--target);
   }
-  .roll .footline :is(button, input) {
+  .roll .footline :is(button, input, .placeholder) {
     min-height: var(--target);
     margin-block: -4px;
   }

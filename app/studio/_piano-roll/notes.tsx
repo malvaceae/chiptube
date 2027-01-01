@@ -181,7 +181,7 @@ export function Notes({
     if (
       pane &&
       ruler &&
-      pane.parentElement?.querySelector<HTMLElement>(".footline")?.offsetHeight === 0
+      pane.closest(".roll")?.querySelector<HTMLElement>(".footline")?.offsetHeight === 0
     )
       beforeSelection.current = noteViewport(pane, ruler);
   }

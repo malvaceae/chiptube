@@ -356,6 +356,171 @@ test("Studio wraps the clock in the same layout as a change of text size", async
   }
 });
 
+test("Studio keeps the ruler and playable rows in place from the initial HTML", async () => {
+  const browser = await CdpBrowser.launch();
+  try {
+    const page = await browser.openPage(568, 240);
+    await page.send("Network.setCacheDisabled", { cacheDisabled: true });
+    const url = new URL("/studio", baseUrl).href;
+    const geometry = () =>
+      page.eval<number[]>(`(async () => {
+        await document.fonts.ready;
+        const ruler = document.querySelector(".ruler").getBoundingClientRect();
+        const matrix = document.querySelector(".matrix");
+        const clock = document.querySelector(".clockField").getBoundingClientRect();
+        return [ruler.top, matrix.clientHeight - ruler.height, clock.x, clock.y, clock.width];
+      })()`);
+    for (const [width, height, inset, bottom, pitch] of [
+      [568, 240, 59, 21, 26],
+      [480, 320, 59, 21, 26],
+      [812, 375, 47, 21, 20],
+      [759, 390, 0, 0, 26],
+      [320, 200, 0, 0, 26],
+      [760, 390, 0, 0, 20],
+      [959, 560, 0, 0, 20],
+      [960, 560, 0, 0, 20],
+    ]) {
+      const size = width + "×" + height;
+      await page.setViewport(width, height, !!inset);
+      await page.setTouchEmulation(!!inset);
+      await page.send("Emulation.setSafeAreaInsetsOverride", {
+        insets: { left: inset, right: inset, bottom, top: 0 },
+      });
+      await page.send("Network.setBlockedURLs", { urls: ["*/_next/static/*.js*"] });
+      await page.goto(url);
+      await page.waitFor('!!document.querySelector(".pendingRoll")', "Studio skeleton");
+      const enlarge = async () => {
+        await page.eval(`document.querySelectorAll(".metrics input, .metrics .fieldSpace").forEach(field => {
+          field.style.fontSize = "32px";
+        })`);
+        await page.raf();
+        assert.equal(await page.eval('document.querySelector(".rollControls").scrollTop'), 0);
+      };
+      if (width === 480) await enlarge();
+      const initial = await geometry();
+      if (width === 568) {
+        // 目盛りと1音分を残して音色行がちょうど入る高さの前後を往復する。
+        for (const h of [270, 272, 320, 240]) {
+          await page.setViewport(width, h, true);
+          await page.raf();
+          const [top, usable] = await geometry();
+          assert.equal(top, h < 272 ? 143 : 189, `ruler at 568×${h}`);
+          assert.equal(usable, h - bottom - top - 36);
+        }
+      }
+      await page.send("Network.setBlockedURLs", { urls: [] });
+      await page.goto(url);
+      await page.waitFor('!!document.querySelector("#stamp")', "Studio editor");
+      await page.raf();
+      if (width === 480) await enlarge();
+      const editor = await geometry();
+      assert.deepEqual(editor, initial, size);
+      assert.ok(editor[1] >= pitch, size);
+      if (width === 568) {
+        await page.eval('document.querySelector(".pickPart").focus()');
+        await page.raf();
+        assert.equal(
+          await page.eval(`(() => {
+          const part = document.querySelector(".pickPart");
+          const box = part.getBoundingClientRect();
+          return [1, box.height / 2, box.height - 1].every(dy =>
+            part.contains(document.elementFromPoint(box.x + box.width / 2, box.y + dy)));
+        })()`),
+          true,
+        );
+        await page.eval('document.querySelector("#stamp").focus()');
+        await page.raf();
+        assert.deepEqual(await geometry(), initial);
+      }
+    }
+  } finally {
+    await browser.close();
+  }
+});
+
+test("Studio project replacement preserves keyboard focus on the menu opener", async () => {
+  const browser = await CdpBrowser.launch();
+  try {
+    const page = await browser.openPage(568, 320);
+    const url = new URL("/studio", baseUrl).href;
+    await page.setViewport(568, 320, true);
+    await page.setTouchEmulation(true);
+    await page.send("Network.setCookie", {
+      name: "chiptube-display",
+      value: "ja.light.light",
+      url,
+    });
+    await page.goto(url);
+    await page.waitFor('!!document.querySelector("#stamp")', "Studio editor");
+    const settings = '.tools button[aria-label="編集設定"]';
+    const title = '.workTop button[aria-label="端末のプロジェクト"]';
+    const keyRow = () =>
+      page.eval<number>(
+        `[...document.querySelectorAll(".keys button")].findIndex(key => key.tabIndex === 0)`,
+      );
+    const tabTo = async (condition: string, label: string) => {
+      for (let i = 0; i < 40; i++) {
+        if (await page.eval<boolean>(condition)) return;
+        await page.pressKey("Tab");
+      }
+      assert.fail(label + " was not reached by Tab");
+    };
+    const tabToSelector = (selector: string) =>
+      tabTo(`document.activeElement.matches(${JSON.stringify(selector)})`, selector);
+    const tabToButton = (container: string, text: string) =>
+      tabTo(
+        `document.activeElement.matches(${JSON.stringify(container + " button")}) &&
+          document.activeElement.textContent.trim() === ${JSON.stringify(text)}`,
+        text,
+      );
+    for (const [opener, action, tracks] of [
+      [settings, null, 3],
+      [settings, "新規プロジェクト", 1],
+      [settings, "テンプレートから新規作成", 3],
+      [settings, "無題のプロジェクト", 1],
+      [title, "新規プロジェクト", 1],
+    ] as const) {
+      await tabToSelector(".keys button[tabindex='0']");
+      const row = await keyRow();
+      await page.pressKey("ArrowDown");
+      assert.equal(await keyRow(), row + 1);
+      await tabToSelector(opener);
+      await page.eval(`void Object.assign(window, {
+        studioOpener: document.activeElement,
+        studioMatrix: document.querySelector(".matrix")
+      })`);
+      await page.pressKey("Enter");
+      if (opener === settings) {
+        await page.waitFor('!!document.querySelector("#toolPanel:popover-open")', "Edit settings");
+        await tabToButton("#toolPanel", "端末のプロジェクト");
+        await page.pressKey("Enter");
+      }
+      await page.waitFor('!!document.querySelector("dialog[open]")', "Local projects");
+      if (action) {
+        await tabToButton("dialog[open]", action);
+        await page.pressKey("Enter");
+      } else await page.pressKey("Escape");
+      await page.waitFor('!document.querySelector("dialog[open]")', "Local projects closed");
+      await page.assertActiveElement(opener, action ?? "cancel");
+      assert.equal(await page.eval("document.activeElement === window.studioOpener"), true);
+      assert.equal(
+        await page.eval('document.querySelector(".matrix") !== window.studioMatrix'),
+        action !== null,
+      );
+      assert.equal(await page.eval('document.querySelectorAll(".rack .strip").length'), tracks);
+      assert.equal(await keyRow(), action ? 9 : row + 1);
+      await page.pressKey("Tab");
+      await page.raf();
+      await page.assertActiveElement(
+        opener === settings ? ".pickPart" : '.workTop button[aria-label="編集面を広げる"]',
+        "next Tab after Local projects",
+      );
+    }
+  } finally {
+    await browser.close();
+  }
+});
+
 test("direct navigation to Studio, upload and settings works alongside the upload overlay", async () => {
   for (const path of ["/studio", "/upload", "/settings?tab=tunes"]) {
     const response = await fetch(new URL(path, baseUrl));
