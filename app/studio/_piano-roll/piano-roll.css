@@ -58,6 +58,13 @@
 .pTools .history {
   flex-shrink: 0;
 }
+.pTools :is(.octave, .history) button[aria-disabled="true"]:not(:disabled) {
+  opacity: 1;
+}
+.pTools :is(.octave, .history) button[aria-disabled="true"]:not(:disabled) svg,
+.pTools :is(.octave, .history) button[aria-disabled="true"]:not(:disabled)::before {
+  opacity: 0.42;
+}
 .octave {
   gap: 4px;
 }

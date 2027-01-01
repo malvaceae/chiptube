@@ -119,8 +119,9 @@ export function Toolbar({
           className="ib small"
           title={t(locale, "undo")}
           aria-label={t(locale, "undo")}
-          disabled={!tools.canUndo}
-          onClick={tools.onUndo}
+          aria-disabled={!tools.canUndo || undefined}
+          tabIndex={tools.canUndo ? undefined : -1}
+          onClick={tools.canUndo ? tools.onUndo : undefined}
         >
           <Icon name="undo" size={17} />
         </button>
@@ -130,8 +131,9 @@ export function Toolbar({
             className="ib small"
             title={t(locale, "redo")}
             aria-label={t(locale, "redo")}
-            disabled={!tools.canRedo}
-            onClick={tools.onRedo}
+            aria-disabled={!tools.canRedo || undefined}
+            tabIndex={tools.canRedo ? undefined : -1}
+            onClick={tools.canRedo ? tools.onRedo : undefined}
           >
             <Icon name="redo" size={17} />
           </button>
