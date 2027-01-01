@@ -17,7 +17,7 @@ const loadProfile = cache(async (username: string) => {
 
 export async function generateMetadata({
   params,
-}: PageProps<"/users/[username]">): Promise<Metadata> {
+}: PageProps<"/profile/[username]">): Promise<Metadata> {
   const { profile } = await loadProfile((await params).username);
   return {
     title: profile.displayName + " (@" + profile.username + ")",
@@ -25,7 +25,7 @@ export async function generateMetadata({
   };
 }
 
-export default async function UserProfilePage({ params }: PageProps<"/users/[username]">) {
+export default async function UserProfilePage({ params }: PageProps<"/profile/[username]">) {
   const { profile, tunes } = await loadProfile((await params).username);
   return (
     <main id="body" className="frame subpage" tabIndex={-1}>

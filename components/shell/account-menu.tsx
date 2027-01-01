@@ -11,6 +11,7 @@ import { usePreferences } from "@/hooks/use-preferences";
 import { useCurrentUser } from "@/hooks/use-current-user";
 import { useMidiImport } from "@/hooks/use-midi-import";
 import { t } from "@/lib/i18n";
+import { profileHref } from "@/lib/profile-path";
 import { AccountProblem } from "./current-user";
 
 const MidiPreview = lazy(() => import("@/components/playback/midi-preview"));
@@ -119,7 +120,7 @@ export function AccountMenu({
                     <Row
                       icon="person"
                       label={t(locale, "navMyChannel")}
-                      href={"/users/" + encodeURIComponent(user.username)}
+                      href={profileHref(user.username)}
                     />
                   )}
                   <Row icon="folder" label={t(locale, "tabMyTunes")} href="/settings?tab=tunes" />

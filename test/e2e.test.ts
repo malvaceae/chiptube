@@ -195,9 +195,17 @@ test("anonymous detail pages consistently reject missing and invalid ids without
   assert.equal(await tunes.open(id, null), null);
   assert.equal(await tunes.canPlay(id, null), false);
   assert.equal(await tunes.download(id, null), null);
-  for (const path of ["/tunes/" + id, "/tunes/%3Cbad%3E", "/users/%3Cbad%3E"]) {
-    const response = await fetch(new URL(path, baseUrl));
-    assert.equal(response.status, 404);
+  for (const path of [
+    "/tunes/" + id,
+    "/tunes/%3Cbad%3E",
+    "/@%3Cbad%3E",
+    "/@ab",
+    "/@missing-" + crypto.randomUUID().slice(0, 8),
+    "/@music/extra",
+    "/@music%2Fother",
+  ]) {
+    const response = await fetch(new URL(path, baseUrl), { redirect: "manual" });
+    assert.equal(response.status, 404, path);
     await response.body?.cancel();
   }
   const search = await fetch(new URL("/?q=" + "x".repeat(101), baseUrl));
@@ -225,6 +233,39 @@ test("a supplied account id never replaces authentication", async () => {
     await assert.rejects(call, { status: 401 });
 });
 
+async function signInAsComposer(page: CdpPage, returnPath: string) {
+  const origin = assertLocalBrowserUrl(baseUrl).origin;
+  await page.waitFor(`Boolean(document.querySelector(".user"))`, "account menu button");
+  await page.eval(`document.querySelector(".user").click()`);
+  await page.waitFor(
+    `Boolean([...document.querySelectorAll('#accountPanel .menu button')].find((b) => /sign in|ログイン/i.test(b.textContent ?? "")))`,
+    "sign in button in account menu",
+  );
+  await page.eval(
+    `(() => {
+      const rows = [...document.querySelectorAll('#accountPanel .menu button')];
+      const target = rows.find((b) => /sign in|ログイン/i.test(b.textContent ?? ""));
+      target.click();
+    })()`,
+  );
+
+  await page.waitFor(
+    `Boolean(document.querySelector('input[type="radio"][value="demo-composer"]'))`,
+    "stubIdp account picker",
+  );
+  await page.eval(
+    `(() => {
+      const radio = document.querySelector('input[type="radio"][value="demo-composer"]');
+      radio.checked = true;
+      document.querySelector('form button[type="submit"]').click();
+    })()`,
+  );
+  await page.waitFor(
+    `location.origin === ${JSON.stringify(origin)} && location.pathname === ${JSON.stringify(returnPath)} && !location.search && document.readyState === "complete"`,
+    "return from stubIdp",
+  );
+}
+
 async function ensureBrowserSession(): Promise<BrowserSession> {
   if (browserSession) return browserSession;
   const origin = assertLocalBrowserUrl(baseUrl).origin;
@@ -235,35 +276,7 @@ async function ensureBrowserSession(): Promise<BrowserSession> {
     page = await browser.openPage(1280, 800);
     await browser.grantPermissions(origin, ["clipboardReadWrite", "clipboardSanitizedWrite"]);
     await page.goto(new URL("/", baseUrl).href);
-    await page.waitFor(`Boolean(document.querySelector(".user"))`, "account menu button");
-    await page.eval(`document.querySelector(".user").click()`);
-    await page.waitFor(
-      `Boolean([...document.querySelectorAll('#accountPanel .menu button')].find((b) => /sign in|ログイン/i.test(b.textContent ?? "")))`,
-      "sign in button in account menu",
-    );
-    await page.eval(
-      `(() => {
-        const rows = [...document.querySelectorAll('#accountPanel .menu button')];
-        const target = rows.find((b) => /sign in|ログイン/i.test(b.textContent ?? ""));
-        target.click();
-      })()`,
-    );
-
-    await page.waitFor(
-      `Boolean(document.querySelector('input[type="radio"][value="demo-composer"]'))`,
-      "stubIdp account picker",
-    );
-    await page.eval(
-      `(() => {
-        const radio = document.querySelector('input[type="radio"][value="demo-composer"]');
-        radio.checked = true;
-        document.querySelector('form button[type="submit"]').click();
-      })()`,
-    );
-    await page.waitFor(
-      `location.origin === ${JSON.stringify(origin)} && location.pathname === "/" && document.readyState === "complete"`,
-      "return from stubIdp",
-    );
+    await signInAsComposer(page, "/");
 
     const cookies = await page.getCookies([baseUrl, api.url]);
     const cookieHeader = cookies.map((c) => `${c.name}=${c.value}`).join("; ");
@@ -877,5 +890,58 @@ test("regression: focus stays off BODY after like toggle and share URL copy", as
       '.interact button[aria-haspopup="dialog"]',
       "share dialog focus restore",
     );
+  });
+});
+
+test("profile links and sign-in preserve the public handle in one browser session", async () => {
+  const { accountId, cookieHeader, tuneId } = await ensureBrowserSession();
+  const comment = await withAuth(
+    () => api.tunes.addComment(accountId, { tuneId, body: "Test", requestId: crypto.randomUUID() }),
+    cookieHeader,
+  );
+  const { username } = comment.author;
+  const path = "/@" + username;
+  for (const other of [
+    "/users/" + username,
+    "/profile/" + username,
+    ...(["studio", "settings", "upload"].includes(username) ? [] : ["/" + username]),
+    "/@@" + username,
+    "/%40" + username,
+  ]) {
+    const response = await fetch(new URL(other, baseUrl), { redirect: "manual" });
+    assert.equal(response.status, 404, other);
+    await response.body?.cancel();
+  }
+
+  await withBrowserPage(async (page) => {
+    await openTunePage(page, tuneId);
+    await page.waitFor(`Boolean(document.querySelector(".comments article a"))`, "comment link");
+    for (const selector of [".comments article a", ".author .byline"])
+      assert.equal(
+        await page.eval(`document.querySelector("${selector}").getAttribute("href")`),
+        path,
+      );
+    const start = await page.eval("performance.timeOrigin");
+    await page.eval(`document.querySelector(".author .byline").click()`);
+    await page.waitFor(
+      `location.pathname === "${path}" && Boolean(document.querySelector(".profileHeading h1"))`,
+      "client navigation to profile",
+    );
+    assert.equal(await page.eval("performance.timeOrigin"), start);
+
+    await page.send("Network.clearBrowserCookies");
+    await page.goto(new URL(path + "?next=ignored", baseUrl).href);
+    await page.waitFor(`document.title.includes("(@${username})")`, "profile metadata");
+    assert.equal(await page.eval(`Boolean(document.querySelector(".profileHeading a"))`), false);
+    await signInAsComposer(page, path);
+    await page.waitFor(
+      `Boolean(document.querySelector('.profileHeading a[href="/settings?tab=profile"]'))`,
+      "profile owner controls",
+    );
+    for (const selector of [".avatarBtn", ".artist", "#accountPanel a"])
+      assert.equal(
+        await page.eval(`document.querySelector("${selector}").getAttribute("href")`),
+        path,
+      );
   });
 });

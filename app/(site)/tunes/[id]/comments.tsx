@@ -12,6 +12,7 @@ import { usePages } from "@/hooks/use-pages";
 import { useLocale } from "@/hooks/use-preferences";
 import { t } from "@/lib/i18n";
 import type { InitialPage } from "@/lib/pages";
+import { profileHref } from "@/lib/profile-path";
 import { MAX_COMMENT_LENGTH } from "@/lib/validation/schemas";
 
 export function Comments({
@@ -122,7 +123,7 @@ export function Comments({
         <article key={id} data-comment-id={id}>
           <p>{body}</p>
           <div className="line dim">
-            <Link href={"/users/" + encodeURIComponent(author.username)}>{author.displayName}</Link>
+            <Link href={profileHref(author.username)}>{author.displayName}</Link>
             <PublishedDate date={createdAt} locale={locale} />
             {accountId && (accountId === author.id || accountId === tune.author.id) && (
               <DeleteButton

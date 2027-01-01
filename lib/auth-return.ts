@@ -60,12 +60,9 @@ export function signInReturnPath({ pathname, searchParams }: URL, publishTarget?
       ? "/settings?tab=" + tab
       : "/settings";
   }
-  const [, kind, slug, ...rest] = pathname.split("/");
-  if (
-    !rest.length &&
-    ((kind === "tunes" && idSchema.safeParse(slug).success) ||
-      (kind === "users" && profileLookupSchema.safeParse(slug).success))
-  )
+  if (pathname.startsWith("/@") && profileLookupSchema.safeParse(pathname.slice(2)).success)
     return pathname;
+  const [, kind, slug, ...rest] = pathname.split("/");
+  if (!rest.length && kind === "tunes" && idSchema.safeParse(slug).success) return pathname;
   return "/";
 }
