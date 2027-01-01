@@ -493,6 +493,16 @@
     --bar: 36px;
     --rh: 26px;
   }
+  .metrics .numbers :is(label, .metricSpace) {
+    padding-inline: clamp(3px, 10cqi - 35px, 11px);
+    gap: clamp(3px, 4cqi - 12px, 6px);
+  }
+  .metrics .totalField .fieldSpace {
+    width: 1.25ch;
+  }
+  .metrics .totalField :is(#bars, .fieldSpace) {
+    min-width: clamp(1.25ch, 12cqi - 2em, 2.25ch);
+  }
 }
 @container studio (width < 420px) {
   .metrics {
@@ -656,18 +666,6 @@
     .metrics label {
       padding-inline: 5px;
     }
-  }
-}
-@media (max-width: 759px) {
-  .metrics .numbers :is(label, .metricSpace) {
-    padding-inline: clamp(3px, 10cqi - 35px, 11px);
-    gap: clamp(3px, 4cqi - 12px, 6px);
-  }
-  .metrics .totalField .fieldSpace {
-    width: 1.25ch;
-  }
-  .metrics .totalField :is(#bars, .fieldSpace) {
-    min-width: clamp(1.25ch, 12cqi - 2em, 2.25ch);
   }
 }
 @container studio (width < 480px) {
