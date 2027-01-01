@@ -1,6 +1,14 @@
 "use client";
 
-import { useCallback, useId, useRef, useState, type ReactNode, type RefObject } from "react";
+import {
+  useCallback,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ReactNode,
+  type RefObject,
+} from "react";
 import { CurrentUser, useAccountSession, useCurrentUser } from "@/hooks/use-current-user";
 import {
   DisplayContext,
@@ -54,19 +62,30 @@ function DeletionRecovery({ title, dismiss }: { title: string; dismiss: () => vo
   const action = useRef<HTMLButtonElement>(null);
   const reason = useId();
   const reset = problem === "sessionExpired" || problem === "signOutFailed";
+  useLayoutEffect(() => {
+    const dialog = action.current?.closest("dialog");
+    const url = window.location.href;
+    return () => {
+      if (!dialog?.contains(document.activeElement)) return;
+      requestAnimationFrame(() => {
+        if (
+          window.location.href === url &&
+          document.activeElement === document.body &&
+          !document.querySelector("dialog[open], [popover]:popover-open")
+        )
+          document
+            .querySelector<HTMLElement>('[popovertarget="accountPanel"]')
+            ?.focus({ preventScroll: true });
+      });
+    };
+  }, []);
   return (
     <Dialog
       title={title}
       initialFocus={action}
       deferCloseEnter
       locked={loading}
-      onDismiss={() => {
-        dismiss();
-        requestAnimationFrame(() => {
-          if (document.activeElement === document.body)
-            document.querySelector<HTMLElement>('[popovertarget="accountPanel"]')?.focus();
-        });
-      }}
+      onDismiss={dismiss}
     >
       <p id={reason} role="alert">
         {t(locale, "deleteSessionExpired")}
