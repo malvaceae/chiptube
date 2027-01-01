@@ -23,10 +23,6 @@ export interface DatabaseTables {
     created_at: TimestampColumn;
     updated_at: TimestampColumn;
   };
-  user_handles: {
-    username: string;
-    user_id: string;
-  };
   tunes: {
     id: string;
     user_id: string;

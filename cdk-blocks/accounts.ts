@@ -34,16 +34,7 @@ export function publicProfile(db: AppDatabase, username: string) {
     .selectFrom("users")
     .select(profileColumns)
     .where("deleting_at", "is", null)
-    .where((eb) =>
-      eb.or([
-        eb("username", "=", username),
-        eb(
-          "id",
-          "in",
-          eb.selectFrom("user_handles").select("user_id").where("username", "=", username),
-        ),
-      ]),
-    )
+    .where("username", "=", username)
     .executeTakeFirst()
     .then((row) => (row ? profile(row) : null));
 }
@@ -52,16 +43,6 @@ function verifiedAddress(claims: Identity["claims"]) {
   if (claims?.email_verified !== true || typeof claims.email !== "string") return null;
   const value = claims.email.trim().toLowerCase();
   return value.length <= 320 && /^[^\s@\0]+@[^\s@\0]+$/u.test(value) ? value : null;
-}
-
-async function reserveHandle(tx: AppDatabase, id: string, username: string) {
-  const existing = await tx
-    .selectFrom("user_handles")
-    .select("user_id")
-    .where("username", "=", username)
-    .executeTakeFirst();
-  if (!existing) await tx.insertInto("user_handles").values({ user_id: id, username }).execute();
-  else if (existing.user_id !== id) throw new ApiError("Username is already taken", 409);
 }
 
 export async function signInAccount(db: AppDatabase, identity: Identity) {
@@ -98,7 +79,6 @@ export async function signInAccount(db: AppDatabase, identity: Identity) {
           account_key: key,
         })
         .execute();
-      await reserveHandle(tx, id, username);
       return key;
     },
     true,
@@ -154,18 +134,6 @@ export async function lookupAccount(
 export async function updateProfile(db: AppDatabase, id: string, input: ProfileChanges) {
   try {
     return await write(db, async (tx) => {
-      const current = await tx
-        .selectFrom("users")
-        .select(["username"])
-        .where("id", "=", id)
-        .where("deleting_at", "is", null)
-        .forUpdate()
-        .executeTakeFirst();
-      if (!current) throw new ApiError("Account unavailable", 403);
-      if (input.username !== undefined && current.username !== input.username) {
-        await reserveHandle(tx, id, current.username);
-        await reserveHandle(tx, id, input.username);
-      }
       const row = await tx
         .updateTable("users")
         .set({
@@ -175,8 +143,10 @@ export async function updateProfile(db: AppDatabase, id: string, input: ProfileC
           updated_at: new Date(),
         })
         .where("id", "=", id)
+        .where("deleting_at", "is", null)
         .returning(profileColumns)
-        .executeTakeFirstOrThrow();
+        .executeTakeFirst();
+      if (!row) throw new ApiError("Account unavailable", 403);
       return profile(row);
     });
   } catch (error) {

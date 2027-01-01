@@ -97,9 +97,3 @@ CREATE TABLE file_cleanup (
 );
 
 CREATE INDEX ASYNC idx_file_cleanup_due ON file_cleanup (due_at);
-
-CREATE TABLE user_handles (
-  username TEXT PRIMARY KEY,
-  user_id TEXT NOT NULL
-);
-CREATE INDEX ASYNC idx_handles_owner ON user_handles (user_id);
