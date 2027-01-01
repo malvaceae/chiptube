@@ -679,6 +679,61 @@ test("dock clearance includes the resized controls and wrapped playback error be
   });
 });
 
+test("a restored search link stays visible after reflow without following manual scroll", async () => {
+  await withBrowserPage(async (page, tuneId) => {
+    await page.goto(new URL("/?q=Regression", baseUrl).href);
+    const link = `.song[data-tune-id="${tuneId}"] a.name`;
+    const target = `document.querySelector('${link}')`;
+    await page.waitFor(`Boolean(${target})`, "search result");
+    await page.eval(`${target}.focus()`);
+    await page.pressKey("Enter");
+    await page.waitFor('Boolean(document.querySelector(".transport"))', "opened tune");
+    await page.eval("history.back()");
+    await page.waitFor(`document.activeElement === ${target}`, "restored search link");
+    await page.setViewport(316, 191);
+    await page.raf(3);
+    assert.ok(
+      await page.eval(`(() => {
+        const box = ${target}.getBoundingClientRect();
+        return document.activeElement === ${target} &&
+          box.top >= document.querySelector(".top").getBoundingClientRect().bottom &&
+          box.bottom <= innerHeight;
+      })()`),
+    );
+    await page.eval("scrollTo(0, 0)");
+    await page.raf(3);
+    await page.setViewport(316, 200);
+    await page.raf(3);
+    assert.equal(await page.eval("scrollY"), 0);
+  });
+});
+
+test("reverse tab keeps the edited title below the sticky dialog heading", async () => {
+  await withBrowserPage(async (page, tuneId) => {
+    await openTunePage(page, tuneId);
+    await page.eval('document.querySelector(".ownerActions .minor").click()');
+    await page.waitFor('Boolean(document.querySelector("dialog[open] #titleField"))', "title");
+    await page.eval('document.querySelector("#titleField").select()');
+    await page.insertText("Retained title");
+    await page.setViewport(316, 191);
+    await page.raf(2);
+    await page.pressKey("Tab");
+    await page.assertActiveElement("dialog[open] textarea", "description");
+    await page.pressKey("Tab", { shift: true });
+    await page.raf(2);
+    await page.assertActiveElement("#titleField", "edited title");
+    assert.deepEqual(
+      await page.eval(`(() => {
+        const field = document.activeElement;
+        const bounds = field.getBoundingClientRect();
+        const head = document.querySelector("dialog[open] .dialogHead").getBoundingClientRect();
+        return [field.value, bounds.top >= head.bottom, bounds.bottom <= innerHeight];
+      })()`),
+      ["Retained title", true, true],
+    );
+  });
+});
+
 test("card play preserves the list position and a growing dock reveals the pager", async () => {
   const { accountId, cookieHeader } = await ensureBrowserSession();
   const title = "Dock Pager Regression";
@@ -780,6 +835,28 @@ test("card play preserves the list position and a growing dock reveals the pager
       })()`),
         Array(11).fill(true),
       );
+      await page.setViewport(316, 191);
+      await page.raf(2);
+      await page.eval("scrollTo(0, document.documentElement.scrollHeight)");
+      await page.pressKey("Tab");
+      await page.assertActiveElement('.feedAbout a[href="/terms"]', "terms after pager");
+      // ヘッダー56px、操作44px、上下の輪郭11px、再生欄110pxが収まる境界。
+      for (const height of [191, 220, 221, 222]) {
+        await page.setViewport(316, height);
+        await page.raf(3);
+        assert.deepEqual(
+          await page.eval(`(() => {
+            const header = document.querySelector(".top").getBoundingClientRect();
+            const link = document.activeElement.getBoundingClientRect();
+            const dock = document.querySelector(".dock").getBoundingClientRect();
+            const style = getComputedStyle(document.activeElement);
+            const ring = parseFloat(style.outlineWidth) + parseFloat(style.outlineOffset);
+            return [header.bottom > 0, link.top - ring >= header.bottom - 1,
+              link.bottom + ring <= dock.top + 1];
+          })()`),
+          [height >= 221, true, true],
+        );
+      }
     });
   } finally {
     await Promise.all(

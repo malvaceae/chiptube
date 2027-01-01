@@ -1,6 +1,6 @@
 "use client";
 
-import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { usePathname, useSearchParams, useSelectedLayoutSegments } from "next/navigation";
 import { FeedNavigation, useFeedNavigation } from "@/hooks/use-feed-navigation";
 import { useWatchVisit, WatchVisit } from "@/hooks/use-watch-visit";
@@ -24,6 +24,54 @@ export default function SiteLayout({ children }: { children: ReactNode }) {
   if (!overlay && current !== destination) setCurrent(destination);
   const visit = useWatchVisit(current);
   const previous = useRef(current);
+  useEffect(() => {
+    let frame = 0;
+    let scrolledAway = false;
+    const reveal = (event: Event) => {
+      if (event.type === "focusin") scrolledAway = false;
+      if (event.type === "resize" && scrolledAway) return;
+      const target = document.activeElement;
+      if (
+        !(target instanceof HTMLElement) ||
+        target.closest("dialog") ||
+        !target.matches(
+          ".song a, .song .more, .pageControls button, .feedAbout a, .comments > h2, .related > h2",
+        )
+      )
+        return;
+      // 手動で画面外に送った操作は、次のサイズ変更でも追いかけない。
+      if (event.type === "scrollend") {
+        if (frame) return;
+        const bounds = target.getBoundingClientRect();
+        scrolledAway = bounds.bottom <= 0 || bounds.top >= innerHeight;
+        return;
+      }
+      // 履歴のスクロール復元と再取得後のDOM更新が終わってから、隠れた操作だけを戻す。
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => {
+        frame = 0;
+        if (document.activeElement !== target) return;
+        const bounds = target.getBoundingClientRect();
+        const top = document.querySelector(".top")?.getBoundingClientRect().bottom ?? 0;
+        const bottom = document.querySelector(".dock")?.getBoundingClientRect().top ?? innerHeight;
+        const style = getComputedStyle(target);
+        const ring = Math.max(0, parseFloat(style.outlineWidth) + parseFloat(style.outlineOffset));
+        const above = top + ring - bounds.top;
+        const below = bounds.bottom + ring - bottom;
+        if (above > 0 && below <= 0) window.scrollBy(0, -above);
+        else if (below > 0 && above <= 0) window.scrollBy(0, below);
+      });
+    };
+    window.addEventListener("resize", reveal);
+    document.addEventListener("focusin", reveal);
+    document.addEventListener("scrollend", reveal);
+    return () => {
+      cancelAnimationFrame(frame);
+      window.removeEventListener("resize", reveal);
+      document.removeEventListener("focusin", reveal);
+      document.removeEventListener("scrollend", reveal);
+    };
+  }, []);
   useLayoutEffect(() => {
     const from = previous.current;
     previous.current = current;
