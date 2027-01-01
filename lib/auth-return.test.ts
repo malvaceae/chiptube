@@ -19,8 +19,8 @@ test("sign-in returns only to known application routes without repeating a Studi
   assert.equal(target("/@music?next=//example.org#private"), "/@music");
   assert.equal(target("/settings?tab=other"), "/settings");
   assert.equal(target("/settings?tab=likes&tab=profile"), "/settings");
-  assert.equal(target("/?q=private&tag=private&sort=latest"), "/?resume=feed");
-  assert.equal(takeFeedReturnPath(), "/?sort=latest&q=private&tag=private");
+  assert.equal(target("/?q=private+%23private&sort=latest"), "/?resume=feed");
+  assert.equal(takeFeedReturnPath(), "/?sort=latest&q=private+%23private");
   assert.equal(takeFeedReturnPath(), "/");
   assert.equal(target("/settings?tab=profile&next=other"), "/settings?tab=profile");
   for (const path of [
@@ -61,9 +61,16 @@ test("only a return from Studio upload resumes the saved project, once", () => {
 });
 
 test("sign-in keeps only valid feed filters in the tab, without accepting a return URL", (t) => {
-  const url = new URL("https://example.test/?tag=ABC&tag=piano&sort=popular&q=C%23&next=//other");
+  const url = new URL("https://example.test/?sort=popular&q=%23ABC+C%23+%23piano&next=//other");
   assert.equal(signInReturnPath(url), "/?resume=feed");
-  assert.equal(takeFeedReturnPath(), "/?sort=popular&q=C%23&tag=abc&tag=piano");
+  assert.equal(takeFeedReturnPath(), "/?sort=popular&q=C%23+%23abc+%23piano");
+  url.searchParams.set("q", "🎹".repeat(50) + " #C++");
+  assert.equal(signInReturnPath(url), "/?resume=feed");
+  assert.equal(new URL(takeFeedReturnPath(), url).searchParams.get("q"), "🎹".repeat(50) + " #c++");
+  url.searchParams.set("q", "#!!!");
+  assert.equal(signInReturnPath(url), "/");
+  sessionStorage.setItem("chiptube:sign-in:feed", "q=%23!!!&sort=popular");
+  assert.equal(takeFeedReturnPath(), "/");
   url.searchParams.set("q", "x".repeat(101));
   assert.equal(signInReturnPath(url), "/");
   assert.equal(takeFeedReturnPath(), "/");

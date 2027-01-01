@@ -421,6 +421,37 @@ test("regression: held Enter opens narrow search on release without submitting",
   });
 });
 
+test("feed search restores keywords and selected tags from a single q", async () => {
+  await withBrowserPage(async (page, tuneId) => {
+    const path = "/?sort=popular&q=Regression+%23e2e-alpha";
+    await page.goto(new URL("/?sort=popular", baseUrl).href);
+    await page.waitFor('Boolean(document.querySelector(".search input"))', "search field");
+    await page.eval('document.querySelector(".search input").focus()');
+    await page.insertText("＃E2E-ALPHA Regression #e2e-alpha");
+    await page.pressKey("Enter");
+    await page.waitFor(`location.pathname + location.search === "${path}"`, "combined search");
+    await page.goto(new URL("/?q=%23e2e-alpha+Regression&sort=popular", baseUrl).href);
+    const card = `#cardTag-${tuneId}`;
+    await page.waitFor(
+      `document.querySelector(".search input")?.value === "Regression" &&
+       document.querySelector("${card}")?.getAttribute("aria-pressed") === "true"`,
+      "restored search and matching card",
+    );
+    await page.eval(`document.querySelector("${card}").click()`);
+    await page.waitFor('location.search === "?sort=popular&q=Regression"', "tag removed");
+    await page.eval("history.back()");
+    await page.waitFor(
+      `document.querySelector("${card}")?.getAttribute("aria-pressed") === "true"`,
+      "tag restored",
+    );
+    await page.eval("history.forward()");
+    await page.waitFor(
+      `document.querySelector("${card}")?.getAttribute("aria-pressed") === "false"`,
+      "tag removed again",
+    );
+  });
+});
+
 test("regression: held Enter repeats neither oscillate dialogs nor close visibility confirmation", async () => {
   await withBrowserPage(async (page, tuneId) => {
     await openTunePage(page, tuneId);
