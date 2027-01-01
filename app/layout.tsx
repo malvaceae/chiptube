@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import { IBM_Plex_Sans_JP, Inter, JetBrains_Mono } from "next/font/google";
 import { AppProviders } from "@/components/shell/current-user";
+import { fixedCopy } from "@/lib/page-metadata";
 import { initialDisplay } from "./initial-display";
 import { MiniPlayerProvider } from "@/components/playback/mini-player";
 import { PlaybackProvider } from "@/components/playback/provider";
@@ -28,14 +29,9 @@ const jetBrainsMono = JetBrains_Mono({
   display: "fallback",
 });
 
-export const metadata: Metadata = {
-  title: {
-    default: "ChipTube",
-    template: "%s | ChipTube",
-  },
-  description:
-    "Play, compose, and share MIDI tunes in the browser with SoundFont playback and Web MIDI Studio.",
-};
+export async function generateMetadata(): Promise<Metadata> {
+  return fixedCopy("missing", (await initialDisplay()).locale);
+}
 
 export async function generateViewport(): Promise<Viewport> {
   const { color } = await initialDisplay();
