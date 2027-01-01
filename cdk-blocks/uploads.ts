@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { ApiError } from "aws-cdk-blocks";
 import { SmfParseError, extractPianoRollThumbnail, parseSmf } from "../lib/midi";
 import { MIDI_CONTENT_TYPE, summarizeMidiUpload } from "../lib/validation/schemas";
-import { generateId } from "./api";
+import { generateId, generateTuneId } from "./api";
 import { lockAccount, write, type AppDatabase } from "./db";
 import { collectFiles, prepareFile, retainFile, uploadKey, type MidiFiles } from "./files";
 import { replaceTags, type TuneFields } from "./tune-write";
@@ -111,7 +111,6 @@ export async function finishUpload(
     throw new ApiError("Upload does not match request", 400);
   const info = inspectMidi(source.body);
   const fileKey = await prepareFile(db, files, source.body);
-  const tuneId = generateId();
   return write(
     db,
     async (tx) => {
@@ -121,6 +120,7 @@ export async function finishUpload(
         hash,
       );
       if (current.tune_id) return { id: current.tune_id };
+      const tuneId = generateTuneId();
       const now = new Date();
       await retainFile(tx, fileKey);
       await tx
