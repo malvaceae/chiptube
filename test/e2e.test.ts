@@ -1931,6 +1931,80 @@ test("regression: compact search edges work with the browser minimum font size",
   }
 });
 
+test("compact search reserves its own height with a larger default font", async () => {
+  await withBrowserPage(async (page) => {
+    await page.setViewport(320, 238, true);
+    await page.send("Page.setFontSizes", { fontSizes: { standard: 32 } });
+    await page.goto(baseUrl);
+    await page.eval('document.querySelector(".coverPlay").click()');
+    await page.waitFor(
+      'Boolean(document.querySelector(".dock .seek input:enabled"))',
+      "dock ready",
+    );
+    await page.raf(3);
+    assert.equal(await page.eval("getComputedStyle(document.documentElement).fontSize"), "32px");
+    const metrics = `(() => {
+      const header = document.querySelector(".top");
+      return [header.offsetHeight, getComputedStyle(header).top,
+        getComputedStyle(document.documentElement).scrollPaddingTop];
+    })()`;
+    const closed = await page.eval(metrics);
+    await page.eval('document.querySelector(".smSearch").click()');
+    await page.waitFor('Boolean(document.querySelector(".search input:focus"))', "search open");
+    await page.eval("document.activeElement.blur()");
+    await page.raf(3);
+    assert.deepEqual(await page.eval(metrics), closed);
+  });
+});
+
+for (const minimumFontSize of [24, 40]) {
+  test(`search and dock leave a full focus outline at a ${minimumFontSize}px minimum`, async () => {
+    await ensureBrowserSession();
+    const browser = await CdpBrowser.launch({ minimumFontSize });
+    try {
+      const page = await browser.openPage(320, 600);
+      await page.setViewport(320, minimumFontSize === 24 ? 220 : 600, true);
+      await page.goto(baseUrl);
+      if (minimumFontSize === 40)
+        await page.send("Network.setBlockedURLs", { urls: ["*file-bucket*"] });
+      await page.eval('document.querySelector(".coverPlay").click()');
+      const ready = minimumFontSize === 40 ? ".dock [role=alert]" : ".dock .seek input:enabled";
+      await page.waitFor(`Boolean(document.querySelector("${ready}"))`, "player mounted");
+      await page.eval(`(() => {
+        document.querySelector(".smSearch").click();
+        document.querySelector(".song .name").textContent = "Synthetic tune 合成の作品";
+        document.querySelector("main").style.paddingBottom = "200vh";
+        const error = document.querySelector(".dock [role=alert]");
+        if (error) error.textContent = "再生できません。".repeat(40);
+      })()`);
+      await page.waitFor('Boolean(document.querySelector(".search input:focus"))', "search open");
+      await page.raf(3);
+      await page.eval(
+        `document.querySelector(".song .artist").focus({preventScroll:true}); scrollTo(0,600)`,
+      );
+      await page.raf(3);
+      assert.equal(await page.eval("scrollY"), 600);
+      await page.pressKey("Tab", { shift: true });
+      await page.raf(3);
+      await page.assertActiveElement(".song .name:focus-visible", "focused title");
+      const gaps = await page.eval<number[]>(`(() => {
+        const link = document.activeElement;
+        const style = getComputedStyle(link);
+        const ring = parseFloat(style.outlineWidth) + parseFloat(style.outlineOffset);
+        const box = link.getBoundingClientRect();
+        return [ring, box.top - ring - document.querySelector(".top").getBoundingClientRect().bottom,
+          document.querySelector(".dock").getBoundingClientRect().top - box.bottom - ring];
+      })()`);
+      assert.ok(
+        gaps[0] > 0 && gaps.every((gap) => gap >= 0),
+        JSON.stringify({ minimumFontSize, gaps }),
+      );
+    } finally {
+      await browser.close();
+    }
+  });
+}
+
 test("regression: compact search leaves room for a scrolled focus outline", async () => {
   await withBrowserPage(async (page) => {
     await page.setViewport(320, 740);

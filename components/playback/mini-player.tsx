@@ -111,18 +111,26 @@ function Dock({ tune }: { tune: TuneListItem }) {
     const element = dock.current;
     if (!element) return;
     let previousHeight = 0;
-    // scroll-paddingにはアンカーの高さを使えないため、折り返したエラーに隠れる分だけ送る。
-    function reveal(target: Element, height: number) {
+    const root = document.documentElement.style;
+    // ブラウザーのフォーカス移動後に輪郭が隠れた分だけ、反対側に収まる範囲で送る。
+    function reveal(target: Element, dockTop: number) {
       const style = getComputedStyle(target);
       const ring = Math.max(0, parseFloat(style.outlineWidth) + parseFloat(style.outlineOffset));
-      const overlap = target.getBoundingClientRect().bottom + ring - (innerHeight - height);
-      if (overlap > 0) window.scrollBy(0, Math.ceil(overlap));
+      const bounds = target.getBoundingClientRect();
+      // preventScrollで画面外に戻したフォーカスは追わない。
+      if (bounds.bottom <= 0 || bounds.top >= innerHeight) return;
+      const headerBottom = document.querySelector(".top")?.getBoundingClientRect().bottom ?? 0;
+      const above = Math.floor(bounds.top - ring - headerBottom);
+      const below = Math.floor(dockTop - bounds.bottom - ring);
+      if (below < 0 && above > 0) window.scrollBy(0, Math.min(-below, above));
+      else if (above < 0 && below > 0) window.scrollBy(0, -Math.min(-above, below));
     }
     // タブに戻ると同じ要素にもfocusinが届く。手動で送った本文の位置を保つ。
     let focusAtBlur: Element | null = null;
     const rememberFocus = () => {
       focusAtBlur = document.activeElement;
     };
+    let frame = 0;
     const revealFocus = (event: FocusEvent) => {
       const target = event.target;
       const restored = target === focusAtBlur;
@@ -131,14 +139,22 @@ function Dock({ tune }: { tune: TuneListItem }) {
         !restored &&
         target instanceof HTMLElement &&
         target.matches("#body :focus-visible") &&
-        !target.closest("dialog") &&
-        element.querySelector("[role=alert]")
+        !target.closest("dialog")
       ) {
-        reveal(target, previousHeight);
+        cancelAnimationFrame(frame);
+        frame = requestAnimationFrame(() => {
+          if (
+            document.activeElement === target &&
+            document.hasFocus() &&
+            !document.querySelector("dialog[open]")
+          )
+            reveal(target, element.getBoundingClientRect().top);
+        });
       }
     };
     const observer = new ResizeObserver(([entry]) => {
       const height = entry.borderBoxSize[0].blockSize;
+      root.setProperty("--dock-occupied", `${height}px`);
       // 初回表示では押した位置を保ち、再生欄が広がって隠れた末尾の操作だけを戻す。
       if (
         previousHeight > 0 &&
@@ -154,7 +170,7 @@ function Dock({ tune }: { tune: TuneListItem }) {
           bounds.bottom > innerHeight - height &&
           (bounds.bottom <= innerHeight - previousHeight || button === document.activeElement)
         ) {
-          reveal(button, height);
+          reveal(button, element.getBoundingClientRect().top);
         }
       }
       previousHeight = height;
@@ -164,6 +180,8 @@ function Dock({ tune }: { tune: TuneListItem }) {
     document.addEventListener("focusin", revealFocus);
     return () => {
       observer.disconnect();
+      cancelAnimationFrame(frame);
+      root.removeProperty("--dock-occupied");
       window.removeEventListener("blur", rememberFocus);
       document.removeEventListener("focusin", revealFocus);
     };

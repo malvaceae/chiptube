@@ -9,7 +9,9 @@ html:has(.dock) {
 }
 /* 操作行と最低1行のエラーを残し、収まらない分だけエラー内でスクロールする。 */
 html:has(.dock [role="alert"]) {
-  --dock-limit: calc(100dvh - var(--h) - var(--control-height) - 2 * var(--toast-padding) + 1px);
+  --dock-limit: calc(
+    100dvh - var(--header-height) - var(--control-height) - 2 * var(--toast-padding) + 2px
+  );
   --alert-line: calc(14px * var(--body-line-height));
   --alert-pad: clamp(0px, (var(--dock-limit) - var(--dock-base) - var(--alert-line)) / 2, 4px);
   --dock-min: calc(var(--dock-base) + var(--alert-line) + 2 * var(--alert-pad));
@@ -77,10 +79,13 @@ html:has(.dock [role="alert"]) {
   display: flex;
   flex-direction: column;
   min-height: var(--dock-min);
-  max-height: var(--dock-limit, none);
   background: var(--s);
   border-top: 1px solid var(--line);
   padding-bottom: env(safe-area-inset-bottom);
+}
+/* 最小文字サイズで行が高くなった分だけ、本文の題名2行に余白を譲る。 */
+.dock:has([role="alert"]) {
+  max-height: calc(var(--dock-limit) - 2 * max(0px, 1lh - var(--alert-line)));
 }
 .dock > .frame {
   width: 100%;
