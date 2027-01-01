@@ -43,10 +43,18 @@ export const relatedLimitSchema = z.number().int().min(1).max(20);
 export const popularLimitSchema = z.number().int().min(1).max(24);
 export const commentLimitSchema = z.number().int().min(1).max(100);
 
-const textField = z
-  .string()
-  .trim()
-  .refine((value) => !value.includes("\0") && value.isWellFormed(), "Invalid text");
+function textField(maximum: number) {
+  return z
+    .string()
+    .trim()
+    .refine((value) => !value.includes("\0") && value.isWellFormed(), "Invalid text")
+    .superRefine((value, ctx) => {
+      // Zodのmaxはコードポイントを数えるため、HTMLのmaxlengthと同じUTF-16コード単位で検証する。
+      if (value.length > maximum) {
+        ctx.addIssue({ code: "too_big", origin: "string", maximum, inclusive: true });
+      }
+    });
+}
 
 export function summarizeMidiUpload(song: MidiSong): MidiSongSummary {
   const summary = summarizeSong(song);
@@ -88,9 +96,8 @@ export function tagSlugs(tags: readonly string[]): string[] {
   return [...new Set(tags.map(normalizeTagSlug))];
 }
 
-export const tagInputSchema = textField
+export const tagInputSchema = textField(MAX_TAG_LENGTH)
   .min(1)
-  .max(MAX_TAG_LENGTH)
   .refine((value) => {
     const slug = normalizeTagSlug(value);
     return slug.length > 0 && slug.length <= MAX_TAG_LENGTH && !/[,、]/.test(value);
@@ -109,10 +116,13 @@ export const requestUploadInputSchema = z.strictObject({
 
 export const UPLOAD_ID_PATTERN = /^[a-zA-Z0-9_-]{8,64}$/;
 
+const titleSchema = textField(MAX_TITLE_LENGTH).min(1);
+const descriptionSchema = textField(MAX_DESCRIPTION_LENGTH);
+
 export const createTuneInputSchema = z.object({
   uploadId: z.string().trim().regex(UPLOAD_ID_PATTERN),
-  title: textField.min(1).max(MAX_TITLE_LENGTH),
-  description: textField.max(MAX_DESCRIPTION_LENGTH).default(""),
+  title: titleSchema,
+  description: descriptionSchema.default(""),
   tags: z.array(tagInputSchema).max(MAX_TAGS_PER_TUNE).default([]),
   status: z.enum(TUNE_STATUS_VALUES),
 });
@@ -123,8 +133,8 @@ export const publishFields = createTuneInputSchema.omit({ uploadId: true });
 export const updateTuneInputSchema = z
   .strictObject({
     id: idSchema,
-    title: textField.min(1).max(MAX_TITLE_LENGTH).optional(),
-    description: textField.max(MAX_DESCRIPTION_LENGTH).optional(),
+    title: titleSchema.optional(),
+    description: descriptionSchema.optional(),
     tags: z.array(tagInputSchema).max(MAX_TAGS_PER_TUNE).optional(),
     status: z.enum(TUNE_STATUS_VALUES).optional(),
   })
@@ -165,7 +175,7 @@ export const pageSchema = z.strictObject({
 export type PageInput = z.output<typeof pageSchema>;
 export type PageRequest = z.input<typeof pageSchema>;
 export const commentPageSchema = pageSchema.extend({ limit: commentLimitSchema.default(50) });
-export const searchQuerySchema = textField.max(MAX_QUERY_LENGTH);
+export const searchQuerySchema = textField(MAX_QUERY_LENGTH);
 export const listTunesInputSchema = pageSchema.extend({
   sort: z.enum(TUNE_SORT_VALUES).default("latest"),
   query: searchQuerySchema.optional(),
@@ -179,7 +189,7 @@ export const likeInputSchema = z.object({ tuneId: idSchema, liked: z.boolean() }
 export const addCommentInputSchema = z.object({
   requestId: idSchema.min(8),
   tuneId: idSchema,
-  body: textField.min(1).max(MAX_COMMENT_LENGTH),
+  body: textField(MAX_COMMENT_LENGTH).min(1),
 });
 
 export const updateProfileInputSchema = z.object({
@@ -190,8 +200,8 @@ export const updateProfileInputSchema = z.object({
     .min(3)
     .max(MAX_USERNAME_LENGTH)
     .regex(/^[a-z0-9](?:[a-z0-9_-]*[a-z0-9])?$/, "Use lowercase letters, numbers, _ or -"),
-  displayName: textField.min(1).max(MAX_DISPLAY_NAME_LENGTH),
-  bio: textField.max(MAX_BIO_LENGTH),
+  displayName: textField(MAX_DISPLAY_NAME_LENGTH).min(1),
+  bio: textField(MAX_BIO_LENGTH),
 });
 
 export const profileChangesSchema = updateProfileInputSchema

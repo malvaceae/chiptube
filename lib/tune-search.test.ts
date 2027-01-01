@@ -1,6 +1,32 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { feedHref, parseTuneSearch, toggleTag, tuneSearch } from "./tune-search";
+import { addTags } from "./tune-tags";
+import { listTunesInputSchema, publishFields } from "./validation/schemas";
+
+test("search and publication limit both the original tag and its normalized key", () => {
+  const query = "🎹".repeat(50);
+  const name = "𝔸".repeat(16);
+  const fields = { title: "Test", status: "draft" };
+  assert.deepEqual(parseTuneSearch(` ${query} ＃${name} `, []), { query, tags: ["a".repeat(16)] });
+  assert.deepEqual(addTags([], ` #${name} `), { tags: [name] });
+  assert.deepEqual(publishFields.parse({ ...fields, tags: [` ${name} `] }).tags, [name]);
+  assert.equal(listTunesInputSchema.safeParse({ query, tags: [name] }).success, true);
+  assert.equal(parseTuneSearch(query + "a", []), "term");
+  assert.equal(listTunesInputSchema.safeParse({ query: query + "a" }).success, false);
+
+  const expanded = "𠮷".repeat(14) + "㍿";
+  assert.deepEqual(parseTuneSearch("#" + expanded, []), {
+    query: "",
+    tags: ["𠮷".repeat(14) + "株式会社"],
+  });
+  for (const tag of [name + "a", expanded + "a"]) {
+    assert.equal(parseTuneSearch("#" + tag, []), "tag");
+    assert.deepEqual(addTags([], "#" + tag), { error: "tagTooLong" });
+    assert.equal(publishFields.safeParse({ ...fields, tags: [tag] }).success, false);
+    assert.equal(listTunesInputSchema.safeParse({ tags: [tag] }).success, false);
+  }
+});
 
 test("search adds normalized tags to the selection and keeps C# in the title", () => {
   const search = parseTuneSearch("  Night #ChipTune C#　＃８bit #C# ", ["chiptune"]);
