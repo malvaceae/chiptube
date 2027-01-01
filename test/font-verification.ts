@@ -48,7 +48,7 @@ export function isTransparentColor(value: string) {
   if (value === "transparent") return true;
   const alpha =
     value.match(/^(?:rgba|hsla)\([^,]+,[^,]+,[^,]+,\s*([^\s)]+)\s*\)$/i)?.[1] ??
-    value.match(/^(?:rgb|rgba|hsl|hsla)\([^/]+\/\s*([^\s)]+)\s*\)$/i)?.[1];
+    value.match(/\/\s*([^\s/)]+)\s*\)$/)?.[1];
   return alpha !== undefined && /^0(?:\.0+)?%?$/.test(alpha);
 }
 
