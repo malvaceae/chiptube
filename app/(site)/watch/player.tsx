@@ -81,6 +81,14 @@ function TuneView({
     () => player.getSnapshot().error,
     () => null,
   );
+  const ready = useSyncExternalStore(
+    player.subscribe,
+    () => player.getSnapshot().ready,
+    () => false,
+  );
+  const [retryError, setRetryError] = useState<Error | null>(null);
+  const retryButton = useRef<HTMLButtonElement>(null);
+  const viewer = useRef<HTMLFieldSetElement>(null);
   const [unavailable, setUnavailable] = useState(false);
   const [tune, setTune] = useState(initialTune);
   const [song, setSong] = useState<MidiSong | null>(null);
@@ -163,6 +171,17 @@ function TuneView({
 
   useEffect(() => load(true), [load]);
 
+  useLayoutEffect(() => {
+    if (!retryError || (!ready && !error)) return;
+    if (ready && document.activeElement === retryButton.current) {
+      const stage = viewer.current;
+      const selector = stage?.classList.contains("coverCenter") ? ".transport" : ".centerplay";
+      stage?.querySelector<HTMLButtonElement>(selector)?.focus({ preventScroll: true });
+    }
+    // oxlint-disable-next-line react/set-state-in-effect -- 再生ボタンが有効になった描画でフォーカスを移してから再試行ボタンを外す。
+    setRetryError(null);
+  }, [error, ready, retryError]);
+
   const muted = useMemo(() => {
     if (!song || !solos.size) return mutes;
     const silent = new Set<number>();
@@ -189,11 +208,25 @@ function TuneView({
     if (tune) void player.play(checkPlayback(id, accountId, deny));
   }
 
-  const failure = error && (
+  const visibleError = error ?? retryError;
+  const failure = visibleError && (
     <div className="line" role="alert">
-      {t(locale, playbackError(error, !!song))}
-      {!song && (
-        <button type="button" className="minor" onClick={() => load(false)}>
+      {t(locale, playbackError(visibleError, !!song && !retryError))}
+      {(!song || retryError) && (
+        <button
+          ref={retryButton}
+          type="button"
+          className="minor"
+          aria-disabled={!!retryError}
+          onKeyDown={(event) => {
+            if (event.key === "Enter" && event.repeat) event.preventDefault();
+          }}
+          onClick={() => {
+            if (!error || retryError) return;
+            if (tune) setRetryError(error);
+            load(false);
+          }}
+        >
           {t(locale, "tryAgain")}
         </button>
       )}
@@ -215,6 +248,7 @@ function TuneView({
         {tune ? (
           <>
             <Stage
+              viewer={viewer}
               player={player}
               display={display}
               duration={tune.durationMs / 1000}
@@ -227,7 +261,7 @@ function TuneView({
               onToggle={togglePlay}
             />
             <Mixer
-              display={display}
+              display={retryError ? null : display}
               failure={!full && failure}
               mutes={mutes}
               solos={solos}

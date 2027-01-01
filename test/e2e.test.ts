@@ -604,6 +604,71 @@ async function closeEditDialogIfOpen(page: CdpPage) {
   await page.waitFor(`!document.querySelector("dialog[open]")`, "edit dialog closed");
 }
 
+test("watch media retry retains focus until it can hand off to Play", async () => {
+  await withBrowserPage(async (page, tuneId) => {
+    let requests = 0;
+    const repeatFailure = Promise.withResolvers<void>();
+    const recover = Promise.withResolvers<void>();
+    const retry = '.mixbar [role="alert"] button';
+    const stopListening = page.onEvent((method, { requestId, request }) => {
+      if (method !== "Fetch.requestPaused") return;
+      const { postData } = request as { postData?: string };
+      const open = postData && JSON.parse(postData).method === "tunes.open";
+      const attempt = open ? ++requests : 0;
+      void (async () => {
+        if (attempt === 2) await repeatFailure.promise;
+        if (attempt === 3) await recover.promise;
+        if (attempt === 1 || attempt === 2) {
+          await page.send("Fetch.fulfillRequest", { requestId, responseCode: 503 });
+        } else {
+          await page.send("Fetch.continueRequest", { requestId });
+        }
+      })().catch(() => {});
+    });
+    try {
+      await page.send("Fetch.enable", { patterns: [{ urlPattern: "*/cdk-blocks/api/tunes*" }] });
+      await page.goto(new URL("/watch?v=" + tuneId, baseUrl).href);
+      const button = `document.querySelector(${JSON.stringify(retry)})`;
+      await page.waitFor(`Boolean(${button})`, "inline media retry");
+      await page.eval(`${button}.focus()`);
+      await page.pressKey("Enter");
+      await page.waitFor(
+        `${button}?.matches('[aria-disabled="true"]:focus')`,
+        "pending Retry focus",
+      );
+      repeatFailure.resolve();
+      await page.waitFor(
+        `${button}?.matches('[aria-disabled="false"]:focus')`,
+        "failed Retry focus",
+      );
+      await page.keyDown("Enter");
+      try {
+        await page.waitFor(
+          `${button}?.matches('[aria-disabled="true"]:focus')`,
+          "second pending Retry",
+        );
+        const scroll = await page.eval("scrollY");
+        recover.resolve();
+        await page.waitFor('document.activeElement.matches(".centerplay:enabled")', "Play focus");
+        await page.keyDown("Enter", { repeat: true });
+        assert.equal(await page.eval("scrollY"), scroll);
+        assert.equal(
+          await page.eval('document.querySelector(".centerplay").getAttribute("aria-busy")'),
+          "false",
+        );
+        assert.equal(requests, 3);
+      } finally {
+        await page.keyUp("Enter");
+      }
+    } finally {
+      repeatFailure.resolve();
+      recover.resolve();
+      stopListening();
+      await page.send("Fetch.disable");
+    }
+  });
+});
+
 test("watch keeps drafts private and switches tune state across related links and history", async () => {
   const { accountId, cookieHeader } = await ensureBrowserSession();
   const title = "Second E2E Tune";
