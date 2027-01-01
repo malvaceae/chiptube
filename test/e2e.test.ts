@@ -1225,6 +1225,68 @@ test("regression: tapping tag gap or hint focuses #tagField without removing tag
   });
 });
 
+test("regression: a site toast follows dock clearance without intercepting input", async () => {
+  await withBrowserPage(async (page, tuneId) => {
+    await page.setViewport(760, 350);
+    await page.goto(baseUrl);
+    const card = `article:has(a[href="/watch?v=${tuneId}"])`;
+    const click = (selector: string) =>
+      page.eval(`document.querySelector(${JSON.stringify(selector)}).click()`);
+    await page.waitFor(`!!document.querySelector(${JSON.stringify(card)})`, "fixture card");
+    await click(card + " .coverPlay");
+    await page.waitFor(
+      `parseFloat(document.documentElement.style.getPropertyValue("--dock-height")) > 0`,
+      "dock clearance",
+    );
+    await click(card + " button.more");
+    await page.waitFor(
+      `document.querySelector("dialog[open] button.row")?.getAttribute("aria-busy") === null`,
+      "card like action",
+    );
+    await click("dialog[open] button.row");
+    await page.waitFor(`!!document.querySelector("output#toast.up")?.textContent`, "site toast");
+
+    const position = () =>
+      page.eval<{ bottom: number; dock: number; pointerEvents: string; scroll: number }>(`(() => {
+        const toast = document.querySelector("#toast.up");
+        return {
+          bottom: innerHeight - toast.getBoundingClientRect().bottom,
+          dock: document.querySelector(".dock")?.getBoundingClientRect().height ?? 0,
+          pointerEvents: getComputedStyle(toast).pointerEvents,
+          scroll: scrollY,
+        };
+      })()`);
+    const wide = await position();
+    assert.equal(wide.bottom, Math.max(110, wide.dock + 14));
+    assert.equal(wide.pointerEvents, "none");
+    await page.eval(`(() => {
+      const pager = document.querySelector(".pageControls button")?.getBoundingClientRect();
+      const toast = document.querySelector("#toast").getBoundingClientRect();
+      if (pager) {
+        window.scrollBy(0, pager.top + pager.height / 2 - toast.top - toast.height / 2);
+      } else {
+        window.scrollTo(0, scrollY > 0 ? 0 : document.documentElement.scrollHeight);
+      }
+    })()`);
+    const scrolled = await position();
+    assert.notEqual(scrolled.scroll, wide.scroll);
+    assert.equal(scrolled.bottom, wide.bottom);
+
+    await page.setViewport(759, 350);
+    await page.waitFor(
+      `parseFloat(document.documentElement.style.getPropertyValue("--dock-height")) > ${wide.dock}`,
+      "two-row dock clearance",
+    );
+    const narrow = await position();
+    assert.equal(narrow.bottom, Math.max(110, narrow.dock + 14));
+
+    await click(".dock button[aria-label='Close']");
+    await page.waitFor(`!document.querySelector(".dock")`, "dock closed");
+    assert.equal((await position()).bottom, 110);
+    await page.assertActiveElement(".top .logo", "dock close focus while toast is visible");
+  });
+});
+
 test("regression: focus stays off BODY after like toggle and share URL copy", async () => {
   await withBrowserPage(async (page, tuneId) => {
     await openTunePage(page, tuneId);
