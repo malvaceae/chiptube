@@ -36,7 +36,6 @@ export function TagCombobox({ field, value, onChange, active, setActive, disable
   const [popular, setPopular] = useState<string[]>([]);
   const [unavailable, setUnavailable] = useState(false);
   const list = useRef<HTMLDivElement>(null);
-  const entry = useRef<HTMLDivElement>(null);
   const composing = useRef(false);
   const full = selected.length === MAX_TAGS_PER_TUNE;
   // 未選択のまま開いているときは-1、閉じているときはnull。
@@ -85,13 +84,13 @@ export function TagCombobox({ field, value, onChange, active, setActive, disable
       const bounds = dialog.getBoundingClientRect();
       const top = viewport?.offsetTop ?? 0;
       const bottom = top + (viewport?.height ?? window.innerHeight);
-      const { up, height } = tagListPlacement(
+      const { up, available } = tagListPlacement(
         box.top - Math.max(top, head?.getBoundingClientRect().bottom ?? bounds.top),
         Math.min(bounds.bottom, bottom) - box.bottom,
         (submit?.getBoundingClientRect().top ?? bounds.bottom) - box.bottom,
       );
       choices.classList.toggle("above", up);
-      choices.style.maxHeight = height + "px";
+      choices.style.setProperty("--tag-popup-space", available + "px");
     };
     const outside = (event: PointerEvent) => {
       if (event.target instanceof Element && !event.target.closest(".tagEditor")) setActive(null);
@@ -129,31 +128,6 @@ export function TagCombobox({ field, value, onChange, active, setActive, disable
       viewport?.removeEventListener("scroll", locate);
     };
   }, [open, field, setActive]);
-
-  useLayoutEffect(() => {
-    const container = entry.current;
-    if (!container) return;
-    const syncWrapped = () => {
-      const firstToken = container.querySelector(".token");
-      const inputEl = field.current;
-      if (!firstToken || !inputEl) {
-        delete container.dataset.wrapped;
-        return;
-      }
-      const firstBottom = firstToken.getBoundingClientRect().bottom;
-      const lastToken = container.querySelector("#tokens")?.lastElementChild;
-      const wrapped =
-        firstBottom - 1 <= inputEl.getBoundingClientRect().top ||
-        (lastToken instanceof HTMLElement &&
-          firstBottom - 1 <= lastToken.getBoundingClientRect().top);
-      if (wrapped) container.dataset.wrapped = "";
-      else delete container.dataset.wrapped;
-    };
-    const observer = new ResizeObserver(syncWrapped);
-    observer.observe(container);
-    syncWrapped();
-    return () => observer.disconnect();
-  }, [selected, draft, field, locale]);
 
   useLayoutEffect(() => {
     if (open && active >= 0) {
@@ -242,9 +216,9 @@ export function TagCombobox({ field, value, onChange, active, setActive, disable
           {selected.length} / {MAX_TAGS_PER_TUNE}
         </small>
       </div>
-      <div className="tagAnchor">
-        <div className="tagBox">
-          <div className="tagEntry" ref={entry}>
+      <div className="tagAnchor tagBox">
+        <div className="tagRow">
+          <div className="tagEntry">
             <span id="tokens">
               {selected.map((tag, i) => (
                 <button

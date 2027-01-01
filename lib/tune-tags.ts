@@ -8,10 +8,9 @@ import {
 
 export function tagListPlacement(above: number, below: number, toSubmit: number) {
   // 欄との隙間4pxに加えて、隣の操作領域まで6px空ける。
-  const spaceBelow = Math.min(below, toSubmit) - 10;
-  const spaceAbove = above - 10;
-  const up = spaceBelow < 165 && (spaceAbove > spaceBelow || toSubmit - 10 < 62);
-  return { up, height: Math.max(62, Math.min(195, up ? spaceAbove : spaceBelow)) };
+  const spaceBelow = Math.min(below, toSubmit);
+  const up = spaceBelow < 175 && (above > spaceBelow || toSubmit < 72);
+  return { up, available: up ? above : spaceBelow };
 }
 
 export function tagName(value: string) {
