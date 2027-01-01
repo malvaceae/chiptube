@@ -1,10 +1,11 @@
 "use client";
 
-import { useEffect, useLayoutEffect, useRef, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { usePathname, useSearchParams, useSelectedLayoutSegments } from "next/navigation";
 import { FeedNavigation, useFeedNavigation } from "@/hooks/use-feed-navigation";
 import { useLocale } from "@/hooks/use-preferences";
 import { t } from "@/lib/i18n";
+import { tuneIdFromQuery, watchHref } from "@/lib/tune-url";
 import { Header } from "./header";
 
 export default function SiteLayout({ children }: { children: ReactNode }) {
@@ -25,16 +26,21 @@ export default function SiteLayout({ children }: { children: ReactNode }) {
     useSelectedLayoutSegments()
       .filter((s) => !s.startsWith("("))
       .join("/");
-  const previous = useRef(path);
+  const tuneId = path === "/watch" ? tuneIdFromQuery(search.getAll("v")) : null;
+  const destination = tuneId ? watchHref(tuneId) : path;
+  const [current, setCurrent] = useState(destination);
+  const overlay = pathname === "/upload" && path !== "/upload";
+  if (!overlay && current !== destination) setCurrent(destination);
+  const previous = useRef(current);
   useLayoutEffect(() => {
     const from = previous.current;
-    previous.current = path;
-    if (path === from || path === "/upload" || from === "/upload") return;
+    previous.current = current;
+    if (current === from || current === "/upload" || from === "/upload") return;
     document.getElementById("body")?.focus({ preventScroll: true });
-  }, [path]);
+  }, [current]);
   return (
     <FeedNavigation value={navigation}>
-      <Header key={path} home={path === "/"} />
+      <Header key={current} home={path === "/"} />
       {children}
     </FeedNavigation>
   );

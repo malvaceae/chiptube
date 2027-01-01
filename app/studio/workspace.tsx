@@ -26,6 +26,7 @@ import { Publish, ResumePublish } from "./publish";
 import { mixState } from "@/lib/mix";
 import { TrackRack, trackLabel } from "./track-rack";
 import { takePublishTarget } from "@/lib/auth-return";
+import { tuneIdFromQuery } from "@/lib/tune-url";
 import { formatChannel } from "@/lib/format";
 import { TrackSettings } from "./track-settings";
 import { Transport } from "./transport";
@@ -75,15 +76,10 @@ import type { StudioRecorder } from "@/lib/studio/recorder";
 import { useWebMidi } from "@/hooks/use-web-midi";
 import { limitTitle } from "@/lib/validation/schemas";
 
-function clearStudioParameter(key: "tune" | "resume", expectedTune?: string) {
+function clearStudioParameter(key: "v" | "resume", expectedTune?: string) {
   const url = new URL(window.location.href);
   if (url.pathname !== "/studio" || !url.searchParams.has(key)) return;
-  if (
-    expectedTune &&
-    (url.searchParams.getAll(key).length !== 1 ||
-      url.searchParams.get(key)?.trim() !== expectedTune)
-  )
-    return;
+  if (expectedTune && tuneIdFromQuery(url.searchParams.getAll(key)) !== expectedTune) return;
   url.searchParams.delete(key);
   window.history.replaceState(null, "", url);
 }
@@ -94,7 +90,7 @@ export function StudioWorkspace() {
   const [revoked, setRevoked] = useState(false);
   if (!revoked && privateOwner && (user?.id !== privateOwner || user.deleting)) setRevoked(true);
   useLayoutEffect(() => {
-    if (revoked) clearStudioParameter("tune");
+    if (revoked) clearStudioParameter("v");
   }, [revoked]);
   const [library, setLibrary] = useState<WorkspaceDrafts | null>();
   const [entry, setEntry] = useState<StudioEntry>({ initialTuneId: null });
@@ -226,7 +222,7 @@ function StudioEditor({
     if (!initialTuneId || !saved) return;
     if (!resumePosition && (!edited || (library?.recovery && editorKey === 0))) return;
     if (historyKey && historyKey !== window.navigation?.currentEntry?.key) return;
-    clearStudioParameter("tune", initialTuneId);
+    clearStudioParameter("v", initialTuneId);
   }, [initialTuneId, edited, saved, resumePosition, historyKey, library?.recovery, editorKey]);
   const [noteVelocity, setNoteVelocity] = useState(DEFAULT_VELOCITY);
   const [magnification, setMagnification] = useState({ editorKey, zoom: normalZoom });
@@ -715,7 +711,7 @@ function StudioEditor({
     setTuneLoadError(null);
     setPreviewError(null);
     fileLoad.current = null;
-    if (!save) clearStudioParameter("tune");
+    if (!save) clearStudioParameter("v");
   };
   const canLeave = async (signal: AbortSignal) => {
     if (signal.aborted) return false;

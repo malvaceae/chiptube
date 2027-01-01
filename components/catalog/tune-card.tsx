@@ -13,6 +13,7 @@ import { useCurrentUser } from "@/hooks/use-current-user";
 import { FeedNavigation } from "@/hooks/use-feed-navigation";
 import { useMiniPlayer } from "@/hooks/use-mini-player";
 import { usePlaybackStatus } from "@/hooks/use-playback";
+import { watchHref } from "@/lib/tune-url";
 import { useLocale } from "@/hooks/use-preferences";
 import { t } from "@/lib/i18n";
 import {
@@ -74,7 +75,7 @@ export function TuneCard({ tune, compact = false, selected, onTag, onUnlike }: T
   const { currentTune, player, playTune } = useMiniPlayer();
   const status = usePlaybackStatus(player, currentTune?.id === tune.id && !compact);
   const { id, title, author } = tune;
-  const url = "/tunes/" + id;
+  const url = watchHref(id);
   const profile = profileHref(author.username);
   const tag = tune.tags[0];
   const actions = formatTuneAction(locale, "tuneActions", title);

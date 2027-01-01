@@ -8,6 +8,7 @@ import { usePlaybackSession, usePlaybackStatus, useVolume } from "@/hooks/use-pl
 import { useRecordPlay } from "@/hooks/use-record-play";
 import { MiniPlayerContext, useMiniPlayer, type LastTune } from "@/hooks/use-mini-player";
 import { useCurrentUser } from "@/hooks/use-current-user";
+import { watchHref } from "@/lib/tune-url";
 import { useLocale } from "@/hooks/use-preferences";
 import { t } from "@/lib/i18n";
 import { Icon } from "@/components/ui/icon";
@@ -31,7 +32,7 @@ export function MiniPlayerProvider({ children }: { children: ReactNode }) {
   const selected = useRef<string | null>(null);
   const [currentTune, setCurrentTune] = useState<TuneListItem | null>(null);
 
-  const isDedicatedAudioRoute = pathname.startsWith("/tunes/") || pathname === "/studio";
+  const isDedicatedAudioRoute = pathname === "/watch" || pathname === "/studio";
   useLayoutEffect(() => {
     if (isDedicatedAudioRoute) player.pause();
   }, [isDedicatedAudioRoute, player]);
@@ -133,7 +134,7 @@ function Dock({ tune }: { tune: TuneListItem }) {
     };
   }, []);
 
-  const url = "/tunes/" + tune.id;
+  const url = watchHref(tune.id);
   return (
     <aside className="dock" aria-label={t(locale, "miniPlayer")} ref={dock}>
       <div className="line frame" ref={controls}>

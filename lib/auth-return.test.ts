@@ -7,7 +7,7 @@ test("sign-in returns only to known application routes without repeating a Studi
   for (const path of [
     "/upload",
     "/studio",
-    "/tunes/abc-_",
+    "/watch?v=Abc-_",
     "/@music",
     "/@A_b-3",
     "/settings",
@@ -15,6 +15,7 @@ test("sign-in returns only to known application routes without repeating a Studi
     "/settings?tab=likes",
   ])
     assert.equal(target(path), path);
+  assert.equal(target("/studio?v=source"), "/studio");
   assert.equal(target("/studio?tune=source"), "/studio");
   assert.equal(target("/@music?next=//example.org#private"), "/@music");
   assert.equal(target("/settings?tab=other"), "/settings");
@@ -25,6 +26,15 @@ test("sign-in returns only to known application routes without repeating a Studi
   assert.equal(target("/settings?tab=profile&next=other"), "/settings?tab=profile");
   for (const path of [
     "//example.org/path",
+    "/tunes/abc",
+    "/watch?v=abc%2Fother",
+    "/watch?v=%20abc",
+    "/watch?v=abc&v=abc",
+    "/watch?v=abc&v=",
+    "/watch?v=",
+    "/watch",
+    "/watch?v=" + "a".repeat(65),
+    "/users/a",
     "/tunes/abc%2Fother",
     "/users/music",
     "/profile/music",
@@ -46,6 +56,14 @@ test("sign-in returns only to known application routes without repeating a Studi
     "#test",
   ])
     assert.equal(target(path), "/");
+});
+
+test("watch sign-in preserves the exact ID and drops unrelated query values", () => {
+  for (const length of [1, 11, 12, 22, 64]) {
+    const id = "A_b-0z".repeat(11).slice(0, length);
+    const url = new URL("https://example.test/watch?next=//other&v=" + id + "#fragment");
+    assert.equal(signInReturnPath(url), "/watch?v=" + id);
+  }
 });
 
 test("only a return from Studio upload resumes the saved project, once", () => {
