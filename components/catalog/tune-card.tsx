@@ -152,8 +152,8 @@ export function TuneCard({ tune, compact = false, selected, onTag, onUnlike }: T
             )}
           </div>
           <div className="facts">
-            <Icon name="play" size={11} />
-            <span className="sr">{formatCount(tune.playCount, locale, "play")}</span>
+            <Icon name="eye" size={11} />
+            <span className="sr">{formatCount(tune.playCount, locale, "view")}</span>
             <bdi aria-hidden="true">{tune.playCount.toLocaleString(locale)}</bdi>
             <span>·</span>
             {formatBpm(tune.bpm)} BPM

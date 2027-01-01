@@ -49,10 +49,11 @@ it("rounds the Studio clock to milliseconds without changing the elapsed full se
 });
 
 it("formats counts and UTC dates consistently for each language", () => {
-  assert.equal(formatCount(1, "en", "play"), "1 play");
-  assert.equal(formatCount(0, "en", "play"), "0 plays");
-  assert.equal(formatCount(0, "ja", "play"), "0 回再生");
-  assert.equal(formatCount(2301, "ja", "play"), "2,301 回再生");
+  assert.equal(formatCount(1, "en", "view"), "1 view");
+  assert.equal(formatCount(0, "en", "view"), "0 views");
+  assert.equal(formatCount(2301, "en", "view"), "2,301 views");
+  assert.equal(formatCount(0, "ja", "view"), "閲覧数0回");
+  assert.equal(formatCount(2301, "ja", "view"), "閲覧数2,301回");
   assert.equal(formatCount(2, "ja", "like"), "2いいね");
   assert.equal(formatCount(3, "ja", "tune"), "3作品");
   assert.equal(formatCount(0, "en", "like"), "0 likes");
@@ -68,6 +69,8 @@ it("formats counts and UTC dates consistently for each language", () => {
 it("names the tune and gives spoken times at the precision of the playback clock", () => {
   assert.equal(formatTuneAction("ja", "openTune", "曲"), "「曲」を開く");
   assert.equal(formatTuneAction("ja", "tuneActions", "曲"), "「曲」の操作");
+  assert.equal(formatTuneAction("ja", "play", "曲"), "「曲」を再生");
+  assert.equal(formatTuneAction("en", "play", "Demo"), "Play Demo");
   assert.equal(formatTuneAction("ja", "preview", "曲"), "「曲」を試聴");
   assert.equal(formatTuneAction("ja", "pause", "曲"), "「曲」を一時停止");
   assert.equal(formatTuneAction("ja", "cancelStart", "曲"), "「曲」の再生待ちを取り消す");

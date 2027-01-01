@@ -88,9 +88,9 @@ export function formatDaysAgo(days: number, locale: Locale): string {
   return locale === "ja" ? `${days.toLocaleString(locale)}日前` : daysAgo.format(-days, "day");
 }
 
-export function formatCount(value: number, locale: Locale, type: "play" | "like" | "tune"): string {
+export function formatCount(value: number, locale: Locale, type: "view" | "like" | "tune"): string {
   const count = value.toLocaleString(locale);
   if (locale === "en") return `${count} ${type}${value === 1 ? "" : "s"}`;
-  const unit = { play: " 回再生", like: "いいね", tune: "作品" };
-  return count + unit[type];
+  if (type === "view") return `閲覧数${count}回`;
+  return count + (type === "like" ? "いいね" : "作品");
 }

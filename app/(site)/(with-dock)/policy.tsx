@@ -63,8 +63,8 @@ const sections = {
         "ChipTubeのユーザー名、表示名、自己紹介、公開作品へのコメントは誰でも見られます。投稿時には下書きも含め、MIDIファイル、タイトル、説明、タグをサーバーに保存します。下書きは他の利用者には表示されません。公開作品は誰でもタイトル、説明、タグを閲覧でき、MIDIファイルを再生・保存できます。公開を取り消しても、保存済みのコピーは回収できません。",
       ],
       [
-        "いいねと再生回数",
-        "いいねはアカウントに記録し、公開作品にはいいねの数と再生回数を表示します。再生回数の重複を抑えるため、ブラウザに情報を保存します。",
+        "いいねと閲覧数",
+        "いいねはアカウントに記録し、公開作品ごとにいいねの数と作品ページの閲覧数を表示します。閲覧数の重複を減らすため、ログイン中はアカウントを、ログインしていないときはChipTubeが設定するCookieを使います。",
       ],
       [
         "Cookieと端末への保存",
@@ -89,8 +89,8 @@ const sections = {
         "Anyone can see your ChipTube username, display name, bio, and comments on public tunes. We store the MIDI file, title, description, and tags on the server for every upload, including drafts. Other users cannot see your drafts. Anyone can see a public tune’s title, description, and tags and play or download its MIDI file. Making a tune private cannot recall copies already saved.",
       ],
       [
-        "Likes and plays",
-        "We save your likes to your account and show how many likes and plays each public tune has. We store information in your browser to help avoid counting the same play more than once.",
+        "Likes and views",
+        "We save your likes to your account. For each public tune, we show the number of likes and how many times its page has been viewed. To reduce repeat counts, we use your account when you’re signed in and a cookie set by ChipTube when you’re signed out.",
       ],
       [
         "Cookies and device storage",
