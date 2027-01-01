@@ -503,6 +503,151 @@ test("Studio expand eligibility agrees across restore and live layouts", async (
   }
 });
 
+test("Studio grid panel moves beside the trigger and back on resize", async () => {
+  const browser = await CdpBrowser.launch();
+  try {
+    const page = await browser.openPage(1280, 420);
+    const url = new URL("/studio", baseUrl).href;
+    await page.send("Network.setCookie", {
+      name: "chiptube-display",
+      value: "ja.light.light",
+      url,
+    });
+    await page.goto(url);
+    await page.waitFor('!!document.querySelector("#stamp")', "Studio editor");
+    await page.eval(
+      'document.fonts.ready.then(() => document.querySelector(".snapValue").focus())',
+    );
+    await page.pressKey("Enter");
+    await page.waitFor('!!document.querySelector("#toolPanel:popover-open .gridOptions")', "Grid");
+    for (const [width, height] of [
+      [1280, 420],
+      [1280, 220],
+      [1280, 420],
+      [375, 220],
+    ] as const) {
+      await page.setViewport(width, height);
+      await page.raf(3);
+      const state = await page.eval<{
+        gap: number;
+        rightOffset: number;
+        inside: boolean;
+        hit: boolean;
+      }>(`(() => {
+        const trigger = document.querySelector(".snapValue").getBoundingClientRect();
+        const panel = document.querySelector("#toolPanel .toolContent").getBoundingClientRect();
+        const active = document.activeElement;
+        const rect = active.getBoundingClientRect();
+        return {
+          gap: innerHeight === 220 ? trigger.left - panel.right : panel.top - trigger.bottom,
+          rightOffset: panel.right - trigger.right,
+          inside: panel.top >= 8 && panel.bottom <= innerHeight - 8,
+          hit: !!active.closest(".gridOptions") && active.contains(
+            document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2)
+          ),
+        };
+      })()`);
+      if (width === 1280) assert.ok(Math.abs(state.gap - 5) < 1, `grid panel gap at ${height}px`);
+      if (width === 1280 && height === 420) {
+        assert.ok(
+          Math.abs(state.rightOffset) < 1,
+          `grid panel right offset: ${state.rightOffset}px`,
+        );
+      }
+      assert.ok(state.inside && state.hit, `grid panel reach at ${width}×${height}`);
+    }
+    await page.pressKey("Escape");
+    await page.assertActiveElement(".snapValue", "grid opener after resize");
+  } finally {
+    await browser.close();
+  }
+});
+
+test("Studio tool panels open above the footer or center without anchor support", async () => {
+  const browser = await CdpBrowser.launch();
+  try {
+    for (const { trigger, tool, fallback } of [
+      { trigger: ".guideBtn", tool: "help", fallback: false },
+      { trigger: ".snapValue", tool: "grid", fallback: true },
+    ]) {
+      const page = await browser.openPage(1280, fallback ? 420 : 720);
+      const url = new URL("/studio", baseUrl).href;
+      await page.send("Network.setCookie", {
+        name: "chiptube-display",
+        value: "ja.light.light",
+        url,
+      });
+      await page.goto(url);
+      await page.waitFor('!!document.querySelector("#stamp")', "Studio editor");
+      await page.eval("document.fonts.ready.then(() => undefined)");
+
+      if (fallback) {
+        // このページのStudio配置条件だけを無効にしてフォールバックを使う。
+        const disabled = await page.eval<boolean>(`(() => {
+          for (const sheet of document.styleSheets) {
+            const index = [...sheet.cssRules].findIndex(rule =>
+              rule instanceof CSSSupportsRule &&
+              rule.conditionText.includes("anchor-size(width)") &&
+              [...rule.cssRules].some(child => child.selectorText === ".toolAnchorSize")
+            );
+            if (index >= 0) {
+              sheet.deleteRule(index);
+              return true;
+            }
+          }
+          return false;
+        })()`);
+        assert.ok(disabled, "Studio anchor capability override");
+      }
+
+      const selector = JSON.stringify(trigger);
+      await page.eval(`document.querySelector(${selector}).focus()`);
+      await page.assertActiveElement(trigger, `${tool} opener`);
+      await page.pressKey("Enter");
+      const panel = `#toolPanel:popover-open [data-tool="${tool}"]`;
+      await page.waitFor(`!!document.querySelector(${JSON.stringify(panel)})`, tool);
+      await page.raf(3);
+      const state = await page.eval<{
+        gap: number;
+        x: number;
+        y: number;
+        inside: boolean;
+        hit: boolean;
+      }>(`(() => {
+        const content = document.querySelector(${JSON.stringify(panel)});
+        const rect = content.getBoundingClientRect();
+        const opener = document.querySelector(${selector}).getBoundingClientRect();
+        const active = document.activeElement;
+        const button = active.getBoundingClientRect();
+        return {
+          gap: opener.top - rect.bottom,
+          x: (rect.left + rect.right - innerWidth) / 2,
+          y: (rect.top + rect.bottom - innerHeight) / 2,
+          inside: rect.left >= 0 && rect.top >= 0 &&
+            rect.right <= innerWidth && rect.bottom <= innerHeight,
+          hit: active.matches("button") && content.contains(active) && active.contains(
+            document.elementFromPoint(button.x + button.width / 2, button.y + button.height / 2)
+          ),
+        };
+      })()`);
+      if (fallback) {
+        assert.ok(
+          Math.abs(state.x) < 1 && Math.abs(state.y) < 1,
+          `fallback offset: ${state.x}, ${state.y}`,
+        );
+      } else {
+        assert.ok(Math.abs(state.gap - 5) < 1, `help panel gap above opener: ${state.gap}px`);
+      }
+      assert.ok(state.inside && state.hit, `${tool} panel bounds and focused button hit`);
+      await page.pressKey("Escape");
+      await page.waitFor('!document.querySelector("#toolPanel:popover-open")', `closed ${tool}`);
+      await page.assertActiveElement(trigger, `${tool} opener after Escape`);
+    }
+  } finally {
+    await browser.close();
+  }
+});
+
 test("Studio project replacement preserves keyboard focus on the menu opener", async () => {
   const browser = await CdpBrowser.launch();
   try {
