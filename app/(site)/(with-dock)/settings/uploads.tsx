@@ -113,7 +113,7 @@ export function Uploads({ id }: { id: string }) {
         if (fromDialog) notify("removalPending");
       }
     } catch (failure) {
-      recheckAccount(failure);
+      recheckAccount(failure, "delete");
       if (fromDialog) return "deleteFailed";
       setError("deleteFailed");
     } finally {
