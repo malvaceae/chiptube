@@ -1077,6 +1077,7 @@ function StudioEditor({
                   openTool={openTool}
                 >
                   <TimingFields
+                    key={editorKey}
                     project={project}
                     position={position}
                     seconds={seconds}
@@ -1167,7 +1168,7 @@ function StudioEditor({
             selectionKey={session.key}
             zoom={zoom}
             onZoom={changeZoom}
-            key={editorKey}
+            editorKey={editorKey}
             project={project}
             activeTrack={activeTrack}
             selected={selectedNoteIds}

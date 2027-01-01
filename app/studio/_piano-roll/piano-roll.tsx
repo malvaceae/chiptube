@@ -1,4 +1,4 @@
-import { useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { Fragment, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useLocale } from "@/hooks/use-preferences";
 import { t } from "@/lib/i18n";
 import {
@@ -23,6 +23,7 @@ import { Notes } from "./notes";
 import { RollLayout } from "../roll-layout";
 import { Velocity } from "./velocity";
 interface StudioPianoRollProps {
+  editorKey: number;
   controls: ReactNode;
   children: ReactNode;
   selectionKey: number;
@@ -52,6 +53,7 @@ interface StudioPianoRollProps {
 }
 
 export function StudioPianoRoll({
+  editorKey,
   controls,
   children,
   selectionKey,
@@ -82,15 +84,27 @@ export function StudioPianoRoll({
   const pane = useRef<HTMLDivElement>(null);
   const keys = useRef<HTMLFieldSetElement>(null);
   const [viewport, setViewport] = useState({ left: 0, width: 0, unit: 12 });
-  const [cursor, setCursor] = useState({
+  const initialCursor = {
+    editorKey,
     row: 9,
     column: 0,
     page: 0,
     target: null as typeof seekTarget | null,
-  });
+  };
+  const [cursor, setCursor] = useState(initialCursor);
+  if (cursor.editorKey !== editorKey) {
+    setCursor(initialCursor);
+    setViewport({ left: 0, width: 0, unit: 12 });
+  }
+  const lastSeek = useRef<typeof seekTarget | null>(null);
+  const openedTrack = useRef<string | null>(null);
+  const shown = useRef<typeof revealNotes>(undefined);
   // 位置を指定したときだけ表示ページを切り替え、再生中は手動のスクロールを優先する。
   const page = cursor.target === seekTarget ? cursor.page : seekTarget;
   useLayoutEffect(() => {
+    lastSeek.current = null;
+    openedTrack.current = null;
+    shown.current = undefined;
     const element = pane.current;
     const keyboard = keys.current;
     if (!element || !keyboard) return;
@@ -109,7 +123,7 @@ export function StudioPianoRoll({
     observer.observe(keyboard);
     measure();
     return () => observer.disconnect();
-  }, []);
+  }, [editorKey]);
   const grid = useMemo(
     () => rollGrid(project, page, viewport, zoom.time),
     [project, page, viewport, zoom.time],
@@ -117,12 +131,11 @@ export function StudioPianoRoll({
   const { pixels: stepWidthPx, width: gridWidthPx } = grid;
   const rows = useMemo(() => keyRows(activeTrack, octaveOffset), [activeTrack, octaveOffset]);
   const placeCursor = (row: number, column: number, page = grid.pageIndex) =>
-    setCursor({ row, column, page, target: seekTarget });
+    setCursor({ editorKey, row, column, page, target: seekTarget });
   const playheadX = playheadLeft(playheadTick, grid);
-  const rememberScroll = useRollZoom(pane, keys, zoom, onZoom, (left) => {
+  const rememberScroll = useRollZoom(editorKey, pane, keys, zoom, onZoom, (left) => {
     setViewport((state) => (state.left === left ? state : { ...state, left }));
   });
-  const lastSeek = useRef<typeof seekTarget | null>(null);
   useLayoutEffect(() => {
     const element = pane.current;
     if (!element || !viewport.width || lastSeek.current === seekTarget) return;
@@ -138,8 +151,6 @@ export function StudioPianoRoll({
     () => notesInView(activeTrack.notes, grid.firstTick, grid.lastTick),
     [activeTrack.notes, grid.firstTick, grid.lastTick],
   );
-  const openedTrack = useRef<string | null>(null);
-  const shown = useRef<typeof revealNotes>(undefined);
   useLayoutEffect(() => {
     if (!revealNotes || shown.current === revealNotes) return;
     const element = pane.current;
@@ -158,7 +169,13 @@ export function StudioPianoRoll({
       if (target.page !== grid.pageIndex || row < 0) {
         if (row < 0) onOctave(initialOctave(target.note.pitch));
         if (target.page !== grid.pageIndex)
-          setCursor({ row: Math.max(0, row), column: 0, page: target.page, target: seekTarget });
+          setCursor({
+            editorKey,
+            row: Math.max(0, row),
+            column: 0,
+            page: target.page,
+            target: seekTarget,
+          });
         return;
       }
       element.scrollTo({ left: target.left, top: target.top });
@@ -168,6 +185,7 @@ export function StudioPianoRoll({
     shown.current = revealNotes;
   }, [
     activeTrack.id,
+    editorKey,
     grid,
     onOctave,
     rememberScroll,
@@ -211,7 +229,7 @@ export function StudioPianoRoll({
         <>
           {controls}
           {grid.pages > 1 && (
-            <label className="rollPage line">
+            <label key={editorKey} className="rollPage line">
               {t(locale, "rollPage")}
               <span className="pageField">
                 <input
@@ -246,6 +264,7 @@ export function StudioPianoRoll({
       }
       matrix={
         <div
+          key={editorKey}
           className="matrix"
           ref={pane}
           onScroll={(event) => rememberScroll(event.currentTarget)}
@@ -293,8 +312,10 @@ export function StudioPianoRoll({
         </div>
       }
     >
-      <Velocity notes={visible} grid={grid} scrollLeft={viewport.left} />
-      {children}
+      <Fragment key={editorKey}>
+        <Velocity notes={visible} grid={grid} scrollLeft={viewport.left} />
+        {children}
+      </Fragment>
     </RollLayout>
   );
 }
