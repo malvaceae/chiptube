@@ -387,6 +387,27 @@ async function closeEditDialogIfOpen(page: CdpPage) {
   await page.waitFor(`!document.querySelector("dialog[open]")`, "edit dialog closed");
 }
 
+test("regression: held Enter opens narrow search on release without submitting", async () => {
+  await withBrowserPage(async (page, tuneId) => {
+    await openTunePage(page, tuneId);
+    await page.setViewport(375, 740);
+    await page.raf(2);
+    await page.eval(`document.querySelector(".smSearch").focus()`);
+    await page.keyDown("Enter");
+    for (let i = 0; i < 5; i++) await page.keyDown("Enter", { repeat: true });
+    await page.assertActiveElement(".smSearch", "search stays closed while Enter is held");
+    await page.keyUp("Enter");
+    await page.raf(2);
+    await page.assertActiveElement(".search input", "search field receives focus on release");
+    await page.insertText("e2e-search");
+    await page.pressKey("Enter");
+    await page.waitFor(
+      `new URLSearchParams(location.search).get("q") === "e2e-search"`,
+      "search submitted",
+    );
+  });
+});
+
 test("regression: held Enter repeats neither oscillate dialogs nor close visibility confirmation", async () => {
   await withBrowserPage(async (page, tuneId) => {
     await openTunePage(page, tuneId);

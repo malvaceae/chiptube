@@ -35,7 +35,6 @@ export function Comments({
   const [pending, setPending] = useState<{ body: string; requestId: string } | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [submitFailed, setSubmitFailed] = useState(false);
-  const [deleteFailed, setDeleteFailed] = useState(false);
   const input = useRef<HTMLTextAreaElement>(null);
   const canPost = tune.status === "published" && !user?.deleting && !problem && !loading && !failed;
 
@@ -84,8 +83,7 @@ export function Comments({
   }
 
   async function remove(id: string) {
-    if (!accountId) return;
-    setDeleteFailed(false);
+    if (!accountId) return t(locale, "deleteFailed");
     try {
       await tunes.deleteComment(accountId, id);
       const current = itemsRef.current;
@@ -95,7 +93,7 @@ export function Comments({
       update((list) => list.filter((comment) => comment.id !== id));
     } catch (error) {
       recheckAccount(error);
-      setDeleteFailed(true);
+      return t(locale, "deleteFailed");
     }
   }
 
@@ -137,7 +135,6 @@ export function Comments({
           </div>
         </article>
       ))}
-      {deleteFailed && <p role="alert">{t(locale, "deleteFailed")}</p>}
       <PageControls {...controls} retryHeading={failed ? heading : undefined} />
       {canPost && accountId && draft.open && (
         <Dialog
