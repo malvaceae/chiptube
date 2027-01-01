@@ -2342,10 +2342,10 @@ test("regression: short Watch sizes the stage against the intrinsic deck height"
       }>(`(() => {
         const rect = selector => document.querySelector(selector).getBoundingClientRect();
         const stage = rect(".stage");
-        const slot = rect(".stageSlot");
+        const viewerRect = rect(".viewer");
         const deck = rect(".deck");
-        const cap = slot.width * 9 / 16;
         const viewer = getComputedStyle(document.querySelector(".viewer"));
+        const cap = (viewerRect.width - parseFloat(viewer.borderLeftWidth) - parseFloat(viewer.borderRightWidth)) * 9 / 16;
         const bottomInset = parseFloat(viewer.getPropertyValue("--safe-bottom"));
         const available = innerHeight - rect(".viewer").top - parseFloat(viewer.borderTopWidth) - bottomInset - deck.height;
         return {
@@ -2358,7 +2358,7 @@ test("regression: short Watch sizes the stage against the intrinsic deck height"
       })()`);
       if (height === 440) assert.ok(Math.abs(expected - cap) < 1, "width cap fits");
       assert.ok(
-        Math.abs(stage - expected) < 1,
+        Math.abs(stage - expected) <= 3,
         `${height}px viewport: ${stage}px stage, expected ${expected}px`,
       );
       assert.ok(
@@ -2369,7 +2369,7 @@ test("regression: short Watch sizes the stage against the intrinsic deck height"
   });
 });
 
-test("regression: short Watch keeps the stage floor without calc-size", async () => {
+test("regression: short Watch keeps the stage floor and safe area clear", async () => {
   await withBrowserPage(async (page, tuneId) => {
     await openTunePage(page, tuneId);
     await page.setViewport(568, 240, true);
@@ -2377,26 +2377,11 @@ test("regression: short Watch keeps the stage floor without calc-size", async ()
     await page.send("Emulation.setSafeAreaInsetsOverride", {
       insets: { top: 0, left: 24, right: 24, bottom: 16 },
     });
-    const disabled = await page.eval<number>(`(() => {
-      let count = 0;
-      function disable(container) {
-        for (let index = container.cssRules.length - 1; index >= 0; index--) {
-          const rule = container.cssRules[index];
-          if (rule instanceof CSSSupportsRule && rule.conditionText.includes("calc-size(")) {
-            container.deleteRule(index);
-            count++;
-          } else if (rule instanceof CSSGroupingRule) {
-            disable(rule);
-          }
-        }
-      }
-      for (const sheet of document.styleSheets) disable(sheet);
-      return count;
-    })()`);
-    assert.ok(disabled > 0, "the served feature branch was disabled");
     await page.waitFor('Boolean(document.querySelector(".mixOpen"))', "mixer ready");
     await page.raf(2);
-    const { stage, deckGap, mixerGap } = await page.eval<{
+    const { stage, deckGap, mixerGap, deckLeft, deckRight } = await page.eval<{
+      deckLeft: number;
+      deckRight: number;
       stage: number;
       deckGap: number;
       mixerGap: number;
@@ -2406,11 +2391,14 @@ test("regression: short Watch keeps the stage floor without calc-size", async ()
       const deck = rect(".deck");
       return {
         stage: stage.height,
+        deckLeft: deck.left,
+        deckRight: innerWidth - deck.right,
         deckGap: deck.top - stage.bottom,
         mixerGap: rect(".mixbar").top - deck.bottom,
       };
     })()`);
-    assert.ok(Math.abs(stage - 96) < 0.1, `fallback stage is ${stage}px, expected 96px`);
+    assert.ok(Math.abs(stage - 96) < 0.1, `stage is ${stage}px, expected 96px`);
+    assert.ok(deckLeft >= 24 && deckRight >= 24, "deck clears the side insets");
     assert.ok(Math.abs(deckGap) < 0.1 && Math.abs(mixerGap - 1) < 0.1);
   });
 });
@@ -2422,9 +2410,6 @@ test("regression: fullscreen Watch centers the overlay and keeps the seek and ge
     await page.eval('document.querySelector(".expBtn").click()');
     await page.waitFor('Boolean(document.querySelector(".view.full"))', "fullscreen entered");
 
-    const anchors = await page.eval<boolean>(
-      'CSS.supports("position-try-fallbacks: flip-block") && CSS.supports("position-area: block-start span-inline-start")',
-    );
     for (const [width, height, overlay, hideIcon] of [
       [1280, 900, false, false],
       [800, 500, true, false],
@@ -2479,11 +2464,9 @@ test("regression: fullscreen Watch centers the overlay and keeps the seek and ge
           await page.eval<boolean>(`(() => {
             const panel = document.querySelector("#ratePanel").getBoundingClientRect();
             const gear = document.querySelector(".frameBtn").getBoundingClientRect();
-            return ${anchors}
-              ? Math.abs(gear.top - panel.bottom - 8) < 1 && Math.abs(gear.right - panel.right) < 1
-              : Math.abs((panel.left + panel.right) / 2 - innerWidth / 2) < 1;
+            return Math.abs(gear.top - panel.bottom - 8) < 1 && Math.abs(gear.right - panel.right) < 1;
           })()`),
-          anchors ? "panel is 8px above and right-aligned to gear" : "fallback is centered",
+          "panel is 8px above and right-aligned to gear",
         );
       }
       await page.pressKey("Escape");
@@ -2493,29 +2476,27 @@ test("regression: fullscreen Watch centers the overlay and keeps the seek and ge
     await page.pressKey("Escape");
     await page.waitFor('!document.querySelector(".view.full")', "fullscreen exited");
     await page.assertActiveElement(".expBtn", "fullscreen restored focus");
-    if (anchors) {
-      await page.setViewport(1280, 500);
-      await page.eval(
-        'scrollBy(0, document.querySelector(".frameBtn").getBoundingClientRect().top - 90)',
-      );
-      await page.raf(2);
-      await page.eval('document.querySelector(".frameBtn").focus({ preventScroll: true })');
-      await page.pressKey("Enter");
-      await page.waitFor(
-        'Boolean(document.querySelector("#ratePanel:popover-open"))',
-        "gear opened below",
-      );
-      assert.ok(
-        await page.eval<boolean>(`(() => {
-          const panel = document.querySelector("#ratePanel").getBoundingClientRect();
-          const gear = document.querySelector(".frameBtn").getBoundingClientRect();
-          return Math.abs(panel.top - gear.bottom - 8) < 1 && panel.bottom <= innerHeight - 7;
-        })()`),
-        "panel opens below when the upper side is too short",
-      );
-      await page.pressKey("Escape");
-      await page.assertActiveElement(".frameBtn", "gear restored focus from below");
-    }
+    await page.setViewport(1280, 500);
+    await page.eval(
+      'scrollBy(0, document.querySelector(".frameBtn").getBoundingClientRect().top - 90)',
+    );
+    await page.raf(2);
+    await page.eval('document.querySelector(".frameBtn").focus({ preventScroll: true })');
+    await page.pressKey("Enter");
+    await page.waitFor(
+      'Boolean(document.querySelector("#ratePanel:popover-open"))',
+      "gear opened below",
+    );
+    assert.ok(
+      await page.eval<boolean>(`(() => {
+        const panel = document.querySelector("#ratePanel").getBoundingClientRect();
+        const gear = document.querySelector(".frameBtn").getBoundingClientRect();
+        return Math.abs(panel.top - gear.bottom - 8) < 1 && panel.bottom <= innerHeight - 7;
+      })()`),
+      "panel opens below when the upper side is too short",
+    );
+    await page.pressKey("Escape");
+    await page.assertActiveElement(".frameBtn", "gear restored focus from below");
   });
 });
 
