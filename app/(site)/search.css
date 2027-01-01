@@ -17,6 +17,11 @@
 .search::before {
   background: var(--s);
 }
+.searchField {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+}
 .search input {
   flex: 1;
   min-width: 0;
@@ -47,8 +52,8 @@
 .search input::-webkit-search-cancel-button {
   display: none;
 }
-.search input:placeholder-shown ~ .erase,
-.search input:not(:placeholder-shown) ~ kbd {
+.searchField:has(input:placeholder-shown) ~ .erase,
+.searchField:has(input:not(:placeholder-shown)) ~ kbd {
   display: none;
 }
 .search .searchProblem {
@@ -84,6 +89,9 @@
     left: 48px;
   }
   .top.searching .search input {
+    /* Chromiumのタッチ補正でも入力の端を拾えるよう、伸長に任せず高さを指定する。 */
+    align-self: center;
+    height: var(--field-height);
     padding: 0 0 0 15px;
   }
   .top.searching .search kbd {

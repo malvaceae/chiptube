@@ -1156,6 +1156,26 @@ test("regression: held Enter opens narrow search on release without submitting",
   });
 });
 
+test("regression: compact Home search accepts touch in the lower field padding", async () => {
+  await withBrowserPage(async (page) => {
+    await page.setViewport(375, 900, true);
+    await page.setTouchEmulation(true);
+    await page.goto(baseUrl);
+    await page.waitFor('document.readyState === "complete"', "Home loaded");
+    await page.eval('document.querySelector(".smSearch").click()');
+    await page.waitFor('!!document.querySelector(".top.searching")', "compact search open");
+    for (const x of [187.5, 52, 323]) {
+      await page.eval('document.querySelector(".search input").blur()');
+      await page.raf(2);
+      await page.tapAt(x, 48.5);
+      await page.raf(2);
+      await page.assertActiveElement(".search input", `touch at (${x}, 48.5) in the field padding`);
+    }
+    await page.insertText("edge");
+    assert.equal(await page.eval('document.querySelector(".search input").value'), "edge");
+  });
+});
+
 test("feed search restores keywords and selected tags from a single q", async () => {
   await withBrowserPage(async (page, tuneId) => {
     const path = "/?sort=popular&q=Regression+%23e2e-alpha";
