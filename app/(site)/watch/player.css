@@ -365,6 +365,9 @@ h2 {
 .inlineTag {
   color: var(--a);
 }
+.watchBpmWithTags {
+  margin-inline-end: 5px;
+}
 .commentBox {
   margin-block: 12px;
   width: 100%;

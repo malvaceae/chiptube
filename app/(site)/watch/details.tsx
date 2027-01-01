@@ -128,7 +128,9 @@ export function Details({
           <span>·</span>
           <PublishedDate date={tune.publishedAt ?? tune.createdAt} locale={locale} />
           <span>·</span>
-          {formatBpm(tune.bpm)} BPM
+          <div className={tags.length > 0 ? "watchBpmWithTags" : undefined}>
+            {formatBpm(tune.bpm)} BPM
+          </div>
           {tags.map(({ slug, name }) => (
             <Link key={slug} href={feedHref({ query: "", tags: [slug] })} className="inlineTag">
               #{name}
