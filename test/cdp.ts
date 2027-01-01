@@ -1,0 +1,448 @@
+import assert from "node:assert/strict";
+import { spawn, spawnSync, type ChildProcess } from "node:child_process";
+import { existsSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
+
+interface CdpResponse {
+  id?: number;
+  method?: string;
+  params?: Record<string, unknown>;
+  sessionId?: string;
+  result?: Record<string, unknown>;
+  error?: { code?: number; message?: string };
+}
+
+interface KeyEventOptions {
+  code?: string;
+  keyCode?: number;
+  text?: string;
+  repeat?: boolean;
+  shift?: boolean;
+}
+
+const KEY_DEFS: Record<string, { code: string; keyCode: number; text?: string }> = {
+  Enter: { code: "Enter", keyCode: 13, text: "\r" },
+  Escape: { code: "Escape", keyCode: 27 },
+  Tab: { code: "Tab", keyCode: 9 },
+  " ": { code: "Space", keyCode: 32, text: " " },
+  ArrowRight: { code: "ArrowRight", keyCode: 39 },
+  ArrowLeft: { code: "ArrowLeft", keyCode: 37 },
+  ArrowDown: { code: "ArrowDown", keyCode: 40 },
+  ArrowUp: { code: "ArrowUp", keyCode: 38 },
+  Backspace: { code: "Backspace", keyCode: 8 },
+};
+
+function findPlaywrightChromium(cacheDir: string, win: boolean): string[] {
+  if (!existsSync(cacheDir)) return [];
+  const entries = readdirSync(cacheDir)
+    .filter((name) => name.startsWith("chromium-"))
+    .sort((a, b) => Number(b.slice(9)) - Number(a.slice(9)));
+  return entries.map((name) =>
+    win
+      ? join(cacheDir, name, "chrome-win64", "chrome.exe")
+      : join(cacheDir, name, "chrome-linux", "chrome"),
+  );
+}
+
+export function findBrowserExecutable(): string {
+  const fromEnv = process.env.CHROME_PATH?.trim();
+  if (fromEnv && existsSync(fromEnv)) return fromEnv;
+
+  const win = process.platform === "win32";
+  const home = process.env.HOME || process.env.USERPROFILE || "";
+  const candidates = win
+    ? [
+        ...findPlaywrightChromium(join(process.env.LOCALAPPDATA ?? "", "ms-playwright"), true),
+        join(
+          process.env.PROGRAMFILES ?? "C:\\Program Files",
+          "Google/Chrome/Application/chrome.exe",
+        ),
+        join(
+          process.env["PROGRAMFILES(X86)"] ?? "C:\\Program Files (x86)",
+          "Google/Chrome/Application/chrome.exe",
+        ),
+        join(process.env.LOCALAPPDATA ?? "", "Google/Chrome/Application/chrome.exe"),
+        join(
+          process.env["PROGRAMFILES(X86)"] ?? "C:\\Program Files (x86)",
+          "Microsoft/Edge/Application/msedge.exe",
+        ),
+        join(
+          process.env.PROGRAMFILES ?? "C:\\Program Files",
+          "Microsoft/Edge/Application/msedge.exe",
+        ),
+      ]
+    : [
+        ...findPlaywrightChromium(join(home, ".cache/ms-playwright"), false),
+        "/usr/bin/chromium",
+        "/usr/bin/chromium-browser",
+        "/usr/bin/google-chrome",
+        "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+      ];
+
+  for (const path of candidates) {
+    if (path && existsSync(path)) return path;
+  }
+  throw new Error("Chromium or Chrome executable not found (set CHROME_PATH)");
+}
+
+function stopProcessTree(child: ChildProcess) {
+  if (!child.pid) return;
+  if (process.platform === "win32") {
+    spawnSync("taskkill", ["/pid", String(child.pid), "/T", "/F"], { stdio: "ignore" });
+    return;
+  }
+  try {
+    child.kill("SIGKILL");
+  } catch {
+    // すでに終了済み。
+  }
+}
+
+async function waitForWsEndpoint(child: ChildProcess, timeoutMs = 15_000): Promise<string> {
+  return await new Promise<string>((resolve, reject) => {
+    let buffer = "";
+    const timer = setTimeout(() => {
+      cleanup();
+      reject(new Error(`Timed out waiting for Chromium DevTools endpoint:\n${buffer}`));
+    }, timeoutMs);
+    const onData = (chunk: Buffer) => {
+      buffer += chunk.toString("utf-8");
+      const match = buffer.match(/DevTools listening on (ws:\/\/[^\s]+)/);
+      if (match) {
+        cleanup();
+        resolve(match[1]);
+      }
+    };
+    const onExit = (code: number | null, signal: NodeJS.Signals | null) => {
+      cleanup();
+      reject(new Error(`Chromium exited early (code=${code}, signal=${signal}):\n${buffer}`));
+    };
+    const cleanup = () => {
+      clearTimeout(timer);
+      child.stderr?.off("data", onData);
+      child.off("exit", onExit);
+    };
+    child.stderr?.on("data", onData);
+    child.once("exit", onExit);
+  });
+}
+
+export class CdpBrowser {
+  private readonly child: ChildProcess;
+  private readonly ws: WebSocket;
+  private readonly profileDir: string;
+  private nextId = 1;
+  private readonly pending = new Map<
+    number,
+    {
+      resolve: (value: Record<string, unknown>) => void;
+      reject: (reason: Error) => void;
+      timer: ReturnType<typeof setTimeout>;
+    }
+  >();
+
+  private constructor(child: ChildProcess, ws: WebSocket, profileDir: string) {
+    this.child = child;
+    this.ws = ws;
+    this.profileDir = profileDir;
+    ws.addEventListener("message", (event) => {
+      const payload = JSON.parse(String(event.data)) as CdpResponse;
+      if (typeof payload.id !== "number") return;
+      const entry = this.pending.get(payload.id);
+      if (!entry) return;
+      this.pending.delete(payload.id);
+      clearTimeout(entry.timer);
+      if (payload.error) {
+        entry.reject(new Error(`CDP error ${payload.error.code ?? ""}: ${payload.error.message}`));
+      } else {
+        entry.resolve(payload.result ?? {});
+      }
+    });
+    ws.addEventListener("close", () => {
+      for (const [, entry] of this.pending) {
+        clearTimeout(entry.timer);
+        entry.reject(new Error("CDP WebSocket closed"));
+      }
+      this.pending.clear();
+    });
+  }
+
+  static async launch(): Promise<CdpBrowser> {
+    const executable = findBrowserExecutable();
+    const profileDir = mkdtempSync(join(tmpdir(), "chiptube-cdp-"));
+    const child = spawn(
+      executable,
+      [
+        "--headless=new",
+        "--remote-debugging-port=0",
+        `--user-data-dir=${profileDir}`,
+        "--no-first-run",
+        "--no-default-browser-check",
+        "--disable-background-networking",
+        "--disable-default-apps",
+        "--disable-extensions",
+        "--disable-sync",
+        "--disable-translate",
+        "--mute-audio",
+        "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE localhost, EXCLUDE 127.0.0.1, EXCLUDE ::1",
+        "about:blank",
+      ],
+      { stdio: ["ignore", "ignore", "pipe"] },
+    );
+
+    try {
+      const wsUrl = await waitForWsEndpoint(child);
+      const ws = new WebSocket(wsUrl);
+      await new Promise<void>((resolve, reject) => {
+        ws.addEventListener("open", () => resolve(), { once: true });
+        ws.addEventListener("error", () => reject(new Error("Failed to open CDP WebSocket")), {
+          once: true,
+        });
+      });
+      return new CdpBrowser(child, ws, profileDir);
+    } catch (error) {
+      stopProcessTree(child);
+      rmSync(profileDir, { recursive: true, force: true });
+      throw error;
+    }
+  }
+
+  async send(
+    method: string,
+    params: Record<string, unknown> = {},
+    sessionId?: string,
+    timeoutMs = 15_000,
+  ): Promise<Record<string, unknown>> {
+    const id = this.nextId++;
+    return await new Promise<Record<string, unknown>>((resolve, reject) => {
+      const timer = setTimeout(() => {
+        this.pending.delete(id);
+        reject(new Error(`CDP timeout waiting for ${method}`));
+      }, timeoutMs);
+      this.pending.set(id, { resolve, reject, timer });
+      const message = sessionId ? { id, method, params, sessionId } : { id, method, params };
+      this.ws.send(JSON.stringify(message));
+    });
+  }
+
+  async grantPermissions(origin: string, permissions: string[]): Promise<void> {
+    await this.send("Browser.grantPermissions", { origin, permissions });
+  }
+
+  async openPage(width = 1280, height = 800): Promise<CdpPage> {
+    const { targetId } = (await this.send("Target.createTarget", { url: "about:blank" })) as {
+      targetId: string;
+    };
+    const { sessionId } = (await this.send("Target.attachToTarget", {
+      targetId,
+      flatten: true,
+    })) as { sessionId: string };
+    const page = new CdpPage(this, targetId, sessionId);
+    await page.send("Page.enable");
+    await page.send("Runtime.enable");
+    await page.send("Network.enable");
+    await page.setViewport(width, height);
+    return page;
+  }
+
+  async close(): Promise<void> {
+    try {
+      await this.send("Browser.close", {}, undefined, 2_000);
+    } catch {
+      // 強制終了にフォールバックする。
+    }
+    this.ws.close();
+    stopProcessTree(this.child);
+    for (let i = 0; i < 10; i++) {
+      try {
+        rmSync(this.profileDir, { recursive: true, force: true });
+        return;
+      } catch {
+        await sleep(100);
+      }
+    }
+  }
+}
+
+export class CdpPage {
+  private readonly browser: CdpBrowser;
+  private readonly targetId: string;
+  private readonly sessionId: string;
+
+  constructor(browser: CdpBrowser, targetId: string, sessionId: string) {
+    this.browser = browser;
+    this.targetId = targetId;
+    this.sessionId = sessionId;
+  }
+
+  send(method: string, params: Record<string, unknown> = {}) {
+    return this.browser.send(method, params, this.sessionId);
+  }
+
+  async close(): Promise<void> {
+    await this.browser.send("Target.closeTarget", { targetId: this.targetId }).catch(() => {});
+  }
+
+  async setViewport(width: number, height: number, mobile = false): Promise<void> {
+    await this.send("Emulation.setDeviceMetricsOverride", {
+      width,
+      height,
+      deviceScaleFactor: 1,
+      mobile,
+    });
+  }
+
+  async setTouchEmulation(enabled: boolean): Promise<void> {
+    await this.send(
+      "Emulation.setTouchEmulationEnabled",
+      enabled ? { enabled: true, maxTouchPoints: 5 } : { enabled: false },
+    );
+  }
+
+  async clearViewport(): Promise<void> {
+    await this.send("Emulation.clearDeviceMetricsOverride");
+  }
+
+  async eval<T>(expression: string): Promise<T> {
+    const response = await this.send("Runtime.evaluate", {
+      expression,
+      returnByValue: true,
+      awaitPromise: true,
+    });
+    const details = response.exceptionDetails as
+      | { text?: string; exception?: { description?: string } }
+      | undefined;
+    if (details) {
+      throw new Error(details.exception?.description || details.text || "Evaluation failed");
+    }
+    const result = response.result as { value?: T } | undefined;
+    return result?.value as T;
+  }
+
+  async waitFor<T>(expression: string, label: string, timeoutMs = 10_000): Promise<T> {
+    const deadline = Date.now() + timeoutMs;
+    while (true) {
+      const value = await this.eval<T>(expression);
+      if (value) return value;
+      if (Date.now() >= deadline) {
+        throw new Error(`Timed out waiting for: ${label}`);
+      }
+      await sleep(25);
+    }
+  }
+
+  async goto(url: string, timeoutMs = 15_000): Promise<void> {
+    const target = new URL(url);
+    await this.send("Page.navigate", { url: target.href });
+    await this.waitFor(
+      `document.readyState === "complete" && location.pathname === ${JSON.stringify(target.pathname)} && location.search === ${JSON.stringify(target.search)}`,
+      `navigation to ${target.pathname}${target.search}`,
+      timeoutMs,
+    );
+    await this.raf(2);
+  }
+
+  async raf(count = 2): Promise<void> {
+    await this.eval(
+      `new Promise((resolve) => {
+        let left = ${Math.max(1, count)};
+        const step = () => (--left <= 0 ? resolve(true) : requestAnimationFrame(step));
+        requestAnimationFrame(step);
+      })`,
+    );
+  }
+
+  private keyPayload(key: string, options: KeyEventOptions = {}) {
+    const def = KEY_DEFS[key];
+    const code = options.code ?? def?.code ?? "";
+    const keyCode = options.keyCode ?? def?.keyCode ?? 0;
+    const modifiers = options.shift ? 8 : 0;
+    const base: Record<string, unknown> = {
+      key,
+      code,
+      windowsVirtualKeyCode: keyCode,
+      nativeVirtualKeyCode: keyCode,
+      modifiers,
+      autoRepeat: Boolean(options.repeat),
+    };
+    const text = options.text ?? def?.text;
+    if (text && !options.shift) base.text = text;
+    return base;
+  }
+
+  async keyDown(key: string, options: KeyEventOptions = {}): Promise<void> {
+    const payload = this.keyPayload(key, options);
+    await this.send("Input.dispatchKeyEvent", {
+      type: payload.text ? "keyDown" : "rawKeyDown",
+      ...payload,
+    });
+  }
+
+  async keyUp(key: string, options: KeyEventOptions = {}): Promise<void> {
+    await this.send("Input.dispatchKeyEvent", {
+      type: "keyUp",
+      ...this.keyPayload(key, options),
+    });
+  }
+
+  async pressKey(key: string, options: KeyEventOptions = {}): Promise<void> {
+    await this.keyDown(key, options);
+    await this.keyUp(key, options);
+  }
+
+  async insertText(text: string): Promise<void> {
+    await this.send("Input.insertText", { text });
+  }
+
+  async clickAt(x: number, y: number): Promise<void> {
+    await this.send("Input.dispatchMouseEvent", { type: "mouseMoved", x, y });
+    await this.send("Input.dispatchMouseEvent", {
+      type: "mousePressed",
+      x,
+      y,
+      button: "left",
+      clickCount: 1,
+    });
+    await this.send("Input.dispatchMouseEvent", {
+      type: "mouseReleased",
+      x,
+      y,
+      button: "left",
+      clickCount: 1,
+    });
+  }
+
+  async tapAt(x: number, y: number): Promise<void> {
+    await this.send("Input.dispatchTouchEvent", {
+      type: "touchStart",
+      touchPoints: [{ x, y }],
+    });
+    await this.send("Input.dispatchTouchEvent", {
+      type: "touchEnd",
+      touchPoints: [],
+    });
+  }
+
+  async getCookies(urls: string[]): Promise<Array<{ name: string; value: string }>> {
+    const result = (await this.send("Network.getCookies", { urls })) as {
+      cookies?: Array<{ name: string; value: string }>;
+    };
+    return result.cookies ?? [];
+  }
+
+  async assertActiveElement(selector: string, label: string): Promise<void> {
+    const result = await this.eval<{ matches: boolean; active: string }>(
+      `(() => {
+        const el = document.activeElement;
+        const target = document.querySelector(${JSON.stringify(selector)});
+        return {
+          matches: Boolean(el && target && el === target),
+          active: el ? el.tagName + (el.id ? "#" + el.id : "") + (el.className ? "." + String(el.className).trim().replace(/\\s+/g, ".") : "") : "null",
+        };
+      })()`,
+    );
+    assert.ok(result.matches, `${label}: expected activeElement ${selector}, got ${result.active}`);
+  }
+}
