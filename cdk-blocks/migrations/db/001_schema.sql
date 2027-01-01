@@ -25,6 +25,7 @@ CREATE TABLE tunes (
   duration_ms INTEGER NOT NULL DEFAULT 0,
   bpm DOUBLE PRECISION NOT NULL DEFAULT 120,
   play_count BIGINT NOT NULL DEFAULT 0,
+  last_viewer TEXT,
   like_count BIGINT NOT NULL DEFAULT 0,
   comment_count BIGINT NOT NULL DEFAULT 0,
   thumbnail_json TEXT NOT NULL DEFAULT '[]',

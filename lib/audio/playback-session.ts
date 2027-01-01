@@ -196,8 +196,6 @@ export class PlaybackSession {
         starting: false,
         playing: true,
         ended: false,
-        playedSeconds: 0,
-        playedSongSeconds: 0,
       });
       return true;
     } catch (error) {

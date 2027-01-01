@@ -20,8 +20,6 @@ type PlaybackClock = NonNullable<WorkletOutboundMessage["clock"]>;
 export const STOPPED: PlaybackStatus = {
   currentTime: 0,
   durationSeconds: 0,
-  playedSeconds: 0,
-  playedSongSeconds: 0,
   playing: false,
   ended: false,
   activeVoices: 0,
@@ -97,15 +95,12 @@ export class MidiPlayer {
         this.emitStatus({ ...this.status, activeVoices });
       return;
     }
-    const { playedSeconds, playedSongSeconds } = message;
     this.emitStatus({
       currentTime,
       durationSeconds,
       playing,
       ended,
       activeVoices,
-      playedSeconds,
-      playedSongSeconds,
     });
   }
 

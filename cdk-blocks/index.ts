@@ -64,7 +64,8 @@ import {
 } from "./accounts";
 import { removeAccount, removeTune, resumeRemoval } from "./removal";
 import { createKysely } from "./db";
-import { recordPlay, setLike, addComment, deleteComment } from "./social";
+import { setLike, addComment, deleteComment } from "./social";
+import { countView, ensureGuestCookie } from "./views";
 
 const scope = new Scope("chiptube");
 
@@ -76,6 +77,28 @@ const googleClientId = process.env.GOOGLE_OAUTH_CLIENT_ID?.trim();
 if (isProduction && !googleClientId)
   throw new Error("GOOGLE_OAUTH_CLIENT_ID is required in production");
 const googleClientSecret = new Secret(scope, "google-oauth-client-secret");
+const viewKey = new Secret(scope, "view-key", { generate: true });
+
+// 集計の遅延でセッションや署名済みの詳細を返せなくしない。発行済みのSQLは取り消せない。
+async function withViewKey<T>(
+  context: BlocksContext,
+  run: (key: string, timeout: Promise<never>) => T | Promise<T>,
+) {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    const timeout = new Promise<never>((_, reject) => {
+      timer = setTimeout(() => reject(new Error("View timeout")), 1500);
+    });
+    const key = await Promise.race([viewKey.get(), timeout]);
+    if (!key || key.length < 32) throw new Error("Missing view key");
+    context.request.signal?.throwIfAborted();
+    return await Promise.race([run(key, timeout), timeout]);
+  } catch {
+    console.warn("View tracking unavailable");
+  } finally {
+    clearTimeout(timer);
+  }
+}
 
 const auth = new Auth(scope, "auth", {
   store: "builtin",
@@ -85,6 +108,7 @@ const auth = new Auth(scope, "auth", {
   },
   async onSignOut(_user, context) {
     setAccountCookie(context.response.headers, deployment, null);
+    await withViewKey(context, (key) => ensureGuestCookie(context, key));
   },
   providers: {
     google: isProduction
@@ -165,7 +189,10 @@ async function requireAccount(context: BlocksContext, accountId: string, include
 
 export const users = new ApiNamespace(scope, "users", (context) => ({
   async me(): Promise<UserProfile | null> {
-    return getSession(context);
+    context.response.headers.set("Cache-Control", "private, no-store");
+    const me = await getSession(context);
+    if (!me) await withViewKey(context, (key) => ensureGuestCookie(context, key));
+    return me;
   },
 
   async getByUsername(username: string, input?: PageRequest) {
@@ -233,9 +260,23 @@ export const tunes = new ApiNamespace(scope, "tunes", (context) => ({
     return me ? describeTune(kysely, cleanId, me.id) : null;
   },
 
-  async open(id: string, accountId: string | null) {
+  async open(id: string, accountId: string | null, source?: "watch") {
+    context.response.headers.set("Cache-Control", "private, no-store");
+    if (source !== undefined && source !== "watch") throw new ApiError("Invalid source", 400);
     const viewer = accountId === null ? null : await requireAccount(context, accountId);
-    return openTune(kysely, midiFiles, parseOrThrow(idSchema, id), viewer?.id);
+    const cleanId = parseOrThrow(idSchema, id);
+    const detail = await openTune(kysely, midiFiles, cleanId, viewer?.id);
+    if (source === "watch" && detail?.tune.status === "published" && !detail.isOwner) {
+      const count = await withViewKey(context, async (key, timeout) => {
+        if (viewer) return countView(kysely, cleanId, key, { accountId: viewer.id });
+        // 公開情報を匿名で開く指定でも、認証済みの利用者をゲストにしない。
+        if (await Promise.race([getSession(context), timeout])) return;
+        context.request.signal?.throwIfAborted();
+        return countView(kysely, cleanId, key, { headers: context.request.headers });
+      });
+      if (count !== undefined) detail.tune.playCount = count;
+    }
+    return detail;
   },
 
   async canPlay(id: string, accountId: string | null) {
@@ -257,12 +298,6 @@ export const tunes = new ApiNamespace(scope, "tunes", (context) => ({
     const cappedLimit = parseOrThrow(relatedLimitSchema, limit);
 
     return relatedTunes(kysely, cleanId, cappedLimit);
-  },
-
-  async recordPlay(id: string) {
-    const cleanId = parseOrThrow(idSchema, id);
-    const viewer = await getSession(context);
-    return recordPlay(kysely, cleanId, viewer?.id);
   },
 
   async requestUpload(accountId: string, input: { fileSize: number }) {

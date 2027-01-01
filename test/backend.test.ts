@@ -7,7 +7,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { simulateConflict } from "@aws-cdk-blocks/bb-database/testing";
-import { Database, FileBucket, Scope } from "aws-cdk-blocks";
+import { Auth, Database, FileBucket, Scope, Secret } from "aws-cdk-blocks";
+import { Kysely } from "kysely";
 import {
   lookupAccount,
   publicProfile,
@@ -26,7 +27,8 @@ import {
 } from "../cdk-blocks/catalog";
 import { collectFiles, purgeFile, uploadKey } from "../cdk-blocks/files";
 import { cancelUpload, expireUploads, finishUpload, startUpload } from "../cdk-blocks/uploads";
-import { addComment, deleteComment, setLike, recordPlay } from "../cdk-blocks/social";
+import { addComment, deleteComment, setLike } from "../cdk-blocks/social";
+import { countView } from "../cdk-blocks/views";
 import { removeAccount, removeTune, resumeRemoval } from "../cdk-blocks/removal";
 import { updateTune } from "../cdk-blocks/tune-write";
 import { listTunes, listComments, relatedTunes } from "../cdk-blocks/lists";
@@ -47,7 +49,8 @@ after(() => {
   scratch.remove();
 });
 
-const scope = new Scope("chiptube-tests");
+// RPCハンドラーと同じスコープを一時ディレクトリ内に作る。
+const scope = new Scope("chiptube");
 const store = new Database(scope, "db", { migrationsPath: join(root, "cdk-blocks/migrations/db") });
 const db = createKysely(store);
 const files = new FileBucket(scope, "midi-files", {
@@ -522,31 +525,146 @@ test("like lookup checks visibility and viewer without changing counts", async (
   assert.equal(Number(row.like_count), 1);
 });
 
-test("plays exclude the signed-in owner and require a published tune by an active author", async () => {
+const viewKey = crypto.randomBytes(32).toString("base64url");
+
+function view(id: string, accountId: string) {
+  return countView(db, id, viewKey, { accountId });
+}
+
+test("views atomically replace only the last viewer of a public tune by an active author", async () => {
   const subject = identity("performer");
   const key = await signInAccount(db, subject);
   const owner = await lookupAccount(db, subject.userSub, key);
   const listener = await lookupAccount(db, "issuer:listener", "key-listener");
   assert.ok(owner && listener);
   const { id } = await finishUpload(db, files, owner.id, await upload(owner.id));
-  assert.equal(await recordPlay(db, id, owner.id), false);
+  assert.equal(await view(id, owner.id), undefined);
   assert.equal(Number((await read(id)).play_count), 0);
-  assert.equal(await recordPlay(db, id, undefined), true);
-  assert.equal(await recordPlay(db, id, listener.id), true);
-  assert.equal(Number((await read(id)).play_count), 2);
+  const results = await Promise.all(Array.from({ length: 8 }, () => view(id, listener.id)));
+  assert.deepEqual(
+    results.filter((n) => n !== undefined),
+    [1],
+  );
+  assert.equal(await view(id, owner.id), undefined);
+  assert.equal(await view(id, listener.id), undefined);
+  assert.equal(await view(id, "author"), 2);
+  assert.equal(await view(id, listener.id), 3);
+  const other = await finishUpload(db, files, owner.id, await upload(owner.id));
+  assert.equal(await view(other.id, listener.id), 1);
+  const markers = await db
+    .selectFrom("tunes")
+    .select("last_viewer")
+    .where("id", "in", [id, other.id])
+    .execute();
+  assert.ok(markers.every((row) => row.last_viewer?.length === 43));
+  assert.notEqual(markers[0].last_viewer, markers[1].last_viewer);
   await db
     .updateTable("users")
     .set({ deleting_at: new Date() })
     .where("id", "=", owner.id)
     .execute();
-  assert.equal(await recordPlay(db, id, undefined), false);
-  assert.equal(await recordPlay(db, id, listener.id), false);
+  assert.equal(await view(id, "author"), undefined);
+  const active = await finishUpload(db, files, "author", await upload());
+  assert.equal(await view(active.id, owner.id), undefined);
   const row = await db
     .selectFrom("tunes")
     .select("play_count")
     .where("id", "=", id)
     .executeTakeFirstOrThrow();
-  assert.equal(Number(row.play_count), 2);
+  assert.equal(Number(row.play_count), 3);
+});
+
+test("watch RPC verifies guest cookies and the current account and isolates count failures", async (t) => {
+  const { handler } = await import("../cdk-blocks/index.handler");
+  const { id } = await finishUpload(db, files, "author", await upload());
+  await db
+    .updateTable("tunes")
+    .set({ play_count: 42, duration_ms: 0 })
+    .where("id", "=", id)
+    .execute();
+  function rpc(method: string, params: unknown[], cookie = "", httpMethod = "POST") {
+    return handler({
+      httpMethod,
+      path: "/cdk-blocks/api/" + method.split(".")[0],
+      headers: { host: "localhost", "content-type": "application/json", cookie },
+      body: JSON.stringify({ jsonrpc: "2.0", method, params, id: 1 }),
+      isBase64Encoded: false,
+    });
+  }
+  const watch = [id, null, "watch"];
+  async function open(cookie: string, params = watch) {
+    const response = await rpc("tunes.open", params, cookie);
+    assert.equal(response.headers["cache-control"], "private, no-store");
+    const { result } = JSON.parse(response.body);
+    assert.ok(result?.midiFileHandle);
+    assert.ok(!("last_viewer" in result.tune));
+    assert.equal(response.multiValueHeaders["Set-Cookie"].length, 0);
+    return result.tune.playCount;
+  }
+  async function issue(cookie = "") {
+    const response = await rpc("users.me", [], cookie);
+    assert.equal(JSON.parse(response.body).result, null);
+    assert.equal(response.headers["cache-control"], "private, no-store");
+    const values = response.multiValueHeaders?.["Set-Cookie"];
+    assert.equal(values?.length, 1);
+    const [pair, ...attrs] = values[0].split("; ");
+    assert.deepEqual(attrs, ["Path=/", "HttpOnly", "Secure", "SameSite=Lax", "Max-Age=2592000"]);
+    assert.ok(pair.startsWith("__Host-ct_viewer="));
+    return pair as string;
+  }
+  const guest = await issue();
+  const invalid = guest.slice(0, -1) + (guest.endsWith("A") ? "B" : "A");
+  assert.equal((await rpc("users.me", [], guest)).multiValueHeaders["Set-Cookie"].length, 0);
+  assert.ok((await issue(invalid)) !== guest);
+  assert.equal((await rpc("tunes.open", watch, guest, "GET")).statusCode, 405);
+  assert.equal(JSON.parse((await rpc("tunes.get", [id], guest)).body).result.tune.playCount, 42);
+  assert.equal(await open(guest, [id, null]), 42);
+  assert.equal(await open(""), 42);
+  assert.equal(await open(invalid), 42);
+  assert.equal(await open(guest + "; " + guest), 42);
+  const expired = Date.now() + 31 * 86400_000;
+  const clock = t.mock.method(Date, "now", () => expired);
+  assert.equal(await open(guest), 42);
+  assert.ok((await issue(guest)) !== guest);
+  clock.mock.restore();
+  assert.equal(await open(guest), 43);
+  assert.equal(await open(guest), 43);
+  const key = new Secret(scope, "view-key", { allowRuntimeWrite: true });
+  await key.put(crypto.randomBytes(32).toString("base64url"));
+  assert.equal(await open(guest), 43);
+  const replacement = await issue(guest);
+  assert.ok(replacement !== guest);
+  assert.equal(await open(replacement), 44);
+  const warn = t.mock.method(console, "warn", () => {});
+  const failure = t.mock.method(Kysely.prototype, "updateTable", () => {
+    throw new Error("Update unavailable");
+  });
+  assert.equal(await open(await issue()), 44);
+  failure.mock.restore();
+  assert.equal(warn.mock.callCount(), 1);
+
+  let account = "author";
+  const identity = async () => ({ userSub: "issuer:" + account });
+  t.mock.method(Auth.prototype, "getCurrentUser", identity);
+  t.mock.method(Auth.prototype, "requireAuth", identity);
+  const signedIn = () => replacement + "; ct_account=key-" + account;
+  assert.equal(await open(signedIn(), [id, account, "watch"]), 44);
+  assert.equal(await open(replacement + "; ct_account=wrong-key"), 44);
+  assert.equal(warn.mock.callCount(), 2);
+  account = "listener";
+  assert.equal(await open(signedIn(), [id, account, "watch"]), 45);
+  assert.equal(await open(signedIn()), 45);
+  account = "author";
+  assert.equal(await open(signedIn()), 45);
+  const errors = t.mock.method(console, "error", () => {});
+  const mismatch = await rpc("tunes.open", [id, "listener", "watch"], signedIn());
+  assert.ok(JSON.parse(mismatch.body).error);
+  assert.ok(JSON.parse((await rpc("tunes.open", [id, null, "other"], replacement)).body).error);
+  errors.mock.restore();
+  await updateTune(db, "author", { id, status: "draft" });
+  assert.equal(await open(signedIn(), [id, account, "watch"]), 45);
+  assert.equal(JSON.parse((await rpc("tunes.open", watch, signedIn())).body).result, null);
+  assert.equal(Number((await read(id)).play_count), 45);
 });
 
 test("likes express a target state and comment IDs survive lost responses", async () => {
@@ -582,12 +700,12 @@ test("likes express a target state and comment IDs survive lost responses", asyn
       liked: false,
       likeCount: 0,
     });
-  assert.equal(await recordPlay(db, id, undefined), true);
+  assert.equal(await view(id, "listener"), 1);
   await updateTune(db, "author", { ...fields, id, status: "draft" });
-  assert.equal(await recordPlay(db, id, undefined), false);
-  assert.equal(await recordPlay(db, id, "listener"), false);
+  assert.equal(await view(id, "third"), undefined);
+  assert.equal(await view(id, "listener"), undefined);
   assert.equal(Number((await read(id)).play_count), 1);
-  assert.equal(await recordPlay(db, "absent", undefined), false);
+  assert.equal(await view("absent", "listener"), undefined);
   await assert.rejects(setLike(db, "listener", input), { status: 404 });
   await assert.rejects(addComment(db, me, comment), { status: 404 });
 });
@@ -604,7 +722,7 @@ test("a failed file deletion hides the tune but keeps the key and can be resumed
   await assert.rejects(removeTune(db, broken, "author", id), /Simulated file failure/);
   assert.equal(await tuneQuery(db).where("tunes.id", "=", id).executeTakeFirst(), undefined);
   assert.deepEqual(await storedTune(id), { midi_file_key: key, status: "deleting" });
-  assert.equal(await recordPlay(db, id, "listener"), false);
+  assert.equal(await view(id, "listener"), undefined);
   assert.ok(await files.get(key));
   await assert.rejects(updateTune(db, "author", { id, ...fields }), { status: 404 });
   await assert.rejects(setLike(db, "listener", { tuneId: id, liked: true }), { status: 404 });
