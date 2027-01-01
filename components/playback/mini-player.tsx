@@ -5,7 +5,6 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import type { TuneListItem } from "cdk-blocks";
 import { usePlaybackSession, usePlaybackStatus, useVolume } from "@/hooks/use-playback";
-import { useRecordPlay } from "@/hooks/use-record-play";
 import { MiniPlayerContext, useMiniPlayer, type LastTune } from "@/hooks/use-mini-player";
 import { useCurrentUser } from "@/hooks/use-current-user";
 import { watchHref } from "@/lib/tune-url";
@@ -19,7 +18,6 @@ export function MiniPlayerProvider({ children }: { children: ReactNode }) {
   const pathname = usePathname();
   const volume = useVolume();
   const player = usePlaybackSession(volume.gain);
-  const recordPlay = useRecordPlay(player);
   const notify = useContext(Notify);
   const { user, loading, problem } = useCurrentUser();
   const accountId = user && !user.deleting ? user.id : null;
@@ -52,23 +50,23 @@ export function MiniPlayerProvider({ children }: { children: ReactNode }) {
         setCurrentTune(null);
         notify("tuneNotFound");
       }
-      const started =
-        same && ready
-          ? await player.play(checkPlayback(tune.id, null, unavailable))
-          : await player.load(
-              async (signal) =>
-                (
-                  await loadTuneSong(tune.id, signal, null, (detail) => {
-                    if (!detail) unavailable();
-                  })
-                ).song,
-              {
-                autoplay: true,
-              },
-            );
-      if (started && selected.current === tune.id) recordPlay(tune);
+      if (same && ready) {
+        await player.play(checkPlayback(tune.id, null, unavailable));
+      } else {
+        await player.load(
+          async (signal) =>
+            (
+              await loadTuneSong(tune.id, signal, null, (detail) => {
+                if (!detail) unavailable();
+              })
+            ).song,
+          {
+            autoplay: true,
+          },
+        );
+      }
     },
-    [notify, player, recordPlay],
+    [notify, player],
   );
 
   const stop = () => {

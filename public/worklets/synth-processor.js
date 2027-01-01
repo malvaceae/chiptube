@@ -113,8 +113,6 @@ class ChipTubeSynthProcessor extends scope.AudioWorkletProcessor {
         break;
       }
       case "play":
-        // シークや自動ループではリセットせず、明示的な再生・再開ごとに演奏分だけを数える。
-        this.engine.sequencer.playedFrames = this.engine.sequencer.scaledFrames = 0;
         this.engine.play();
         this.postStatus();
         break;
@@ -171,8 +169,6 @@ class ChipTubeSynthProcessor extends scope.AudioWorkletProcessor {
       playbackId: this.playbackId,
       currentTime: this.engine.currentTime,
       durationSeconds: this.engine.durationSeconds,
-      playedSeconds: seq.playedFrames / scope.sampleRate,
-      playedSongSeconds: seq.scaledFrames / scope.sampleRate,
       playing: this.engine.playing,
       ended: this.engine.ended,
       activeVoices: this.engine.voices.length,

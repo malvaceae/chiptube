@@ -3,6 +3,7 @@
 import { useRouter } from "next/navigation";
 import {
   useCallback,
+  useContext,
   useEffect,
   useLayoutEffect,
   useMemo,
@@ -17,7 +18,7 @@ import { useCurrentUser } from "@/hooks/use-current-user";
 import { useMiniPlayer } from "@/hooks/use-mini-player";
 import { usePlaybackSession } from "@/hooks/use-playback";
 import { useLocale } from "@/hooks/use-preferences";
-import { useRecordPlay } from "@/hooks/use-record-play";
+import { WatchVisit } from "@/hooks/use-watch-visit";
 import { TuneDisplay } from "@/lib/audio/tune-display";
 import { t } from "@/lib/i18n";
 import { midiChannelIndex, type MidiSong } from "@/lib/midi";
@@ -73,7 +74,7 @@ function TuneView({
   const { refresh, problem } = useCurrentUser();
   const { volume, lastTune: lastTuneRef } = useMiniPlayer();
   const player = usePlaybackSession(volume.gain);
-  const recordPlay = useRecordPlay(player);
+  const takeVisit = useContext(WatchVisit);
   const error = useSyncExternalStore(
     player.subscribe,
     () => player.getSnapshot().error,
@@ -129,28 +130,37 @@ function TuneView({
     if (accountId) refresh();
   }, [accountId, refresh, player, lastTuneRef, id]);
 
-  const load = useCallback(() => {
-    void player
-      .load(
-        async (signal) => {
-          const result = await loadTuneSong(id, signal, accountId, (detail) => {
-            if (!detail) return deny();
-            setTune(detail.tune);
-            setLiked(detail.likedByMe);
-            setOwner(detail.isOwner);
-          });
-          signal.throwIfAborted();
-          setSong(result.song);
-          return result.song;
-        },
-        { reportKeys: true },
-      )
-      .then((ready) => {
-        if (ready && start.current > 0) player.seek(start.current);
-      });
-  }, [accountId, deny, id, player]);
+  const load = useCallback(
+    (initial: boolean) => {
+      void player
+        .load(
+          async (signal) => {
+            const result = await loadTuneSong(
+              id,
+              signal,
+              accountId,
+              (detail) => {
+                if (!detail) return deny();
+                setTune(detail.tune);
+                setLiked(detail.likedByMe);
+                setOwner(detail.isOwner);
+              },
+              initial ? takeVisit : undefined,
+            );
+            signal.throwIfAborted();
+            setSong(result.song);
+            return result.song;
+          },
+          { reportKeys: true },
+        )
+        .then((ready) => {
+          if (ready && start.current > 0) player.seek(start.current);
+        });
+    },
+    [accountId, deny, id, player, takeVisit],
+  );
 
-  useEffect(load, [load]);
+  useEffect(() => load(true), [load]);
 
   const muted = useMemo(() => {
     if (!song || !solos.size) return mutes;
@@ -172,20 +182,17 @@ function TuneView({
     applied.current = muted;
   }, [player, muted]);
 
-  async function togglePlay() {
+  function togglePlay() {
     const { playing, starting } = player.getSnapshot();
     if (playing || starting) return player.pause();
-    if (!tune || !(await player.play(checkPlayback(id, accountId, deny)))) return;
-    recordPlay(tune, () => {
-      setTune((current) => current && { ...current, playCount: current.playCount + 1 });
-    });
+    if (tune) void player.play(checkPlayback(id, accountId, deny));
   }
 
   const failure = error && (
     <div className="line" role="alert">
       {t(locale, playbackError(error, !!song))}
       {!song && (
-        <button type="button" className="minor" onClick={load}>
+        <button type="button" className="minor" onClick={() => load(false)}>
           {t(locale, "tryAgain")}
         </button>
       )}
@@ -211,7 +218,7 @@ function TuneView({
               full={full}
               setFull={setFull}
               failure={full && failure}
-              onToggle={() => void togglePlay()}
+              onToggle={togglePlay}
             />
             <Mixer
               display={display}

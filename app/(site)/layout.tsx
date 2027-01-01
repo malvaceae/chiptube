@@ -4,6 +4,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "re
 import { usePathname, useSearchParams, useSelectedLayoutSegments } from "next/navigation";
 import { FeedNavigation, useFeedNavigation } from "@/hooks/use-feed-navigation";
 import { useLocale } from "@/hooks/use-preferences";
+import { useWatchVisit, WatchVisit } from "@/hooks/use-watch-visit";
 import { t, type MessageKey } from "@/lib/i18n";
 import { tuneIdFromQuery, watchHref } from "@/lib/tune-url";
 import { Header } from "./header";
@@ -37,6 +38,7 @@ export default function SiteLayout({ children }: { children: ReactNode }) {
   const [current, setCurrent] = useState(destination);
   const overlay = pathname === "/upload" && path !== "/upload";
   if (!overlay && current !== destination) setCurrent(destination);
+  const visit = useWatchVisit(current);
   const previous = useRef(current);
   useLayoutEffect(() => {
     const from = previous.current;
@@ -47,7 +49,7 @@ export default function SiteLayout({ children }: { children: ReactNode }) {
   return (
     <FeedNavigation value={navigation}>
       <Header key={current} home={path === "/"} />
-      {children}
+      <WatchVisit value={visit}>{children}</WatchVisit>
     </FeedNavigation>
   );
 }

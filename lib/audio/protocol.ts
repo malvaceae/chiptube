@@ -108,8 +108,6 @@ export type WorkletInboundMessage =
 export interface PlaybackStatus {
   currentTime: number;
   durationSeconds: number;
-  playedSeconds?: number;
-  playedSongSeconds?: number;
   playing: boolean;
   ended: boolean;
   activeVoices: number;

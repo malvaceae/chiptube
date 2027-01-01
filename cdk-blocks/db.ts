@@ -33,6 +33,7 @@ export interface DatabaseTables {
     duration_ms: Generated<number>;
     bpm: Generated<number>;
     play_count: Generated<number>;
+    last_viewer: string | null;
     like_count: Generated<number>;
     comment_count: Generated<number>;
     thumbnail_json: Generated<string>;

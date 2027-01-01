@@ -35,11 +35,15 @@ export async function loadTuneSong(
   signal: AbortSignal,
   accountId: string | null,
   onDetail?: (detail: Awaited<ReturnType<typeof tunes.open>>) => void,
+  takeVisit?: (id: string, accountId: string | null) => boolean,
 ) {
   // Strict Modeで直後に破棄される再生要求には署名を発行しない。
   await Promise.resolve();
   signal.throwIfAborted();
-  const detail = await tunes.open(id, accountId).catch(requestFailed);
+  const open = takeVisit?.(id, accountId)
+    ? tunes.open(id, accountId, "watch")
+    : tunes.open(id, accountId);
+  const detail = await open.catch(requestFailed);
   signal.throwIfAborted();
   onDetail?.(detail);
   if (!detail) throw new TuneUnavailable("Tune not found.");
