@@ -44,6 +44,14 @@ const plex = "IBM Plex Sans JP";
 const mono = "JetBrains Mono";
 const appFamilies = ["Inter", plex, mono];
 
+export function isTransparentColor(value: string) {
+  if (value === "transparent") return true;
+  const alpha =
+    value.match(/^(?:rgba|hsla)\([^,]+,[^,]+,[^,]+,\s*([^\s)]+)\s*\)$/i)?.[1] ??
+    value.match(/^(?:rgb|rgba|hsl|hsla)\([^/]+\/\s*([^\s)]+)\s*\)$/i)?.[1];
+  return alpha !== undefined && /^0(?:\.0+)?%?$/.test(alpha);
+}
+
 export const fontScenarios: FontScenario[] = [
   {
     path: "/",
@@ -186,8 +194,7 @@ async function sample(page: CdpPage, probes: FontProbe[]) {
         String.raw`(() => {
           const node = document.querySelector(${selector});
           if (!node) return { text: null, visible: false, weight: 0 };
-          const transparent = value => value === "transparent" ||
-            /(?:,|\/)\s*0(?:\.0+)?%?\s*\)$/.test(value);
+          const transparent = (${isTransparentColor.toString()});
           const walker = document.createTreeWalker(node, NodeFilter.SHOW_TEXT);
           let visible = false;
           for (let text = walker.nextNode(); text; text = walker.nextNode()) {
