@@ -325,7 +325,7 @@ SMF ⇄ MidiDocument ⇄ Studio (編集・履歴・録音)
 
 ## 9. 開発・検証と本番切り替え
 
-`npm run dev` はAWS認証情報なしでローカルDB・FileBucket・認証モックを使う。`npm test` は単体・バックエンド結合テスト、`npm run test:e2e` はSSR・APIの疎通と匿名時の認可を確認する。AWSでの検証は `npm run sandbox` がバックエンドのみ、`npm run sandbox:preview` がSSRを含む。
+`npm run dev` はAWS認証情報なしでローカルDB・FileBucket・認証モックを使う。`npm test` は単体・バックエンド結合テスト、`npm run test:e2e` はローカル開発・検証環境向けで、SSR・APIの疎通と匿名時の認可に加えて、ChromiumまたはChrome (`CHROME_PATH` 指定可) と `stubIdp` によるログインおよび架空作品の作成・削除を伴うブラウザ回帰テストを確認する。AWSでの検証は `npm run sandbox` がバックエンドのみ、`npm run sandbox:preview` がSSRを含む。
 
 本番切り替えは未実施。現行環境を維持し、次の順で進める。
 

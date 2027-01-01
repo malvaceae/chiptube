@@ -1,6 +1,14 @@
 import assert from "node:assert/strict";
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
-import { existsSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
+import {
+  accessSync,
+  constants,
+  existsSync,
+  mkdtempSync,
+  readdirSync,
+  rmSync,
+  statSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -22,6 +30,15 @@ interface KeyEventOptions {
   shift?: boolean;
 }
 
+interface TouchPointOptions {
+  radiusX?: number;
+  radiusY?: number;
+}
+
+const LOCAL_HOSTS = ["localhost", "127.0.0.1", "::1"] as const;
+const LOCAL_HOST_SET = new Set<string>([...LOCAL_HOSTS, "[::1]"]);
+const HOST_RESOLVER_RULES = `MAP * ~NOTFOUND, ${LOCAL_HOSTS.map((host) => `EXCLUDE ${host}`).join(", ")}`;
+
 const KEY_DEFS: Record<string, { code: string; keyCode: number; text?: string }> = {
   Enter: { code: "Enter", keyCode: 13, text: "\r" },
   Escape: { code: "Escape", keyCode: 27 },
@@ -34,73 +51,206 @@ const KEY_DEFS: Record<string, { code: string; keyCode: number; text?: string }>
   Backspace: { code: "Backspace", keyCode: 8 },
 };
 
-function findPlaywrightChromium(cacheDir: string, win: boolean): string[] {
-  if (!existsSync(cacheDir)) return [];
-  const entries = readdirSync(cacheDir)
-    .filter((name) => name.startsWith("chromium-"))
+export function assertLocalBrowserUrl(url: string): URL {
+  const parsed = new URL(url);
+  if (!LOCAL_HOST_SET.has(parsed.hostname.toLowerCase())) {
+    throw new Error(
+      `Browser E2E tests only target local hosts (${LOCAL_HOSTS.join(", ")}), got: ${parsed.origin}`,
+    );
+  }
+  return parsed;
+}
+
+function isRegularFile(path: string): boolean {
+  try {
+    return statSync(path).isFile();
+  } catch {
+    return false;
+  }
+}
+
+function findPlaywrightChromium(cacheDir: string, platform: NodeJS.Platform): string[] {
+  if (!cacheDir || !existsSync(cacheDir)) return [];
+  let entries: string[];
+  try {
+    entries = readdirSync(cacheDir);
+  } catch {
+    return [];
+  }
+  const revisions = entries
+    .filter((name) => /^chromium-\d+$/.test(name))
     .sort((a, b) => Number(b.slice(9)) - Number(a.slice(9)));
-  return entries.map((name) =>
-    win
-      ? join(cacheDir, name, "chrome-win64", "chrome.exe")
-      : join(cacheDir, name, "chrome-linux", "chrome"),
-  );
+  const relPaths =
+    platform === "win32"
+      ? [join("chrome-win64", "chrome.exe"), join("chrome-win", "chrome.exe")]
+      : platform === "darwin"
+        ? [
+            join(
+              "chrome-mac-arm64",
+              "Google Chrome for Testing.app",
+              "Contents",
+              "MacOS",
+              "Google Chrome for Testing",
+            ),
+            join(
+              "chrome-mac-x64",
+              "Google Chrome for Testing.app",
+              "Contents",
+              "MacOS",
+              "Google Chrome for Testing",
+            ),
+            join("chrome-mac", "Chromium.app", "Contents", "MacOS", "Chromium"),
+          ]
+        : [join("chrome-linux64", "chrome"), join("chrome-linux", "chrome")];
+  return revisions.flatMap((name) => relPaths.map((rel) => join(cacheDir, name, rel)));
 }
 
 export function findBrowserExecutable(): string {
   const fromEnv = process.env.CHROME_PATH?.trim();
-  if (fromEnv && existsSync(fromEnv)) return fromEnv;
+  if (fromEnv) {
+    if (!existsSync(fromEnv)) {
+      throw new Error(`CHROME_PATH does not exist: ${fromEnv}`);
+    }
+    if (!isRegularFile(fromEnv)) {
+      throw new Error(`CHROME_PATH is not a regular file: ${fromEnv}`);
+    }
+    if (process.platform !== "win32") {
+      try {
+        accessSync(fromEnv, constants.X_OK);
+      } catch {
+        throw new Error(`CHROME_PATH is not executable: ${fromEnv}`);
+      }
+    }
+    return fromEnv;
+  }
 
-  const win = process.platform === "win32";
+  const platform = process.platform;
   const home = process.env.HOME || process.env.USERPROFILE || "";
-  const candidates = win
-    ? [
-        ...findPlaywrightChromium(join(process.env.LOCALAPPDATA ?? "", "ms-playwright"), true),
-        join(
-          process.env.PROGRAMFILES ?? "C:\\Program Files",
-          "Google/Chrome/Application/chrome.exe",
-        ),
-        join(
-          process.env["PROGRAMFILES(X86)"] ?? "C:\\Program Files (x86)",
-          "Google/Chrome/Application/chrome.exe",
-        ),
-        join(process.env.LOCALAPPDATA ?? "", "Google/Chrome/Application/chrome.exe"),
-        join(
-          process.env["PROGRAMFILES(X86)"] ?? "C:\\Program Files (x86)",
-          "Microsoft/Edge/Application/msedge.exe",
-        ),
-        join(
-          process.env.PROGRAMFILES ?? "C:\\Program Files",
-          "Microsoft/Edge/Application/msedge.exe",
-        ),
-      ]
-    : [
-        ...findPlaywrightChromium(join(home, ".cache/ms-playwright"), false),
-        "/usr/bin/chromium",
-        "/usr/bin/chromium-browser",
-        "/usr/bin/google-chrome",
-        "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
-      ];
+  const customPlaywright = process.env.PLAYWRIGHT_BROWSERS_PATH?.trim();
+  const playwrightDirs = [
+    ...(customPlaywright && customPlaywright !== "0" ? [customPlaywright] : []),
+    platform === "win32"
+      ? join(process.env.LOCALAPPDATA ?? "", "ms-playwright")
+      : platform === "darwin"
+        ? join(home, "Library/Caches/ms-playwright")
+        : join(process.env.XDG_CACHE_HOME || join(home, ".cache"), "ms-playwright"),
+  ];
+  const playwrightCandidates = playwrightDirs.flatMap((dir) =>
+    findPlaywrightChromium(dir, platform),
+  );
+  const osCandidates =
+    platform === "win32"
+      ? [
+          join(
+            process.env.PROGRAMFILES ?? "C:\\Program Files",
+            "Google/Chrome/Application/chrome.exe",
+          ),
+          join(
+            process.env["PROGRAMFILES(X86)"] ?? "C:\\Program Files (x86)",
+            "Google/Chrome/Application/chrome.exe",
+          ),
+          join(process.env.LOCALAPPDATA ?? "", "Google/Chrome/Application/chrome.exe"),
+          join(
+            process.env["PROGRAMFILES(X86)"] ?? "C:\\Program Files (x86)",
+            "Microsoft/Edge/Application/msedge.exe",
+          ),
+          join(
+            process.env.PROGRAMFILES ?? "C:\\Program Files",
+            "Microsoft/Edge/Application/msedge.exe",
+          ),
+        ]
+      : platform === "darwin"
+        ? [
+            "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+            "/Applications/Chromium.app/Contents/MacOS/Chromium",
+          ]
+        : ["/usr/bin/chromium", "/usr/bin/chromium-browser", "/usr/bin/google-chrome"];
 
-  for (const path of candidates) {
-    if (path && existsSync(path)) return path;
+  for (const path of [...playwrightCandidates, ...osCandidates]) {
+    if (path && isRegularFile(path)) return path;
   }
   throw new Error("Chromium or Chrome executable not found (set CHROME_PATH)");
 }
 
-function stopProcessTree(child: ChildProcess) {
-  if (!child.pid) return;
-  if (process.platform === "win32") {
-    spawnSync("taskkill", ["/pid", String(child.pid), "/T", "/F"], { stdio: "ignore" });
-    return;
-  }
+function signalProcessGroup(pid: number, signal: NodeJS.Signals | 0): boolean {
   try {
-    child.kill("SIGKILL");
+    process.kill(-pid, signal);
+    return true;
   } catch {
-    // すでに終了済み。
+    return false;
   }
 }
 
-async function waitForWsEndpoint(child: ChildProcess, timeoutMs = 15_000): Promise<string> {
+function waitForChildExit(child: ChildProcess, timeoutMs: number): Promise<boolean> {
+  if (child.exitCode !== null || child.signalCode !== null) return Promise.resolve(true);
+  return new Promise<boolean>((resolve) => {
+    const timer = setTimeout(() => {
+      child.off("exit", onExit);
+      child.off("close", onExit);
+      resolve(false);
+    }, timeoutMs);
+    const onExit = () => {
+      clearTimeout(timer);
+      child.off("exit", onExit);
+      child.off("close", onExit);
+      resolve(true);
+    };
+    child.once("exit", onExit);
+    child.once("close", onExit);
+  });
+}
+
+async function stopProcessTree(child: ChildProcess): Promise<void> {
+  if (!child.pid) return;
+  if (process.platform === "win32") {
+    spawnSync("taskkill", ["/pid", String(child.pid), "/T", "/F"], { stdio: "ignore" });
+    await waitForChildExit(child, 3_000);
+    return;
+  }
+  const pid = child.pid;
+  if (!signalProcessGroup(pid, "SIGTERM")) {
+    try {
+      child.kill("SIGTERM");
+    } catch {
+      // すでに終了済み。
+    }
+  }
+  const exited = await waitForChildExit(child, 3_000);
+  if (exited && !signalProcessGroup(pid, 0)) return;
+  if (!signalProcessGroup(pid, "SIGKILL")) {
+    try {
+      child.kill("SIGKILL");
+    } catch {
+      // すでに終了済み。
+    }
+  }
+  await waitForChildExit(child, 2_000);
+  for (const deadline = Date.now() + 2_000; signalProcessGroup(pid, 0); await sleep(100)) {
+    if (Date.now() >= deadline) break;
+  }
+}
+
+async function removeProfileDir(profileDir: string): Promise<void> {
+  let lastError: unknown;
+  for (let i = 0; i < 10; i++) {
+    try {
+      rmSync(profileDir, { recursive: true, force: true });
+      return;
+    } catch (error) {
+      lastError = error;
+      await sleep(100);
+    }
+  }
+  if (existsSync(profileDir)) {
+    console.warn(`Failed to remove temporary Chromium profile (${profileDir}):`, lastError);
+  }
+}
+
+async function waitForWsEndpoint(
+  child: ChildProcess,
+  executable: string,
+  timeoutMs = 15_000,
+): Promise<string> {
   return await new Promise<string>((resolve, reject) => {
     let buffer = "";
     const timer = setTimeout(() => {
@@ -119,13 +269,21 @@ async function waitForWsEndpoint(child: ChildProcess, timeoutMs = 15_000): Promi
       cleanup();
       reject(new Error(`Chromium exited early (code=${code}, signal=${signal}):\n${buffer}`));
     };
+    const onError = (error: Error) => {
+      cleanup();
+      reject(
+        new Error(`Failed to launch Chromium (${executable}): ${error.message}`, { cause: error }),
+      );
+    };
     const cleanup = () => {
       clearTimeout(timer);
       child.stderr?.off("data", onData);
       child.off("exit", onExit);
+      child.off("error", onError);
     };
     child.stderr?.on("data", onData);
     child.once("exit", onExit);
+    child.once("error", onError);
   });
 }
 
@@ -147,8 +305,25 @@ export class CdpBrowser {
     this.child = child;
     this.ws = ws;
     this.profileDir = profileDir;
+    child.on("error", (error) => {
+      console.warn("Chromium process error:", error.message);
+    });
     ws.addEventListener("message", (event) => {
       const payload = JSON.parse(String(event.data)) as CdpResponse;
+      if (
+        payload.method === "Page.javascriptDialogOpening" &&
+        payload.sessionId &&
+        payload.params?.type === "beforeunload"
+      ) {
+        // 未保存のまま遷移・終了しても後続テストを止めないようbeforeunloadを承諾する。
+        void this.send(
+          "Page.handleJavaScriptDialog",
+          { accept: true },
+          payload.sessionId,
+          2_000,
+        ).catch(() => {});
+        return;
+      }
       if (typeof payload.id !== "number") return;
       const entry = this.pending.get(payload.id);
       if (!entry) return;
@@ -172,28 +347,36 @@ export class CdpBrowser {
   static async launch(): Promise<CdpBrowser> {
     const executable = findBrowserExecutable();
     const profileDir = mkdtempSync(join(tmpdir(), "chiptube-cdp-"));
-    const child = spawn(
-      executable,
-      [
-        "--headless=new",
-        "--remote-debugging-port=0",
-        `--user-data-dir=${profileDir}`,
-        "--no-first-run",
-        "--no-default-browser-check",
-        "--disable-background-networking",
-        "--disable-default-apps",
-        "--disable-extensions",
-        "--disable-sync",
-        "--disable-translate",
-        "--mute-audio",
-        "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE localhost, EXCLUDE 127.0.0.1, EXCLUDE ::1",
-        "about:blank",
-      ],
-      { stdio: ["ignore", "ignore", "pipe"] },
-    );
-
+    let child: ChildProcess | null = null;
     try {
-      const wsUrl = await waitForWsEndpoint(child);
+      try {
+        child = spawn(
+          executable,
+          [
+            "--headless=new",
+            "--remote-debugging-port=0",
+            `--user-data-dir=${profileDir}`,
+            "--no-first-run",
+            "--no-default-browser-check",
+            "--disable-background-networking",
+            "--disable-default-apps",
+            "--disable-extensions",
+            "--disable-sync",
+            "--disable-translate",
+            "--mute-audio",
+            `--host-resolver-rules=${HOST_RESOLVER_RULES}`,
+            "about:blank",
+          ],
+          {
+            stdio: ["ignore", "ignore", "pipe"],
+            detached: process.platform !== "win32",
+          },
+        );
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        throw new Error(`Failed to launch Chromium (${executable}): ${message}`, { cause: error });
+      }
+      const wsUrl = await waitForWsEndpoint(child, executable);
       const ws = new WebSocket(wsUrl);
       await new Promise<void>((resolve, reject) => {
         ws.addEventListener("open", () => resolve(), { once: true });
@@ -203,8 +386,8 @@ export class CdpBrowser {
       });
       return new CdpBrowser(child, ws, profileDir);
     } catch (error) {
-      stopProcessTree(child);
-      rmSync(profileDir, { recursive: true, force: true });
+      if (child) await stopProcessTree(child);
+      await removeProfileDir(profileDir);
       throw error;
     }
   }
@@ -227,8 +410,25 @@ export class CdpBrowser {
     });
   }
 
-  async grantPermissions(origin: string, permissions: string[]): Promise<void> {
-    await this.send("Browser.grantPermissions", { origin, permissions });
+  async grantPermissions(
+    origin: string,
+    permissions: string[],
+    options: { timeoutMs?: number; maxAttempts?: number } = {},
+  ): Promise<void> {
+    const timeoutMs = options.timeoutMs ?? 2_000;
+    const maxAttempts = options.maxAttempts ?? 4;
+    // Chromium 159では起動直後のBrowser.grantPermissionsが無応答になることがあるため、短いタイムアウトで再送する。
+    for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+      try {
+        await this.send("Browser.grantPermissions", { origin, permissions }, undefined, timeoutMs);
+        return;
+      } catch (error) {
+        const isTimeout =
+          error instanceof Error &&
+          error.message.startsWith("CDP timeout waiting for Browser.grantPermissions");
+        if (!isTimeout || attempt === maxAttempts) throw error;
+      }
+    }
   }
 
   async openPage(width = 1280, height = 800): Promise<CdpPage> {
@@ -254,15 +454,8 @@ export class CdpBrowser {
       // 強制終了にフォールバックする。
     }
     this.ws.close();
-    stopProcessTree(this.child);
-    for (let i = 0; i < 10; i++) {
-      try {
-        rmSync(this.profileDir, { recursive: true, force: true });
-        return;
-      } catch {
-        await sleep(100);
-      }
-    }
+    await stopProcessTree(this.child);
+    await removeProfileDir(this.profileDir);
   }
 }
 
@@ -334,7 +527,7 @@ export class CdpPage {
   }
 
   async goto(url: string, timeoutMs = 15_000): Promise<void> {
-    const target = new URL(url);
+    const target = assertLocalBrowserUrl(url);
     await this.send("Page.navigate", { url: target.href });
     await this.waitFor(
       `document.readyState === "complete" && location.pathname === ${JSON.stringify(target.pathname)} && location.search === ${JSON.stringify(target.search)}`,
@@ -414,10 +607,13 @@ export class CdpPage {
     });
   }
 
-  async tapAt(x: number, y: number): Promise<void> {
+  async tapAt(x: number, y: number, options: TouchPointOptions = {}): Promise<void> {
+    const point: Record<string, unknown> = { x, y };
+    if (options.radiusX !== undefined) point.radiusX = options.radiusX;
+    if (options.radiusY !== undefined) point.radiusY = options.radiusY;
     await this.send("Input.dispatchTouchEvent", {
       type: "touchStart",
-      touchPoints: [{ x, y }],
+      touchPoints: [point],
     });
     await this.send("Input.dispatchTouchEvent", {
       type: "touchEnd",

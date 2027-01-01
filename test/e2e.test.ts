@@ -9,7 +9,7 @@ import type { tunes as tunesType, users as usersType } from "../cdk-blocks/index
 import { encodeSmf } from "../lib/midi";
 import { createDefaultStudioProject } from "../lib/studio/project";
 import { MIDI_CONTENT_TYPE } from "../lib/validation/schemas";
-import { CdpBrowser, type CdpPage } from "./cdp";
+import { assertLocalBrowserUrl, CdpBrowser, type CdpPage } from "./cdp";
 
 const isWin = process.platform === "win32";
 
@@ -22,7 +22,6 @@ let browserSession: BrowserSession | null = null;
 
 interface BrowserSession {
   browser: CdpBrowser;
-  page: CdpPage;
   accountId: string;
   cookieHeader: string;
   tuneId: string;
@@ -79,25 +78,37 @@ async function waitForServerExit(pid: number, ms: number) {
   return true;
 }
 
-test.after(async () => {
-  if (browserSession) {
-    const { browser, page, accountId, cookieHeader, tuneId } = browserSession;
-    browserSession = null;
-    try {
-      await withAuth(() => api.tunes.remove(accountId, tuneId), cookieHeader);
-    } finally {
-      await page.close();
-      await browser.close();
-    }
-  }
+async function stopDevServer() {
   if (!server?.pid) return;
+  const pid = server.pid;
+  server = null;
   if (isWin) {
-    spawnSync("taskkill", ["/pid", String(server.pid), "/T", "/F"], { stdio: "ignore" });
+    spawnSync("taskkill", ["/pid", String(pid), "/T", "/F"], { stdio: "ignore" });
     return;
   }
-  if (!signalServer(server.pid, "SIGTERM") || (await waitForServerExit(server.pid, 15_000))) return;
-  signalServer(server.pid, "SIGKILL");
-  await waitForServerExit(server.pid, 2_000);
+  if (!signalServer(pid, "SIGTERM") || (await waitForServerExit(pid, 15_000))) return;
+  signalServer(pid, "SIGKILL");
+  await waitForServerExit(pid, 2_000);
+}
+
+test.after(async () => {
+  let cleanupError: unknown;
+  try {
+    if (browserSession) {
+      const { browser, accountId, cookieHeader, tuneId } = browserSession;
+      browserSession = null;
+      try {
+        await withAuth(() => api.tunes.remove(accountId, tuneId), cookieHeader);
+      } catch (error) {
+        cleanupError = error;
+      } finally {
+        await browser.close();
+      }
+    }
+  } finally {
+    await stopDevServer();
+  }
+  if (cleanupError) throw cleanupError;
 });
 
 async function connectApi() {
@@ -216,10 +227,12 @@ test("a supplied account id never replaces authentication", async () => {
 
 async function ensureBrowserSession(): Promise<BrowserSession> {
   if (browserSession) return browserSession;
-  const origin = new URL(baseUrl).origin;
+  const origin = assertLocalBrowserUrl(baseUrl).origin;
+  assertLocalBrowserUrl(api.url);
   const browser = await CdpBrowser.launch();
-  const page = await browser.openPage(1280, 800);
+  let page: CdpPage | null = null;
   try {
+    page = await browser.openPage(1280, 800);
     await browser.grantPermissions(origin, ["clipboardReadWrite", "clipboardSanitizedWrite"]);
     await page.goto(new URL("/", baseUrl).href);
     await page.waitFor(`Boolean(document.querySelector(".user"))`, "account menu button");
@@ -298,12 +311,24 @@ async function ensureBrowserSession(): Promise<BrowserSession> {
         }),
       cookieHeader,
     );
-    browserSession = { browser, page, accountId: me.id, cookieHeader, tuneId: created.id };
+    await page.close();
+    page = null;
+    browserSession = { browser, accountId: me.id, cookieHeader, tuneId: created.id };
     return browserSession;
   } catch (error) {
-    await page.close();
+    await page?.close();
     await browser.close();
     throw error;
+  }
+}
+
+async function withBrowserPage<T>(fn: (page: CdpPage, tuneId: string) => Promise<T>): Promise<T> {
+  const { browser, tuneId } = await ensureBrowserSession();
+  const page = await browser.openPage(1280, 800);
+  try {
+    return await fn(page, tuneId);
+  } finally {
+    await page.close();
   }
 }
 
@@ -363,376 +388,473 @@ async function closeEditDialogIfOpen(page: CdpPage) {
 }
 
 test("regression: held Enter repeats neither oscillate dialogs nor close visibility confirmation", async () => {
-  const { page, tuneId } = await ensureBrowserSession();
-  await openTunePage(page, tuneId);
+  await withBrowserPage(async (page, tuneId) => {
+    await openTunePage(page, tuneId);
 
-  const launchers = [
-    {
-      label: "share dialog",
-      selector: '.interact button[aria-haspopup="dialog"]',
-      openQuery: `Boolean(document.querySelector("dialog[open]"))`,
-      holdsAfterOpen: true,
-    },
-    {
-      label: "MIDI download dialog",
-      selector: '.interact button[aria-haspopup="dialog"]:last-of-type',
-      openQuery: `Boolean(document.querySelector("dialog[open]"))`,
-      holdsAfterOpen: false,
-    },
-    {
-      label: "frame rate popover",
-      selector: ".frameBtn",
-      openQuery: `Boolean(document.querySelector("#ratePanel:popover-open"))`,
-      holdsAfterOpen: false,
-    },
-  ];
+    const launchers = [
+      {
+        label: "share dialog",
+        selector: '.interact button[aria-haspopup="dialog"]',
+        openQuery: `Boolean(document.querySelector("dialog[open]"))`,
+        holdsAfterOpen: true,
+      },
+      {
+        label: "MIDI download dialog",
+        selector: '.interact button[aria-haspopup="dialog"]:last-of-type',
+        openQuery: `Boolean(document.querySelector("dialog[open]"))`,
+        holdsAfterOpen: false,
+      },
+      {
+        label: "frame rate popover",
+        selector: ".frameBtn",
+        openQuery: `Boolean(document.querySelector("#ratePanel:popover-open"))`,
+        holdsAfterOpen: false,
+      },
+    ];
 
-  for (const launcher of launchers) {
-    await page.eval(`document.querySelector(${JSON.stringify(launcher.selector)}).focus()`);
+    for (const launcher of launchers) {
+      await page.eval(`document.querySelector(${JSON.stringify(launcher.selector)}).focus()`);
+      await resetToggleLog(page);
+      await page.keyDown("Enter");
+      for (let i = 0; i < 6; i++) {
+        await page.keyDown("Enter", { repeat: true });
+      }
+      await page.raf(2);
+      const duringHold = await page.eval<boolean>(launcher.openQuery);
+      const logDuringHold = await readToggleLog(page);
+      assert.equal(duringHold, false, `${launcher.label} opened before Enter keyup`);
+      assert.deepEqual(logDuringHold, [], `${launcher.label} toggled during Enter repeat`);
+
+      await page.keyUp("Enter");
+      await page.waitFor(launcher.openQuery, `${launcher.label} open after Enter keyup`);
+      const logAfterRelease = await readToggleLog(page);
+      assert.ok(
+        logAfterRelease.some(([state]) => state === "open"),
+        `${launcher.label} did not emit open event after Enter keyup`,
+      );
+      assert.equal(
+        logAfterRelease.at(-1)?.[0],
+        "open",
+        `${launcher.label} did not stay open after release: ${JSON.stringify(logAfterRelease)}`,
+      );
+      // React Strict Mode (dev) の初回 mount/cleanup/remount を超えて反復開閉していないこと。
+      assert.ok(
+        logAfterRelease.length <= 3,
+        `${launcher.label} oscillated on release: ${JSON.stringify(logAfterRelease)}`,
+      );
+
+      if (launcher.holdsAfterOpen) {
+        await resetToggleLog(page);
+        for (let i = 0; i < 4; i++) {
+          await page.keyDown("Enter", { repeat: true });
+        }
+        await page.raf(2);
+        await page.keyUp("Enter");
+        await page.raf(2);
+        assert.equal(
+          await page.eval<boolean>(launcher.openQuery),
+          true,
+          `${launcher.label} closed during repeated Enter while open`,
+        );
+        assert.deepEqual(
+          await readToggleLog(page),
+          [],
+          `${launcher.label} toggled during repeated Enter while open`,
+        );
+      }
+
+      await page.pressKey("Escape");
+      await page.waitFor(`!(${launcher.openQuery})`, `${launcher.label} closed on Escape`);
+      await page.assertActiveElement(launcher.selector, `${launcher.label} focus restore`);
+    }
+
+    // 編集画面で公開範囲を変え、確認切替後に反復Enterが届いても閉じないことを検証する。
+    await page.eval(`document.querySelector(".ownerActions .minor").click()`);
+    await page.waitFor(
+      `Boolean(document.querySelector("dialog[open] #titleField"))`,
+      "edit dialog",
+    );
+    await page.eval(
+      `(() => {
+        const input = document.querySelector("#titleField");
+        const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set;
+        setter.call(input, "E2E Regression Tune Draft");
+        input.dispatchEvent(new Event("input", { bubbles: true }));
+        const radios = [...document.querySelectorAll('dialog[open] input[type="radio"]')];
+        const unchecked = radios.find((r) => !r.checked);
+        unchecked.click();
+      })()`,
+    );
+    const editHeading = await page.eval<string>(
+      `document.querySelector("dialog[open] h2").textContent`,
+    );
+    await page.eval(`document.querySelector('dialog[open] form button[type="submit"]').focus()`);
     await resetToggleLog(page);
     await page.keyDown("Enter");
+    await page.waitFor(
+      `document.querySelector("dialog[open] h2")?.textContent !== ${JSON.stringify(editHeading)}`,
+      "visibility confirmation heading",
+    );
+    const confirmHeading = await page.eval<string>(
+      `document.querySelector("dialog[open] h2").textContent`,
+    );
     for (let i = 0; i < 6; i++) {
       await page.keyDown("Enter", { repeat: true });
     }
     await page.raf(2);
-    const duringHold = await page.eval<boolean>(launcher.openQuery);
-    const logDuringHold = await readToggleLog(page);
-    assert.equal(duringHold, false, `${launcher.label} opened before Enter keyup`);
-    assert.deepEqual(logDuringHold, [], `${launcher.label} toggled during Enter repeat`);
-
     await page.keyUp("Enter");
-    await page.waitFor(launcher.openQuery, `${launcher.label} open after Enter keyup`);
-    const logAfterRelease = await readToggleLog(page);
-    assert.ok(
-      logAfterRelease.some(([state]) => state === "open"),
-      `${launcher.label} did not emit open event after Enter keyup`,
+    await page.raf(2);
+    assert.equal(
+      await page.eval<string>(`document.querySelector("dialog[open] h2")?.textContent ?? ""`),
+      confirmHeading,
+      "visibility confirmation closed during repeated Enter",
     );
     assert.equal(
-      logAfterRelease.at(-1)?.[0],
-      "open",
-      `${launcher.label} did not stay open after release: ${JSON.stringify(logAfterRelease)}`,
-    );
-    // React Strict Mode (dev) の初回 mount/cleanup/remount を超えて反復開閉していないこと。
-    assert.ok(
-      logAfterRelease.length <= 3,
-      `${launcher.label} oscillated on release: ${JSON.stringify(logAfterRelease)}`,
+      (await readToggleLog(page)).filter(([state]) => state === "closed").length,
+      0,
+      "dialog emitted close event during repeated Enter",
     );
 
-    if (launcher.holdsAfterOpen) {
-      await resetToggleLog(page);
-      for (let i = 0; i < 4; i++) {
-        await page.keyDown("Enter", { repeat: true });
-      }
-      await page.raf(2);
-      await page.keyUp("Enter");
-      await page.raf(2);
-      assert.equal(
-        await page.eval<boolean>(launcher.openQuery),
-        true,
-        `${launcher.label} closed during repeated Enter while open`,
-      );
-      assert.deepEqual(
-        await readToggleLog(page),
-        [],
-        `${launcher.label} toggled during repeated Enter while open`,
-      );
-    }
-
+    // Escで編集画面に戻り、入力値が保たれていること。
     await page.pressKey("Escape");
-    await page.waitFor(`!(${launcher.openQuery})`, `${launcher.label} closed on Escape`);
-    await page.assertActiveElement(launcher.selector, `${launcher.label} focus restore`);
-  }
-
-  // 編集画面で公開範囲を変え、確認切替後に反復Enterが届いても閉じないことを検証する。
-  await page.eval(`document.querySelector(".ownerActions .minor").click()`);
-  await page.waitFor(`Boolean(document.querySelector("dialog[open] #titleField"))`, "edit dialog");
-  await page.eval(
-    `(() => {
-      const input = document.querySelector("#titleField");
-      const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set;
-      setter.call(input, "E2E Regression Tune Draft");
-      input.dispatchEvent(new Event("input", { bubbles: true }));
-      const radios = [...document.querySelectorAll('dialog[open] input[type="radio"]')];
-      const unchecked = radios.find((r) => !r.checked);
-      unchecked.click();
-    })()`,
-  );
-  const editHeading = await page.eval<string>(
-    `document.querySelector("dialog[open] h2").textContent`,
-  );
-  await page.eval(`document.querySelector('dialog[open] form button[type="submit"]').focus()`);
-  await resetToggleLog(page);
-  await page.keyDown("Enter");
-  await page.waitFor(
-    `document.querySelector("dialog[open] h2")?.textContent !== ${JSON.stringify(editHeading)}`,
-    "visibility confirmation heading",
-  );
-  const confirmHeading = await page.eval<string>(
-    `document.querySelector("dialog[open] h2").textContent`,
-  );
-  for (let i = 0; i < 6; i++) {
-    await page.keyDown("Enter", { repeat: true });
-  }
-  await page.raf(2);
-  await page.keyUp("Enter");
-  await page.raf(2);
-  assert.equal(
-    await page.eval<string>(`document.querySelector("dialog[open] h2")?.textContent ?? ""`),
-    confirmHeading,
-    "visibility confirmation closed during repeated Enter",
-  );
-  assert.equal(
-    (await readToggleLog(page)).filter(([state]) => state === "closed").length,
-    0,
-    "dialog emitted close event during repeated Enter",
-  );
-
-  // Escで編集画面に戻り、入力値が保たれていること。
-  await page.pressKey("Escape");
-  await page.waitFor(
-    `document.querySelector("dialog[open] h2")?.textContent === ${JSON.stringify(editHeading)}`,
-    "returned to edit heading on Escape",
-  );
-  assert.equal(
-    await page.eval<string>(`document.querySelector("#titleField").value`),
-    "E2E Regression Tune Draft",
-    "edited title lost when backing out of confirmation",
-  );
-  await closeEditDialogIfOpen(page);
+    await page.waitFor(
+      `document.querySelector("dialog[open] h2")?.textContent === ${JSON.stringify(editHeading)}`,
+      "returned to edit heading on Escape",
+    );
+    assert.equal(
+      await page.eval<string>(`document.querySelector("#titleField").value`),
+      "E2E Regression Tune Draft",
+      "edited title lost when backing out of confirmation",
+    );
+    await closeEditDialogIfOpen(page);
+  });
 });
 
-test("regression: viewer focus-visible never collapses deck controls in fullscreen or narrow width", async () => {
-  const { page, tuneId } = await ensureBrowserSession();
-  await openTunePage(page, tuneId);
-  await page.waitFor(`Boolean(document.querySelector(".centerplay:enabled"))`, "player ready");
+test("regression: viewer keeps focus ring pseudo-element mounted and preserves deck controls in fullscreen and narrow width", async () => {
+  await withBrowserPage(async (page, tuneId) => {
+    await openTunePage(page, tuneId);
+    await page.waitFor(`Boolean(document.querySelector(".centerplay:enabled"))`, "player ready");
 
-  async function assertDeckVisible(mode: string) {
-    await page.eval(`document.querySelector(".centerplay").focus()`);
-    await page.pressKey("Tab", { shift: true });
-    await page.assertActiveElement(".viewer", `${mode} focus moved to viewer`);
-    await page.pressKey(" ");
+    async function assertViewerAndDeck(mode: string, expectedPosition: "fixed" | "relative") {
+      // フォーカス前でも.viewerの包含ブロックと::after疑似要素が常設されていることを確かめる。
+      await page.eval(`document.querySelector(".centerplay").focus()`);
+      await page.raf(2);
+      const beforeFocus = await page.eval<{
+        focusVisible: boolean;
+        position: string;
+        afterContent: string;
+        afterVisibility: string;
+      }>(
+        `(() => {
+          const viewer = document.querySelector(".viewer");
+          const style = getComputedStyle(viewer);
+          const after = getComputedStyle(viewer, "::after");
+          return {
+            focusVisible: Boolean(viewer?.matches(":focus-visible")),
+            position: style.position,
+            afterContent: after.content,
+            afterVisibility: after.visibility,
+          };
+        })()`,
+      );
+      assert.equal(
+        beforeFocus.focusVisible,
+        false,
+        `${mode}: .viewer must not match :focus-visible before focus`,
+      );
+      assert.equal(
+        beforeFocus.position,
+        expectedPosition,
+        `${mode}: .viewer must keep position ${expectedPosition} before focus`,
+      );
+      assert.notEqual(
+        beforeFocus.afterContent,
+        "none",
+        `${mode}: .viewer::after must stay mounted before focus`,
+      );
+      assert.equal(
+        beforeFocus.afterVisibility,
+        "hidden",
+        `${mode}: .viewer::after should be hidden before focus`,
+      );
+
+      // 時刻表示のクリックで.viewerへフォーカスを移し、Spaceで再生切替と:focus-visibleを同時に起こす。
+      const clockPoint = await page.eval<{ x: number; y: number } | null>(
+        `(() => {
+          const clock = document.querySelector(".deck .clock");
+          if (!clock) return null;
+          clock.scrollIntoView({ block: "center" });
+          const rect = clock.getBoundingClientRect();
+          return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
+        })()`,
+      );
+      assert.ok(clockPoint, `${mode}: missing .deck .clock coordinate`);
+      await page.clickAt(clockPoint.x, clockPoint.y);
+      await page.raf(2);
+      await page.assertActiveElement(".viewer", `${mode} clicking .clock moves focus to .viewer`);
+
+      await page.pressKey(" ");
+      await page.raf(2);
+      await page.assertActiveElement(".viewer", `${mode} viewer stays focused after Space`);
+      const snapshot = await page.eval<{
+        focusVisible: boolean;
+        afterContent: string;
+        afterVisibility: string;
+        line: { width: number; height: number } | null;
+        seek: { width: number; height: number } | null;
+      }>(
+        `(() => {
+          const viewer = document.querySelector(".viewer");
+          const after = getComputedStyle(viewer, "::after");
+          const line = document.querySelector(".deck > .line")?.getBoundingClientRect();
+          const seek = document.querySelector(".deck > .seek")?.getBoundingClientRect();
+          return {
+            focusVisible: Boolean(viewer?.matches(":focus-visible")),
+            afterContent: after.content,
+            afterVisibility: after.visibility,
+            line: line ? { width: line.width, height: line.height } : null,
+            seek: seek ? { width: seek.width, height: seek.height } : null,
+          };
+        })()`,
+      );
+      assert.equal(snapshot.focusVisible, true, `${mode}: .viewer must match :focus-visible`);
+      assert.notEqual(
+        snapshot.afterContent,
+        "none",
+        `${mode}: .viewer::after must stay mounted on :focus-visible`,
+      );
+      assert.equal(
+        snapshot.afterVisibility,
+        "visible",
+        `${mode}: .viewer::after must become visible on :focus-visible`,
+      );
+      assert.ok(
+        snapshot.line && snapshot.line.width > 0 && snapshot.line.height > 0,
+        `${mode}: .deck > .line collapsed: ${JSON.stringify(snapshot.line)}`,
+      );
+      assert.ok(
+        snapshot.seek && snapshot.seek.width > 0 && snapshot.seek.height > 0,
+        `${mode}: .deck > .seek collapsed: ${JSON.stringify(snapshot.seek)}`,
+      );
+      // 再生したまま次の測定へ進まないよう停止する。
+      await page.pressKey(" ");
+      await page.raf(2);
+    }
+
+    // 全画面 (デスクトップ幅)
+    await page.eval(`document.querySelector(".expBtn").click()`);
+    await page.waitFor(`Boolean(document.querySelector(".view.full"))`, "fullscreen entered");
     await page.raf(2);
-    // 再生開始でcenterplayへフォーカスが戻る経路でも.viewer側がfocus-visibleを維持する。
-    await page.assertActiveElement(".viewer", `${mode} viewer stays focused after Space`);
-    const snapshot = await page.eval<{
-      focusVisible: boolean;
-      line: { width: number; height: number } | null;
-      seek: { width: number; height: number } | null;
-    }>(
-      `(() => {
-        const viewer = document.querySelector(".viewer");
-        const line = document.querySelector(".deck > .line")?.getBoundingClientRect();
-        const seek = document.querySelector(".deck > .seek")?.getBoundingClientRect();
-        return {
-          focusVisible: Boolean(viewer?.matches(":focus-visible")),
-          line: line ? { width: line.width, height: line.height } : null,
-          seek: seek ? { width: seek.width, height: seek.height } : null,
-        };
-      })()`,
-    );
-    assert.equal(snapshot.focusVisible, true, `${mode}: .viewer must match :focus-visible`);
-    assert.ok(
-      snapshot.line && snapshot.line.width > 0 && snapshot.line.height > 0,
-      `${mode}: .deck > .line collapsed: ${JSON.stringify(snapshot.line)}`,
-    );
-    assert.ok(
-      snapshot.seek && snapshot.seek.width > 0 && snapshot.seek.height > 0,
-      `${mode}: .deck > .seek collapsed: ${JSON.stringify(snapshot.seek)}`,
-    );
-    // 再生したまま次の測定へ進まないよう停止する。
-    await page.pressKey(" ");
-    await page.raf(2);
-  }
+    await assertViewerAndDeck("fullscreen", "fixed");
+    await page.pressKey("Escape");
+    await page.waitFor(`!document.querySelector(".view.full")`, "fullscreen exited");
 
-  // 全画面 (デスクトップ幅)
-  await page.eval(`document.querySelector(".expBtn").click()`);
-  await page.waitFor(`Boolean(document.querySelector(".view.full"))`, "fullscreen entered");
-  await page.raf(2);
-  await assertDeckVisible("fullscreen");
-  await page.pressKey("Escape");
-  await page.waitFor(`!document.querySelector(".view.full")`, "fullscreen exited");
-
-  // 狭幅 (640px以下)
-  await page.setViewport(375, 740);
-  await page.raf(3);
-  await assertDeckVisible("narrow 375x740");
+    // 狭幅 (640px以下)
+    await page.setViewport(375, 740);
+    await page.raf(3);
+    await assertViewerAndDeck("narrow 375x740", "relative");
+  });
 });
 
 test("regression: tapping tag gap or hint focuses #tagField without removing tags", async () => {
-  const { page, tuneId } = await ensureBrowserSession();
-  await openTunePage(page, tuneId);
-  await page.eval(`document.querySelector(".ownerActions .minor").click()`);
-  await page.waitFor(`Boolean(document.querySelector("#tagField"))`, "tag field");
+  await withBrowserPage(async (page, tuneId) => {
+    await openTunePage(page, tuneId);
+    await page.eval(`document.querySelector(".ownerActions .minor").click()`);
+    await page.waitFor(`Boolean(document.querySelector("#tagField"))`, "tag field");
 
-  // タグをもう1件追加し、複数タグと余白がある状態にする。
-  await page.eval(`document.querySelector("#tagField").focus()`);
-  await page.insertText("e2e-beta");
-  await page.pressKey("Enter");
-  await page.waitFor(
-    `document.querySelectorAll("#tokens .token").length === 2`,
-    "two tags rendered",
-  );
-
-  async function verifyPoints(mode: string, useTouch: boolean) {
-    // 入力欄からフォーカスを外してから余白と説明文を押す。
-    await page.eval(
-      `document.querySelector(".dialogHead h2").setAttribute("tabindex", "-1"); document.querySelector(".dialogHead h2").focus();`,
+    // タグをもう1件追加し、複数タグと余白がある状態にする。
+    await page.eval(`document.querySelector("#tagField").focus()`);
+    await page.insertText("e2e-beta");
+    await page.pressKey("Enter");
+    await page.waitFor(
+      `document.querySelectorAll("#tokens .token").length === 2`,
+      "two tags rendered",
     );
-    await page.raf(2);
 
-    const targets = await page.eval<{
-      gap: { x: number; y: number; hitClass: string } | null;
-      hint: { x: number; y: number } | null;
-    }>(
-      `(() => {
-        const entry = document.querySelector(".tagEntry");
-        const tokens = [...document.querySelectorAll("#tokens .token")];
-        const toggle = document.querySelector(".tagToggle")?.getBoundingClientRect();
-        const box = document.querySelector(".tagBox")?.getBoundingClientRect();
-        const hint = document.querySelector("#tagHint");
-        let gap = null;
-        if (entry && tokens.length && box && toggle) {
+    async function verifyPoints(mode: string, useTouch: boolean) {
+      await page.eval(
+        `document.querySelector(".dialogHead h2").setAttribute("tabindex", "-1"); document.querySelector(".dialogHead h2").focus();`,
+      );
+      await page.raf(2);
+
+      // スクロール後の座標で、入力欄本体やタグボタンではない余白を狙う。
+      const gap = await page.eval<{
+        x: number;
+        y: number;
+        isGap: boolean;
+        hit: string;
+      } | null>(
+        `(() => {
+          const boxEl = document.querySelector(".tagBox");
+          const tokens = [...document.querySelectorAll("#tokens .token")];
+          const fieldEl = document.querySelector("#tagField");
+          const toggleEl = document.querySelector(".tagToggle");
+          if (!boxEl || !tokens.length || !fieldEl || !toggleEl) return null;
+          boxEl.scrollIntoView({ block: "center" });
           const last = tokens.at(-1).getBoundingClientRect();
-          const rightLimit = toggle.left - 4;
-          const x = Math.min(last.right + 12, rightLimit);
+          const field = fieldEl.getBoundingClientRect();
+          const toggle = toggleEl.getBoundingClientRect();
           const y = last.top + last.height / 2;
-          if (x > last.right + 2 && x < rightLimit) {
-            const hit = document.elementFromPoint(x, y);
-            gap = { x, y, hitClass: hit?.className ?? hit?.id ?? hit?.tagName ?? "" };
-          } else {
-            const fieldRect = document.querySelector("#tagField").getBoundingClientRect();
-            const fx = fieldRect.left + fieldRect.width / 2;
-            const fy = fieldRect.top + fieldRect.height / 2;
-            const hit = document.elementFromPoint(fx, fy);
-            gap = { x: fx, y: fy, hitClass: hit?.className ?? hit?.id ?? hit?.tagName ?? "" };
-          }
-        }
-        hint?.scrollIntoView({ block: "center" });
-        const hr = hint?.getBoundingClientRect();
-        return {
-          gap,
-          hint: hr ? { x: hr.left + Math.min(40, hr.width / 2), y: hr.top + hr.height / 2 } : null,
-        };
-      })()`,
-    );
-    assert.ok(targets.gap, `${mode}: missing tag gap coordinate`);
-    assert.ok(targets.hint, `${mode}: missing #tagHint coordinate`);
-    assert.ok(
-      !String(targets.gap.hitClass).includes("token"),
-      `${mode}: gap hit a token button (${targets.gap.hitClass})`,
-    );
+          const sameRow = field.top < last.bottom - 1 && field.bottom > last.top + 1;
+          const rightLimit = sameRow ? field.left : toggle.left - 4;
+          const x = sameRow ? (last.right + field.left) / 2 : Math.min(last.right + 12, rightLimit);
+          if (!(x > last.right && x < rightLimit)) return null;
+          const hit = document.elementFromPoint(x, y);
+          const isGap = Boolean(
+            hit && hit.closest(".tagBox") && !hit.closest("#tagField, .token, .tagToggle"),
+          );
+          return {
+            x,
+            y,
+            isGap,
+            hit: hit ? hit.tagName + (hit.id ? "#" + hit.id : "") + (hit.className ? "." + String(hit.className).trim().replace(/\\s+/g, ".") : "") : "null",
+          };
+        })()`,
+      );
+      assert.ok(gap, `${mode}: missing tag gap coordinate`);
+      assert.equal(
+        gap.isGap,
+        true,
+        `${mode}: gap coordinate did not hit tag box margin (got ${gap.hit})`,
+      );
 
-    if (useTouch) await page.tapAt(targets.gap.x, targets.gap.y);
-    else await page.clickAt(targets.gap.x, targets.gap.y);
-    await page.raf(2);
-    assert.equal(
-      await page.eval<number>(`document.querySelectorAll("#tokens .token").length`),
-      2,
-      `${mode}: clicking/tapping tag gap removed a tag`,
-    );
-    await page.assertActiveElement("#tagField", `${mode} tag gap focuses #tagField`);
+      // 接触半径を付けてタッチ補正を有効にし、空ラベル除去時の誤削除を検出できるようにする。
+      if (useTouch) await page.tapAt(gap.x, gap.y, { radiusX: 20, radiusY: 20 });
+      else await page.clickAt(gap.x, gap.y);
+      await page.raf(2);
+      assert.equal(
+        await page.eval<number>(`document.querySelectorAll("#tokens .token").length`),
+        2,
+        `${mode}: clicking/tapping tag gap removed a tag`,
+      );
+      await page.assertActiveElement("#tagField", `${mode} tag gap focuses #tagField`);
 
-    await page.eval(`document.querySelector(".dialogHead h2").focus()`);
-    await page.raf(2);
-    if (useTouch) await page.tapAt(targets.hint.x, targets.hint.y);
-    else await page.clickAt(targets.hint.x, targets.hint.y);
-    await page.raf(2);
-    assert.equal(
-      await page.eval<number>(`document.querySelectorAll("#tokens .token").length`),
-      2,
-      `${mode}: clicking/tapping #tagHint removed a tag`,
-    );
-    await page.assertActiveElement("#tagField", `${mode} #tagHint focuses #tagField`);
-  }
+      await page.eval(`document.querySelector(".dialogHead h2").focus()`);
+      await page.raf(2);
+      const hint = await page.eval<{ x: number; y: number; isHint: boolean; hit: string } | null>(
+        `(() => {
+          const hintEl = document.querySelector("#tagHint");
+          if (!hintEl) return null;
+          hintEl.scrollIntoView({ block: "center" });
+          const rect = hintEl.getBoundingClientRect();
+          const x = rect.left + Math.min(40, rect.width / 2);
+          const y = rect.top + rect.height / 2;
+          const hit = document.elementFromPoint(x, y);
+          return {
+            x,
+            y,
+            isHint: Boolean(hit?.closest("#tagHint")),
+            hit: hit ? hit.tagName + (hit.id ? "#" + hit.id : "") : "null",
+          };
+        })()`,
+      );
+      assert.ok(hint, `${mode}: missing #tagHint coordinate`);
+      assert.equal(hint.isHint, true, `${mode}: hint coordinate hit ${hint.hit}`);
 
-  await verifyPoints("desktop click", false);
+      if (useTouch) await page.tapAt(hint.x, hint.y, { radiusX: 20, radiusY: 20 });
+      else await page.clickAt(hint.x, hint.y);
+      await page.raf(2);
+      assert.equal(
+        await page.eval<number>(`document.querySelectorAll("#tokens .token").length`),
+        2,
+        `${mode}: clicking/tapping #tagHint removed a tag`,
+      );
+      await page.assertActiveElement("#tagField", `${mode} #tagHint focuses #tagField`);
+    }
 
-  await page.setViewport(375, 740, true);
-  await page.setTouchEmulation(true);
-  await page.raf(3);
-  await verifyPoints("narrow touch tap", true);
+    // 狭幅タッチを先に検証し、空ラベル除去時のタグ誤削除を直接検出する。
+    await page.setViewport(375, 740, true);
+    await page.setTouchEmulation(true);
+    await page.raf(3);
+    await verifyPoints("narrow touch tap", true);
 
-  await page.setTouchEmulation(false);
-  await closeEditDialogIfOpen(page);
+    await page.setTouchEmulation(false);
+    await page.setViewport(1280, 800, false);
+    await page.raf(3);
+    await verifyPoints("desktop click", false);
+
+    await closeEditDialogIfOpen(page);
+  });
 });
 
 test("regression: focus stays off BODY after like toggle and share URL copy", async () => {
-  const { page, tuneId } = await ensureBrowserSession();
-  await openTunePage(page, tuneId);
+  await withBrowserPage(async (page, tuneId) => {
+    await openTunePage(page, tuneId);
 
-  // いいねの切替 (実API往復)
-  const initialPressed = await page.eval<string>(
-    `document.querySelector(".interact .heart").getAttribute("aria-pressed")`,
-  );
-  const nextPressed = initialPressed === "true" ? "false" : "true";
-  await page.eval(`document.querySelector(".interact .heart").focus()`);
-  await page.pressKey("Enter");
-  await page.waitFor(
-    `(() => {
-      const btn = document.querySelector(".interact .heart");
-      return btn && btn.getAttribute("aria-pressed") === ${JSON.stringify(nextPressed)} && !btn.getAttribute("aria-busy");
-    })()`,
-    "like toggle completed",
-  );
-  await page.assertActiveElement(".interact .heart", "like toggle kept focus");
+    // いいねの切替 (実API往復)
+    const initialPressed = await page.eval<string>(
+      `document.querySelector(".interact .heart").getAttribute("aria-pressed")`,
+    );
+    const nextPressed = initialPressed === "true" ? "false" : "true";
+    await page.eval(`document.querySelector(".interact .heart").focus()`);
+    await page.pressKey("Enter");
+    await page.waitFor(
+      `(() => {
+        const btn = document.querySelector(".interact .heart");
+        return btn && btn.getAttribute("aria-pressed") === ${JSON.stringify(nextPressed)} && !btn.getAttribute("aria-busy");
+      })()`,
+      "like toggle completed",
+    );
+    await page.assertActiveElement(".interact .heart", "like toggle kept focus");
 
-  // 元のいいね状態へ戻す。
-  await page.pressKey("Enter");
-  await page.waitFor(
-    `(() => {
-      const btn = document.querySelector(".interact .heart");
-      return btn && btn.getAttribute("aria-pressed") === ${JSON.stringify(initialPressed)} && !btn.getAttribute("aria-busy");
-    })()`,
-    "like toggle reverted",
-  );
-  await page.assertActiveElement(".interact .heart", "like revert kept focus");
+    // 元のいいね状態へ戻す。
+    await page.pressKey("Enter");
+    await page.waitFor(
+      `(() => {
+        const btn = document.querySelector(".interact .heart");
+        return btn && btn.getAttribute("aria-pressed") === ${JSON.stringify(initialPressed)} && !btn.getAttribute("aria-busy");
+      })()`,
+      "like toggle reverted",
+    );
+    await page.assertActiveElement(".interact .heart", "like revert kept focus");
 
-  // 共有ダイアログのURLコピー
-  await page.eval(`document.querySelector('.interact button[aria-haspopup="dialog"]').focus()`);
-  await page.pressKey("Enter");
-  await page.waitFor(
-    `Boolean(document.querySelector("dialog[open] button.minor"))`,
-    "share dialog copy button",
-  );
-  const introText = await page.eval<string>(
-    `document.querySelector("dialog[open] p[aria-live]")?.textContent ?? ""`,
-  );
-  await page.eval(`document.querySelector("dialog[open] button.minor").focus()`);
-  await page.pressKey("Enter");
-  await page.waitFor(
-    `(() => {
-      const dialog = document.querySelector("dialog[open]");
-      if (!dialog) return false;
-      const text = dialog.querySelector("p[aria-live]")?.textContent ?? "";
-      return text !== ${JSON.stringify(introText)} && !dialog.querySelector('[aria-busy="true"]');
-    })()`,
-    "share copy completed",
-  );
-  const focusAfterCopy = await page.eval<{
-    tag: string;
-    isManualInput: boolean;
-    isCloseBtn: boolean;
-  }>(
-    `(() => {
-      const el = document.activeElement;
-      const manual = document.querySelector('dialog[open] input[type="url"]');
-      const closeBtn = document.querySelector("dialog[open] button.minor");
-      return {
-        tag: el?.tagName ?? "null",
-        isManualInput: Boolean(manual && el === manual),
-        isCloseBtn: Boolean(closeBtn && el === closeBtn),
-      };
-    })()`,
-  );
-  assert.notEqual(focusAfterCopy.tag, "BODY", "share URL copy dropped focus to BODY");
-  assert.ok(
-    focusAfterCopy.isManualInput || focusAfterCopy.isCloseBtn,
-    `unexpected focus after share copy: ${JSON.stringify(focusAfterCopy)}`,
-  );
-  await page.pressKey("Escape");
-  await page.waitFor(`!document.querySelector("dialog[open]")`, "share dialog closed");
-  await page.assertActiveElement(
-    '.interact button[aria-haspopup="dialog"]',
-    "share dialog focus restore",
-  );
+    // 共有ダイアログのURLコピー
+    await page.eval(`document.querySelector('.interact button[aria-haspopup="dialog"]').focus()`);
+    await page.pressKey("Enter");
+    await page.waitFor(
+      `Boolean(document.querySelector("dialog[open] button.minor"))`,
+      "share dialog copy button",
+    );
+    const introText = await page.eval<string>(
+      `document.querySelector("dialog[open] p[aria-live]")?.textContent ?? ""`,
+    );
+    await page.eval(`document.querySelector("dialog[open] button.minor").focus()`);
+    await page.pressKey("Enter");
+    await page.waitFor(
+      `(() => {
+        const dialog = document.querySelector("dialog[open]");
+        if (!dialog) return false;
+        const text = dialog.querySelector("p[aria-live]")?.textContent ?? "";
+        return text !== ${JSON.stringify(introText)} && !dialog.querySelector('[aria-busy="true"]');
+      })()`,
+      "share copy completed",
+    );
+    const focusAfterCopy = await page.eval<{
+      tag: string;
+      isManualInput: boolean;
+      isCloseBtn: boolean;
+    }>(
+      `(() => {
+        const el = document.activeElement;
+        const manual = document.querySelector('dialog[open] input[type="url"]');
+        const closeBtn = document.querySelector("dialog[open] button.minor");
+        return {
+          tag: el?.tagName ?? "null",
+          isManualInput: Boolean(manual && el === manual),
+          isCloseBtn: Boolean(closeBtn && el === closeBtn),
+        };
+      })()`,
+    );
+    assert.notEqual(focusAfterCopy.tag, "BODY", "share URL copy dropped focus to BODY");
+    assert.ok(
+      focusAfterCopy.isManualInput || focusAfterCopy.isCloseBtn,
+      `unexpected focus after share copy: ${JSON.stringify(focusAfterCopy)}`,
+    );
+    await page.pressKey("Escape");
+    await page.waitFor(`!document.querySelector("dialog[open]")`, "share dialog closed");
+    await page.assertActiveElement(
+      '.interact button[aria-haspopup="dialog"]',
+      "share dialog focus restore",
+    );
+  });
 });
