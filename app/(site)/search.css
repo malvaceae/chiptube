@@ -73,6 +73,8 @@
 @media (max-width: 759px) {
   .top.searching .frame {
     --frame-pad: 6px;
+    height: auto;
+    min-height: var(--h);
     gap: 0;
   }
   .top.searching .frame > :not(.search) {
@@ -91,7 +93,7 @@
   .top.searching .search input {
     /* Chromiumのタッチ補正でも入力の端を拾えるよう、伸長に任せず高さを指定する。 */
     align-self: center;
-    height: var(--field-height);
+    height: max(var(--field-height), 1lh);
     padding: 0 0 0 15px;
   }
   .top.searching .search kbd {

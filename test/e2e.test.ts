@@ -1173,6 +1173,21 @@ test("regression: compact Home search accepts touch in the lower field padding",
     }
     await page.insertText("edge");
     assert.equal(await page.eval('document.querySelector(".search input").value'), "edge");
+    const enlarged = await page.eval<{ height: number; line: number; fits: boolean }>(`(() => {
+      const field = document.querySelector(".search input");
+      field.closest(".search").style.setProperty("--search-font-size", "40px");
+      const box = field.getBoundingClientRect();
+      const header = field.closest(".top").getBoundingClientRect();
+      return {
+        height: box.height,
+        line: parseFloat(getComputedStyle(field).lineHeight),
+        fits: box.top >= header.top && box.bottom <= header.bottom,
+      };
+    })()`);
+    assert.ok(
+      enlarged.line > 44 && enlarged.height >= enlarged.line && enlarged.fits,
+      JSON.stringify(enlarged),
+    );
   });
 });
 
