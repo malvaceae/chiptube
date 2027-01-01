@@ -19,6 +19,7 @@ import {
   addCommentInputSchema,
   listTunesInputSchema,
   normalizeTagSlug,
+  publishFields,
   requestUploadInputSchema,
   summarizeMidiUpload,
   profileChangesSchema,
@@ -27,6 +28,38 @@ import {
 } from "./schemas";
 
 describe("validation schemas and thumbnail extraction", () => {
+  for (const [field, schema, max] of [
+    ["title", createTuneInputSchema.shape.title, 100],
+    ["description", createTuneInputSchema.shape.description, 2000],
+    ["edited title", updateTuneInputSchema.shape.title, 100],
+    ["edited description", updateTuneInputSchema.shape.description, 2000],
+    ["display name", profileChangesSchema.shape.displayName, 60],
+    ["bio", profileChangesSchema.shape.bio, 400],
+    ["comment", addCommentInputSchema.shape.body, 1000],
+    ["query", listTunesInputSchema.shape.query, 100],
+  ] as const) {
+    it(`checks the trimmed ${field} in UTF-16 code units`, () => {
+      for (const value of ["音".repeat(max), "🎹".repeat(max / 2), "音".repeat(max - 2) + "🎹"]) {
+        assert.equal(schema.parse("　" + value + " "), value);
+        assert.equal(schema.safeParse(value + "a").success, false);
+      }
+      assert.equal(schema.safeParse("音".repeat(max - 1) + "🎹").success, false);
+    });
+  }
+
+  it("reports the same title overflow on publication, creation and editing", () => {
+    const input = { uploadId: "upload01", status: "draft" };
+    const expected = publishFields.safeParse({ ...input, title: "a".repeat(101) }).error?.issues;
+    assert.equal(expected?.[0].code, "too_big");
+    const title = "🎹".repeat(51);
+    assert.deepEqual(publishFields.safeParse({ ...input, title }).error?.issues, expected);
+    assert.deepEqual(createTuneInputSchema.safeParse({ ...input, title }).error?.issues, expected);
+    assert.deepEqual(
+      updateTuneInputSchema.safeParse({ id: "tune", title }).error?.issues,
+      expected,
+    );
+  });
+
   it("rejects malformed scalar RPC arguments and text that cannot be stored", () => {
     for (const value of [null, undefined, {}, 0, [], " ", "aa/b", "a".repeat(65)]) {
       assert.equal(idSchema.safeParse(value).success, false);
