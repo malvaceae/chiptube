@@ -43,7 +43,7 @@
   position: absolute;
   inset: 0;
   cursor: text;
-  /* 空のラベルを連続クリックしても選択扱いにしてフォーカスを外さないようにする。 */
+  /* 空のラベルを連続クリックしても選択できないようにしてフォーカスを外さない。 */
   user-select: none;
 }
 .tagBox :is(input, button) {
@@ -84,6 +84,10 @@
   align-self: flex-end;
   height: var(--field-height);
   color: var(--muted);
+}
+/* 折り返し時の下余白に合わせ、矢印を入力行の縦位置にそろえる。 */
+.tagBox:has(.tagEntry[data-wrapped]) .tagToggle {
+  margin-bottom: 6px;
 }
 .tagToggle[aria-expanded="true"] svg {
   transform: rotate(180deg);
