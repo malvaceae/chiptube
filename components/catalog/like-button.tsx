@@ -35,6 +35,11 @@ export function LikeButton({
     if (initial !== undefined) setLiked(initial);
   }
   const [total, setTotal] = useState(count);
+  const [syncedCount, setSyncedCount] = useState(count);
+  if (count !== syncedCount) {
+    setSyncedCount(count);
+    if (count !== undefined) setTotal(count);
+  }
   const [pending, setPending] = useState(false);
   const [failed, setFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
