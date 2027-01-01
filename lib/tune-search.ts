@@ -13,7 +13,7 @@ export function tuneSearch(query: string, names: readonly string[]) {
   return { query: term.data, tags: tagSlugs(names) };
 }
 
-export function parseTuneSearch(text: string, selected: readonly string[]) {
+export function parseTuneSearch(text: string, selected: readonly string[] = []) {
   const names = [...selected];
   const query = text.replace(/(?:^|\s)[#＃](\S+)/gu, (_, name: string) => {
     names.push(name);
@@ -30,7 +30,7 @@ export function toggleTag(tags: string[], slug: string) {
 export function feedHref({ sort, query, tags }: TuneFilters) {
   const params = new URLSearchParams();
   if (sort) params.set("sort", sort);
-  if (query) params.set("q", query);
-  for (const tag of tags) params.append("tag", tag);
+  const text = [query, ...tags.map((tag) => "#" + tag)].join(" ").trim();
+  if (text) params.set("q", text);
   return params.size ? "/?" + params.toString() : "/";
 }

@@ -1,11 +1,11 @@
 import { idSchema, profileLookupSchema } from "./validation/schemas";
-import { feedHref, tuneSearch } from "./tune-search";
+import { feedHref, parseTuneSearch } from "./tune-search";
 
 const feedKey = "chiptube:sign-in:feed";
 const publishKey = "chiptube:studio-publish";
 
 function feedPath(params: URLSearchParams) {
-  const search = tuneSearch(params.get("q") ?? "", params.getAll("tag"));
+  const search = parseTuneSearch(params.get("q") ?? "");
   if (typeof search === "string") return "/";
   const sort = params.get("sort");
   return feedHref({ ...search, sort: sort === "latest" || sort === "popular" ? sort : undefined });

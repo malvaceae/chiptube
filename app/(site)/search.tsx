@@ -1,5 +1,13 @@
 import { usePathname, useSearchParams } from "next/navigation";
-import { useContext, useEffect, useEffectEvent, useRef, useState, type RefObject } from "react";
+import {
+  useContext,
+  useEffect,
+  useEffectEvent,
+  useMemo,
+  useRef,
+  useState,
+  type RefObject,
+} from "react";
 import { FeedNavigation } from "@/hooks/use-feed-navigation";
 import { useLocale } from "@/hooks/use-preferences";
 import { t } from "@/lib/i18n";
@@ -18,7 +26,10 @@ export function Search({ home, searching, input, onOpen, onClose }: SearchProps)
   const params = useSearchParams();
   const uploading = usePathname() === "/upload";
   const { pending, navigate } = useContext(FeedNavigation)!;
-  const query = home ? (pending?.query ?? params.get("q") ?? "") : "";
+  const q = home ? (params.get("q") ?? "") : "";
+  const search = useMemo(() => parseTuneSearch(q), [q]);
+  const selected = home ? (pending ?? (typeof search === "string" ? null : search)) : null;
+  const query = selected?.query ?? q;
   const back = useRef<HTMLButtonElement>(null);
   const composing = useRef(false);
   const [lastQuery, setLastQuery] = useState(query);
@@ -75,7 +86,7 @@ export function Search({ home, searching, input, onOpen, onClose }: SearchProps)
         event.preventDefault();
         if (composing.current) return;
         const field = input.current!;
-        const filters = parseTuneSearch(text, home ? (pending?.tags ?? params.getAll("tag")) : []);
+        const filters = parseTuneSearch(text, selected?.tags);
         if (typeof filters === "string") {
           setError(filters);
           field.focus();

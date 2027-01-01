@@ -33,9 +33,31 @@ test("search adds normalized tags to the selection and keeps C# in the title", (
   assert.deepEqual(search, { query: "Night C#", tags: ["chiptune", "8bit", "c#"] });
   assert.equal(
     feedHref({ ...search, sort: "latest" }),
-    "/?sort=latest&q=Night+C%23&tag=chiptune&tag=8bit&tag=c%23",
+    "/?sort=latest&q=Night+C%23+%23chiptune+%238bit+%23c%23",
   );
   assert.equal(feedHref({ query: "", tags: [] }), "/");
+});
+
+test("feed URLs combine keywords and tag keys in one form-encoded search value", () => {
+  assert.equal(feedHref({ query: "game", tags: ["midi", "chip"] }), "/?q=game+%23midi+%23chip");
+  assert.equal(feedHref({ query: "", tags: ["c++"] }), "/?q=%23c%2B%2B");
+  assert.equal(feedHref({ query: "#", tags: ["#"] }), "/?q=%23+%23%23");
+  for (const text of [
+    "  #MIDI game ＃ｃｈｉｐ #midi  music  ",
+    "# #Ｃ＃ C# + %23 & = ? / : 🎹 #++ ＃＃",
+    "＃ #_ #♯ #♭ #é #e\u0301 #和音 #lo-fi #A+B",
+    "🎹".repeat(50) + " #" + "𠮷".repeat(16),
+  ]) {
+    const search = parseTuneSearch(text);
+    assert.ok(typeof search !== "string");
+    const url = new URL(feedHref(search), "https://example.test");
+    assert.deepEqual([...url.searchParams.keys()], ["q"]);
+    assert.equal(url.hash, "");
+    assert.deepEqual(parseTuneSearch(url.searchParams.get("q")!), search);
+  }
+  const spaced = tuneSearch("", ["Chip Tune", "ＣＨＩＰ-Tune"]);
+  assert.deepEqual(spaced, { query: "", tags: ["chip-tune"] });
+  assert.equal(feedHref(spaced), "/?q=%23chip-tune");
 });
 
 test("search keeps every distinct tag, even beyond the publication limit", () => {
@@ -57,6 +79,6 @@ test("search reports the invalid field and checks the term before tags", () => {
 test("toggling a tag preserves the remaining filters, including an explicit default sort", () => {
   const filters = { sort: "latest" as const, query: "Night", tags: ["chiptune"] };
   const tags = toggleTag(filters.tags, "8bit");
-  assert.equal(feedHref({ ...filters, tags }), "/?sort=latest&q=Night&tag=chiptune&tag=8bit");
+  assert.equal(feedHref({ ...filters, tags }), "/?sort=latest&q=Night+%23chiptune+%238bit");
   assert.deepEqual(toggleTag(tags, "chiptune"), ["8bit"]);
 });
