@@ -1,13 +1,20 @@
 import type { Metadata } from "next";
 import { initialDisplay } from "@/app/initial-display";
-import { t } from "@/lib/i18n";
+import { metadataPreview } from "@/app/metadata-preview";
+import { PageCopy } from "@/components/shell/page-copy";
+import { fixedMetadata } from "@/lib/page-metadata";
 import { Policy } from "../policy";
 
 export async function generateMetadata(): Promise<Metadata> {
   const { locale } = await initialDisplay();
-  return { title: t(locale, "terms") };
+  return fixedMetadata("terms", locale, metadataPreview());
 }
 
 export default function TermsPage() {
-  return <Policy page="terms" />;
+  return (
+    <>
+      <PageCopy page="terms" path="/terms" />
+      <Policy page="terms" />
+    </>
+  );
 }

@@ -1,5 +1,6 @@
 "use client";
 import { useEffect, useRef, useTransition } from "react";
+import { PageCopy } from "@/components/shell/page-copy";
 import { preventRepeatEnter } from "@/components/ui/panel-activation";
 import { useLocale } from "@/hooks/use-preferences";
 import { t } from "@/lib/i18n";
@@ -14,6 +15,7 @@ export default function ErrorPage({ retry }: { retry: () => void }) {
   }, []);
   return (
     <main id="body" className="frame empty" tabIndex={-1}>
+      <PageCopy page="error" />
       <h1 role="alert">{t(locale, "errorHeading")}</h1>
       <button
         ref={button}

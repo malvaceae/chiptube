@@ -2,6 +2,8 @@
 
 import { useEffect, useRef, useSyncExternalStore, useTransition } from "react";
 
+import { fixedCopy } from "@/lib/page-metadata";
+
 type Locale = "en" | "ja";
 type Color = "dark" | "light";
 
@@ -161,12 +163,15 @@ export default function GlobalError({ retry }: { error?: unknown; retry: () => v
   }, []);
 
   const copy = TEXT[display.locale];
+  const metadata = fixedCopy("error", display.locale);
   return (
     <html lang={display.locale} data-theme={display.color}>
       <head>
         <meta charSet="utf-8" />
         <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-        <title>ChipTube</title>
+        <title>{metadata.title}</title>
+        <meta name="description" content={metadata.description} />
+        <meta name="robots" content="noindex, nofollow" />
         <style>{STYLES}</style>
       </head>
       <body>

@@ -50,6 +50,7 @@ if (!sandboxMode || previewMode) {
     root: join(__dirname, ".."),
     buildCommand: "npm run build",
     framework: "nextjs",
+    environment: previewMode ? { CHIPTUBE_PREVIEW: "1" } : undefined,
     api: blocksStack,
     compute: {
       memorySize: 1024,
