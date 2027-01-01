@@ -3,6 +3,10 @@ import type { NextConfig } from "next";
 const nextConfig: NextConfig = {
   // Enable standalone output for Lambda deployment
   output: "standalone",
+  outputFileTracingIncludes: {
+    "/og": ["./assets/og/OFL.txt"],
+    "/og/watch": ["./assets/og/OFL.txt"],
+  },
   rewrites() {
     // @で始まるフォルダーは並列ルートになる。内部経路への直接アクセスだけ先に404へ送る。
     return {
