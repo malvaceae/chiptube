@@ -1879,6 +1879,52 @@ test("regression: short Watch sizes the stage against the intrinsic deck height"
   });
 });
 
+test("regression: short Watch keeps the stage floor without calc-size", async () => {
+  await withBrowserPage(async (page, tuneId) => {
+    await openTunePage(page, tuneId);
+    await page.setViewport(568, 240, true);
+    await page.setTouchEmulation(true);
+    await page.send("Emulation.setSafeAreaInsetsOverride", {
+      insets: { top: 0, left: 24, right: 24, bottom: 16 },
+    });
+    const disabled = await page.eval<number>(`(() => {
+      let count = 0;
+      function disable(container) {
+        for (let index = container.cssRules.length - 1; index >= 0; index--) {
+          const rule = container.cssRules[index];
+          if (rule instanceof CSSSupportsRule && rule.conditionText.includes("calc-size(")) {
+            container.deleteRule(index);
+            count++;
+          } else if (rule instanceof CSSGroupingRule) {
+            disable(rule);
+          }
+        }
+      }
+      for (const sheet of document.styleSheets) disable(sheet);
+      return count;
+    })()`);
+    assert.ok(disabled > 0, "the served feature branch was disabled");
+    await page.waitFor('Boolean(document.querySelector(".mixOpen"))', "mixer ready");
+    await page.raf(2);
+    const { stage, deckGap, mixerGap } = await page.eval<{
+      stage: number;
+      deckGap: number;
+      mixerGap: number;
+    }>(`(() => {
+      const rect = selector => document.querySelector(selector).getBoundingClientRect();
+      const stage = rect(".stage");
+      const deck = rect(".deck");
+      return {
+        stage: stage.height,
+        deckGap: deck.top - stage.bottom,
+        mixerGap: rect(".mixbar").top - deck.bottom,
+      };
+    })()`);
+    assert.ok(Math.abs(stage - 96) < 0.1, `fallback stage is ${stage}px, expected 96px`);
+    assert.ok(Math.abs(deckGap) < 0.1 && Math.abs(mixerGap - 1) < 0.1);
+  });
+});
+
 test("regression: fullscreen Watch centers the overlay and keeps the seek and gear reachable", async () => {
   await withBrowserPage(async (page, tuneId) => {
     await openTunePage(page, tuneId);
