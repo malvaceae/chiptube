@@ -24,6 +24,8 @@ export class MidiSequencer {
   tempoScale = 1;
   startTime = 0;
   elapsedFrames = 0;
+  playedFrames = 0;
+  scaledFrames = 0;
   cycleFrames = 0;
   waitFrames = 0;
   repeatedCycle = false;
@@ -41,6 +43,7 @@ export class MidiSequencer {
     const duration = timeline?.durationSeconds ?? 0;
     this.durationSeconds = Number.isFinite(duration) ? Math.max(0, duration) : 0;
     this.playing = false;
+    this.playedFrames = this.scaledFrames = 0;
     this.seek(0);
   }
 
@@ -192,6 +195,8 @@ export class MidiSequencer {
     }
     // 秒の累積加算を避け、最後の速度変更からの標本数で時刻を求める。
     this.currentTime = this.timeAfter(frames);
+    this.playedFrames += frames;
+    this.scaledFrames += frames * this.tempoScale;
     this.elapsedFrames += frames;
     this.cycleFrames += frames;
     return this.currentTime >= this.durationSeconds - clockTolerance(this.durationSeconds);

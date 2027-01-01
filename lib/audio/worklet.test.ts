@@ -63,6 +63,27 @@ function setup() {
 }
 
 describe("AudioWorklet status and silence", () => {
+  it("reports only rendered playback at each rate, including the last partial block", () => {
+    const { send, process, reports } = setup();
+    send({ type: "loadTimeline", playbackId: 2, timeline: prepareTimeline([], 2, 48000) });
+    send({ type: "play", playbackId: 3 });
+    process();
+    send({ type: "setTempoScale", tempoScale: 2 });
+    process();
+    send({ type: "seek", playbackId: 4, time: 1 });
+    process();
+    send({ type: "pause", playbackId: 5 });
+    assert.equal(reports.at(-1)?.playedSeconds, 384 / 48000);
+    assert.equal(reports.at(-1)?.playedSongSeconds, 640 / 48000);
+    process();
+    send({ type: "seek", playbackId: 6, time: 2 - 96 / 48000 });
+    send({ type: "play", playbackId: 7 });
+    process();
+    assert.ok(reports.at(-1)?.ended);
+    assert.equal(reports.at(-1)?.playedSeconds, 48 / 48000);
+    assert.equal(reports.at(-1)?.playedSongSeconds, 96 / 48000);
+  });
+
   it("reports only sounding song keys, including pedal-held notes and drums, on request", () => {
     const { send, process, reports } = setup();
     send({ type: "play", playbackId: 2 });
@@ -186,6 +207,8 @@ describe("AudioWorklet status and silence", () => {
         playbackId: 4,
         currentTime: durationSeconds,
         durationSeconds,
+        playedSeconds: durationSeconds,
+        playedSongSeconds: durationSeconds,
         playing: false,
         ended: true,
         activeVoices: 0,
@@ -274,6 +297,8 @@ describe("AudioWorklet seek messages", () => {
       playbackId: 3,
       currentTime: 1,
       clock: { contextTime: 0, position: 1, tempoScale: 1 },
+      playedSeconds: 0,
+      playedSongSeconds: 0,
       durationSeconds: 4,
       playing: true,
       ended: false,
@@ -344,6 +369,8 @@ it("anchors continuous loop time to the end of the rendered quantum", () => {
     assert.ok(last.clock);
     assert.ok(Math.abs(last.clock.contextTime - at) < 1e-12);
     assert.ok(Math.abs(last.clock.position - at) < 1e-12);
+    assert.equal(last.playedSeconds, at);
+    assert.equal(last.playedSongSeconds, at);
     assert.ok(Math.abs(last.currentTime - (at - 3 * duration)) < 1e-12);
     send({ type: "seek", playbackId: 4, time: 0.005 });
     process();

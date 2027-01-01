@@ -43,7 +43,6 @@ interface TunePageData {
 export function TunePlayer(data: TunePageData) {
   const locale = useLocale();
   const { user, loading, problem } = useCurrentUser();
-  const recordPlay = useRecordPlay();
   if (loading && !problem)
     return (
       <main id="body" tabIndex={-1} className="frame view">
@@ -51,14 +50,7 @@ export function TunePlayer(data: TunePageData) {
       </main>
     );
   const accountId = user && !user.deleting ? user.id : null;
-  return (
-    <TuneView
-      key={JSON.stringify([data.id, accountId])}
-      {...data}
-      accountId={accountId}
-      recordPlay={recordPlay}
-    />
-  );
+  return <TuneView key={JSON.stringify([data.id, accountId])} {...data} accountId={accountId} />;
 }
 
 function toggle(values: ReadonlySet<number>, id: number) {
@@ -73,16 +65,15 @@ function TuneView({
   comments,
   related,
   accountId,
-  recordPlay,
 }: TunePageData & {
   accountId: string | null;
-  recordPlay: ReturnType<typeof useRecordPlay>;
 }) {
   const locale = useLocale();
   const router = useRouter();
   const { refresh, problem } = useCurrentUser();
   const { volume, lastTune: lastTuneRef } = useMiniPlayer();
   const player = usePlaybackSession(volume.gain);
+  const recordPlay = useRecordPlay(player);
   const error = useSyncExternalStore(
     player.subscribe,
     () => player.getSnapshot().error,
@@ -185,9 +176,9 @@ function TuneView({
     const { playing, starting } = player.getSnapshot();
     if (playing || starting) return player.pause();
     if (!tune || !(await player.play(checkPlayback(id, accountId, deny)))) return;
-    if (await recordPlay(tune)) {
+    recordPlay(tune, () => {
       setTune((current) => current && { ...current, playCount: current.playCount + 1 });
-    }
+    });
   }
 
   const failure = error && (
