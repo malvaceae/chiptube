@@ -13,6 +13,7 @@ import { authApi, users, type UserProfile } from "cdk-blocks";
 import { signInReturnPath } from "@/lib/auth-return";
 
 type Problem = "sessionFailed" | "sessionExpired" | "signInFailed" | "signOutFailed";
+type DeletionLabel = "delete" | "deleteAccount";
 
 interface Session {
   user: UserProfile | null;
@@ -25,7 +26,7 @@ export const CurrentUser = createContext<
       signOutVersion: number;
       retry: () => void;
       refresh: () => void;
-      recheckAccount: (error: unknown) => void;
+      recheckAccount: (error: unknown, deletionLabel?: DeletionLabel) => true | void;
       isCurrentAccount: () => boolean;
       signIn: (publishTarget?: string) => void;
       signOut: () => Promise<boolean>;
@@ -49,6 +50,7 @@ async function readSession(): Promise<Session> {
 
 export function useAccountSession() {
   const [session, setSession] = useState(waiting);
+  const [expiredDeletion, setExpiredDeletion] = useState<DeletionLabel | null>(null);
   const [signOutVersion, setSignOutVersion] = useState(0);
   const pending = useRef<symbol | null>(null);
   const channel = useRef<BroadcastChannel | null>(null);
@@ -78,6 +80,7 @@ export function useAccountSession() {
     void readSession().then((result) => {
       if (pending.current !== request) return;
       pending.current = null;
+      if (result.user) setExpiredDeletion(null);
       setSession(result);
     });
   }, []);
@@ -89,15 +92,17 @@ export function useAccountSession() {
   }, [refresh]);
 
   const recheckAccount = useCallback(
-    (error: unknown) => {
+    (error: unknown, deletionLabel?: DeletionLabel) => {
       if (!error || typeof error !== "object" || !("status" in error)) return;
       if (!isCurrentAccount()) return;
       if (error.status === 401) {
         pending.current = null;
+        if (deletionLabel) setExpiredDeletion(deletionLabel);
         setSession({ ...signedOut, problem: "sessionExpired" });
+        return true;
       }
       // 所有者の変更と、ユーザー名の重複などの業務上の競合を区別する。
-      else if (error.status === 403 || error.status === 404 || error.status === 409) refresh();
+      if (error.status === 403 || error.status === 404 || error.status === 409) refresh();
     },
     [refresh, isCurrentAccount],
   );
@@ -222,6 +227,8 @@ export function useAccountSession() {
 
   return {
     ...session,
+    expiredDeletion,
+    dismissExpiredDeletion: () => setExpiredDeletion(null),
     signOutVersion,
     profileSaved,
     signIn,

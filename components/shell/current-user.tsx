@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useId, useState, type ReactNode, type RefObject } from "react";
+import { useCallback, useId, useRef, useState, type ReactNode, type RefObject } from "react";
 import { CurrentUser, useAccountSession, useCurrentUser } from "@/hooks/use-current-user";
 import {
   DisplayContext,
@@ -10,6 +10,7 @@ import {
 } from "@/hooks/use-preferences";
 import { MidiImportContext, type MidiImport } from "@/hooks/use-midi-import";
 import { Notifications } from "@/components/ui/notifications";
+import { Dialog } from "@/components/ui/dialog";
 import { preventRepeatEnter } from "@/components/ui/panel-activation";
 import { t } from "@/lib/i18n";
 
@@ -34,10 +35,55 @@ export function AppProviders({
             failedSignOut={session.problem === "signOutFailed" ? session.signOutVersion : null}
           >
             {children}
+            {session.expiredDeletion && (
+              <DeletionRecovery
+                title={t(display.locale, session.expiredDeletion)}
+                dismiss={session.dismissExpiredDeletion}
+              />
+            )}
           </Notifications>
         </MidiImportContext>
       </DisplayContext>
     </CurrentUser>
+  );
+}
+
+function DeletionRecovery({ title, dismiss }: { title: string; dismiss: () => void }) {
+  const locale = useLocale();
+  const { loading, problem, retry, signIn, signOut } = useCurrentUser();
+  const action = useRef<HTMLButtonElement>(null);
+  const reason = useId();
+  const reset = problem === "sessionExpired" || problem === "signOutFailed";
+  return (
+    <Dialog
+      title={title}
+      initialFocus={action}
+      deferCloseEnter
+      locked={loading}
+      onDismiss={() => {
+        dismiss();
+        requestAnimationFrame(() => {
+          if (document.activeElement === document.body)
+            document.querySelector<HTMLElement>('[popovertarget="accountPanel"]')?.focus();
+        });
+      }}
+    >
+      <p id={reason} role="alert">
+        {t(locale, "deleteSessionExpired")}
+        {problem ? " " + t(locale, problem) : ""}
+      </p>
+      <button
+        ref={action}
+        type="button"
+        className="primary"
+        aria-describedby={reason}
+        aria-disabled={loading || undefined}
+        onKeyDown={preventRepeatEnter}
+        onClick={loading ? undefined : reset ? signOut : problem ? retry : () => signIn()}
+      >
+        {t(locale, loading ? "loading" : reset ? "signOut" : problem ? "tryAgain" : "signIn")}
+      </button>
+    </Dialog>
   );
 }
 

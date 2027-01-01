@@ -42,20 +42,19 @@ export function Details({
 }: DetailsProps) {
   const locale = useLocale();
   const router = useRouter();
-  const { recheckAccount } = useCurrentUser();
+  const { recheckAccount, isCurrentAccount } = useCurrentUser();
   const { author, id, title, tags, description } = tune;
   const published = tune.status === "published";
   const [action, setAction] = useState<"share" | "download" | null>(null);
-  const [deleteFailed, setDeleteFailed] = useState(false);
   const close = () => setAction(null);
   async function remove() {
-    setDeleteFailed(false);
+    if (!accountId || !isCurrentAccount()) return t(locale, "deleteFailed");
     try {
-      const done = await finishRemoval(() => tunes.remove(author.id, id));
-      router.replace(done ? "/" : "/settings?tab=tunes");
+      const done = await finishRemoval(() => tunes.remove(accountId, id));
+      if (isCurrentAccount()) router.replace(done ? "/" : "/settings?tab=tunes");
     } catch (error) {
-      recheckAccount(error);
-      setDeleteFailed(true);
+      recheckAccount(error, "delete");
+      return t(locale, "deleteFailed");
     }
   }
 
@@ -119,7 +118,6 @@ export function Details({
             prompt={t(locale, "confirmDeleteTune")}
             onDelete={remove}
           />
-          {deleteFailed && <p role="alert">{t(locale, "deleteFailed")}</p>}
         </div>
       )}
       <div className="desc">
