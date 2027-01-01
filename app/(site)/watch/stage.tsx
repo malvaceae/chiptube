@@ -203,45 +203,47 @@ export function Stage({
         wake();
       }}
     >
-      <div className="stageSlot">
-        <div className="stage">
-          <Visualizer
-            player={player}
-            display={display}
-            muted={muted}
-            frameRate={settings.frameRate}
-            playing={playing}
-            showHud={!failure}
-          />
-          <button
-            type="button"
-            className={playing ? "centerplay on" : "centerplay"}
-            title={label}
-            aria-busy={state === "loading" || state === "cancelStart"}
-            disabled={disabled}
-            onClick={onToggle}
-          >
-            <span className="sr">{label}</span>
-            {!playing && <Icon name={state === "cancelStart" ? "close" : "play"} size={32} />}
-          </button>
-          {failure && <div className="hud">{failure}</div>}
+      <div className="stageLayout">
+        <div className="stageSlot">
+          <div className="stage">
+            <Visualizer
+              player={player}
+              display={display}
+              muted={muted}
+              frameRate={settings.frameRate}
+              playing={playing}
+              showHud={!failure}
+            />
+            <button
+              type="button"
+              className={playing ? "centerplay on" : "centerplay"}
+              title={label}
+              aria-busy={state === "loading" || state === "cancelStart"}
+              disabled={disabled}
+              onClick={onToggle}
+            >
+              <span className="sr">{label}</span>
+              {!playing && <Icon name={state === "cancelStart" ? "close" : "play"} size={32} />}
+            </button>
+            {failure && <div className="hud">{failure}</div>}
+          </div>
         </div>
+        <Deck
+          player={player}
+          duration={duration}
+          settings={settings}
+          setSettings={setSettings}
+          full={full}
+          toggleFull={toggleFull}
+          onToggle={() => {
+            onToggle();
+            viewer.current
+              ?.querySelector<HTMLButtonElement>(".centerplay")
+              ?.focus({ preventScroll: true });
+          }}
+          wake={wake}
+        />
       </div>
-      <Deck
-        player={player}
-        duration={duration}
-        settings={settings}
-        setSettings={setSettings}
-        full={full}
-        toggleFull={toggleFull}
-        onToggle={() => {
-          onToggle();
-          viewer.current
-            ?.querySelector<HTMLButtonElement>(".centerplay")
-            ?.focus({ preventScroll: true });
-        }}
-        wake={wake}
-      />
     </fieldset>
   );
 }

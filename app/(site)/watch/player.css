@@ -28,6 +28,9 @@
   overflow: hidden;
   border-radius: 5px 5px 0 0;
 }
+.stageLayout {
+  display: contents;
+}
 .view.full .viewer {
   --full-stage-height: min(100dvh, 100vw * 9 / 16);
   /* 16:9の映像の外側にある黒帯と安全領域を二重に引かない。 */

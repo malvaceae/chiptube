@@ -85,15 +85,18 @@
     padding-top: 0;
   }
   .view:not(.full) .viewer {
-    display: flex;
-    flex-direction: column;
-    max-height: calc(100dvh - var(--h) - 1px - var(--safe-bottom));
     background: #070a12;
+  }
+  .view:not(.full) .stageLayout {
+    display: grid;
+    grid-template-rows: minmax(min(96px, 56.25cqw), 1fr) max-content;
+    /* 通常の操作欄74pxを基準に、映像の最大高で余分な空きを止める。 */
+    height: min(calc(100dvh - var(--h) - 1px - var(--safe-bottom)), calc(56.25cqw + 74px));
+    /* 画面に収まらないときも操作欄の下にミキサーの場所を残す。 */
+    min-height: min-content;
   }
   .view:not(.full) .stageSlot {
     container-type: size;
-    aspect-ratio: 16/9;
-    min-height: min(96px, 56.25cqw);
   }
   .view:not(.full) .stage {
     width: min(100%, 100cqh * 16 / 9);
