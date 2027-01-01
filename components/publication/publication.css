@@ -31,8 +31,8 @@
   min-width: 0;
   padding-left: 8px;
 }
-/* 折り返し時だけ上下に余白を足し、1行時の枠36pxを保ちつつ左余白 (内枠から7px) とそろえる。 */
-.tagEntry[data-wrapped] {
+/* 入力と矢印が同じ余白を共有し、折り返しても最下段でそろう。 */
+.tagBox[data-wrapped] {
   padding-block: 6px;
 }
 #tokens {
@@ -85,10 +85,6 @@
   height: var(--field-height);
   color: var(--muted);
 }
-/* 折り返し時の下余白に合わせ、矢印を入力行の縦位置にそろえる。 */
-.tagBox:has(.tagEntry[data-wrapped]) .tagToggle {
-  margin-bottom: 6px;
-}
 .tagToggle[aria-expanded="true"] svg {
   transform: rotate(180deg);
 }
@@ -116,7 +112,7 @@
 .tagPopup {
   position: absolute;
   inset: calc(100% + 4px) 0 auto;
-  max-height: 195px;
+  max-height: clamp(62px, calc(var(--tag-popup-space, 205px) - 10px), 195px);
   overflow: auto;
   overscroll-behavior: contain;
   border: 1px solid var(--line);

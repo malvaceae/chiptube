@@ -85,13 +85,13 @@ export function TagCombobox({ field, value, onChange, active, setActive, disable
       const bounds = dialog.getBoundingClientRect();
       const top = viewport?.offsetTop ?? 0;
       const bottom = top + (viewport?.height ?? window.innerHeight);
-      const { up, height } = tagListPlacement(
+      const { up, available } = tagListPlacement(
         box.top - Math.max(top, head?.getBoundingClientRect().bottom ?? bounds.top),
         Math.min(bounds.bottom, bottom) - box.bottom,
         (submit?.getBoundingClientRect().top ?? bounds.bottom) - box.bottom,
       );
       choices.classList.toggle("above", up);
-      choices.style.maxHeight = height + "px";
+      choices.style.setProperty("--tag-popup-space", available + "px");
     };
     const outside = (event: PointerEvent) => {
       if (event.target instanceof Element && !event.target.closest(".tagEditor")) setActive(null);
@@ -132,12 +132,14 @@ export function TagCombobox({ field, value, onChange, active, setActive, disable
 
   useLayoutEffect(() => {
     const container = entry.current;
-    if (!container) return;
+    const box = container?.parentElement;
+    if (!container || !box) return;
+    // Flexの行数はCSSで参照できないため、折り返し時だけ枠に余白を足す。
     const syncWrapped = () => {
       const firstToken = container.querySelector(".token");
       const inputEl = field.current;
       if (!firstToken || !inputEl) {
-        delete container.dataset.wrapped;
+        delete box.dataset.wrapped;
         return;
       }
       const firstBottom = firstToken.getBoundingClientRect().bottom;
@@ -146,8 +148,7 @@ export function TagCombobox({ field, value, onChange, active, setActive, disable
         firstBottom - 1 <= inputEl.getBoundingClientRect().top ||
         (lastToken instanceof HTMLElement &&
           firstBottom - 1 <= lastToken.getBoundingClientRect().top);
-      if (wrapped) container.dataset.wrapped = "";
-      else delete container.dataset.wrapped;
+      box.toggleAttribute("data-wrapped", wrapped);
     };
     const observer = new ResizeObserver(syncWrapped);
     observer.observe(container);

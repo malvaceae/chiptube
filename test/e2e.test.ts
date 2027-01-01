@@ -1573,6 +1573,52 @@ test("regression: tapping tag gap or hint focuses #tagField without removing tag
     await page.raf(3);
     await verifyPoints("desktop click", false);
 
+    async function fieldGeometry() {
+      return page.eval<{ padded: number; toggleOffset: number; frameHeight: number }>(`
+        (() => {
+          const box = document.querySelector(".tagBox");
+          const toggle = document.querySelector(".tagToggle").getBoundingClientRect();
+          const rect = box.getBoundingClientRect();
+          const frame = getComputedStyle(box, "::before");
+          return {
+            padded: parseFloat(getComputedStyle(box).paddingBottom),
+            toggleOffset: rect.bottom - toggle.bottom,
+            frameHeight: rect.height - parseFloat(frame.top) - parseFloat(frame.bottom),
+          };
+        })()
+      `);
+    }
+    const single = await fieldGeometry();
+    assert.equal(single.padded, 0);
+    assert.equal(single.toggleOffset, 0);
+    assert.equal(single.frameHeight, 36);
+
+    await page.setViewport(320, 620, true);
+    await page.setTouchEmulation(true);
+    await page.insertText("synthetic-long-tag-for-wrapping");
+    await page.pressKey("Enter");
+    await page.waitFor('document.querySelectorAll("#tokens .token").length === 3', "third tag");
+    const wrapped = await fieldGeometry();
+    assert.equal(wrapped.padded, 6);
+    assert.equal(wrapped.toggleOffset, 6);
+
+    await page.pressKey("Escape");
+    await page.pressKey("ArrowDown");
+    await page.waitFor(
+      '!!document.querySelector("#tagField").getAttribute("aria-activedescendant")',
+      "active tag option",
+    );
+    await page.pressKey("Escape");
+    await page.pressKey("Backspace");
+    await page.waitFor(
+      'document.querySelectorAll("#tokens .token").length === 2',
+      "last tag removed",
+    );
+    await page.setViewport(1280, 800, false);
+    await page.raf(3);
+    assert.equal((await fieldGeometry()).padded, 0);
+    await page.assertActiveElement("#tagField", "tag removal retains combobox focus");
+
     await closeEditDialogIfOpen(page);
   });
 });

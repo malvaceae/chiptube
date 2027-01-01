@@ -141,10 +141,11 @@ test("a blank title is a title error and a malformed description is not", () => 
   assert.deepEqual(result.error?.issues[0].path, ["description"]);
 });
 test("tag suggestions leave the submit button clear, including after scrolling", () => {
-  assert.deepEqual(tagListPlacement(390, 230, 170), { up: true, height: 195 });
-  assert.deepEqual(tagListPlacement(4, 230, 170), { up: false, height: 160 });
-  assert.deepEqual(tagListPlacement(310, 220, 188), { up: false, height: 178 });
-  assert.deepEqual(tagListPlacement(50, 164, 170), { up: false, height: 154 });
+  assert.deepEqual(tagListPlacement(390, 230, 170), { up: true, available: 390 });
+  assert.deepEqual(tagListPlacement(4, 230, 170), { up: false, available: 170 });
+  assert.deepEqual(tagListPlacement(310, 220, 188), { up: false, available: 188 });
+  assert.deepEqual(tagListPlacement(50, 164, 170), { up: false, available: 164 });
+  assert.deepEqual(tagListPlacement(50, 164, 71), { up: true, available: 50 });
 });
 test("adding tags uses normalized slugs, preserves sharps, and rejects the entire invalid paste", () => {
   const original = ["Ｃ＃", "Rock"];
