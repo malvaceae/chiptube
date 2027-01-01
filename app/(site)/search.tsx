@@ -132,27 +132,29 @@ export function Search({ home, searching, input, onOpen, onClose }: SearchProps)
       >
         <Icon name="search" />
       </button>
-      <input
-        ref={fieldRef}
-        type="search"
-        name="q"
-        placeholder={t(locale, "searchPlaceholder")}
-        aria-label={t(locale, "searchLabel")}
-        aria-describedby="searchProblem"
-        aria-invalid={!!error}
-        // ハイドレーション前の入力や変換中の文字列はブラウザーが保持する。
-        defaultValue={initialQuery}
-        enterKeyHint="search"
-        autoComplete="off"
-        onCompositionStart={() => {
-          composing.current = true;
-        }}
-        onCompositionEnd={() => {
-          composing.current = false;
-        }}
-        onInput={() => setError(null)}
-        onFocus={onOpen}
-      />
+      <label className="searchField">
+        <input
+          ref={fieldRef}
+          type="search"
+          name="q"
+          placeholder={t(locale, "searchPlaceholder")}
+          aria-label={t(locale, "searchLabel")}
+          aria-describedby="searchProblem"
+          aria-invalid={!!error}
+          // ハイドレーション前の入力や変換中の文字列はブラウザーが保持する。
+          defaultValue={initialQuery}
+          enterKeyHint="search"
+          autoComplete="off"
+          onCompositionStart={() => {
+            composing.current = true;
+          }}
+          onCompositionEnd={() => {
+            composing.current = false;
+          }}
+          onInput={() => setError(null)}
+          onFocus={onOpen}
+        />
+      </label>
       <button
         type="button"
         className="ib erase"

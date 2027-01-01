@@ -17,6 +17,11 @@
 .search::before {
   background: var(--s);
 }
+.searchField {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+}
 .search input {
   flex: 1;
   min-width: 0;
@@ -47,8 +52,8 @@
 .search input::-webkit-search-cancel-button {
   display: none;
 }
-.search input:placeholder-shown ~ .erase,
-.search input:not(:placeholder-shown) ~ kbd {
+.searchField:has(input:placeholder-shown) ~ .erase,
+.searchField:has(input:not(:placeholder-shown)) ~ kbd {
   display: none;
 }
 .search .searchProblem {
@@ -66,8 +71,18 @@
   display: none;
 }
 @media (max-width: 759px) {
+  html:has(.top.searching) {
+    /* ブラウザーの最小文字サイズは指定値やemに反映されないため、実際の行高も使う。 */
+    line-height: var(--body-line-height);
+    --search-line: max(1lh, var(--search-font-size) * var(--body-line-height));
+    --search-gap: clamp(0px, (var(--search-line) / var(--body-line-height) - 16px) * 4, 8px);
+    --search-growth: calc(max(0px, var(--search-line) - var(--target)) + 2 * var(--search-gap));
+  }
   .top.searching .frame {
     --frame-pad: 6px;
+    height: auto;
+    min-height: var(--h);
+    padding-block: calc((var(--h) - var(--target)) / 2);
     gap: 0;
   }
   .top.searching .frame > :not(.search) {
@@ -78,12 +93,22 @@
     max-width: none;
     width: 100%;
     padding: 0 1px;
+    /* Chromiumのタッチ補正で隣のボタンや下の一覧に触れないようにする。 */
+    column-gap: var(--search-gap);
+    margin-block: var(--search-gap);
     color: var(--fg);
+  }
+  .top.searching .search .ib {
+    align-self: center;
+    height: var(--target);
   }
   .top.searching .search::before {
     left: 48px;
   }
   .top.searching .search input {
+    /* Chromiumのタッチ補正でも入力の端を拾えるよう、伸長に任せず高さを指定する。 */
+    align-self: center;
+    height: max(var(--field-height), 1lh);
     padding: 0 0 0 15px;
   }
   .top.searching .search kbd {

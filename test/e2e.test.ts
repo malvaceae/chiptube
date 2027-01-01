@@ -1763,6 +1763,214 @@ test("regression: held Enter opens narrow search on release without submitting",
   });
 });
 
+test("regression: compact Home search accepts touch in the lower field padding", async () => {
+  await withBrowserPage(async (page) => {
+    await page.setViewport(375, 900, true);
+    await page.setTouchEmulation(true);
+    await page.goto(baseUrl);
+    await page.waitFor('document.readyState === "complete"', "Home loaded");
+    await page.eval('document.querySelector(".smSearch").click()');
+    await page.waitFor('!!document.querySelector(".top.searching")', "compact search open");
+    for (const x of [187.5, 52, 323]) {
+      await page.eval('document.querySelector(".search input").blur()');
+      await page.raf(2);
+      await page.tapAt(x, 48.5);
+      await page.raf(2);
+      await page.assertActiveElement(".search input", `touch at (${x}, 48.5) in the field padding`);
+    }
+    await page.insertText("edge");
+    assert.equal(await page.eval('document.querySelector(".search input").value'), "edge");
+    const enlarged = await page.eval<{ height: number; line: number; fits: boolean }>(`(() => {
+      const field = document.querySelector(".search input");
+      field.closest(".search").style.setProperty("--search-font-size", "40px");
+      const box = field.getBoundingClientRect();
+      const header = field.closest(".top").getBoundingClientRect();
+      return {
+        height: box.height,
+        line: parseFloat(getComputedStyle(field).lineHeight),
+        fits: box.top >= header.top && box.bottom <= header.bottom,
+      };
+    })()`);
+    assert.ok(
+      enlarged.line > 44 && enlarged.height >= enlarged.line && enlarged.fits,
+      JSON.stringify(enlarged),
+    );
+  });
+});
+
+test("regression: enlarged compact search corners keep the query and adjacent actions", async () => {
+  await withBrowserPage(async (page) => {
+    await page.setViewport(375, 900, true);
+    await page.setTouchEmulation(true);
+    await page.goto(baseUrl);
+    await page.waitFor('document.readyState === "complete"', "Home loaded");
+    await page.eval(`(() => {
+      const form = document.querySelector(".search");
+      form.dataset.submits = "0";
+      form.addEventListener("submit", () => {
+        form.dataset.submits = String(Number(form.dataset.submits) + 1);
+      });
+      document.querySelector(".smSearch").click();
+    })()`);
+    await page.waitFor('!!document.querySelector(".top.searching")', "compact search open");
+    await page.assertActiveElement(".search input", "compact search open");
+    for (const query of ["", "edge"]) {
+      if (query) await page.insertText(query);
+      for (const size of [20, 22, 24, 32]) {
+        await page.eval(
+          `document.documentElement.style.setProperty("--search-font-size", "${size}px")`,
+        );
+        const { left, right, top, bottom } = await page.eval<DOMRect>(
+          'document.querySelector(".search input").getBoundingClientRect().toJSON()',
+        );
+        for (const x of [left + 1, (left + right) / 2, right - 1, right - 2, right - 3]) {
+          for (const y of [top + 1, bottom - 1]) {
+            await page.eval('document.querySelector(".search input").blur()');
+            await page.raf(2);
+            await page.tapAt(x, y);
+            await page.raf(2);
+            const point = `${size}px touch at (${x}, ${y}) with query ${JSON.stringify(query)}`;
+            await page.assertActiveElement(".search input", point);
+            assert.deepEqual(
+              await page.eval(`({
+                query: document.querySelector(".search input").value,
+                submits: document.querySelector(".search").dataset.submits,
+                url: location.href,
+              })`),
+              { query, submits: "0", url: new URL("/", baseUrl).href },
+              point,
+            );
+          }
+        }
+      }
+    }
+    const heights = await page.eval<number[]>(`(() => {
+      document.documentElement.style.setProperty("--search-font-size", "40px");
+      return [...document.querySelectorAll(".search .ib")].map(b => b.getBoundingClientRect().height);
+    })()`);
+    assert.deepEqual(heights, [44, 44, 44]);
+    for (const button of [".erase", ".searchBack", ".searchButton"]) {
+      if (button === ".searchButton") {
+        await page.eval('document.querySelector(".smSearch").click()');
+        await page.assertActiveElement(".search input", "search reopened");
+        await page.insertText("edge");
+      }
+      const center = await page.eval<{ x: number; y: number }>(`(() => {
+        const rect = document.querySelector(".search ${button}").getBoundingClientRect();
+        return { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 };
+      })()`);
+      await page.tapAt(center.x, center.y);
+      await page.raf(2);
+      if (button === ".erase") {
+        assert.equal(await page.eval('document.querySelector(".search input").value'), "");
+        await page.assertActiveElement(".search input", "Clear refocuses the search field");
+      } else if (button === ".searchBack") {
+        await page.waitFor('!document.querySelector(".top.searching")', "Back closes search");
+      }
+    }
+    await page.waitFor(
+      'new URLSearchParams(location.search).get("q") === "edge"',
+      "search submitted",
+    );
+  });
+});
+
+test("regression: compact search edges work with the browser minimum font size", async () => {
+  const minimumFontSize = 20;
+  const browser = await CdpBrowser.launch({ minimumFontSize });
+  try {
+    const page = await browser.openPage(375, 900);
+    await page.setViewport(375, 900, true);
+    await page.setTouchEmulation(true);
+    await page.goto(baseUrl);
+    await page.waitFor('document.readyState === "complete"', "Home loaded");
+    await page.eval('document.querySelector(".smSearch").click()');
+    await page.waitFor('!!document.querySelector(".top.searching")', "compact search open");
+    await page.eval("document.fonts.ready.then(() => true)");
+    const applied = await page.eval(`(() => {
+      const probe = document.createElement("span");
+      probe.style.cssText = "position:fixed;display:inline-block;font-size:10px;line-height:1";
+      probe.textContent = "A";
+      document.body.append(probe);
+      const height = probe.getBoundingClientRect().height;
+      probe.remove();
+      return height;
+    })()`);
+    assert.equal(applied, minimumFontSize, "Chromium applies the profile's minimum font size");
+    await page.assertActiveElement(".search input", "compact search open");
+    const query = "edge";
+    await page.insertText(query);
+    const url = await page.eval("location.href");
+    const { left, right, top, bottom } = await page.eval<DOMRect>(
+      'document.querySelector(".search input").getBoundingClientRect().toJSON()',
+    );
+    const points = [
+      [(left + right) / 2, bottom - 1],
+      [left + 1, top + 1],
+      [right - 1, top + 1],
+      [left + 1, bottom - 1],
+      [right - 1, bottom - 1],
+    ];
+    for (const [x, y] of points) {
+      await page.eval('document.querySelector(".search input").blur()');
+      await page.raf(2);
+      await page.tapAt(x, y);
+      await page.raf(2);
+      const point = `touch at (${x}, ${y}) with a ${minimumFontSize}px browser minimum`;
+      await page.assertActiveElement(".search input", point);
+      assert.deepEqual(
+        await page.eval(
+          '({ query: document.querySelector(".search input").value, url: location.href })',
+        ),
+        { query, url },
+        point,
+      );
+    }
+  } finally {
+    await browser.close();
+  }
+});
+
+test("regression: compact search leaves room for a scrolled focus outline", async () => {
+  await withBrowserPage(async (page) => {
+    await page.setViewport(320, 740);
+    await page.goto(baseUrl);
+    await page.waitFor('document.readyState === "complete"', "Home loaded");
+    const padding = "getComputedStyle(document.documentElement).scrollPaddingTop";
+    const normal = await page.eval<string>(padding);
+    await page.eval(`(() => {
+      document.documentElement.style.setProperty("--search-font-size", "40px");
+      document.querySelector(".smSearch").click();
+      document.querySelector("main").style.paddingBottom = "200vh";
+    })()`);
+    await page.waitFor('!!document.querySelector(".top.searching")', "compact search open");
+    await page.pressKey("Tab");
+    await page.eval(`(() => {
+      const target = document.querySelector(".feed .sort button");
+      target.focus({ preventScroll: true });
+      target.scrollIntoView({ block: "start", behavior: "instant" });
+    })()`);
+    await page.raf(2);
+    const clearance = await page.eval<{ width: number; offset: number; gap: number }>(`(() => {
+      const target = document.activeElement;
+      const style = getComputedStyle(target);
+      return {
+        width: parseFloat(style.outlineWidth),
+        offset: parseFloat(style.outlineOffset),
+        gap: target.getBoundingClientRect().top - document.querySelector(".top").getBoundingClientRect().bottom,
+      };
+    })()`);
+    await page.assertActiveElement(".feed .sort button:focus-visible", "focused feed sort button");
+    assert.ok(
+      clearance.width > 0 && clearance.gap >= Math.max(0, clearance.width + clearance.offset),
+      JSON.stringify(clearance),
+    );
+    await page.eval('document.querySelector(".searchBack").click()');
+    await page.waitFor('!document.querySelector(".top.searching")', "Back closes search");
+    assert.equal(await page.eval(padding), normal);
+  });
+});
+
 test("feed search restores keywords and selected tags from a single q", async () => {
   await withBrowserPage(async (page, tuneId) => {
     const path = "/?sort=popular&q=Regression+%23e2e-alpha";
