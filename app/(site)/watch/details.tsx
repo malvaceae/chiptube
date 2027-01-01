@@ -124,7 +124,7 @@ export function Details({
       )}
       <div className="desc">
         <div className="facts">
-          {formatCount(tune.playCount, locale, "play")}
+          {formatCount(tune.playCount, locale, "view")}
           <span>·</span>
           <PublishedDate date={tune.publishedAt ?? tune.createdAt} locale={locale} />
           <span>·</span>

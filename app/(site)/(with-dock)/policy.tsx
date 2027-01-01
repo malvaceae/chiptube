@@ -64,11 +64,11 @@ const sections = {
       ],
       [
         "いいねと再生回数",
-        "いいねはアカウントに記録し、公開作品にはいいねの数と再生回数を表示します。再生回数の重複を抑えるため、ブラウザに情報を保存します。",
+        "いいねはアカウントに記録し、公開作品ごとにいいねの数と再生回数を表示します。公開作品のページを開くと、再生しなくても再生回数に数えます。",
       ],
       [
         "Cookieと端末への保存",
-        "ログインと表示設定にCookieを使います。ブラウザには言語と配色を保存し、検索や投稿を再開するための情報を一時的に保存します。Studioで端末に保存したプロジェクト自体は送信しません。Studioから投稿するときに送信するのは、書き出したMIDIファイルと投稿内容だけです。",
+        "ログインと表示設定にCookieを使います。再生回数の重複を減らすため、ログイン中はアカウントを、ログインしていないときはChipTubeが設定するCookieを使います。ブラウザには言語と配色を保存し、検索や投稿を再開するための情報を一時的に保存します。Studioで端末に保存したプロジェクト自体は送信しません。Studioから投稿するときに送信するのは、書き出したMIDIファイルと投稿内容だけです。",
       ],
       [
         "アカウントの削除",
@@ -89,12 +89,12 @@ const sections = {
         "Anyone can see your ChipTube username, display name, bio, and comments on public tunes. We store the MIDI file, title, description, and tags on the server for every upload, including drafts. Other users cannot see your drafts. Anyone can see a public tune’s title, description, and tags and play or download its MIDI file. Making a tune private cannot recall copies already saved.",
       ],
       [
-        "Likes and plays",
-        "We save your likes to your account and show how many likes and plays each public tune has. We store information in your browser to help avoid counting the same play more than once.",
+        "Likes and views",
+        "We save your likes to your account. For each public tune, we show likes and views. We count opens of a public tune’s watch page even if playback never starts.",
       ],
       [
         "Cookies and device storage",
-        "We use cookies for sign-in and display preferences. Your browser saves your language and theme and temporarily stores information to resume searches and uploads. Your saved Studio project stays on your device. When you upload from Studio, you send only the exported MIDI file and post details.",
+        "We use cookies for sign-in and display preferences. To reduce repeat view counts, we use your account when you’re signed in and a cookie set by ChipTube when you’re signed out. Your browser saves your language and theme and temporarily stores information to resume searches and uploads. Your saved Studio project stays on your device. When you upload from Studio, you send only the exported MIDI file and post details.",
       ],
       [
         "Deleting your account",

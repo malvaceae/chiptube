@@ -14,6 +14,7 @@ const paths = {
   download: "M12 3v12m5-5-5 5-5-5M4 16v5h16v-5",
   pause: "M7 5h3v14H7zm7 0h3v14h-3z",
   play: "M6 3.5 21 12 6 20.5z",
+  eye: "M1.5 12Q5.5 5 12 5t10.5 7Q18.5 19 12 19T1.5 12zM15 12a3 3 0 1 1-6 0 3 3 0 1 1 6 0",
   stop: "M5 5h14v14H5z",
   record: "M20 12a8 8 0 1 1-16 0 8 8 0 0 1 16 0",
   speaker: "M3 9h4l5-4v14l-5-4H3zM16 8a6 6 0 0 1 0 8m3-11a10 10 0 0 1 0 14",
