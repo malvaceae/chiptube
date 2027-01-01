@@ -10,14 +10,12 @@ export const Notify = createContext<(key: MessageKey, max?: number) => void>(() 
 
 function fitFeedNotice(
   output: HTMLOutputElement,
-  feed: HTMLElement,
   button: HTMLElement,
   dock: HTMLElement,
   header: HTMLElement,
 ) {
   output.removeAttribute("style");
-  output.removeAttribute("data-feed-scroll");
-  output.removeAttribute("tabindex");
+  output.removeAttribute("data-feed-top");
   const notice = output.getBoundingClientRect();
   const control = button.getBoundingClientRect();
   const top = header.getBoundingClientRect().bottom;
@@ -37,23 +35,7 @@ function fitFeedNotice(
     return;
   }
 
-  const frame = feed.getBoundingClientRect();
-  const style = getComputedStyle(feed);
-  const left = frame.left + parseFloat(style.paddingLeft);
-  const right = frame.right - parseFloat(style.paddingRight);
-  const leftRoom = control.left - left - gap;
-  const rightRoom = right - control.right - gap;
-  const width = Math.max(leftRoom, rightRoom);
-  if (width < 2 * padding || bottom <= top) return;
-  output.style.setProperty(
-    "--feed-notice-left",
-    `${leftRoom >= rightRoom ? control.left - gap - width : control.right + gap}px`,
-  );
-  output.style.setProperty("--feed-notice-width", `${width}px`);
-  output.style.setProperty("--feed-notice-bottom", `${innerHeight - bottom}px`);
-  output.style.setProperty("--feed-notice-height", `${bottom - top}px`);
-  output.dataset.feedScroll = "";
-  output.tabIndex = 0;
+  output.dataset.feedTop = "";
 }
 
 export function Notifications({
@@ -85,21 +67,29 @@ export function Notifications({
       const timer = setTimeout(() => setNotice(null), 2600);
       return () => clearTimeout(timer);
     }
-    let timer: ReturnType<typeof setTimeout>;
+    const timer = setTimeout(() => setNotice(null), 2600);
     let frame = 0;
-    function schedule() {
-      clearTimeout(timer);
-      if (element?.matches("[data-feed-scroll]:focus, [data-feed-scroll]:hover")) return;
-      timer = setTimeout(
-        () => setNotice(null),
-        element?.hasAttribute("data-feed-scroll") ? 8000 : 2600,
-      );
-    }
     function fit() {
-      if (!element || !feed || !button || !(dock instanceof HTMLElement) || !header) return;
-      const changedFrom = element.hasAttribute("data-feed-scroll");
-      fitFeedNotice(element, feed, button, dock, header);
-      if (element.hasAttribute("data-feed-scroll") !== changedFrom) schedule();
+      if (!element || !button || !(dock instanceof HTMLElement) || !header) return;
+      fitFeedNotice(element, button, dock, header);
+    }
+    function blockCoveredHeaderClick(event: MouseEvent) {
+      if (
+        (event.type !== "pointerdown" && !event.detail) ||
+        !element?.hasAttribute("data-feed-top")
+      )
+        return;
+      if (!(event.target instanceof Node) || !header?.contains(event.target)) return;
+      const { left, right, top, bottom } = element.getBoundingClientRect();
+      if (
+        event.clientX < left ||
+        event.clientX >= right ||
+        event.clientY < top ||
+        event.clientY >= bottom
+      )
+        return;
+      event.preventDefault();
+      event.stopPropagation();
     }
     function queueFit() {
       if (frame) return;
@@ -111,26 +101,22 @@ export function Notifications({
     fit();
     const observer = new ResizeObserver(queueFit);
     for (const target of [element, feed, button, dock, header]) observer.observe(target);
-    window.addEventListener("scroll", queueFit, { passive: true });
+    window.addEventListener("scroll", fit, { passive: true });
     window.addEventListener("resize", queueFit);
-    element.addEventListener("focusin", schedule);
-    element.addEventListener("focusout", schedule);
-    element.addEventListener("pointerenter", schedule);
-    element.addEventListener("pointerleave", schedule);
-    schedule();
+    document.addEventListener("pointerdown", blockCoveredHeaderClick, true);
+    document.addEventListener("click", blockCoveredHeaderClick, true);
+    document.addEventListener("auxclick", blockCoveredHeaderClick, true);
     return () => {
       clearTimeout(timer);
       cancelAnimationFrame(frame);
       observer.disconnect();
-      window.removeEventListener("scroll", queueFit);
+      window.removeEventListener("scroll", fit);
       window.removeEventListener("resize", queueFit);
-      element.removeEventListener("focusin", schedule);
-      element.removeEventListener("focusout", schedule);
-      element.removeEventListener("pointerenter", schedule);
-      element.removeEventListener("pointerleave", schedule);
+      document.removeEventListener("pointerdown", blockCoveredHeaderClick, true);
+      document.removeEventListener("click", blockCoveredHeaderClick, true);
+      document.removeEventListener("auxclick", blockCoveredHeaderClick, true);
       element.removeAttribute("style");
-      element.removeAttribute("data-feed-scroll");
-      element.removeAttribute("tabindex");
+      element.removeAttribute("data-feed-top");
     };
   }, [notice]);
   return (
