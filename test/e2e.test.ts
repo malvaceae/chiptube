@@ -621,6 +621,52 @@ async function closeEditDialogIfOpen(page: CdpPage) {
   await page.waitFor(`!document.querySelector("dialog[open]")`, "edit dialog closed");
 }
 
+test("dock clearance includes the resized controls and wrapped playback error before paint", async () => {
+  await withBrowserPage(async (page) => {
+    await page.setViewport(760, 237);
+    await page.goto(new URL("/", baseUrl).href);
+    await page.send("Network.enable");
+    await page.send("Network.setBlockedURLs", { urls: ["*file-bucket*"] });
+    await page.eval('document.querySelector(".coverPlay").click()');
+    await page.waitFor('Boolean(document.querySelector(".dock [role=alert]"))', "preview error");
+    await page.eval(
+      `document.querySelector(".dock [role=alert]").textContent = "Synthetic playback error. ".repeat(40)`,
+    );
+    await page.raf();
+    for (const width of [759, 760]) {
+      await page.eval(`(() => {
+        const dock = document.querySelector(".dock");
+        window.dockResize = new Promise(resolve => {
+          const observer = new ResizeObserver(() => {
+            if (innerWidth !== ${width}) return;
+            observer.disconnect();
+            const root = getComputedStyle(document.documentElement);
+            const height = dock.getBoundingClientRect().height;
+            resolve([height, parseFloat(root.getPropertyValue("--dock-height"))]);
+          });
+          observer.observe(dock);
+        });
+      })()`);
+      await page.setViewport(width, 237);
+      const [initial, clearance] = await page.eval<number[]>(
+        "Promise.race([window.dockResize, new Promise((_, reject) => setTimeout(() => reject(Error('Dock resize timeout')), 3000))])",
+      );
+      await page.raf();
+      assert.equal(clearance, initial);
+      assert.equal(
+        await page.eval('document.querySelector(".dock").getBoundingClientRect().height'),
+        initial,
+      );
+    }
+    await page.eval('document.querySelector(".dock > .line > button:last-child").click()');
+    await page.raf();
+    assert.equal(
+      await page.eval('document.documentElement.style.getPropertyValue("--dock-height")'),
+      "",
+    );
+  });
+});
+
 test("watch keeps drafts private and switches tune state across related links and history", async () => {
   const { accountId, cookieHeader } = await ensureBrowserSession();
   const title = "Second E2E Tune";
