@@ -5,6 +5,7 @@ import {
   useSyncExternalStore,
   type KeyboardEvent,
   type ReactNode,
+  type RefObject,
 } from "react";
 import { Icon } from "@/components/ui/icon";
 import { useMiniPlayer } from "@/hooks/use-mini-player";
@@ -16,6 +17,7 @@ import { Deck, type DeckSettings } from "./deck";
 import { Visualizer } from "./visualizer";
 
 interface StageProps {
+  viewer: RefObject<HTMLFieldSetElement | null>;
   player: PlaybackSession;
   display: TuneDisplay | null;
   duration: number;
@@ -29,6 +31,7 @@ interface StageProps {
 }
 
 export function Stage({
+  viewer,
   player,
   display,
   duration,
@@ -53,7 +56,6 @@ export function Stage({
   );
   const playing = state === "pause";
   const disabled = state === null || state === "loading";
-  const viewer = useRef<HTMLFieldSetElement>(null);
   const scrollBeforeFull = useRef<number | null>(null);
 
   function toggleFull() {
@@ -83,7 +85,7 @@ export function Stage({
       el.classList.add("asleep");
       deck.inert = true;
     }, 2400);
-  }, [playing]);
+  }, [playing, viewer]);
 
   useLayoutEffect(() => {
     const el = viewer.current!;
@@ -129,7 +131,7 @@ export function Stage({
       window.removeEventListener("resize", adapt);
       clearTimeout(timer.current);
     };
-  }, [wake, full]);
+  }, [wake, full, viewer]);
 
   useLayoutEffect(() => {
     if (!full) {
@@ -167,10 +169,18 @@ export function Stage({
       for (const item of disabled) item.inert = false;
       document.removeEventListener("keydown", escape);
     };
-  }, [full, setFull, display]);
+  }, [full, setFull, display, viewer]);
 
   function keydown(event: KeyboardEvent<HTMLFieldSetElement>) {
     wake();
+    if (
+      event.key === "Enter" &&
+      event.repeat &&
+      (event.target as Element).matches(".centerplay, .transport")
+    ) {
+      event.preventDefault();
+      return;
+    }
     if (
       event.target !== event.currentTarget ||
       event.defaultPrevented ||
