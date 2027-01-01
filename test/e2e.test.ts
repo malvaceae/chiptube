@@ -327,6 +327,35 @@ test("watch clears unpublished metadata in place and restores public metadata on
     await browser.close();
   }
 });
+test("Studio wraps the clock in the same layout as a change of text size", async () => {
+  const browser = await CdpBrowser.launch();
+  try {
+    const page = await browser.openPage(320, 600);
+    await page.goto(new URL("/studio", baseUrl).href);
+    await page.waitFor('document.querySelector("#stamp") !== null', "Studio clock");
+    await page.eval("document.fonts.ready.then(() => true)");
+    const rows = await page.eval<boolean[]>(`(() => {
+      const stamp = document.querySelector("#stamp");
+      const clock = stamp.closest("label");
+      const play = document.querySelector(".tools .pack");
+      const settings = document.querySelector(".tools .smProject");
+      const size = parseFloat(getComputedStyle(stamp).fontSize);
+      return [1, 1.3, 1].map(scale => {
+        stamp.style.fontSize = size * scale + "px";
+        const field = clock.getBoundingClientRect();
+        const left = play.getBoundingClientRect();
+        const right = settings.getBoundingClientRect();
+        return scale === 1
+          ? field.top === left.top && field.left >= left.right && field.right <= right.left
+          : field.top >= left.bottom && field.left === left.left && field.right === right.right;
+      });
+    })()`);
+    assert.deepEqual(rows, [true, true, true]);
+  } finally {
+    await browser.close();
+  }
+});
+
 test("direct navigation to Studio, upload and settings works alongside the upload overlay", async () => {
   for (const path of ["/studio", "/upload", "/settings?tab=tunes"]) {
     const response = await fetch(new URL(path, baseUrl));
@@ -603,6 +632,161 @@ async function closeEditDialogIfOpen(page: CdpPage) {
   }
   await page.waitFor(`!document.querySelector("dialog[open]")`, "edit dialog closed");
 }
+
+test("dock clearance includes the resized controls and wrapped playback error before paint", async () => {
+  await withBrowserPage(async (page) => {
+    await page.setViewport(760, 237);
+    await page.goto(new URL("/", baseUrl).href);
+    await page.send("Network.enable");
+    await page.send("Network.setBlockedURLs", { urls: ["*file-bucket*"] });
+    await page.eval('document.querySelector(".coverPlay").click()');
+    await page.waitFor('Boolean(document.querySelector(".dock [role=alert]"))', "preview error");
+    await page.eval(
+      `document.querySelector(".dock [role=alert]").textContent = "Synthetic playback error. ".repeat(40)`,
+    );
+    await page.raf();
+    for (const width of [759, 760]) {
+      await page.eval(`(() => {
+        const dock = document.querySelector(".dock");
+        window.dockResize = new Promise(resolve => {
+          const observer = new ResizeObserver(() => {
+            if (innerWidth !== ${width}) return;
+            observer.disconnect();
+            const root = getComputedStyle(document.documentElement);
+            const height = dock.getBoundingClientRect().height;
+            resolve([height, parseFloat(root.getPropertyValue("--dock-height"))]);
+          });
+          observer.observe(dock);
+        });
+      })()`);
+      await page.setViewport(width, 237);
+      const [initial, clearance] = await page.eval<number[]>(
+        "Promise.race([window.dockResize, new Promise((_, reject) => setTimeout(() => reject(Error('Dock resize timeout')), 3000))])",
+      );
+      await page.raf();
+      assert.equal(clearance, initial);
+      assert.equal(
+        await page.eval('document.querySelector(".dock").getBoundingClientRect().height'),
+        initial,
+      );
+    }
+    await page.eval('document.querySelector(".dock > .line > button:last-child").click()');
+    await page.raf();
+    assert.equal(
+      await page.eval('document.documentElement.style.getPropertyValue("--dock-height")'),
+      "",
+    );
+  });
+});
+
+test("card play preserves the list position and a growing dock reveals the pager", async () => {
+  const { accountId, cookieHeader } = await ensureBrowserSession();
+  const title = "Dock Pager Regression";
+  const ids: string[] = [];
+  try {
+    for (let i = 0; i < 25; i++) {
+      const tune = await createTestTune(accountId, cookieHeader, title + " " + i, "published");
+      ids.push(tune.id);
+    }
+    await withBrowserPage(async (page) => {
+      await page.setViewport(760, 500);
+      await page.goto(new URL("/?q=" + encodeURIComponent(title), baseUrl).href);
+      await page.waitFor('Boolean(document.querySelector(".pageControls button"))', "feed pager");
+      await page.eval("document.fonts.ready.then(() => true)");
+      const pager = 'document.querySelector(".pageControls button")';
+      const dock = 'document.querySelector(".dock")';
+      const checkMount = async () => {
+        await page.raf(2);
+        const [x, y, position, top] = await page.eval<number[]>(`(() => {
+          for (const button of document.querySelectorAll(".coverPlay")) {
+            const b = button.getBoundingClientRect();
+            const x = b.left + b.width / 2, y = b.top + b.height / 2;
+            if (y < innerHeight - 100 && button.contains(document.elementFromPoint(x, y))) {
+              window.pressedPlay = button;
+              return [x, y, scrollY, b.top];
+            }
+          }
+          throw Error("No visible card play button above the dock");
+        })()`);
+        await page.clickAt(x, y);
+        await page.waitFor(
+          `Boolean(${dock}?.querySelector(".seek input:enabled"))`,
+          "playback ready",
+        );
+        await page.raf(2);
+        assert.deepEqual(
+          await page.eval(`[scrollY, window.pressedPlay.getBoundingClientRect().top,
+            window.pressedPlay.contains(document.elementFromPoint(${x}, ${y}))]`),
+          [position, top, true],
+        );
+        assert.equal(
+          await page.eval(
+            'parseFloat(document.documentElement.style.getPropertyValue("--dock-height"))',
+          ),
+          await page.eval(`${dock}.getBoundingClientRect().height`),
+        );
+        return position;
+      };
+
+      await page.eval("scrollTo(0, 720)");
+      const middle = await checkMount();
+      assert.equal(middle, 720);
+      await page.setViewport(759, 500);
+      await page.raf(2);
+      assert.equal(await page.eval("scrollY"), middle);
+
+      await page.eval(`${dock}.querySelector(".line > button:last-child").click()`);
+      await page.waitFor(`!${dock}`, "dock closed");
+      await page.setViewport(760, 500);
+      await page.raf(2);
+      await page.eval(`scrollBy(0, ${pager}.getBoundingClientRect().bottom - innerHeight + 4)`);
+      assert.ok(
+        Math.abs(
+          (await page.eval<number>(`innerHeight - ${pager}.getBoundingClientRect().bottom`)) - 4,
+        ) <= 1,
+      );
+      const mountPosition = await checkMount();
+
+      await page.eval(
+        `scrollBy(0, ${pager}.getBoundingClientRect().bottom - ${dock}.getBoundingClientRect().top + 4)`,
+      );
+      await page.raf(2);
+      assert.ok((await page.eval<number>("scrollY")) > mountPosition);
+      assert.ok(
+        await page.eval(
+          `${pager}.getBoundingClientRect().bottom <= ${dock}.getBoundingClientRect().top`,
+        ),
+      );
+      const widePosition = await page.eval<number>("scrollY");
+      await page.eval(`${pager}.focus({ preventScroll: true })`);
+      await page.setViewport(759, 500);
+      await page.raf(2);
+      assert.ok((await page.eval<number>("scrollY")) > widePosition);
+      assert.deepEqual(
+        await page.eval(`(() => {
+        const button = ${pager};
+        const { left, top, right, bottom, width, height } = button.getBoundingClientRect();
+        const x = left + width / 2, y = top + height / 2;
+        const points = [
+          [x, y], [left + 1, y], [right - 1, y], [x, top + 1], [x, bottom - 1],
+          [left + 8, top + 2], [right - 8, top + 2],
+          [left + 8, bottom - 2], [right - 8, bottom - 2],
+        ];
+        return [
+          document.activeElement === button,
+          bottom <= ${dock}.getBoundingClientRect().top,
+          ...points.map(([x, y]) => button.contains(document.elementFromPoint(x, y))),
+        ];
+      })()`),
+        Array(11).fill(true),
+      );
+    });
+  } finally {
+    await Promise.all(
+      ids.map((id) => withAuth(() => api.tunes.remove(accountId, id), cookieHeader)),
+    );
+  }
+});
 
 test("watch keeps drafts private and switches tune state across related links and history", async () => {
   const { accountId, cookieHeader } = await ensureBrowserSession();

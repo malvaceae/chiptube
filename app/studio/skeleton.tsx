@@ -19,9 +19,13 @@ function TransportSkeleton() {
         <span className="ib placeholder" />
       </div>
       <div className="metrics">
-        <span className="metricSpace clockField">
-          <span className="mono fieldSpace stamp" />
-        </span>
+        <div className="clockSlot">
+          <div>
+            <span className="metricSpace clockField">
+              <span className="mono fieldSpace stamp" />
+            </span>
+          </div>
+        </div>
         <div className="numbers">
           <div className="where">
             <span className="metricSpace">

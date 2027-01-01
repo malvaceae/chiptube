@@ -107,23 +107,15 @@ export function StudioPianoRoll({
     const numbers = transport.querySelector<HTMLElement>(".numbers")!;
     const clock = transport.querySelector<HTMLElement>(".clockField")!;
     const stamp = clock.querySelector("input")!;
-    const pack = transport.querySelector<HTMLElement>(".pack")!;
-    const settings = transport.querySelector<HTMLElement>(".smProject")!;
+    const slot = transport.querySelector<HTMLElement>(".clockSlot")!;
     let noticeTop: number | null = null;
+    let expanded = false;
     const measure = () => {
-      // 折り返した後も、先頭行の操作間に時刻を戻せるかを同じ幅で判定する。
-      const separateClock =
-        (numbers.offsetHeight > 0 || getComputedStyle(transport).display === "grid") &&
-        stamp.offsetWidth +
-          2 *
-            (parseFloat(getComputedStyle(clock).paddingLeft) +
-              parseFloat(getComputedStyle(transport).columnGap)) >
-          settings.offsetLeft - pack.offsetLeft - pack.offsetWidth;
-      const atStart = !workspace.scrollTop;
-      const newRow = separateClock && !workspace.hasAttribute("data-wrap-clock");
-      workspace.toggleAttribute("data-wrap-clock", separateClock);
       const style = getComputedStyle(element);
       if (getComputedStyle(editor).position === "sticky") {
+        const atStart = !workspace.scrollTop;
+        const separateClock =
+          slot.offsetHeight > 0 && clock.offsetTop > clock.parentElement!.offsetTop;
         const minimum =
           Math.ceil(parseFloat(style.minHeight)) + editor.offsetHeight - element.offsetHeight;
         const available = workspace.parentElement!.clientHeight - workspace.offsetTop;
@@ -133,8 +125,12 @@ export function StudioPianoRoll({
         const controlsHeight = transport.offsetHeight;
         const expandedWrap = separateClock && !numbers.offsetHeight;
         const scrollClock =
-          expandedWrap && controlsHeight + minimum + toolbar.offsetHeight > available;
-        const startsScrolling = scrollClock && !workspace.hasAttribute("data-scroll-clock");
+          separateClock &&
+          (!expandedWrap || controlsHeight + minimum + toolbar.offsetHeight > available);
+        const startsScrolling =
+          scrollClock &&
+          (!workspace.hasAttribute("data-scroll-clock") || expanded !== expandedWrap);
+        expanded = expandedWrap;
         workspace.toggleAttribute("data-scroll-clock", scrollClock);
         workspace.style.setProperty("--transport-height", controlsHeight + "px");
         workspace.style.setProperty(
@@ -156,7 +152,7 @@ export function StudioPianoRoll({
           controls.unshift(...Array<number>(count).fill(numbers.offsetHeight / count));
           if (separateClock) controls.unshift(clock.offsetHeight);
         }
-        if (scrollClock)
+        if (scrollClock && expandedWrap)
           controls.unshift(
             controlsHeight - fixed + parseFloat(getComputedStyle(transport).marginBottom),
           );
@@ -169,7 +165,7 @@ export function StudioPianoRoll({
         // Tabで移動した操作が、上下に固定した再生欄や編集面の裏に隠れないようにする。
         workspace.style.setProperty("--editor-height", editor.offsetHeight + "px");
         // 高さの再計測で時刻も送れるようになると、ブラウザーが音色行に吸着する。
-        if ((newRow || startsScrolling) && (atStart || stamp === document.activeElement)) {
+        if (startsScrolling && (atStart || stamp === document.activeElement)) {
           const focused = workspace.querySelector(
             ".pTools :focus, .rollPage :focus, .studioNotice :focus",
           );
@@ -197,7 +193,7 @@ export function StudioPianoRoll({
     observer.observe(workspace);
     observer.observe(notices);
     observer.observe(numbers);
-    observer.observe(stamp);
+    observer.observe(slot);
     observer.observe(toolbar);
     observer.observe(editor);
     observer.observe(transport);
