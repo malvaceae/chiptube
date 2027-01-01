@@ -221,7 +221,7 @@ test("keeps the initial SMF tempo through drafts, publication, edits and catalog
   }
 });
 
-test("rejects transferred media types that differ from the signed MIDI type", async () => {
+test("finalization checks the signed size and MIDI type before accepting the upload", async () => {
   const input = await upload();
   const key = uploadKey("author", input.uploadId);
   const source = await files.get(key);
@@ -233,6 +233,18 @@ test("rejects transferred media types that differ from the signed MIDI type", as
     changed.get = async () => ({ ...source, contentType });
     await assert.rejects(finishUpload(db, changed, "author", input), { status: 400 });
   }
+  const shorter = Buffer.from(
+    encodeSmf({ format: 0, division: 480, tracks: [{ events: [], endTick: 0 }] }),
+  );
+  assert.ok(shorter.length < source.body.length);
+  changed.get = async () => ({ ...source, body: shorter });
+  await assert.rejects(finishUpload(db, changed, "author", input), { status: 400 });
+  const { id } = await finishUpload(db, files, "author", input);
+  const [tune] = await hydrateTunes(db, [await read(id)]);
+  assert.equal("trackCount" in tune, false);
+  assert.equal("noteCount" in tune, false);
+  const saved = await files.get((await storedTune(id)).midi_file_key);
+  assert.equal(saved?.contentType, MIDI_CONTENT_TYPE);
 });
 
 test("concurrent finalizations converge on one tune even with commit conflicts", async () => {

@@ -24,8 +24,6 @@ CREATE TABLE tunes (
   status TEXT NOT NULL DEFAULT 'published',
   duration_ms INTEGER NOT NULL DEFAULT 0,
   bpm DOUBLE PRECISION NOT NULL DEFAULT 120,
-  track_count INTEGER NOT NULL DEFAULT 0,
-  note_count INTEGER NOT NULL DEFAULT 0,
   play_count BIGINT NOT NULL DEFAULT 0,
   like_count BIGINT NOT NULL DEFAULT 0,
   comment_count BIGINT NOT NULL DEFAULT 0,
@@ -80,7 +78,6 @@ CREATE TABLE tune_uploads (
   id TEXT PRIMARY KEY,
   user_id TEXT NOT NULL,
   file_size INTEGER NOT NULL,
-  content_type TEXT NOT NULL,
   expires_at TIMESTAMPTZ NOT NULL,
   tune_id TEXT,
   fields_hash TEXT

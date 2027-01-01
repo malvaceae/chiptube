@@ -32,8 +32,6 @@ export interface DatabaseTables {
     status: Generated<string>;
     duration_ms: Generated<number>;
     bpm: Generated<number>;
-    track_count: Generated<number>;
-    note_count: Generated<number>;
     play_count: Generated<number>;
     like_count: Generated<number>;
     comment_count: Generated<number>;
@@ -56,7 +54,6 @@ export interface DatabaseTables {
     id: string;
     user_id: string;
     file_size: number;
-    content_type: string;
     expires_at: TimestampColumn;
     tune_id: string | null;
     fields_hash: string | null;

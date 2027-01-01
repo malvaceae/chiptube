@@ -32,7 +32,6 @@ export async function startUpload(
         id: uploadId,
         user_id: owner,
         file_size: input.fileSize,
-        content_type: MIDI_CONTENT_TYPE,
         expires_at: expiresAt,
         tune_id: null,
         fields_hash: null,
@@ -82,8 +81,6 @@ export function inspectMidi(bytes: Uint8Array) {
     return {
       duration_ms: summary.durationMs,
       bpm: summary.initialBpm,
-      track_count: summary.trackCount,
-      note_count: summary.noteCount,
       thumbnail_json: JSON.stringify(extractPianoRollThumbnail(song)),
     };
   } catch (error) {
@@ -107,7 +104,7 @@ export async function finishUpload(
   if (first.tune_id) return { id: first.tune_id };
   const source = await files.get(uploadKey(owner, uploadId));
   if (!source) throw new ApiError("MIDI file not uploaded", 409);
-  if (source.body.length !== first.file_size || source.contentType !== first.content_type)
+  if (source.body.length !== first.file_size || source.contentType !== MIDI_CONTENT_TYPE)
     throw new ApiError("Upload does not match request", 400);
   const info = inspectMidi(source.body);
   const fileKey = await prepareFile(db, files, source.body);

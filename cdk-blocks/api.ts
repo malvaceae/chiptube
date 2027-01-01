@@ -56,8 +56,6 @@ export interface TuneListItem {
   status: TuneStatus;
   durationMs: number;
   bpm: number;
-  trackCount: number;
-  noteCount: number;
   playCount: number;
   likeCount: number;
   commentCount: number;
