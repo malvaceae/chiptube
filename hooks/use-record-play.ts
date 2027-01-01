@@ -1,20 +1,27 @@
-import { useCallback, useRef } from "react";
+import { useCallback, useLayoutEffect, useRef } from "react";
 import { tunes, type TuneListItem } from "cdk-blocks";
-export function useRecordPlay() {
-  const recorded = useRef<Set<string> | null>(null);
-  return useCallback(async (tune: TuneListItem) => {
-    if (tune.status !== "published") return false;
-    recorded.current ??= new Set();
-    if (recorded.current.has(tune.id)) return false;
-    recorded.current.add(tune.id);
-    try {
-      const counted = await tunes.recordPlay(tune.id);
-      if (!counted) recorded.current.delete(tune.id);
-      return counted;
-    } catch {
-      recorded.current.delete(tune.id);
-      console.warn("Failed to record tune playback.");
-      return false;
-    }
+import type { PlaybackSession } from "@/lib/audio";
+import { PlayCooldown, trackPlays } from "@/lib/play-count";
+import { useCurrentUser } from "./use-current-user";
+
+const cooldown = new PlayCooldown();
+
+export function useRecordPlay(player: PlaybackSession) {
+  const { user, loading, problem, isCurrentAccount } = useCurrentUser();
+  const accountId = user?.id ?? null;
+  const tracker = useRef<ReturnType<typeof trackPlays> | null>(null);
+  useLayoutEffect(() => {
+    if (loading || problem || user?.deleting) return;
+    const active = trackPlays(player, accountId, isCurrentAccount, cooldown, (id) =>
+      tunes.recordPlay(id),
+    );
+    tracker.current = active;
+    return () => {
+      tracker.current = null;
+      active.clear();
+    };
+  }, [player, loading, problem, user?.deleting, accountId, isCurrentAccount]);
+  return useCallback((tune: TuneListItem, onCounted?: () => void) => {
+    tracker.current?.start(tune, onCounted);
   }, []);
 }

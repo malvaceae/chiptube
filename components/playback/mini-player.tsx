@@ -19,7 +19,7 @@ export function MiniPlayerProvider({ children }: { children: ReactNode }) {
   const pathname = usePathname();
   const volume = useVolume();
   const player = usePlaybackSession(volume.gain);
-  const recordPlay = useRecordPlay();
+  const recordPlay = useRecordPlay(player);
   const notify = useContext(Notify);
   const { user, loading, problem } = useCurrentUser();
   const accountId = user && !user.deleting ? user.id : null;
@@ -66,7 +66,7 @@ export function MiniPlayerProvider({ children }: { children: ReactNode }) {
                 autoplay: true,
               },
             );
-      if (started && selected.current === tune.id) void recordPlay(tune);
+      if (started && selected.current === tune.id) recordPlay(tune);
     },
     [notify, player, recordPlay],
   );
