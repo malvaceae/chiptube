@@ -209,9 +209,14 @@ function TuneView({
   }
 
   const visibleError = error ?? retryError;
+  const errorMessage =
+    visibleError && t(locale, playbackError(visibleError, !!song && !retryError));
   const failure = visibleError && (
-    <div className="line" role="alert">
-      {t(locale, playbackError(visibleError, !!song && !retryError))}
+    <div className="line mediaFailure">
+      <span>
+        <span role="alert">{error && errorMessage}</span>
+        {!error && <span aria-hidden="true">{errorMessage}</span>}
+      </span>
       {(!song || retryError) && (
         <button
           ref={retryButton}

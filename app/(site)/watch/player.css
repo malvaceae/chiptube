@@ -195,7 +195,11 @@ body:has(.view.full) {
   overflow-x: scroll;
   scrollbar-width: thin;
 }
-.mixbar > [role="alert"] {
+.mediaFailure {
+  color: var(--red);
+  overflow-wrap: anywhere;
+}
+.mixbar > .mediaFailure {
   grid-area: 1 / 1 / 2 / -1;
 }
 .mixActions {
