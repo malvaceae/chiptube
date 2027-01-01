@@ -129,9 +129,6 @@
     padding: 0;
     width: 44px;
   }
-  nav .gotoStudio {
-    gap: clamp(4px, 20vw - 69px, 6px);
-  }
   .filter {
     gap: 12px;
   }

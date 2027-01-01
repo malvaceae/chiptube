@@ -104,3 +104,54 @@ kbd {
 .smProject {
   display: none;
 }
+@media (max-width: 759px) {
+  .top > .frame {
+    --frame-pad: clamp(8px, calc(16vw - 43px), var(--pad));
+    container: site-header / inline-size;
+    gap: 6px;
+  }
+  .top nav {
+    flex: none;
+    margin-inline-start: clamp(0px, 25cqi - 76px, 10px);
+  }
+  .top nav .gotoStudio {
+    font-size: 0.875rem;
+    gap: 4px;
+  }
+  .top .logo {
+    gap: 5px;
+  }
+  .top .logo span {
+    inline-size: 4.42em;
+    font-size: 1.125rem;
+    letter-spacing: -0.055em;
+  }
+  .top .logo svg {
+    width: 28px;
+    height: 28px;
+  }
+  .top > .frame > .end {
+    gap: 2px;
+  }
+}
+/* 右側の操作域と間隔をpx、Studioとロゴに必要な文字幅をremで見込む。 */
+@container site-header (inline-size < calc(188px + 9.25rem)) {
+  .top .logo {
+    gap: 4px;
+  }
+  .top .logo span {
+    font-size: 1rem;
+  }
+  .top .logo svg {
+    width: 24px;
+    height: 24px;
+  }
+  .top > .frame > .end {
+    gap: 0;
+  }
+}
+@container site-header (inline-size < calc(173px + 8.69rem)) {
+  .top .logo span {
+    display: none;
+  }
+}

@@ -696,6 +696,53 @@ test("watch keeps drafts private and switches tune state across related links an
   }
 });
 
+test("regression: narrow site header fits before hydration and responds to safe insets", async () => {
+  const browser = await CdpBrowser.launch();
+  try {
+    const page = await browser.openPage(320, 568);
+    await page.send("Network.setBlockedURLs", { urls: ["*/_next/static/*.js*"] });
+    await page.goto(new URL("/", baseUrl).href);
+    const measure = () =>
+      page.eval<{ name: string; wordmark: string; size: string; gap: number }>(`(() => {
+        const logo = document.querySelector(".top .logo");
+        const wordmark = getComputedStyle(logo.querySelector("span"));
+        return {
+          name: logo.getAttribute("aria-label"),
+          wordmark: wordmark.display,
+          size: wordmark.fontSize,
+          gap: document.querySelector(".smSearch").getBoundingClientRect().left -
+            document.querySelector(".gotoStudio").getBoundingClientRect().right,
+        };
+      })()`);
+    const narrow = await measure();
+    assert.equal(narrow.name, "ChipTube");
+    assert.equal(narrow.wordmark, "none");
+    assert.ok(narrow.gap >= 6);
+
+    await page.setViewport(342, 568);
+    await page.raf(2);
+    const compact = await measure();
+    assert.notEqual(compact.wordmark, "none");
+    assert.equal(compact.size, "16px");
+    assert.ok(compact.gap >= 6);
+
+    await page.setViewport(375, 568);
+    await page.raf(2);
+    const normal = await measure();
+    assert.notEqual(normal.wordmark, "none");
+    assert.equal(normal.size, "18px");
+    assert.ok(normal.gap >= 6);
+
+    await page.eval(`document.querySelector(".top > .frame").style.cssText =
+      "--site-left: 40px; --site-right: 40px";`);
+    const inset = await measure();
+    assert.equal(inset.wordmark, "none");
+    assert.ok(inset.gap >= 6);
+  } finally {
+    await browser.close();
+  }
+});
+
 test("regression: held Enter opens narrow search on release without submitting", async () => {
   await withBrowserPage(async (page, tuneId) => {
     await openTunePage(page, tuneId);
