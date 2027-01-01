@@ -23,6 +23,7 @@ import {
   formatTuneAction,
 } from "@/lib/format";
 import { feedHref } from "@/lib/tune-search";
+import { profileHref } from "@/lib/profile-path";
 import { CardLike } from "@/lib/card-like";
 import { LikeButton } from "./like-button";
 import { PublishedDate } from "./published-date";
@@ -74,7 +75,7 @@ export function TuneCard({ tune, compact = false, selected, onTag, onUnlike }: T
   const status = usePlaybackStatus(player, currentTune?.id === tune.id && !compact);
   const { id, title, author } = tune;
   const url = "/tunes/" + id;
-  const profile = "/users/" + encodeURIComponent(author.username);
+  const profile = profileHref(author.username);
   const tag = tune.tags[0];
   const actions = formatTuneAction(locale, "tuneActions", title);
   const progress = status.durationSeconds

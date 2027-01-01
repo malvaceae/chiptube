@@ -8,13 +8,15 @@ test("sign-in returns only to known application routes without repeating a Studi
     "/upload",
     "/studio",
     "/tunes/abc-_",
-    "/users/music",
+    "/@music",
+    "/@A_b-3",
     "/settings",
     "/settings?tab=tunes",
     "/settings?tab=likes",
   ])
     assert.equal(target(path), path);
   assert.equal(target("/studio?tune=source"), "/studio");
+  assert.equal(target("/@music?next=//example.org#private"), "/@music");
   assert.equal(target("/settings?tab=other"), "/settings");
   assert.equal(target("/settings?tab=likes&tab=profile"), "/settings");
   assert.equal(target("/?q=private&tag=private&sort=latest"), "/?resume=feed");
@@ -24,7 +26,21 @@ test("sign-in returns only to known application routes without repeating a Studi
   for (const path of [
     "//example.org/path",
     "/tunes/abc%2Fother",
-    "/users/a",
+    "/users/music",
+    "/profile/music",
+    "/music",
+    "/@",
+    "/@ab",
+    "/@" + "a".repeat(31),
+    "/@@music",
+    "/@music/",
+    "/@music/other",
+    "/@music.example",
+    "/@music%2Fother",
+    "/@music%5Cother",
+    "/@music%20",
+    "/%40music",
+    "//@music",
     "/tunes/abc/other",
     "/?secret=private",
     "#test",

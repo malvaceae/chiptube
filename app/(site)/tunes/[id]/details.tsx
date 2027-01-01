@@ -15,6 +15,7 @@ import { useLocale } from "@/hooks/use-preferences";
 import { downloadMidi } from "@/lib/audio";
 import { formatBpm, formatCount } from "@/lib/format";
 import { t } from "@/lib/i18n";
+import { profileHref } from "@/lib/profile-path";
 import { finishRemoval } from "@/lib/removal";
 import { handleTuneAccessError } from "@/lib/tune-access";
 import { feedHref } from "@/lib/tune-search";
@@ -62,7 +63,7 @@ export function Details({
       <h1>{title}</h1>
       <div className="detailActions line">
         <div className="author line">
-          <Link className="byline" href={"/users/" + encodeURIComponent(author.username)}>
+          <Link className="byline" href={profileHref(author.username)}>
             <Avatar username={author.username} />
             {author.displayName}
           </Link>
