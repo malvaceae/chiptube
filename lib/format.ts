@@ -91,6 +91,6 @@ export function formatDaysAgo(days: number, locale: Locale): string {
 export function formatCount(value: number, locale: Locale, type: "view" | "like" | "tune"): string {
   const count = value.toLocaleString(locale);
   if (locale === "en") return `${count} ${type}${value === 1 ? "" : "s"}`;
-  if (type === "view") return `閲覧数${count}回`;
+  if (type === "view") return `${count} 回再生`;
   return count + (type === "like" ? "いいね" : "作品");
 }

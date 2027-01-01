@@ -64,7 +64,7 @@ const sections = {
       ],
       [
         "いいねと閲覧数",
-        "いいねはアカウントに記録し、公開作品ごとにいいねの数と作品ページの閲覧数を表示します。",
+        "いいねはアカウントに記録し、公開作品ごとにいいねの数と作品ページの再生回数を表示します。公開作品の再生回数には、作品ページを開いて再生しなかった場合も含まれます。",
       ],
       [
         "Cookieと端末への保存",
@@ -90,7 +90,7 @@ const sections = {
       ],
       [
         "Likes and views",
-        "We save your likes to your account. For each public tune, we show the number of likes and how many times its page has been viewed.",
+        "We save your likes to your account. For each public tune, we show the number of likes and plays. The play count also includes visits to a public tune’s page where playback did not start.",
       ],
       [
         "Cookies and device storage",

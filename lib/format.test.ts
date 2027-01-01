@@ -52,8 +52,8 @@ it("formats counts and UTC dates consistently for each language", () => {
   assert.equal(formatCount(1, "en", "view"), "1 view");
   assert.equal(formatCount(0, "en", "view"), "0 views");
   assert.equal(formatCount(2301, "en", "view"), "2,301 views");
-  assert.equal(formatCount(0, "ja", "view"), "閲覧数0回");
-  assert.equal(formatCount(2301, "ja", "view"), "閲覧数2,301回");
+  assert.equal(formatCount(0, "ja", "view"), "0 回再生");
+  assert.equal(formatCount(2301, "ja", "view"), "2,301 回再生");
   assert.equal(formatCount(2, "ja", "like"), "2いいね");
   assert.equal(formatCount(3, "ja", "tune"), "3作品");
   assert.equal(formatCount(0, "en", "like"), "0 likes");
