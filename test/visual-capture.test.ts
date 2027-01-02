@@ -5,7 +5,7 @@ import { createServer } from "node:http";
 import { basename, join } from "node:path";
 import { test } from "node:test";
 import { assertLocalBrowserUrl, CdpBrowser } from "./cdp";
-import { fontScenarios, trustedFonts, type FontProbe } from "./font-verification";
+import { fontScenarios, sampleFontProbes, trustedFonts, type FontProbe } from "./font-verification";
 import { watchVisualCapture } from "./visual-capture";
 
 const jaFace = { family: "IBM Plex Sans JP", postScript: "IBMPlexSansJP-Regular" };
@@ -19,6 +19,54 @@ const deleteProbe: FontProbe = {
 function sources() {
   return trustedFonts(process.env.FONT_TRUSTED_MEDIA, process.env.FONT_TRUSTED_CSS);
 }
+
+test("modal text escapes outside overflow but still respects clipping and occlusion", async () => {
+  const browser = await CdpBrowser.launch();
+  try {
+    const page = await browser.openPage(500, 600);
+    await page.send("DOM.enable");
+    await page.send("CSS.enable");
+    await page.eval(`(() => {
+      globalThis.fontVerificationEvents = [];
+      document.body.innerHTML = \`
+        <style>
+          html, body { margin: 0; height: 80px; overflow: hidden }
+          dialog { position: fixed; top: 300px; left: 0; margin: 0; width: 320px; overflow: hidden }
+          section { position: relative; height: 24px }
+          #clip { width: 20px; overflow: hidden }
+          #clipped, #dialog-clipped { position: absolute; left: 100px }
+          #dialog-clipped { left: 360px; white-space: nowrap }
+          #cover { position: absolute; inset: 0; background: black }
+        </style>
+        <dialog open>
+          <section id="visible">Visible</section>
+          <section id="clip"><span id="clipped">Clipped</span></section>
+          <section><span id="dialog-clipped">Clipped</span></section>
+          <section><span id="covered">Covered</span><div id="cover"></div></section>
+        </dialog>\`;
+    })()`);
+    const visibility = async () => {
+      const probes: FontProbe[] = ["visible", "clipped", "dialog-clipped", "covered"].map((id) => ({
+        selector: "#" + id,
+        text: /.+/,
+        weight: 400,
+        faces: [],
+      }));
+      return (await sampleFontProbes(page, probes, true)).rows.map(({ visible }) => visible);
+    };
+    assert.deepEqual(await visibility(), [false, false, false, false], "non-modal dialog");
+    await page.eval(`(() => {
+      const dialog = document.querySelector("dialog");
+      dialog.close();
+      dialog.showModal();
+    })()`);
+    assert.deepEqual(await visibility(), [true, false, false, false], "top-layer dialog");
+    await page.eval(`document.querySelector("#cover").remove()`);
+    assert.deepEqual(await visibility(), [true, false, false, true], "uncovered text");
+  } finally {
+    await browser.close();
+  }
+});
 
 test("visual settlement requires the late Japanese label, the exact route and genuine font responses", async () => {
   const trusted = sources();
