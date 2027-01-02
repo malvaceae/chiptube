@@ -1,6 +1,7 @@
 import { Icon } from "@/components/ui/icon";
 import { Fragment, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Dialog } from "@/components/ui/dialog";
+import { LinkedText } from "@/components/ui/linked-text";
 import { panelActivation } from "@/components/ui/panel-activation";
 import { useLocale } from "@/hooks/use-preferences";
 import { usePlaybackSession } from "@/hooks/use-playback";
@@ -52,7 +53,15 @@ function Pages({
   );
 }
 
-function TextEntry({ data, encoding }: { data: Uint8Array; encoding: TextEncoding }) {
+function TextEntry({
+  data,
+  encoding,
+  links,
+}: {
+  data: Uint8Array;
+  encoding: TextEncoding;
+  links: boolean;
+}) {
   const locale = useLocale();
   const [page, setPage] = useState(0);
   const source = useMemo(() => readMidiText(data, encoding), [data, encoding]);
@@ -61,7 +70,11 @@ function TextEntry({ data, encoding }: { data: Uint8Array; encoding: TextEncodin
     <>
       {typeof source !== "string" && <p>{t(locale, "midiTextBytes")}</p>}
       <p dir="auto" style={{ whiteSpace: "pre-wrap" }}>
-        {chunk.text}
+        {links && typeof source === "string" && chunk.start !== undefined ? (
+          <LinkedText text={source} start={chunk.start} end={chunk.start + chunk.text.length} />
+        ) : (
+          chunk.text
+        )}
       </p>
       <Pages page={page} pages={chunk.pages} onPage={setPage} />
     </>
@@ -122,7 +135,7 @@ function TextViewer({ lists }: { lists: ReturnType<typeof midiTexts> }) {
             {t(locale, "unnamedTrack")}
             {track + 1} · {event.tick} tick
           </strong>
-          <TextEntry data={event.data} encoding={encoding} />
+          <TextEntry data={event.data} encoding={encoding} links={kind === "text"} />
         </div>
       ))}
     </div>

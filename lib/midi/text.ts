@@ -78,5 +78,6 @@ export function midiTextChunk(source: string | Uint8Array, page: number) {
     const code = source.charCodeAt(index);
     return code >= 0xdc00 && code <= 0xdfff ? index - 1 : index;
   };
-  return { pages, text: source.slice(boundary(start), boundary(start + size)) };
+  const from = boundary(start);
+  return { pages, start: from, text: source.slice(from, boundary(start + size)) };
 }

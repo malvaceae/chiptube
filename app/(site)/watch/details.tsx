@@ -9,6 +9,7 @@ import { Avatar } from "@/components/ui/avatar";
 import { DeleteButton } from "@/components/ui/delete-button";
 import { Dialog } from "@/components/ui/dialog";
 import { Icon } from "@/components/ui/icon";
+import { LinkedText } from "@/components/ui/linked-text";
 import { panelActivation, preventRepeatEnter } from "@/components/ui/panel-activation";
 import { useCurrentUser } from "@/hooks/use-current-user";
 import { watchHref } from "@/lib/tune-url";
@@ -135,7 +136,9 @@ export function Details({
             </Link>
           ))}
         </div>
-        <p>{description}</p>
+        <p>
+          <LinkedText text={description} />
+        </p>
       </div>
       {action === "share" && published && <Share tune={tune} close={close} />}
       {action === "download" && (

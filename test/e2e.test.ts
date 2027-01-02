@@ -3838,3 +3838,107 @@ test("profile links and sign-in preserve the public handle in one browser sessio
       );
   });
 });
+
+test("URLs in descriptions, comments and local MIDI text open as safe links", async () => {
+  const { accountId, cookieHeader } = await ensureBrowserSession();
+  const url = "https://example.com/a_(b)?u=http://example.net";
+  const long = "https://example.com/" + "a".repeat(300);
+  const text = `出典 (${url})。\n<b>そのまま</b> ${long}`;
+  const tune = await createTestTune(accountId, cookieHeader, "E2E Link Tune", "published");
+  try {
+    await withAuth(
+      () => api.tunes.update(accountId, { id: tune.id, description: text }),
+      cookieHeader,
+    );
+    await withAuth(
+      () =>
+        api.tunes.addComment(accountId, {
+          tuneId: tune.id,
+          body: text,
+          requestId: crypto.randomUUID(),
+        }),
+      cookieHeader,
+    );
+    const midi = encodeSmf({
+      format: 0,
+      division: 480,
+      tracks: [
+        {
+          events: [{ tick: 0, type: "meta", metaType: 0x01, data: new TextEncoder().encode(text) }],
+          endTick: 480,
+        },
+      ],
+    });
+    await withBrowserPage(async (page) => {
+      async function assertLinks(selector: string) {
+        await page.waitFor(`Boolean(document.querySelector('${selector} a.textLink'))`, selector);
+        const actual = await page.eval(`(() => {
+          const block = document.querySelector('${selector}');
+          return {
+            text: block.textContent,
+            elements: [...block.children].map((child) => child.tagName),
+            whiteSpace: getComputedStyle(block).whiteSpace,
+            overflow: block.scrollWidth > block.clientWidth,
+            links: [...block.querySelectorAll("a")].map((a) => [
+              a.getAttribute("href"),
+              a.target,
+              a.rel,
+              getComputedStyle(a).textDecorationLine,
+            ]),
+          };
+        })()`);
+        assert.deepEqual(actual, {
+          text,
+          elements: ["A", "A"],
+          whiteSpace: "pre-wrap",
+          overflow: false,
+          links: [url, long].map((href) => [href, "_blank", "ugc nofollow noopener", "underline"]),
+        });
+        // リンクは開かず、直前の要素からTabで移動できることだけを確かめる。
+        await page.eval(`(() => {
+          const block = document.querySelector('${selector}');
+          block.tabIndex = -1;
+          block.focus();
+        })()`);
+        await page.pressKey("Tab");
+        await page.assertActiveElement(`${selector} a.textLink`, selector);
+        assert.equal(
+          await page.eval("getComputedStyle(document.activeElement).outlineStyle"),
+          "solid",
+        );
+      }
+
+      for (const width of [1280, 360]) {
+        await page.setViewport(width, 800);
+        await page.goto(new URL("/watch?v=" + tune.id, baseUrl).href);
+        await assertLinks(".desc p");
+        await assertLinks(".comments article p");
+      }
+
+      await page.eval(`document.querySelector(".user").click()`);
+      await page.waitFor(`Boolean(document.querySelector("#accountPanel .menu button"))`, "menu");
+      await page.eval(
+        `[...document.querySelectorAll("#accountPanel .menu button")]
+          .find((b) => /Preview a MIDI file|手元のMIDIを試聴/.test(b.textContent)).click()`,
+      );
+      await page.waitFor(
+        `Boolean(document.querySelector('dialog[open] input[type="file"]'))`,
+        "file",
+      );
+      await page.eval(`(() => {
+        const input = document.querySelector('dialog[open] input[type="file"]');
+        const files = new DataTransfer();
+        files.items.add(new File([new Uint8Array(${JSON.stringify(Array.from(midi))})], "links.mid"));
+        input.files = files.files;
+        input.dispatchEvent(new Event("change", { bubbles: true }));
+      })()`);
+      const viewText = `[...document.querySelectorAll("dialog[open] button")]
+        .find((b) => /View embedded text|原文を確認/.test(b.textContent))`;
+      await page.waitFor(`Boolean(${viewText})`, "embedded text button");
+      await page.eval(`${viewText}.click()`);
+      await assertLinks('dialog[open] p[dir="auto"]');
+    });
+  } finally {
+    await withAuth(() => api.tunes.remove(accountId, tune.id), cookieHeader);
+  }
+});

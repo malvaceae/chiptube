@@ -6,6 +6,7 @@ import { PublishedDate } from "@/components/catalog/published-date";
 import { openAccount } from "@/components/shell/account-menu";
 import { DeleteButton } from "@/components/ui/delete-button";
 import { Dialog } from "@/components/ui/dialog";
+import { LinkedText } from "@/components/ui/linked-text";
 import { panelActivation, preventRepeatEnter } from "@/components/ui/panel-activation";
 import { useCurrentUser } from "@/hooks/use-current-user";
 import { usePages } from "@/hooks/use-pages";
@@ -125,7 +126,9 @@ export function Comments({
       )}
       {items.map(({ author, body, createdAt, id }) => (
         <article key={id} data-comment-id={id}>
-          <p>{body}</p>
+          <p>
+            <LinkedText text={body} />
+          </p>
           <div className="line dim">
             <Link href={profileHref(author.username)}>{author.displayName}</Link>
             <PublishedDate date={createdAt} locale={locale} />

@@ -433,3 +433,10 @@ input[type="range"]:disabled {
     animation: none;
   }
 }
+
+.textLink {
+  color: var(--a);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  overflow-wrap: anywhere;
+}
