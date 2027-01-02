@@ -1,5 +1,5 @@
 import { createPortal } from "react-dom";
-import { useId, useLayoutEffect, useRef, useState } from "react";
+import { useId, useLayoutEffect, useRef, useState, type PointerEvent } from "react";
 import { useLocale } from "@/hooks/use-preferences";
 import type { useVolume } from "@/hooks/use-playback";
 import type { mixState } from "@/lib/mix";
@@ -50,14 +50,83 @@ interface SeekBarProps {
   current: number;
   duration: number;
   disabled: boolean;
+  scrollOnTouch?: boolean;
   onSeek: (seconds: number) => void;
 }
-export function SeekBar({ current, duration, disabled, onSeek }: SeekBarProps) {
+export function SeekBar({ current, duration, disabled, scrollOnTouch, onSeek }: SeekBarProps) {
   const locale = useLocale();
   const elapsed = formatSpokenTime(current, locale);
   const total = formatSpokenTime(duration, locale);
+  const gesture = useRef<{
+    id: number;
+    x: number;
+    y: number;
+    direction: "pending" | "seek" | "scroll";
+    last: number;
+  } | null>(null);
+
+  function seekAt(event: PointerEvent<HTMLDivElement>) {
+    const active = gesture.current!;
+    const input = event.currentTarget.querySelector("input")!;
+    const { left, width } = input.getBoundingClientRect();
+    const percent = Math.round(Math.max(0, Math.min(1, (event.clientX - left) / width)) * 100);
+    if (percent === active.last) return;
+    active.last = percent;
+    onSeek((percent * duration) / 100);
+  }
+
+  const pointerHandlers = scrollOnTouch && {
+    onPointerDown(event: PointerEvent<HTMLDivElement>) {
+      if (event.button !== 0 || !event.isPrimary || disabled || !duration) return;
+      event.preventDefault();
+      const touch = event.pointerType === "touch";
+      gesture.current = {
+        id: event.pointerId,
+        x: event.clientX,
+        y: event.clientY,
+        direction: touch ? "pending" : "seek",
+        last: -1,
+      };
+      event.currentTarget.setPointerCapture(event.pointerId);
+      if (!touch) {
+        event.currentTarget.querySelector("input")!.focus({ preventScroll: true });
+        seekAt(event);
+      }
+    },
+    onPointerMove(event: PointerEvent<HTMLDivElement>) {
+      const active = gesture.current;
+      if (!active || event.pointerId !== active.id || disabled || !duration) return;
+      if (active.direction === "pending") {
+        const dx = Math.abs(event.clientX - active.x);
+        const dy = Math.abs(event.clientY - active.y);
+        // 指の小さなぶれを許し、縦方向の操作が確定したら指を離すまでシークしない。
+        if (Math.max(dx, dy) < 8) return;
+        active.direction = dx > dy ? "seek" : "scroll";
+        if (active.direction === "seek")
+          event.currentTarget.querySelector("input")!.focus({ preventScroll: true });
+      }
+      if (active.direction === "seek") seekAt(event);
+    },
+    onPointerUp(event: PointerEvent<HTMLDivElement>) {
+      const active = gesture.current;
+      if (!active || event.pointerId !== active.id) return;
+      if (active.direction !== "scroll" && !disabled && duration) {
+        if (active.direction === "pending")
+          event.currentTarget.querySelector("input")!.focus({ preventScroll: true });
+        seekAt(event);
+      }
+      gesture.current = null;
+    },
+    onPointerCancel(event: PointerEvent<HTMLDivElement>) {
+      if (gesture.current?.id === event.pointerId) gesture.current = null;
+    },
+    onLostPointerCapture(event: PointerEvent<HTMLDivElement>) {
+      if (gesture.current?.id === event.pointerId) gesture.current = null;
+    },
+  };
+
   return (
-    <div className="seek">
+    <div className={scrollOnTouch ? "seek scrollSeek" : "seek"} {...pointerHandlers}>
       <Slider
         label={t(locale, "seek")}
         value={duration > 0 ? (current * 100) / duration : 0}

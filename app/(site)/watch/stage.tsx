@@ -173,6 +173,28 @@ export function Stage({
   function keydown(event: KeyboardEvent<HTMLFieldSetElement>) {
     wake();
     if (
+      !full &&
+      event.key === "Tab" &&
+      !event.defaultPrevented &&
+      !event.altKey &&
+      !event.ctrlKey &&
+      !event.metaKey &&
+      !(event.target as Element).closest(".centerplay")
+    ) {
+      const el = event.currentTarget;
+      // Tabの標準スクロール後に補正し、再試行などのフォーカス復元ではスクロールしない。
+      requestAnimationFrame(() => {
+        const button = el.querySelector(".centerplay:focus-visible");
+        if (!button || document.activeElement !== button || el.closest(".view.full")) return;
+        const icon = button.querySelector("svg")?.getBoundingClientRect();
+        if (!icon) return;
+        const top = document.querySelector("header.top")?.getBoundingClientRect().bottom ?? 0;
+        const bottom = document.documentElement.clientHeight;
+        if (icon.top < top) window.scrollBy(0, -Math.ceil(top - icon.top));
+        else if (icon.bottom > bottom) window.scrollBy(0, Math.ceil(icon.bottom - bottom));
+      });
+    }
+    if (
       event.key === "Enter" &&
       event.repeat &&
       (event.target as Element).matches(".centerplay, .transport")

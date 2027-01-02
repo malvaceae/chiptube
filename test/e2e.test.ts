@@ -2375,6 +2375,64 @@ test("regression: Watch fills the player column through height changes and rotat
   });
 });
 
+async function swipeWatch(page: CdpPage, selector: string, x: number, y: number) {
+  const before = await page.eval<{ time: string; elapsed: string; scroll: number }>(`(() => {
+    const target = document.elementFromPoint(${x}, ${y});
+    if (!target?.closest(${JSON.stringify(selector)})) throw Error("Swipe target missed");
+    const seek = document.querySelector(".deck .seek input");
+    const elapsed = document.querySelector(".deck .clock > span");
+    const play = document.querySelector(".centerplay");
+    const transport = document.querySelector(".deck .transport");
+    const events = [];
+    const observer = new MutationObserver(rows => {
+      for (const {attributeName, oldValue, target} of rows) {
+        if (target === seek || attributeName === "aria-busy" ||
+          oldValue?.split(" ").includes("on") || target.classList.contains("on")) {
+          events.push({attributeName, oldValue, value: target.getAttribute(attributeName)});
+        }
+      }
+    });
+    observer.observe(seek, {attributes:true, attributeOldValue:true, attributeFilter:["aria-valuetext", "style", "value"]});
+    for (const button of [play, transport]) {
+      observer.observe(button, {attributes:true, attributeOldValue:true, attributeFilter:["aria-busy", "class"]});
+    }
+    for (const type of ["click", "input", "change"]) {
+      document.addEventListener(type, event => {
+        if (event.target.closest(".viewer")) events.push({type, value: event.target.value});
+      }, true);
+    }
+    window.watchSwipe = () => ({
+      time: seek.getAttribute("aria-valuetext"), elapsed: elapsed.textContent, scroll: scrollY,
+      playing: play.classList.contains("on"),
+      pending: [play,transport].some(button => button.getAttribute("aria-busy") === "true"),
+      events,
+    });
+    return window.watchSwipe();
+  })()`);
+  await page.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x, y }] });
+  for (const dy of [15, 30, 45, 60, 75]) {
+    await page.send("Input.dispatchTouchEvent", {
+      type: "touchMove",
+      touchPoints: [{ x, y: y - dy }],
+    });
+    await page.raf();
+  }
+  await page.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+  await page.waitFor(`scrollY > ${before.scroll + 8}`, "swipe scrolls the page");
+  await page.raf();
+  const after = await page.eval<{
+    time: string;
+    elapsed: string;
+    playing: boolean;
+    pending: boolean;
+    events: unknown[];
+  }>("window.watchSwipe()");
+  assert.equal(after.time, before.time, "swipe preserves the actual seek position");
+  assert.equal(after.elapsed, before.elapsed);
+  assert.equal(after.playing || after.pending, false);
+  assert.deepEqual(after.events, [], "no click, transient seek or pending playback");
+}
+
 test("regression: short Watch fills the safe width and scrolls from the stage", async () => {
   await withBrowserPage(async (page, tuneId) => {
     await openTunePage(page, tuneId);
@@ -2409,20 +2467,69 @@ test("regression: short Watch fills the safe width and scrolls from the stage", 
     assert.ok(Math.abs(stageHeight - 292.5) < 0.1);
     assert.ok(deckLeft >= 24 && deckRight >= 24, "deck clears the side insets");
     assert.ok(Math.abs(deckGap) < 0.1 && Math.abs(mixerGap - 1) < 0.1);
-    await page.send("Input.dispatchTouchEvent", {
-      type: "touchStart",
-      touchPoints: [{ x: 284, y: 190 }],
-    });
-    for (const y of [165, 140, 115, 90]) {
-      await page.send("Input.dispatchTouchEvent", {
-        type: "touchMove",
-        touchPoints: [{ x: 284, y }],
-      });
+    await page.waitFor('Boolean(document.querySelector(".centerplay:enabled"))', "player ready");
+    await swipeWatch(page, ".stage", 284, 190);
+  });
+});
+
+for (const [width, height] of [
+  [568, 240],
+  [390, 844],
+]) {
+  test(`regression: Watch seek pans without activation at ${width}×${height}`, async () => {
+    await withBrowserPage(async (page, tuneId) => {
+      await openTunePage(page, tuneId);
+      await page.setViewport(width, height, true);
+      await page.setTouchEmulation(true);
+      await page.waitFor(
+        'Boolean(document.querySelector(".deck .seek input:enabled"))',
+        "seek ready",
+      );
+      await page.eval(`(() => {
+        const box = document.querySelector(".deck .seek").getBoundingClientRect();
+        scrollTo(0, Math.max(0, scrollY + box.top - innerHeight / 2));
+      })()`);
       await page.raf();
-    }
-    await page.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
-    await page.waitFor("scrollY > 0", "a swipe on the stage scrolls the page");
-    assert.ok(await page.eval('Boolean(document.querySelector(".centerplay:not(.on)"))'));
+      const { x, y } = await page.eval<{ x: number; y: number }>(`(() => {
+        const box = document.querySelector(".deck .seek").getBoundingClientRect();
+        return { x: box.left + box.width / 2, y: box.top + box.height / 2 };
+      })()`);
+      await swipeWatch(page, ".deck .seek", x, y);
+    });
+  });
+}
+
+test("regression: short Watch reveals center Play on Shift+Tab", async () => {
+  await withBrowserPage(async (page, tuneId) => {
+    await openTunePage(page, tuneId);
+    await page.setViewport(568, 240, true);
+    await page.setTouchEmulation(true);
+    await page.send("Emulation.setSafeAreaInsetsOverride", {
+      insets: { top: 0, left: 24, right: 24, bottom: 16 },
+    });
+    await page.waitFor('Boolean(document.querySelector(".centerplay:enabled"))', "player ready");
+    await page.eval(`(() => {
+      const transport = document.querySelector(".deck .transport");
+      transport.scrollIntoView({block:"center"});
+      transport.focus({preventScroll:true});
+    })()`);
+    await page.pressKey("Tab", { shift: true });
+    await page.assertActiveElement(".deck .seek input", "seek focus");
+    await page.pressKey("Tab", { shift: true });
+    await page.assertActiveElement(".centerplay:focus-visible", "center Play focus");
+    await page.raf();
+    assert.ok(
+      await page.eval(`(() => {
+        const icon = document.querySelector(".centerplay svg").getBoundingClientRect();
+        return icon.top >= document.querySelector("header.top").getBoundingClientRect().bottom &&
+          icon.bottom <= innerHeight;
+      })()`),
+      "center Play icon is visible below the header",
+    );
+    const y = await page.eval<number>("scrollBy(0, 80), scrollY");
+    await page.raf();
+    assert.equal(await page.eval("scrollY"), y);
+    await page.assertActiveElement(".centerplay", "manual scrolling preserves focus");
   });
 });
 

@@ -96,6 +96,7 @@ export function Deck({
         current={status.currentTime}
         duration={total}
         disabled={!status.ready || !total}
+        scrollOnTouch
         onSeek={(seconds) => player.seek(seconds)}
       />
       <div className="line">
