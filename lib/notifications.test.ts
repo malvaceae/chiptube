@@ -18,10 +18,12 @@ test("only an unconfirmed sign-out has a visible localized status message", () =
           jsx(Notifications, { failedSignOut, children: null }),
         ),
       );
-    assert.equal(render(null), '<output id="toast"></output>');
+    assert.equal(render(null), '<div class="toastSlot"><output id="toast"></output></div>');
     assert.equal(
       render(1),
-      '<output id="toast" class="up">' + t(locale, "signOutFailed") + "</output>",
+      '<div class="toastSlot"><output id="toast" class="up">' +
+        t(locale, "signOutFailed") +
+        "</output></div>",
     );
   }
 });
