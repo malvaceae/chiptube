@@ -53,25 +53,6 @@
 .frameBtn:active:not(:disabled) {
   transform: none;
 }
-@media (orientation: landscape) and (max-height: 560px) {
-  .view:not(.full) {
-    padding-top: 0;
-  }
-  .view:not(.full) .viewer {
-    background: #070a12;
-  }
-  .view:not(.full) .stage {
-    /* 操作欄の実高に加え、ヘッダーと再生領域の境界線を残す。 */
-    --stage-height: calc(
-      100dvh - var(--h) - var(--stage-clearance, 74px) - 3px - var(--safe-bottom)
-    );
-    width: min(100%, max(96px, var(--stage-height)) * 16 / 9);
-    margin-inline: auto;
-  }
-  .view:not(.full) .deck {
-    background: var(--s);
-  }
-}
 @container (width < 625px) {
   .deck .vol input {
     display: none;

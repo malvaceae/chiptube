@@ -88,18 +88,15 @@ export function Stage({
   }, [playing, viewer]);
 
   useLayoutEffect(() => {
+    if (!full) return;
     const el = viewer.current!;
     const deck = el.querySelector<HTMLDivElement>(".deck")!;
     const seek = deck.querySelector<HTMLDivElement>(".seek");
     const stage = el.querySelector<HTMLDivElement>(".stage")!;
     function adapt() {
       const deckRect = deck.getBoundingClientRect();
-      const stageClearance = deckRect.height;
-      if (el.style.getPropertyValue("--stage-clearance") !== stageClearance + "px")
-        el.style.setProperty("--stage-clearance", stageClearance + "px");
-      const bottom = full ? parseFloat(getComputedStyle(el).getPropertyValue("--safe-bottom")) : 0;
-      const over =
-        full && window.innerHeight < (window.innerWidth * 9) / 16 + stageClearance + bottom;
+      const bottom = parseFloat(getComputedStyle(el).getPropertyValue("--safe-bottom"));
+      const over = window.innerHeight < (window.innerWidth * 9) / 16 + deckRect.height + bottom;
       const changed = el.classList.contains("over") !== over;
       if (changed) el.classList.toggle("over", over);
       const icon = over ? el.querySelector<SVGSVGElement>(".centerplay svg") : null;
@@ -130,6 +127,8 @@ export function Stage({
       resize.disconnect();
       window.removeEventListener("resize", adapt);
       clearTimeout(timer.current);
+      el.classList.remove("over", "coverCenter", "asleep");
+      deck.inert = false;
     };
   }, [wake, full, viewer]);
 

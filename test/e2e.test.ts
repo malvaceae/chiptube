@@ -2285,7 +2285,7 @@ test("regression: short Watch keeps the deck and mixer in normal flow", async ()
     })()`);
     await page.raf(2);
     const layout = await page.eval<{
-      stageHeight: number;
+      stageRatio: number;
       deckFits: boolean;
       mixerHit: boolean;
       soloHit: boolean;
@@ -2297,23 +2297,24 @@ test("regression: short Watch keeps the deck and mixer in normal flow", async ()
           return Boolean(document.elementFromPoint(left + width / 2, top + height / 2)?.closest(selector));
         };
         const deck = rect(".deck");
+        const stage = rect(".stage");
         const viewer = rect(".viewer");
         const mixer = rect(".mixbar");
         return {
-          stageHeight: rect(".stage").height,
+          stageRatio: stage.width / stage.height,
           deckFits: deck.bottom <= viewer.bottom + 1 && deck.bottom <= mixer.top + 1,
           mixerHit: hits(".mixOpen"),
           soloHit: hits(".channels .s"),
         };
       })()`,
     );
-    const { stageHeight, ...controls } = layout;
-    assert.ok(Math.abs(stageHeight - 96) < 0.1, "stage shrinks to its landscape minimum");
+    const { stageRatio, ...controls } = layout;
+    assert.ok(Math.abs(stageRatio - 16 / 9) < 0.001, "stage retains its aspect ratio");
     assert.deepEqual(controls, { deckFits: true, mixerHit: true, soloHit: true });
   });
 });
 
-test("regression: short Watch sizes the stage against the intrinsic deck height", async () => {
+test("regression: Watch fills the player column through height changes and rotation", async () => {
   await withBrowserPage(async (page, tuneId) => {
     await openTunePage(page, tuneId);
     await page.setViewport(481, 440, true);
@@ -2330,13 +2331,21 @@ test("regression: short Watch sizes the stage against the intrinsic deck height"
       for (const [node, size] of sizes) node.style.fontSize = size * 2 + "px";
     })()`);
 
-    for (const height of [440, 420, 350, 191]) {
-      await page.setViewport(481, height, true);
+    for (const [width, height] of [
+      [481, 440],
+      [481, 191],
+      [700, 559],
+      [700, 560],
+      [700, 561],
+      [440, 481],
+      [1280, 800],
+    ]) {
+      await page.setViewport(width, height, true);
       await page.raf(2);
-      const { cap, expected, stage, deckGap, mixerGap } = await page.eval<{
-        cap: number;
-        expected: number;
-        stage: number;
+      const layout = await page.eval<{
+        available: number;
+        stageWidth: number;
+        stageHeight: number;
         deckGap: number;
         mixerGap: number;
       }>(`(() => {
@@ -2345,31 +2354,28 @@ test("regression: short Watch sizes the stage against the intrinsic deck height"
         const viewerRect = rect(".viewer");
         const deck = rect(".deck");
         const viewer = getComputedStyle(document.querySelector(".viewer"));
-        const cap = (viewerRect.width - parseFloat(viewer.borderLeftWidth) - parseFloat(viewer.borderRightWidth)) * 9 / 16;
-        const bottomInset = parseFloat(viewer.getPropertyValue("--safe-bottom"));
-        const available = innerHeight - rect(".viewer").top - parseFloat(viewer.borderTopWidth) - bottomInset - deck.height;
         return {
-          cap,
-          expected: Math.max(Math.min(96, cap), Math.min(cap, available)),
-          stage: stage.height,
+          available: viewerRect.width - parseFloat(viewer.borderLeftWidth) - parseFloat(viewer.borderRightWidth),
+          stageWidth: stage.width,
+          stageHeight: stage.height,
           deckGap: deck.top - stage.bottom,
           mixerGap: rect(".mixbar").top - deck.bottom,
         };
       })()`);
-      if (height === 440) assert.ok(Math.abs(expected - cap) < 1, "width cap fits");
       assert.ok(
-        Math.abs(stage - expected) <= 3,
-        `${height}px viewport: ${stage}px stage, expected ${expected}px`,
+        Math.abs(layout.stageWidth - layout.available) < 0.1 &&
+          Math.abs(layout.stageHeight - (layout.available * 9) / 16) < 0.1,
+        `${width}×${height}: ${JSON.stringify(layout)}`,
       );
       assert.ok(
-        Math.abs(deckGap) < 1 && Math.abs(mixerGap - 1) < 1,
+        Math.abs(layout.deckGap) < 0.1 && Math.abs(layout.mixerGap - 1) < 0.1,
         "deck and mixer follow the stage",
       );
     }
   });
 });
 
-test("regression: short Watch keeps the stage floor and safe area clear", async () => {
+test("regression: short Watch fills the safe width and scrolls from the stage", async () => {
   await withBrowserPage(async (page, tuneId) => {
     await openTunePage(page, tuneId);
     await page.setViewport(568, 240, true);
@@ -2379,10 +2385,11 @@ test("regression: short Watch keeps the stage floor and safe area clear", async 
     });
     await page.waitFor('Boolean(document.querySelector(".mixOpen"))', "mixer ready");
     await page.raf(2);
-    const { stage, deckGap, mixerGap, deckLeft, deckRight } = await page.eval<{
+    const { stageWidth, stageHeight, deckGap, mixerGap, deckLeft, deckRight } = await page.eval<{
       deckLeft: number;
       deckRight: number;
-      stage: number;
+      stageWidth: number;
+      stageHeight: number;
       deckGap: number;
       mixerGap: number;
     }>(`(() => {
@@ -2390,16 +2397,32 @@ test("regression: short Watch keeps the stage floor and safe area clear", async 
       const stage = rect(".stage");
       const deck = rect(".deck");
       return {
-        stage: stage.height,
+        stageWidth: stage.width,
+        stageHeight: stage.height,
         deckLeft: deck.left,
         deckRight: innerWidth - deck.right,
         deckGap: deck.top - stage.bottom,
         mixerGap: rect(".mixbar").top - deck.bottom,
       };
     })()`);
-    assert.ok(Math.abs(stage - 96) < 0.1, `stage is ${stage}px, expected 96px`);
+    assert.equal(stageWidth, 520);
+    assert.ok(Math.abs(stageHeight - 292.5) < 0.1);
     assert.ok(deckLeft >= 24 && deckRight >= 24, "deck clears the side insets");
     assert.ok(Math.abs(deckGap) < 0.1 && Math.abs(mixerGap - 1) < 0.1);
+    await page.send("Input.dispatchTouchEvent", {
+      type: "touchStart",
+      touchPoints: [{ x: 284, y: 190 }],
+    });
+    for (const y of [165, 140, 115, 90]) {
+      await page.send("Input.dispatchTouchEvent", {
+        type: "touchMove",
+        touchPoints: [{ x: 284, y }],
+      });
+      await page.raf();
+    }
+    await page.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+    await page.waitFor("scrollY > 0", "a swipe on the stage scrolls the page");
+    assert.ok(await page.eval('Boolean(document.querySelector(".centerplay:not(.on)"))'));
   });
 });
 
