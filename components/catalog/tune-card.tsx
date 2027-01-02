@@ -121,7 +121,7 @@ export function TuneCard({ tune, compact = false, selected, onTag, onUnlike }: T
               author.displayName + (locale === "ja" ? "の" : " ") + t(locale, "authorPage")
             }
           >
-            <Avatar username={author.username} image={author.avatar} />
+            <Avatar user={author} />
           </Link>
         )}
         <div className="grow">

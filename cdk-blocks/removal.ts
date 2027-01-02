@@ -1,6 +1,6 @@
 import { ApiError } from "aws-cdk-blocks";
 import { write, type AppDatabase } from "./db";
-import { purgeFile, type MidiFiles } from "./files";
+import { checkAvatarKey, checkMidiKey, purgeFile, type MediaFiles } from "./files";
 
 // DSQLは1取引3,000行まで。明細2種類と、それぞれ異なる作品の集計行を更新しても収まる。
 const BATCH = 400;
@@ -55,7 +55,7 @@ async function pruneTune(db: AppDatabase, owner: string, id: string) {
   });
 }
 
-export async function removeTune(db: AppDatabase, files: MidiFiles, owner: string, id: string) {
+export async function removeTune(db: AppDatabase, files: MediaFiles, owner: string, id: string) {
   const key = await write(db, async (tx) => {
     const row = await tx
       .selectFrom("tunes")
@@ -71,7 +71,7 @@ export async function removeTune(db: AppDatabase, files: MidiFiles, owner: strin
         .set({ status: "deleting", updated_at: new Date() })
         .where("id", "=", id)
         .execute();
-    return row.midi_file_key;
+    return checkMidiKey(row.midi_file_key);
   });
   if (!key) return true;
   if (!(await purgeFile(files, key))) return false;
@@ -133,7 +133,7 @@ async function pruneContributions(tx: AppDatabase, id: string) {
   return likes.length < BATCH && comments.length < BATCH;
 }
 
-export async function removeAccount(db: AppDatabase, files: MidiFiles, id: string) {
+export async function removeAccount(db: AppDatabase, files: MediaFiles, id: string) {
   // lockAccountと競合させ、削除開始後の投稿や他作品への書き込みを防ぐ。
   await db
     .updateTable("users")
@@ -141,6 +141,23 @@ export async function removeAccount(db: AppDatabase, files: MidiFiles, id: strin
     .where("id", "=", id)
     .where("deleting_at", "is", null)
     .execute();
+  // 削除開始後は画像の差し替えができない。全版を消せるまで再開用にキーを残す。
+  const user = await db
+    .selectFrom("users")
+    .select("avatar_key")
+    .where("id", "=", id)
+    .where("deleting_at", "is not", null)
+    .executeTakeFirst();
+  if (!user) return true;
+  if (user.avatar_key) {
+    if (!(await purgeFile(files, checkAvatarKey(user.avatar_key)))) return false;
+    await db
+      .updateTable("users")
+      .set({ avatar_key: null })
+      .where("id", "=", id)
+      .where("deleting_at", "is not", null)
+      .execute();
+  }
   const tune = await db
     .selectFrom("tunes")
     .select("id")

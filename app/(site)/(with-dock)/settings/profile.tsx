@@ -69,7 +69,6 @@ export function Profile({ user }: { user: UserProfile }) {
   const [fieldError, setFieldError] = useState<{ field: ProfileField; message: MessageKey } | null>(
     null,
   );
-  const image = changes.avatar === undefined ? user.avatar : preview;
   const hasChanges = Object.keys(changes).length > 0;
   const usernameChanged = changes.username !== undefined && changes.username !== user.username;
   const displayNameError = fieldError?.field === "displayName" ? fieldError.message : null;
@@ -231,7 +230,11 @@ export function Profile({ user }: { user: UserProfile }) {
         <fieldset>
           <legend>{t(locale, "profileImage")}</legend>
           <div className="line profileImage">
-            <Avatar username={changes.username ?? user.username} image={image} />
+            <Avatar
+              user={user}
+              username={changes.username}
+              preview={changes.avatar === undefined ? undefined : preview}
+            />
             <input
               type="file"
               hidden
@@ -251,7 +254,7 @@ export function Profile({ user }: { user: UserProfile }) {
             >
               {t(locale, "changeImage")}
             </button>
-            {image && (
+            {(changes.avatar === undefined ? user.avatar : preview) && (
               <button
                 type="button"
                 className="minor danger"

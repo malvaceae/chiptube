@@ -9,7 +9,8 @@ import {
 } from "aws-cdk-blocks";
 import type { ProfileChanges } from "../lib/validation/schemas";
 import type { Selectable } from "kysely";
-import { avatarPng } from "./avatar";
+import { avatarUrl, collectAvatars, prepareAvatar } from "./avatar";
+import { checkAvatarKey, retainFile, type MediaFiles } from "./files";
 import { generateId, toIsoString, type UserProfile } from "./api";
 import { write, type AppDatabase, type DatabaseTables } from "./db";
 
@@ -18,29 +19,39 @@ export const googleIssuer = "https://accounts.google.com";
 type Identity = Pick<AuthenticatedUser, "userSub" | "claims"> & {
   attributes?: { picture?: string };
 };
-const profileColumns = ["id", "username", "display_name", "bio", "avatar", "created_at"] as const;
+const profileColumns = [
+  "id",
+  "username",
+  "display_name",
+  "bio",
+  "avatar_key",
+  "created_at",
+] as const;
 
-function profile(
+async function profile(
+  files: MediaFiles | undefined,
   row: Pick<Selectable<DatabaseTables["users"]>, (typeof profileColumns)[number]>,
-): UserProfile {
+): Promise<UserProfile> {
   return {
     id: row.id,
     username: row.username,
     displayName: row.display_name,
     bio: row.bio,
-    avatar: row.avatar,
+    avatar: files ? await avatarUrl(files, row.avatar_key) : null,
     createdAt: toIsoString(row.created_at)!,
   };
 }
 
-export function publicProfile(db: AppDatabase, username: string) {
-  return db
+export async function publicProfile(db: AppDatabase, files: MediaFiles, username: string) {
+  const row = await db
     .selectFrom("users")
-    .select(["id", "username", "display_name as displayName", "bio", "avatar"])
+    .select(["id", "username", "display_name as displayName", "bio", "avatar_key"])
     .where("deleting_at", "is", null)
     .where("username", "=", username)
-    .executeTakeFirst()
-    .then((row) => row ?? null);
+    .executeTakeFirst();
+  if (!row) return null;
+  const { avatar_key, ...user } = row;
+  return { ...user, avatar: await avatarUrl(files, avatar_key) };
 }
 
 function verifiedAddress(claims: Identity["claims"]) {
@@ -144,6 +155,7 @@ export async function lookupAccount(
   subject: string,
   key: string | null,
   includeDeleting = false,
+  files?: MediaFiles,
 ) {
   if (!key) return null;
   let query = db
@@ -155,18 +167,41 @@ export async function lookupAccount(
   if (!includeDeleting) query = query.where("deleting_at", "is", null);
   const row = await query.executeTakeFirst();
   if (!row) return null;
-  return row.deleting_at ? { ...profile(row), deleting: true } : profile(row);
+  return row.deleting_at
+    ? { ...(await profile(undefined, row)), deleting: true }
+    : profile(files, row);
 }
 
-export async function updateProfile(db: AppDatabase, id: string, input: ProfileChanges) {
-  const avatar = input.avatar ? avatarPng(input.avatar) : input.avatar;
+export async function updateProfile(
+  db: AppDatabase,
+  files: MediaFiles,
+  id: string,
+  input: ProfileChanges,
+) {
+  const avatarKey = input.avatar ? await prepareAvatar(db, files, input.avatar) : input.avatar;
   try {
-    return await write(db, async (tx) => {
+    const saved = await write(db, async (tx) => {
+      if (avatarKey !== undefined) {
+        const current = await tx
+          .selectFrom("users")
+          .select("avatar_key")
+          .where("id", "=", id)
+          .where("deleting_at", "is", null)
+          .forUpdate()
+          .executeTakeFirst();
+        if (!current) throw new ApiError("Account unavailable", 403);
+        if (avatarKey) await retainFile(tx, avatarKey);
+        if (current.avatar_key)
+          await tx
+            .insertInto("file_cleanup")
+            .values({ file_key: checkAvatarKey(current.avatar_key), due_at: new Date() })
+            .execute();
+      }
       const row = await tx
         .updateTable("users")
         .set({
           username: input.username,
-          avatar,
+          avatar_key: avatarKey,
           display_name: input.displayName,
           bio: input.bio,
           updated_at: new Date(),
@@ -176,8 +211,10 @@ export async function updateProfile(db: AppDatabase, id: string, input: ProfileC
         .returning(profileColumns)
         .executeTakeFirst();
       if (!row) throw new ApiError("Account unavailable", 403);
-      return profile(row);
+      return profile(files, row);
     });
+    await collectAvatars(db, files);
+    return saved;
   } catch (error) {
     if (isBlocksError(error, DatabaseErrors.UniqueConstraintViolation))
       throw new ApiError("Username is already taken", 409);

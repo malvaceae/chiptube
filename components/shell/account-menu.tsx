@@ -78,7 +78,7 @@ export function AccountMenu({
   const [preview, setPreview] = useState(false);
   const { setIncoming } = useMidiImport();
   const router = useRouter();
-  const portrait = user && <Avatar username={user.username} image={user.avatar} />;
+  const portrait = user && <Avatar user={user} />;
   const fallbackName =
     problem === "sessionFailed" || problem === "signOutFailed" ? "signInStatusUnknown" : "guest";
   const light = color === "light";

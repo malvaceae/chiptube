@@ -10,6 +10,7 @@ import {
 import { relatedWords } from "../lib/related-words";
 import { toIsoString, type TuneCommentItem, type TuneListItem } from "./api";
 import { tuneQuery, hydrateTunes, readableTune } from "./catalog";
+import type { MediaFiles } from "./files";
 import type { AppDatabase } from "./db";
 
 type Library = { kind: "owned" | "liked" | "author"; userId: string };
@@ -31,6 +32,7 @@ function invalidCursor(): never {
 
 export async function listTunes(
   db: AppDatabase,
+  files: MediaFiles,
   input: ListTunesInput,
   library?: Library,
 ): Promise<Page<TuneListItem>> {
@@ -112,6 +114,7 @@ export async function listTunes(
       db,
       rows.slice(0, limit),
       library?.kind === "owned" ? library.userId : undefined,
+      library?.kind === "owned" ? undefined : files,
     ),
     next,
     total: count ? Number(count.count) : null,

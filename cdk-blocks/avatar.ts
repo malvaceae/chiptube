@@ -1,6 +1,9 @@
 import { crc32, deflateSync } from "node:zlib";
 import { ApiError } from "aws-cdk-blocks";
 import { AVATAR_SIZE, type ProfileChanges } from "../lib/validation/schemas";
+import { generateId } from "./api";
+import type { AppDatabase } from "./db";
+import { checkAvatarKey, collectFiles, reserveFile, type MediaFiles } from "./files";
 
 function chunk(type: string, data: Buffer) {
   const bytes = Buffer.alloc(12 + data.length);
@@ -11,7 +14,7 @@ function chunk(type: string, data: Buffer) {
   return bytes;
 }
 
-export function avatarPng(input: NonNullable<ProfileChanges["avatar"]>) {
+function avatarPng(input: NonNullable<ProfileChanges["avatar"]>) {
   const stride = AVATAR_SIZE * 4;
   const pixels = Buffer.from(input.pixels, "base64");
   if (pixels.length !== stride * AVATAR_SIZE || pixels.toString("base64") !== input.pixels)
@@ -25,11 +28,35 @@ export function avatarPng(input: NonNullable<ProfileChanges["avatar"]>) {
   header.writeUInt32BE(AVATAR_SIZE);
   header.writeUInt32BE(AVATAR_SIZE, 4);
   header.set([8, 6], 8);
-  const png = Buffer.concat([
+  return Buffer.concat([
     Buffer.from("89504e470d0a1a0a", "hex"),
     chunk("IHDR", header),
     chunk("IDAT", deflateSync(rows)),
     chunk("IEND", Buffer.alloc(0)),
   ]);
-  return "data:image/png;base64," + png.toString("base64");
+}
+
+export async function prepareAvatar(
+  db: AppDatabase,
+  files: MediaFiles,
+  input: NonNullable<ProfileChanges["avatar"]>,
+) {
+  const png = avatarPng(input);
+  const key = `avatars/${generateId(18)}.png`;
+  await reserveFile(db, key);
+  await files.put(key, png, { contentType: "image/png", cacheControl: "private, no-store" });
+  return key;
+}
+
+export function avatarUrl(files: MediaFiles, key: string | null) {
+  return key ? files.getUrl(checkAvatarKey(key), { expiresIn: 3600 }) : null;
+}
+
+export async function collectAvatars(db: AppDatabase, files: MediaFiles) {
+  try {
+    await collectFiles(db, files, 4, "avatar");
+  } catch {
+    // 保存済みの変更は取り消さず、未回収のキーを次回の処理に残す。
+    console.error("Avatar cleanup is pending");
+  }
 }

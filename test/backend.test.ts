@@ -16,6 +16,7 @@ import {
   updateProfile,
   setAccountCookie,
 } from "../cdk-blocks/accounts";
+import { generateId } from "../cdk-blocks/api";
 import { createKysely } from "../cdk-blocks/db";
 import {
   describeTune,
@@ -25,7 +26,7 @@ import {
   hydrateTunes,
   tuneQuery,
 } from "../cdk-blocks/catalog";
-import { collectFiles, purgeFile, uploadKey } from "../cdk-blocks/files";
+import { createMediaFiles, collectFiles, purgeFile, uploadKey } from "../cdk-blocks/files";
 import { cancelUpload, expireUploads, finishUpload, startUpload } from "../cdk-blocks/uploads";
 import { addComment, deleteComment, setLike } from "../cdk-blocks/social";
 import { countView } from "../cdk-blocks/views";
@@ -56,10 +57,7 @@ after(() => {
 const scope = new Scope("chiptube");
 const store = new Database(scope, "db", { migrationsPath: join(root, "cdk-blocks/migrations/db") });
 const db = createKysely(store);
-const files = new FileBucket(scope, "midi-files", {
-  maxUploadBytes: 2097152,
-  allowedContentTypes: [MIDI_CONTENT_TYPE],
-});
+const files = createMediaFiles(scope, ["http://localhost:3000"]);
 const midi = Buffer.from(
   encodeSmf({ format: 0, division: 480, tracks: [{ events: [], endTick: 600 }] }),
 );
@@ -132,7 +130,7 @@ test("publication is atomic with tags, protects the original and survives a lost
   const [unused] = await db
     .selectFrom("file_cleanup")
     .selectAll()
-    .where("file_key", "like", "tunes/%")
+    .where("file_key", "like", "midi/%")
     .execute();
   assert.ok(await files.get(unused.file_key));
   const first = await finishUpload(db, files, "author", input);
@@ -152,13 +150,13 @@ test("publication is atomic with tags, protects the original and survives a lost
     .updateTable("file_cleanup")
     .set({ due_at: new Date(0) })
     .execute();
-  await collectFiles(db, files, 20);
+  await collectFiles(db, files, 20, "midi");
   assert.equal(await files.get(unused.file_key), null);
   assert.equal(await files.get(uploadKey("author", input.uploadId)), null);
   assert.deepEqual((await files.get(key))?.body, midi);
   assert.deepEqual(await finishUpload(db, files, "author", input), first);
   await assert.rejects(
-    updateTune(brokenTags, "author", {
+    updateTune(brokenTags, files, "author", {
       ...fields,
       id: first.id,
       title: "Changed",
@@ -175,7 +173,9 @@ test("publication is atomic with tags, protects the original and survives a lost
     tune.tags.map((x) => x.name),
     fields.tags,
   );
-  await assert.rejects(updateTune(db, "listener", { ...fields, id: first.id }), { status: 404 });
+  await assert.rejects(updateTune(db, files, "listener", { ...fields, id: first.id }), {
+    status: 404,
+  });
 });
 
 test("a colliding draft ID is redrawn without replacing the published tune", async (t) => {
@@ -201,16 +201,16 @@ test("a colliding draft ID is redrawn without replacing the published tune", asy
   assert.deepEqual(await storedTune(original.id), saved);
   assert.equal((await read(original.id)).author_id, "author");
   assert.equal((await read(draft.id)).author_id, "listener");
-  assert.equal((await updateTune(db, "listener", { ...fields, id: draft.id })).id, draft.id);
+  assert.equal((await updateTune(db, files, "listener", { ...fields, id: draft.id })).id, draft.id);
 });
 
 test("existing tune links keep their length and case", async () => {
   for (const id of ["Ab_c-1234567", "ab_c-1234567", "Ab_c-12345678901234567"]) {
     await db
       .insertInto("tunes")
-      .values({ id, user_id: "author", title: id, midi_file_key: "tunes/" + id + ".mid" })
+      .values({ id, user_id: "author", title: id, midi_file_key: `midi/${generateId(18)}.mid` })
       .execute();
-    assert.equal((await describeTune(db, idSchema.parse(id)))?.tune?.title, id);
+    assert.equal((await describeTune(db, files, idSchema.parse(id)))?.tune?.title, id);
   }
 });
 
@@ -227,9 +227,9 @@ test("keeps the initial SMF tempo through drafts, publication, edits and catalog
     const bpm = 60_000_000 / us;
     assert.equal((await openTune(db, files, id, "author"))?.tune.bpm, bpm);
     const title = "Tempo " + us;
-    await updateTune(db, "author", { ...fields, id, title });
-    assert.equal((await describeTune(db, id))?.tune?.bpm, bpm);
-    const page = await listTunes(db, { sort: "latest", query: title, limit: 10 });
+    await updateTune(db, files, "author", { ...fields, id, title });
+    assert.equal((await describeTune(db, files, id))?.tune?.bpm, bpm);
+    const page = await listTunes(db, files, { sort: "latest", query: title, limit: 10 });
     const item = page.items.find((tune) => tune.id === id);
     assert.ok(item);
     assert.equal(item.bpm, bpm);
@@ -249,6 +249,8 @@ test("finalization checks the signed size and MIDI type before accepting the upl
     changed.get = async () => ({ ...source, contentType });
     await assert.rejects(finishUpload(db, changed, "author", input), { status: 400 });
   }
+  changed.get = async () => ({ ...source, contentType: "image/png" });
+  await assert.rejects(finishUpload(db, changed, "author", input), { status: 400 });
   const shorter = Buffer.from(
     encodeSmf({ format: 0, division: 480, tracks: [{ events: [], endTick: 0 }] }),
   );
@@ -271,7 +273,7 @@ test("concurrent finalizations converge on one tune even with commit conflicts",
   ]);
   assert.deepEqual(results[0], results[1]);
   simulateConflict(store);
-  await updateTune(db, "author", { ...fields, id: results[0].id, title: "Retry" });
+  await updateTune(db, files, "author", { ...fields, id: results[0].id, title: "Retry" });
   assert.equal((await read(results[0].id)).title, "Retry");
 });
 
@@ -346,19 +348,19 @@ test("visibility and metadata edits preserve each other and require ownership", 
   const { id } = await finishUpload(db, files, "author", input);
   const initial = await read(id);
   const change = { id, status: "published" } as const;
-  await updateTune(db, "author", {
+  await updateTune(db, files, "author", {
     id,
     status: "draft",
     title: "Revised",
     description: "",
     tags: ["New"],
   });
-  await assert.rejects(updateTune(db, "listener", change), { status: 404 });
-  const renamed = await updateTune(db, "author", { id, title: "Renamed" });
+  await assert.rejects(updateTune(db, files, "listener", change), { status: 404 });
+  const renamed = await updateTune(db, files, "author", { id, title: "Renamed" });
   assert.equal(renamed.status, "draft");
   assert.deepEqual(await finishUpload(db, files, "author", input), { id });
   assert.equal((await read(id)).status, "draft");
-  const published = await updateTune(db, "author", change);
+  const published = await updateTune(db, files, "author", change);
   assert.equal(published.status, "published");
   assert.ok(initial.published_at);
   assert.equal(published.publishedAt, new Date(initial.published_at).toISOString());
@@ -373,7 +375,7 @@ test("visibility and metadata edits preserve each other and require ownership", 
 test("a public result never includes a tag added while withdrawing the tune", async () => {
   const { id } = await finishUpload(db, files, "author", await upload());
   const snapshot = await read(id);
-  await updateTune(db, "author", { ...fields, id, tags: ["Private"], status: "draft" });
+  await updateTune(db, files, "author", { ...fields, id, tags: ["Private"], status: "draft" });
   const [published] = await hydrateTunes(db, [snapshot]);
   assert.deepEqual(published.tags, []);
   const [draft] = await hydrateTunes(db, [await read(id)]);
@@ -393,7 +395,7 @@ function identity(name: string, verified: unknown = true, hd?: string) {
   };
 }
 
-test("Google picture stays private and independent of atomic avatar edits", async () => {
+test("Google picture stays private and independent of atomic avatar edits", async (ctx) => {
   const login = identity("photographer");
   const first = "https://private.example.test/first";
   const key = await signInAccount(db, { ...login, attributes: { picture: first } });
@@ -401,10 +403,10 @@ test("Google picture stays private and independent of atomic avatar edits", asyn
   const stored = () =>
     db
       .selectFrom("users")
-      .select(["google_picture_url", "avatar"])
+      .select(["google_picture_url", "avatar_key"])
       .where("id", "=", user.id)
       .executeTakeFirst();
-  assert.deepEqual(await stored(), { google_picture_url: first, avatar: null });
+  assert.deepEqual(await stored(), { google_picture_url: first, avatar_key: null });
   assert.ok(!JSON.stringify(user).includes(first));
   const avatar = {
     format: "rgba8" as const,
@@ -423,36 +425,203 @@ test("Google picture stays private and independent of atomic avatar edits", asyn
     false,
   );
   await assert.rejects(
-    updateProfile(db, user.id, {
+    updateProfile(db, files, user.id, {
       avatar: { ...avatar, pixels: avatar.pixels.replace(/==$/, "AA") },
     }),
     { status: 400 },
   );
-  const saved = await updateProfile(db, user.id, profileChangesSchema.parse({ avatar }));
-  assert.match(saved.avatar!, /^data:image\/png;base64,iVBOR/);
-  assert.deepEqual(await publicProfile(db, user.username), publicFields(saved));
+  const saved = await updateProfile(db, files, user.id, profileChangesSchema.parse({ avatar }));
+  const key1 = (await stored())!.avatar_key!;
+  assert.match(key1, /^avatars\/[A-Za-z0-9_-]{24}\.png$/);
+  const matches = (url: string | null | undefined, key: string) =>
+    !!url && new URL(url).pathname.endsWith("/" + key) && !!new URL(url).search;
+  assert.ok(matches(saved.avatar, key1));
+  const png = await files.get(key1);
+  assert.equal(png?.contentType, "image/png");
+  assert.equal(png?.body.readUInt32BE(16), AVATAR_SIZE);
+  assert.equal(png?.body.readUInt32BE(20), AVATAR_SIZE);
+  const visible = await publicProfile(db, files, user.username);
+  assert.ok(matches(visible?.avatar, key1));
+  assert.ok(!("avatar_key" in visible!));
+  assert.deepEqual({ ...visible, avatar: null }, { ...publicFields(saved), avatar: null });
   const { id } = await finishUpload(db, files, user.id, await upload(user.id));
-  const [tune] = await hydrateTunes(db, [await read(id)]);
-  assert.equal(tune.author.avatar, saved.avatar);
+  const row = await read(id);
+  const signing = ctx.mock.method(files, "getUrl");
+  const [tune, duplicate] = await hydrateTunes(db, [row, row], undefined, files);
+  assert.ok(matches(tune.author.avatar, key1));
+  assert.ok(tune.author.avatar === duplicate.author.avatar);
+  assert.equal(signing.mock.callCount(), 1);
+  assert.equal(signing.mock.calls[0].arguments[1]?.expiresIn, 3600);
   assert.ok(!JSON.stringify(tune).includes(first));
+  assert.ok(!JSON.stringify(tune).includes("data:image/"));
+  signing.mock.restore();
   const second = "https://private.example.test/second";
   await signInAccount(db, { ...login, attributes: { picture: second } });
-  assert.deepEqual(await stored(), { google_picture_url: second, avatar: saved.avatar });
-  await assert.rejects(updateProfile(db, user.id, { username: "author", avatar: null }), {
+  assert.deepEqual(await stored(), { google_picture_url: second, avatar_key: key1 });
+  await assert.rejects(updateProfile(db, files, user.id, { username: "author", avatar: null }), {
     status: 409,
   });
-  assert.equal((await stored())?.avatar, saved.avatar);
-  const replacement = await updateProfile(db, user.id, {
+  await assert.rejects(updateProfile(db, files, user.id, { username: "author", avatar }), {
+    status: 409,
+  });
+  const unused = await db
+    .selectFrom("file_cleanup")
+    .select("file_key")
+    .where("file_key", "like", "avatars/%")
+    .executeTakeFirstOrThrow();
+  assert.notEqual(unused.file_key, key1);
+  await db
+    .updateTable("file_cleanup")
+    .set({ due_at: new Date(0) })
+    .where("file_key", "=", unused.file_key)
+    .execute();
+  await collectFiles(db, files, 10, "midi");
+  assert.ok(await files.get(unused.file_key));
+  await collectFiles(db, files, 10, "avatar");
+  assert.equal(await files.get(unused.file_key), null);
+  assert.equal((await stored())?.avatar_key, key1);
+  assert.ok(await files.get(key1));
+  const replacement = await updateProfile(db, files, user.id, {
     avatar: { ...avatar, pixels: Buffer.alloc(AVATAR_SIZE ** 2 * 4).toString("base64") },
   });
-  assert.notEqual(replacement.avatar, saved.avatar);
-  assert.equal((await updateProfile(db, user.id, { avatar: null })).avatar, null);
-  assert.deepEqual(await stored(), { google_picture_url: second, avatar: null });
-  await updateProfile(db, user.id, { avatar });
+  const key2 = (await stored())!.avatar_key!;
+  assert.notEqual(key2, key1);
+  assert.ok(matches(replacement.avatar, key2));
+  assert.deepEqual(await files.listVersions(key1), []);
+  assert.equal((await updateProfile(db, files, user.id, { avatar: null })).avatar, null);
+  assert.deepEqual(await stored(), { google_picture_url: second, avatar_key: null });
+  assert.deepEqual(await files.listVersions(key2), []);
+  await updateProfile(db, files, user.id, { avatar });
+  const key3 = (await stored())!.avatar_key!;
   await signInAccount(db, { ...login, attributes: { picture: "data:image/png;base64,AAAA" } });
-  assert.deepEqual(await stored(), { google_picture_url: null, avatar: saved.avatar });
+  assert.deepEqual(await stored(), { google_picture_url: null, avatar_key: key3 });
+  const broken = Object.create(files) as FileBucket;
+  broken.delete = async () => {
+    throw new Error("offline");
+  };
+  await assert.rejects(removeAccount(db, broken, user.id), /offline/);
+  assert.equal((await stored())?.avatar_key, key3);
+  assert.equal(await publicProfile(db, files, user.username), null);
+  assert.equal((await lookupAccount(db, login.userSub, key, true, files))?.avatar, null);
   assert.ok((await resumeRemoval(() => removeAccount(db, files, user.id))).complete);
+  assert.deepEqual(await files.listVersions(key3), []);
   assert.equal(await stored(), undefined);
+});
+
+test("concurrent avatar replacements keep the committed object out of cleanup", async () => {
+  const owner = "portrait-race";
+  await seedUser(owner);
+  const changes = (byte: number) => ({
+    avatar: {
+      format: "rgba8" as const,
+      pixels: Buffer.alloc(AVATAR_SIZE ** 2 * 4, byte).toString("base64"),
+    },
+  });
+  const saved = await Promise.all(
+    [1, 2].map((value) => updateProfile(db, files, owner, changes(value))),
+  );
+  const keys = saved.map(({ avatar }) => new URL(avatar!).pathname.split("/").slice(-2).join("/"));
+  const { avatar_key } = await db
+    .selectFrom("users")
+    .select("avatar_key")
+    .where("id", "=", owner)
+    .executeTakeFirstOrThrow();
+  assert.ok(avatar_key && keys.includes(avatar_key));
+  assert.ok(await files.get(avatar_key));
+  assert.deepEqual(await files.listVersions(keys.find((key) => key !== avatar_key)!), []);
+  let abandoned = "";
+  const failed = Object.create(files) as FileBucket;
+  failed.put = async (...args) => {
+    abandoned = args[0];
+    await files.put(...args);
+    throw new Error("lost PUT response");
+  };
+  await assert.rejects(updateProfile(db, failed, owner, changes(3)), /lost PUT response/);
+  assert.ok(await files.get(abandoned));
+  await db
+    .updateTable("file_cleanup")
+    .set({ due_at: new Date(0) })
+    .where("file_key", "like", "avatars/%")
+    .execute();
+  await collectFiles(db, files, 10, "avatar");
+  assert.deepEqual(await files.listVersions(abandoned), []);
+  assert.ok(await files.get(avatar_key));
+  assert.ok((await publicProfile(db, files, owner))?.avatar?.includes(avatar_key));
+  assert.equal(await removeAccount(db, files, owner), true);
+});
+
+test("expired avatar writes and interrupted cleanup never remove the current picture", async (ctx) => {
+  const owner = "portrait-retry";
+  await seedUser(owner);
+  const avatar = {
+    format: "rgba8" as const,
+    pixels: Buffer.alloc(AVATAR_SIZE ** 2 * 4).toString("base64"),
+  };
+  const saved = await updateProfile(db, files, owner, { avatar });
+  const original = new URL(saved.avatar!).pathname.split("/").slice(-2).join("/");
+  const late = Object.create(files) as FileBucket;
+  late.put = async (...args) => {
+    const result = await files.put(...args);
+    await db
+      .updateTable("file_cleanup")
+      .set({ due_at: new Date(0) })
+      .where("file_key", "=", args[0])
+      .execute();
+    await collectFiles(db, files, 4, "avatar");
+    return result;
+  };
+  await assert.rejects(updateProfile(db, late, owner, { avatar }), { status: 409 });
+  assert.ok((await publicProfile(db, files, owner))?.avatar?.includes(original));
+  const interrupted = Object.create(files) as FileBucket;
+  interrupted.delete = async () => {
+    throw new Error("offline");
+  };
+  const warning = ctx.mock.method(console, "error", () => {});
+  const replacement = await updateProfile(db, interrupted, owner, { avatar });
+  assert.equal(warning.mock.callCount(), 1);
+  warning.mock.restore();
+  assert.ok(await files.get(original));
+  await db
+    .updateTable("file_cleanup")
+    .set({ due_at: new Date(0) })
+    .where("file_key", "=", original)
+    .execute();
+  await updateProfile(db, files, owner, { bio: "next" });
+  assert.deepEqual(await files.listVersions(original), []);
+  const current = new URL(replacement.avatar!).pathname.split("/").slice(-2).join("/");
+  assert.ok(await files.get(current));
+  assert.equal(await removeAccount(db, files, owner), true);
+});
+
+test("a mismatched storage key cannot sign or delete another media type", async () => {
+  assert.throws(() => uploadKey("../avatars", "abc12345"), /Invalid upload key/);
+  const owner = "portrait-isolation";
+  await seedUser(owner);
+  const { id } = await finishUpload(db, files, owner, await upload(owner));
+  const midiKey = (await storedTune(id)).midi_file_key;
+  assert.match(midiKey, /^midi\/[A-Za-z0-9_-]{24}\.mid$/);
+  await updateProfile(db, files, owner, {
+    avatar: { format: "rgba8", pixels: Buffer.alloc(AVATAR_SIZE ** 2 * 4).toString("base64") },
+  });
+  const { avatar_key } = await db
+    .selectFrom("users")
+    .select("avatar_key")
+    .where("id", "=", owner)
+    .executeTakeFirstOrThrow();
+  assert.ok(avatar_key);
+  await db.updateTable("tunes").set({ midi_file_key: avatar_key }).where("id", "=", id).execute();
+  await assert.rejects(openTune(db, files, id), /Invalid MIDI key/);
+  await assert.rejects(downloadTune(db, files, id), /Invalid MIDI key/);
+  await assert.rejects(removeTune(db, files, owner, id), /Invalid MIDI key/);
+  assert.ok(await files.get(avatar_key));
+  await db.updateTable("tunes").set({ midi_file_key: midiKey }).where("id", "=", id).execute();
+  await db.updateTable("users").set({ avatar_key: midiKey }).where("id", "=", owner).execute();
+  await assert.rejects(publicProfile(db, files, owner), /Invalid avatar key/);
+  await assert.rejects(updateProfile(db, files, owner, { avatar: null }), /Invalid avatar key/);
+  await assert.rejects(removeAccount(db, files, owner), /Invalid avatar key/);
+  assert.deepEqual((await files.get(midiKey))?.body, midi);
+  await db.updateTable("users").set({ avatar_key }).where("id", "=", owner).execute();
+  assert.ok((await resumeRemoval(() => removeAccount(db, files, owner))).complete);
 });
 
 test("reading a session cannot create an account or restore a deleted one", async () => {
@@ -473,60 +642,67 @@ test("reading a session cannot create an account or restore a deleted one", asyn
     headers.getSetCookie()[0],
     /^__Host-ct_account=.+; Path=\/; HttpOnly; SameSite=Lax; Secure;/,
   );
-  const renamed = await updateProfile(db, user.id, {
+  const renamed = await updateProfile(db, files, user.id, {
     username: "renamed",
     displayName: "Composer",
     bio: "new",
   });
   assert.ok(renamed.createdAt);
-  assert.equal(await publicProfile(db, user.username), null);
-  assert.deepEqual(await publicProfile(db, "renamed"), publicFields(renamed));
-  const changed = await updateProfile(db, user.id, { bio: "second tab" });
+  assert.equal(await publicProfile(db, files, user.username), null);
+  assert.deepEqual(await publicProfile(db, files, "renamed"), publicFields(renamed));
+  const changed = await updateProfile(db, files, user.id, { bio: "second tab" });
   assert.deepEqual(changed, { ...renamed, bio: "second tab" });
   assert.equal((await lookupAccount(db, id.userSub, key))?.username, "renamed");
   await seedUser("claimant");
-  const claimed = await updateProfile(db, "claimant", { username: user.username });
-  assert.deepEqual(await publicProfile(db, user.username), publicFields(claimed));
-  assert.deepEqual(await publicProfile(db, "renamed"), publicFields(changed));
+  const claimed = await updateProfile(db, files, "claimant", { username: user.username });
+  assert.deepEqual(await publicProfile(db, files, user.username), publicFields(claimed));
+  assert.deepEqual(await publicProfile(db, files, "renamed"), publicFields(changed));
 });
 
 test("reusing a username leaves tunes, comments and edit rights with the original account", async () => {
   await seedUser("original");
   await seedUser("successor");
-  const owner = (await publicProfile(db, "original"))!;
+  const owner = (await publicProfile(db, files, "original"))!;
   const { id } = await finishUpload(db, files, owner.id, await upload(owner.id));
   await addComment(db, owner, { tuneId: id, requestId: "original1", body: "Test" });
-  const renamed = await updateProfile(db, owner.id, { username: "new-name" });
-  assert.equal(await publicProfile(db, "original"), null);
-  await updateProfile(db, "successor", { username: "original" });
-  assert.equal((await publicProfile(db, "original"))?.id, "successor");
+  const renamed = await updateProfile(db, files, owner.id, { username: "new-name" });
+  assert.equal(await publicProfile(db, files, "original"), null);
+  await updateProfile(db, files, "successor", { username: "original" });
+  assert.equal((await publicProfile(db, files, "original"))?.id, "successor");
   const [tune] = await hydrateTunes(db, [await read(id)]);
   assert.equal(tune.author.id, owner.id);
   assert.equal(tune.author.username, renamed.username);
   const comments = await listComments(db, id, undefined, { limit: 1 });
   assert.deepEqual(comments.items[0].author, tune.author);
-  await assert.rejects(updateTune(db, "successor", { id, title: "Changed" }), { status: 404 });
+  await assert.rejects(updateTune(db, files, "successor", { id, title: "Changed" }), {
+    status: 404,
+  });
 });
 
 test("only one concurrent claim succeeds and the other profile stays intact", async () => {
   const ids = ["first-claim", "second-claim"];
   for (const id of ids) await seedUser(id);
-  const before = await Promise.all(ids.map((id) => publicProfile(db, id)));
+  const before = await Promise.all(ids.map((id) => publicProfile(db, files, id)));
   const results = await Promise.allSettled(
-    ids.map((id) => updateProfile(db, id, { username: "shared", displayName: "Changed", bio: id })),
+    ids.map((id) =>
+      updateProfile(db, files, id, { username: "shared", displayName: "Changed", bio: id }),
+    ),
   );
   assert.equal(results.filter((result) => result.status === "fulfilled").length, 1);
   for (const [i, result] of results.entries()) {
     if (result.status === "rejected") {
       assert.equal(result.reason.status, 409);
-      assert.deepEqual(await publicProfile(db, ids[i]), before[i]);
+      assert.deepEqual(await publicProfile(db, files, ids[i]), before[i]);
     } else {
-      assert.equal(await publicProfile(db, ids[i]), null);
-      assert.deepEqual(await publicProfile(db, "shared"), publicFields(result.value));
-      assert.deepEqual(await updateProfile(db, ids[i], { username: "shared", bio: "edited" }), {
-        ...result.value,
-        bio: "edited",
-      });
+      assert.equal(await publicProfile(db, files, ids[i]), null);
+      assert.deepEqual(await publicProfile(db, files, "shared"), publicFields(result.value));
+      assert.deepEqual(
+        await updateProfile(db, files, ids[i], { username: "shared", bio: "edited" }),
+        {
+          ...result.value,
+          bio: "edited",
+        },
+      );
     }
   }
 });
@@ -546,7 +722,10 @@ test("registration redraws a generated username already in use", async (t) => {
   const login = identity("redraw");
   const key = await signInAccount(db, login);
   assert.equal((await lookupAccount(db, login.userSub, key))?.username, "composer-010101010101");
-  assert.equal((await publicProfile(db, "composer-000000000000"))?.id, "composer-000000000000");
+  assert.equal(
+    (await publicProfile(db, files, "composer-000000000000"))?.id,
+    "composer-000000000000",
+  );
 });
 
 test("registration requires a verified email and concurrent sign-ins keep the same key", async () => {
@@ -602,7 +781,7 @@ test("like lookup checks visibility and viewer without changing counts", async (
   assert.equal(await likedByMe(db, id, "author"), false);
   assert.equal((await openTune(db, files, id, "listener"))?.likedByMe, true);
   assert.equal((await openTune(db, files, id))?.likedByMe, false);
-  await updateTune(db, "author", { id, status: "draft" });
+  await updateTune(db, files, "author", { id, status: "draft" });
   assert.equal(await likedByMe(db, id, "listener"), null);
   assert.equal(await likedByMe(db, id, "author"), false);
   const row = await read(id);
@@ -746,7 +925,7 @@ test("watch RPC verifies guest cookies and the current account and isolates coun
   assert.ok(JSON.parse(mismatch.body).error);
   assert.ok(JSON.parse((await rpc("tunes.open", [id, null, "other"], replacement)).body).error);
   errors.mock.restore();
-  await updateTune(db, "author", { id, status: "draft" });
+  await updateTune(db, files, "author", { id, status: "draft" });
   assert.equal(await open(signedIn(), [id, account, "watch"]), 45);
   assert.equal(JSON.parse((await rpc("tunes.open", watch, signedIn())).body).result, null);
   assert.equal(Number((await read(id)).play_count), 45);
@@ -757,7 +936,7 @@ test("likes express a target state and comment IDs survive lost responses", asyn
   const input = { tuneId: id, liked: true };
   for (let i = 0; i < 2; i++)
     assert.deepEqual(await setLike(db, "listener", input), { liked: true, likeCount: 1 });
-  const me = (await publicProfile(db, "listener"))!;
+  const me = (await publicProfile(db, files, "listener"))!;
   const comment = { tuneId: id, body: "Comment", requestId: "message01" };
   const first = await addComment(db, me, comment);
   assert.deepEqual(await addComment(db, me, comment), first);
@@ -786,7 +965,7 @@ test("likes express a target state and comment IDs survive lost responses", asyn
       likeCount: 0,
     });
   assert.equal(await view(id, "listener"), 1);
-  await updateTune(db, "author", { ...fields, id, status: "draft" });
+  await updateTune(db, files, "author", { ...fields, id, status: "draft" });
   assert.equal(await view(id, "third"), undefined);
   assert.equal(await view(id, "listener"), undefined);
   assert.equal(Number((await read(id)).play_count), 1);
@@ -809,7 +988,7 @@ test("a failed file deletion hides the tune but keeps the key and can be resumed
   assert.deepEqual(await storedTune(id), { midi_file_key: key, status: "deleting" });
   assert.equal(await view(id, "listener"), undefined);
   assert.ok(await files.get(key));
-  await assert.rejects(updateTune(db, "author", { id, ...fields }), { status: 404 });
+  await assert.rejects(updateTune(db, files, "author", { id, ...fields }), { status: 404 });
   await assert.rejects(setLike(db, "listener", { tuneId: id, liked: true }), { status: 404 });
   assert.equal(await removeTune(db, files, "author", id), true);
   assert.equal(await removeTune(db, files, "author", id), true);
@@ -875,10 +1054,12 @@ test("account cleanup blocks new writes, removes all works and reconciles other 
   stranger.claims.email = subject.claims.email;
   await assert.rejects(signInAccount(db, stranger), { status: 409 });
   assert.equal((await lookupAccount(db, subject.userSub, old, true))?.deleting, true);
-  assert.equal(await publicProfile(db, me.username), null);
+  assert.equal(await publicProfile(db, files, me.username), null);
   await seedUser("after-removal");
-  await assert.rejects(updateProfile(db, me.id, { username: "unavailable" }), { status: 403 });
-  await assert.rejects(updateProfile(db, "after-removal", { username: me.username }), {
+  await assert.rejects(updateProfile(db, files, me.id, { username: "unavailable" }), {
+    status: 403,
+  });
+  await assert.rejects(updateProfile(db, files, "after-removal", { username: me.username }), {
     status: 409,
   });
   await assert.rejects(finishUpload(db, files, me.id, interrupted), { status: 403 });
@@ -894,8 +1075,8 @@ test("account cleanup blocks new writes, removes all works and reconciles other 
     assert.equal(Number(row.like_count), 1);
   }
   assert.equal(await lookupAccount(db, subject.userSub, old, true), null);
-  const claimed = await updateProfile(db, "after-removal", { username: me.username });
-  assert.deepEqual(await publicProfile(db, me.username), publicFields(claimed));
+  const claimed = await updateProfile(db, files, "after-removal", { username: me.username });
+  assert.deepEqual(await publicProfile(db, files, me.username), publicFields(claimed));
   const fresh = await signInAccount(db, subject);
   assert.notEqual(fresh, old);
   assert.equal(await lookupAccount(db, subject.userSub, old), null);
@@ -922,15 +1103,15 @@ test("popular pages use likes, precise publication time and ID even when plays r
         play_count: i * 10,
         user_id: "author",
         title: "Ranking fixture",
-        midi_file_key: "tunes/" + row.id,
+        midi_file_key: `midi/${generateId(18)}.mid`,
       })),
     )
     .execute();
   const query = { sort: "popular" as const, query: "Ranking fixture", limit: 2 };
-  const first = await listTunes(db, query);
+  const first = await listTunes(db, files, query);
   assert.deepEqual(first.next, { id: "rank_d", likes: 2, at: newer.replace("Z", "+00:00") });
   await assert.rejects(
-    listTunes(db, { ...query, sort: "latest", cursor: first.next }),
+    listTunes(db, files, { ...query, sort: "latest", cursor: first.next }),
     /Invalid cursor/,
   );
   await assert.rejects(
@@ -941,7 +1122,7 @@ test("popular pages use likes, precise publication time and ID even when plays r
   const ids = first.items.map((item) => item.id);
   let result = first;
   for (let page = 2; page <= 4; page++) {
-    result = await listTunes(db, { ...query, cursor: cursorSchema.parse(result.next) });
+    result = await listTunes(db, files, { ...query, cursor: cursorSchema.parse(result.next) });
     ids.push(...result.items.map((item) => item.id));
   }
   assert.equal(result.next, null);
@@ -958,7 +1139,7 @@ test("browsing reaches all pages, including time ties, with literal search and p
     id: "page_" + String(n).padStart(3, "0"),
     user_id: userId,
     title: n === 1 ? "literal %_\\" : "literal more",
-    midi_file_key: "tunes/test" + n,
+    midi_file_key: `midi/${generateId(18)}.mid`,
     published_at: "2020-01-01T01:02:03.00000" + (n === 1 ? 2 : 1) + "Z",
     status: n === 102 ? "draft" : "published",
     like_count: n % 3,
@@ -971,7 +1152,7 @@ test("browsing reaches all pages, including time ties, with literal search and p
     .execute();
   const author = { kind: "author" as const, userId };
   const query = { sort: "latest" as const, limit: 50 };
-  const first = await listTunes(db, query, author);
+  const first = await listTunes(db, files, query, author);
   assert.equal(first.total, 102);
   assert.equal(first.items[0].id, rows[1].id);
   assert.ok(first.next);
@@ -980,29 +1161,42 @@ test("browsing reaches all pages, including time ties, with literal search and p
     .insertInto("tunes")
     .values({ ...rows[0], id: "page_new", published_at: "2021-01-01T00:00:00Z" })
     .execute();
-  const second = await listTunes(db, { ...query, cursor: cursorSchema.parse(first.next) }, author);
+  const second = await listTunes(
+    db,
+    files,
+    { ...query, cursor: cursorSchema.parse(first.next) },
+    author,
+  );
   assert.ok(second.next);
-  const third = await listTunes(db, { ...query, cursor: second.next }, author);
+  const third = await listTunes(db, files, { ...query, cursor: second.next }, author);
   assert.equal(third.next, null);
   assert.deepEqual(
     [...first.items, ...second.items, ...third.items].map((r) => r.id).sort(),
     rows.slice(0, -1).map((r) => r.id),
   );
-  assert.equal((await listTunes(db, query, { kind: "owned", userId })).total, 104);
-  const liked = await listTunes(db, query, { kind: "liked", userId });
+  assert.equal((await listTunes(db, files, query, { kind: "owned", userId })).total, 104);
+  const liked = await listTunes(db, files, query, { kind: "liked", userId });
   assert.equal(liked.total, 102);
   assert.ok(liked.next);
   assert.ok(!liked.items.some((item) => item.status === "draft"));
-  const matched = await listTunes(db, { ...query, query: "%_\\" });
+  const matched = await listTunes(db, files, { ...query, query: "%_\\" });
   assert.deepEqual(
     matched.items.map((row) => row.id),
     [rows[1].id],
   );
   const popular = { ...query, sort: "popular" as const };
-  const top = await listTunes(db, popular, author);
-  const next = await listTunes(db, { ...popular, cursor: cursorSchema.parse(top.next) }, author);
+  const top = await listTunes(db, files, popular, author);
+  const next = await listTunes(
+    db,
+    files,
+    { ...popular, cursor: cursorSchema.parse(top.next) },
+    author,
+  );
   assert.equal(new Set([...top.items, ...next.items].map((row) => row.id)).size, 100);
-  await assert.rejects(listTunes(db, { ...popular, cursor: first.next }, author), /Invalid cursor/);
+  await assert.rejects(
+    listTunes(db, files, { ...popular, cursor: first.next }, author),
+    /Invalid cursor/,
+  );
   await db.insertInto("tags").values({ id: "plus", slug: "page-c++" }).execute();
   await db
     .insertInto("tune_tags")
@@ -1013,7 +1207,7 @@ test("browsing reaches all pages, including time ties, with literal search and p
     )
     .execute();
   const tags = ["Page-Ｃ++", "page-c++"];
-  assert.equal((await listTunes(db, { ...query, tags })).items.length, 2);
+  assert.equal((await listTunes(db, files, { ...query, tags })).items.length, 2);
   assert.equal((await relatedTunes(db, rows[100].id, { limit: 2 })).items[0].id, rows[101].id);
   assert.deepEqual((await relatedTunes(db, rows[102].id, { limit: 2 })).items, []);
 
@@ -1030,21 +1224,24 @@ test("browsing reaches all pages, including time ties, with literal search and p
     )
     .execute();
   const both = { ...popular, tags: [...tags, "８bit"] };
-  const filtered = await listTunes(db, { ...both, query: "literal" });
+  const filtered = await listTunes(db, files, { ...both, query: "literal" });
   assert.deepEqual(
     filtered.items.map((item) => item.id),
     [rows[100].id],
   );
-  assert.deepEqual((await listTunes(db, { ...both, query: "%_" })).items, []);
+  assert.deepEqual((await listTunes(db, files, { ...both, query: "%_" })).items, []);
   const missing = Array.from({ length: 9 }, (_, i) => "missing" + i);
-  assert.deepEqual((await listTunes(db, { ...both, tags: [...tags, ...missing] })).items, []);
+  assert.deepEqual(
+    (await listTunes(db, files, { ...both, tags: [...tags, ...missing] })).items,
+    [],
+  );
   await db
     .insertInto("tune_tags")
     .values({ tune_id: rows[101].id, tag_id: "chip", display_name: "8bit", position: 1 })
     .execute();
-  const page = await listTunes(db, { ...both, limit: 1 });
+  const page = await listTunes(db, files, { ...both, limit: 1 });
   assert.ok(page.next);
-  const rest = await listTunes(db, { ...both, cursor: page.next });
+  const rest = await listTunes(db, files, { ...both, cursor: page.next });
   assert.deepEqual(
     [...page.items, ...rest.items].map((item) => item.id),
     [rows[101].id, rows[100].id],
@@ -1073,7 +1270,7 @@ test("comment cursors survive deletion of the boundary and keep private discussi
     second.items.map((r) => r.id),
     [rows[50].id],
   );
-  await updateTune(db, "author", { ...fields, id, status: "draft" });
+  await updateTune(db, files, "author", { ...fields, id, status: "draft" });
   assert.equal((await listComments(db, id, undefined, { limit: 50 })).total, 0);
   assert.deepEqual((await relatedTunes(db, id, { limit: 6 })).items, []);
   assert.equal((await listComments(db, id, "listener", { limit: 50 })).total, 0);
@@ -1092,15 +1289,15 @@ test("publishing a draft keeps its creation time private across public projectio
   const query = { sort: "latest", limit: 1, query: title } as const;
   const owner = { kind: "owned", userId: "author" } as const;
   assert.equal((await openTune(db, files, id, "author"))?.tune.createdAt, created.toISOString());
-  const updated = await updateTune(db, "author", { id, status: "published" });
+  const updated = await updateTune(db, files, "author", { id, status: "published" });
   assert.equal(updated.createdAt, created.toISOString());
   assert.ok(updated.publishedAt);
   assert.notEqual(updated.publishedAt, updated.createdAt);
-  assert.equal((await listTunes(db, query, owner)).items[0].createdAt, updated.createdAt);
+  assert.equal((await listTunes(db, files, query, owner)).items[0].createdAt, updated.createdAt);
   for (const tune of [
-    (await listTunes(db, query)).items[0],
-    (await listTunes(db, query, { kind: "author", userId: "author" })).items[0],
-    (await describeTune(db, id, "author"))?.tune,
+    (await listTunes(db, files, query)).items[0],
+    (await listTunes(db, files, query, { kind: "author", userId: "author" })).items[0],
+    (await describeTune(db, files, id, "author"))?.tune,
     (await openTune(db, files, id))?.tune,
     (await openTune(db, files, id, "listener"))?.tune,
   ]) {
@@ -1113,17 +1310,17 @@ test("publishing a draft keeps its creation time private across public projectio
 
 test("page metadata and signed MIDI access reflect visibility on each request", async () => {
   const { id } = await finishUpload(db, files, "author", await upload());
-  const meta = await describeTune(db, id);
+  const meta = await describeTune(db, files, id);
   assert.equal(meta?.tune?.id, id);
   assert.ok(!("midiFileHandle" in meta!));
   assert.ok(await downloadTune(db, files, id));
-  await updateTune(db, "author", { ...fields, id, status: "draft" });
+  await updateTune(db, files, "author", { ...fields, id, status: "draft" });
   for (const viewer of [undefined, "listener"]) {
-    assert.equal(await describeTune(db, id, viewer), null);
+    assert.equal(await describeTune(db, files, id, viewer), null);
     assert.equal(await openTune(db, files, id, viewer), null);
     assert.equal(await downloadTune(db, files, id, viewer), null);
   }
-  assert.deepEqual(await describeTune(db, id, "author"), { tune: null });
+  assert.deepEqual(await describeTune(db, files, id, "author"), { tune: null });
   assert.equal((await openTune(db, files, id, "author"))?.isOwner, true);
   assert.ok(await downloadTune(db, files, id, "author"));
   await removeTune(db, files, "author", id);
@@ -1137,7 +1334,7 @@ test("related works rank tags, then shared words, then newest, and page without 
     id: "rel_" + id,
     user_id: userId,
     title,
-    midi_file_key: "tunes/rel_" + id,
+    midi_file_key: `midi/${generateId(18)}.mid`,
     status: "published",
     published_at: "2019-01-01T00:00:00.000001Z",
     ...extra,

@@ -4,7 +4,6 @@ import {
   Auth,
   type AuthOptions,
   Database,
-  FileBucket,
   Scope,
   Secret,
   getDeploymentType,
@@ -12,9 +11,8 @@ import {
   stubIdp,
   type BlocksContext,
 } from "aws-cdk-blocks";
-import { DEFAULT_SMF_LIMITS } from "../lib/midi";
+import { createMediaFiles } from "./files";
 import {
-  MIDI_CONTENT_TYPE,
   pageSchema,
   commentPageSchema,
   type PageRequest,
@@ -162,29 +160,18 @@ const uploadOrigins = isProduction
       "https://*.execute-api.ap-northeast-1.amazonaws.com",
     ];
 
-const midiFiles = new FileBucket(scope, "midi-files", {
-  lifecycleRules: [{ prefix: "uploads/", expirationDays: 1 }],
-  maxUploadBytes: DEFAULT_SMF_LIMITS.maxBytes,
-  allowedContentTypes: [MIDI_CONTENT_TYPE],
-  corsRules: [
-    {
-      allowedOrigins: uploadOrigins,
-      allowedMethods: ["GET", "PUT"],
-      allowedHeaders: ["*"],
-      maxAge: 3600,
-    },
-    {
-      allowedOrigins: ["*"],
-      allowedMethods: ["GET"],
-      maxAge: 3600,
-    },
-  ],
-});
+const mediaFiles = createMediaFiles(scope, uploadOrigins);
 
 async function getSession(context: BlocksContext) {
   const identity = await auth.getCurrentUser(context);
   if (!identity) return null;
-  const user = await lookupAccount(kysely, identity.userSub, accountKey(context, deployment), true);
+  const user = await lookupAccount(
+    kysely,
+    identity.userSub,
+    accountKey(context, deployment),
+    true,
+    mediaFiles,
+  );
   if (!user) throw new ApiError("Sign in again", 401);
   return user;
 }
@@ -213,12 +200,13 @@ export const users = new ApiNamespace(scope, "users", (context) => ({
   async getByUsername(username: string, input?: PageRequest) {
     const clean = parseOrThrow(profileLookupSchema, username);
     const page = parseOrThrow(pageSchema, input === undefined ? {} : input);
-    const user = await publicProfile(kysely, clean);
+    const user = await publicProfile(kysely, mediaFiles, clean);
     if (!user) return null;
     return {
       profile: user,
       tunes: await listTunes(
         kysely,
+        mediaFiles,
         { ...page, sort: "latest" },
         { kind: "author", userId: user.id },
       ),
@@ -227,19 +215,29 @@ export const users = new ApiNamespace(scope, "users", (context) => ({
 
   async updateProfile(accountId: string, input: ProfileChanges): Promise<UserProfile> {
     const me = await requireAccount(context, accountId);
-    return updateProfile(kysely, me.id, parseOrThrow(profileChangesSchema, input));
+    return updateProfile(kysely, mediaFiles, me.id, parseOrThrow(profileChangesSchema, input));
   },
 
   async listMyTunes(accountId: string, input?: PageRequest) {
     const me = await requireAccount(context, accountId);
     const page = parseOrThrow(pageSchema, input === undefined ? {} : input);
-    return listTunes(kysely, { ...page, sort: "latest" }, { kind: "owned", userId: me.id });
+    return listTunes(
+      kysely,
+      mediaFiles,
+      { ...page, sort: "latest" },
+      { kind: "owned", userId: me.id },
+    );
   },
 
   async listMyLikes(accountId: string, input?: PageRequest) {
     const me = await requireAccount(context, accountId);
     const page = parseOrThrow(pageSchema, input === undefined ? {} : input);
-    return listTunes(kysely, { ...page, sort: "latest" }, { kind: "liked", userId: me.id });
+    return listTunes(
+      kysely,
+      mediaFiles,
+      { ...page, sort: "latest" },
+      { kind: "liked", userId: me.id },
+    );
   },
 
   async pendingRemovals(accountId: string) {
@@ -256,23 +254,27 @@ export const users = new ApiNamespace(scope, "users", (context) => ({
 
   async deleteAccount(accountId: string) {
     const me = await requireAccount(context, accountId, true);
-    return resumeRemoval(() => removeAccount(kysely, midiFiles, me.id));
+    return resumeRemoval(() => removeAccount(kysely, mediaFiles, me.id));
   },
 }));
 
 export const tunes = new ApiNamespace(scope, "tunes", (context) => ({
   async list(input?: ListTunesRequest) {
-    return listTunes(kysely, parseOrThrow(listTunesInputSchema, input === undefined ? {} : input));
+    return listTunes(
+      kysely,
+      mediaFiles,
+      parseOrThrow(listTunesInputSchema, input === undefined ? {} : input),
+    );
   },
 
   async get(id: string) {
     const cleanId = parseOrThrow(idSchema, id);
-    const visible = await describeTune(kysely, cleanId);
+    const visible = await describeTune(kysely, mediaFiles, cleanId);
     if (visible) return visible;
     const identity = await auth.getCurrentUser(context);
     if (!identity) return null;
     const me = await lookupAccount(kysely, identity.userSub, accountKey(context, deployment));
-    return me ? describeTune(kysely, cleanId, me.id) : null;
+    return me ? describeTune(kysely, mediaFiles, cleanId, me.id) : null;
   },
 
   async open(id: string, accountId: string | null, source?: "watch") {
@@ -280,7 +282,7 @@ export const tunes = new ApiNamespace(scope, "tunes", (context) => ({
     if (source !== undefined && source !== "watch") throw new ApiError("Invalid source", 400);
     const viewer = accountId === null ? null : await requireAccount(context, accountId);
     const cleanId = parseOrThrow(idSchema, id);
-    const detail = await openTune(kysely, midiFiles, cleanId, viewer?.id);
+    const detail = await openTune(kysely, mediaFiles, cleanId, viewer?.id);
     if (source === "watch" && detail?.tune.status === "published" && !detail.isOwner) {
       const count = await withViewKey(context, async (key, timeout) => {
         if (viewer) return countView(kysely, cleanId, key, { accountId: viewer.id });
@@ -305,7 +307,7 @@ export const tunes = new ApiNamespace(scope, "tunes", (context) => ({
 
   async download(id: string, accountId: string | null) {
     const viewer = accountId === null ? null : await requireAccount(context, accountId);
-    return downloadTune(kysely, midiFiles, parseOrThrow(idSchema, id), viewer?.id);
+    return downloadTune(kysely, mediaFiles, parseOrThrow(idSchema, id), viewer?.id);
   },
 
   async listRelated(
@@ -322,7 +324,7 @@ export const tunes = new ApiNamespace(scope, "tunes", (context) => ({
 
   async requestUpload(accountId: string, input: { fileSize: number }) {
     const me = await requireAccount(context, accountId);
-    return startUpload(kysely, midiFiles, me.id, parseOrThrow(requestUploadInputSchema, input));
+    return startUpload(kysely, mediaFiles, me.id, parseOrThrow(requestUploadInputSchema, input));
   },
 
   async cancelUpload(accountId: string, uploadId: string) {
@@ -332,18 +334,18 @@ export const tunes = new ApiNamespace(scope, "tunes", (context) => ({
 
   async create(accountId: string, input: CreateTuneInput) {
     const me = await requireAccount(context, accountId);
-    return finishUpload(kysely, midiFiles, me.id, parseOrThrow(createTuneInputSchema, input));
+    return finishUpload(kysely, mediaFiles, me.id, parseOrThrow(createTuneInputSchema, input));
   },
 
   async update(accountId: string, input: UpdateTuneInput): Promise<TuneListItem> {
     const me = await requireAccount(context, accountId);
-    return updateTune(kysely, me.id, parseOrThrow(updateTuneInputSchema, input));
+    return updateTune(kysely, mediaFiles, me.id, parseOrThrow(updateTuneInputSchema, input));
   },
 
   async remove(accountId: string, id: string) {
     const me = await requireAccount(context, accountId);
     const tuneId = parseOrThrow(idSchema, id);
-    return resumeRemoval(() => removeTune(kysely, midiFiles, me.id, tuneId));
+    return resumeRemoval(() => removeTune(kysely, mediaFiles, me.id, tuneId));
   },
 
   async isLiked(accountId: string, tuneId: string) {

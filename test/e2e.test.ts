@@ -868,6 +868,7 @@ test("a supplied account id never replaces authentication", async () => {
     () => tunes.cancelUpload("test", "upload01"),
     () => tunes.isLiked("test", "example"),
     () => tunes.setLike("test", { tuneId: "example", liked: true }),
+    () => users.updateProfile("test", { avatar: null }),
     () => users.listMyTunes("test"),
     () => users.listMyLikes("test"),
     () => tunes.open("test", "test"),
@@ -999,10 +1000,40 @@ async function withBrowserPage<T>(fn: (page: CdpPage, tuneId: string) => Promise
   }
 }
 
+test("the media bucket accepts browser PUT only for the signed MIDI type, size and upload key", async () => {
+  const { accountId, cookieHeader } = await ensureBrowserSession();
+  const fileSize = 24;
+  const { uploadId, uploadHandle } = await withAuth(
+    () => api.tunes.requestUpload(accountId, { fileSize }),
+    cookieHeader,
+  );
+  try {
+    const url = new URL(
+      typeof uploadHandle.getUrl === "function"
+        ? uploadHandle.getUrl()
+        : (uploadHandle as unknown as { url: string }).url,
+    );
+    assert.ok(url.pathname.includes("/uploads/"));
+    const put = (target: URL, type: string, size: number) =>
+      fetch(target, { method: "PUT", headers: { "Content-Type": type }, body: Buffer.alloc(size) });
+    assert.equal((await put(url, "image/png", fileSize)).status, 403);
+    assert.equal((await put(url, MIDI_CONTENT_TYPE, fileSize + 1)).ok, false);
+    const other = new URL(url);
+    other.pathname = other.pathname.replace("/uploads/", "/avatars/");
+    assert.equal((await put(other, MIDI_CONTENT_TYPE, fileSize)).status, 403);
+  } finally {
+    await withAuth(() => api.tunes.cancelUpload(accountId, uploadId), cookieHeader);
+  }
+});
+
 test("profile picture preview, save, public display, fallback and deletion", async () => {
   const { accountId, cookieHeader } = await ensureBrowserSession();
   const me = await withAuth(() => api.users.me(), cookieHeader);
   assert.ok(me && !me.avatar);
+  await assert.rejects(
+    withAuth(() => api.users.updateProfile("other", { avatar: null }), cookieHeader),
+    { status: 409 },
+  );
   const privateHost = "private.example.test";
   const session = await fetch(new URL("/cdk-blocks/auth/session", api.url), {
     headers: { cookie: cookieHeader },
@@ -1056,12 +1087,31 @@ test("profile picture preview, save, public display, fallback and deletion", asy
         "saved header",
       );
       const profile = await publicUser();
-      assert.ok(profile.avatar?.startsWith("data:image/png;base64,"));
+      assert.ok(profile.avatar && new URL(profile.avatar).pathname.includes("/avatars/"));
+      const png = await fetch(profile.avatar);
+      assert.equal(png.status, 200);
+      assert.equal(png.headers.get("content-type"), "image/png");
+      assert.equal(Buffer.from(await png.arrayBuffer()).readUInt32BE(16), 80);
       assert.ok(!JSON.stringify(profile).includes(privateHost));
       await page.goto(new URL("/@" + me.username, baseUrl).href);
       await page.waitFor(
         'document.querySelector(".byline img")?.naturalWidth === 80',
         "public picture",
+      );
+      await page.waitFor(
+        'document.querySelector(".avatarBtn img")?.naturalWidth === 80',
+        "profile card",
+      );
+      // 秒単位の署名が切り替わってから遅延読み込み時の失効を再現する。
+      await sleep(1100);
+      await page.eval(`{
+        const img = document.querySelector(".byline img");
+        window.priorImage = img.src;
+        img.dispatchEvent(new Event("error"));
+      }`);
+      await page.waitFor(
+        'document.querySelector(".byline img")?.naturalWidth === 80 && document.querySelector(".byline img").src !== window.priorImage',
+        "renewed picture",
       );
       await page.eval('document.querySelector(".byline img").dispatchEvent(new Event("error"))');
       await page.waitFor(
@@ -1071,10 +1121,13 @@ test("profile picture preview, save, public display, fallback and deletion", asy
       await page.goto(settings);
       await page.waitFor(image + "?.naturalWidth === 80", "stored picture");
       await page.eval('document.querySelector(".profileImage .danger").click()');
-      assert.equal((await publicUser()).avatar, profile.avatar);
+      assert.ok(
+        new URL((await publicUser()).avatar!).pathname === new URL(profile.avatar).pathname,
+      );
       await page.eval(save + ".click()");
       await page.waitFor('!!document.querySelector(".user svg.avatar")', "deleted picture");
       assert.equal((await publicUser()).avatar, null);
+      assert.equal((await fetch(profile.avatar)).ok, false);
     });
   } finally {
     if ((await publicUser()).avatar)

@@ -4,14 +4,14 @@ import { SmfParseError, extractPianoRollThumbnail, parseSmf } from "../lib/midi"
 import { MIDI_CONTENT_TYPE, summarizeMidiUpload } from "../lib/validation/schemas";
 import { generateId, generateTuneId } from "./api";
 import { lockAccount, write, type AppDatabase } from "./db";
-import { collectFiles, prepareFile, retainFile, uploadKey, type MidiFiles } from "./files";
+import { collectFiles, prepareFile, retainFile, uploadKey, type MediaFiles } from "./files";
 import { replaceTags, type TuneFields } from "./tune-write";
 
 const UPLOAD_SECONDS = 600;
 
 export async function startUpload(
   db: AppDatabase,
-  files: MidiFiles,
+  files: MediaFiles,
   owner: string,
   input: { fileSize: number },
 ) {
@@ -92,7 +92,7 @@ export function inspectMidi(bytes: Uint8Array) {
 
 export async function finishUpload(
   db: AppDatabase,
-  files: MidiFiles,
+  files: MediaFiles,
   owner: string,
   input: TuneFields & { uploadId: string },
 ) {
@@ -147,10 +147,10 @@ export async function finishUpload(
   );
 }
 
-export async function collectUploads(db: AppDatabase, files: MidiFiles) {
+export async function collectUploads(db: AppDatabase, files: MediaFiles) {
   try {
     await expireUploads(db, 100);
-    await collectFiles(db, files, 4);
+    await collectFiles(db, files, 4, "midi");
   } catch {
     // 回収は新しい投稿と独立している。未完了のキーはDBに残して再試行する。
     console.error("Upload cleanup is pending");

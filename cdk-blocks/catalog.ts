@@ -2,7 +2,8 @@ import type { InferResult } from "kysely";
 import type { PianoRollNotePreview } from "../lib/midi";
 import { toIsoString, type TuneListItem, type TuneTagItem } from "./api";
 import type { AppDatabase } from "./db";
-import type { MidiFiles } from "./files";
+import { avatarUrl } from "./avatar";
+import { checkMidiKey, type MediaFiles } from "./files";
 
 export function tuneQuery(db: AppDatabase) {
   return db
@@ -25,7 +26,7 @@ export function tuneQuery(db: AppDatabase) {
       "tunes.created_at",
       "users.id as author_id",
       "users.username as author_username",
-      "users.avatar as author_avatar",
+      "users.avatar_key as author_avatar_key",
       "users.display_name as author_display_name",
     ]);
 }
@@ -80,6 +81,7 @@ export async function hydrateTunes(
   db: AppDatabase,
   rows: InferResult<ReturnType<typeof tuneQuery>>,
   viewer?: string,
+  files?: MediaFiles,
 ): Promise<TuneListItem[]> {
   const tagMap = await loadTagsByTuneIds(
     db,
@@ -87,6 +89,17 @@ export async function hydrateTunes(
     rows.filter((r) => r.status === "draft").map((r) => r.id),
   );
 
+  const avatars = new Map<string, string>();
+  if (files) {
+    const keys = new Set(rows.map((row) => row.author_avatar_key));
+    await Promise.all(
+      Array.from(keys, async (key) => {
+        if (!key) return;
+        const url = await avatarUrl(files, key);
+        if (url) avatars.set(key, url);
+      }),
+    );
+  }
   return rows.map((row) => ({
     id: row.id,
     title: row.title,
@@ -102,7 +115,7 @@ export async function hydrateTunes(
     author: {
       id: row.author_id,
       username: row.author_username,
-      ...(row.author_avatar ? { avatar: row.author_avatar } : {}),
+      ...(row.author_avatar_key && files ? { avatar: avatars.get(row.author_avatar_key) } : {}),
       displayName: row.author_display_name,
     },
     publishedAt: toIsoString(row.published_at),
@@ -120,11 +133,18 @@ export function readableTune(db: AppDatabase, id: string, viewer?: string) {
     );
 }
 
-export async function describeTune(db: AppDatabase, id: string, viewer?: string) {
+export async function describeTune(
+  db: AppDatabase,
+  files: MediaFiles,
+  id: string,
+  viewer?: string,
+) {
   const row = await readableTune(db, id, viewer).executeTakeFirst();
   if (!row) return null;
-  // 下書きの内容や署名付きURLをページのHTML・メタデータに含めない。
-  return { tune: row.status === "published" ? (await hydrateTunes(db, [row]))[0] : null };
+  // 下書きの内容や原本の署名付きURLをページのHTML・メタデータに含めない。
+  return {
+    tune: row.status === "published" ? (await hydrateTunes(db, [row], undefined, files))[0] : null,
+  };
 }
 
 function tuneWithLike(db: AppDatabase, id: string, viewer: string) {
@@ -141,15 +161,16 @@ export async function likedByMe(db: AppDatabase, id: string, viewer: string) {
   return row ? row.tune_id !== null : null;
 }
 
-export async function openTune(db: AppDatabase, files: MidiFiles, id: string, viewer?: string) {
+export async function openTune(db: AppDatabase, files: MediaFiles, id: string, viewer?: string) {
   const query = viewer
     ? tuneWithLike(db, id, viewer).select("tune_likes.tune_id as likedId")
     : readableTune(db, id);
   const row = await query.select("tunes.midi_file_key").executeTakeFirst();
   if (!row) return null;
+  const key = checkMidiKey(row.midi_file_key);
   const [[tune], midiFileHandle] = await Promise.all([
-    hydrateTunes(db, [row], viewer),
-    files.getFileHandle(row.midi_file_key, { expiresIn: 60 }),
+    hydrateTunes(db, [row], viewer, files),
+    files.getFileHandle(key, { expiresIn: 60 }),
   ]);
   return {
     tune,
@@ -159,10 +180,15 @@ export async function openTune(db: AppDatabase, files: MidiFiles, id: string, vi
   };
 }
 
-export async function downloadTune(db: AppDatabase, files: MidiFiles, id: string, viewer?: string) {
+export async function downloadTune(
+  db: AppDatabase,
+  files: MediaFiles,
+  id: string,
+  viewer?: string,
+) {
   const row = await readableTune(db, id, viewer)
     .clearSelect()
     .select("tunes.midi_file_key")
     .executeTakeFirst();
-  return row ? files.getFileHandle(row.midi_file_key, { expiresIn: 60 }) : null;
+  return row ? files.getFileHandle(checkMidiKey(row.midi_file_key), { expiresIn: 60 }) : null;
 }

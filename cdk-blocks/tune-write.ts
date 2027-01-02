@@ -1,6 +1,7 @@
 import { ApiError } from "aws-cdk-blocks";
 import { normalizeTagSlug, type TuneStatus, type UpdateTuneInput } from "../lib/validation/schemas";
 import { hydrateTunes, tuneQuery } from "./catalog";
+import type { MediaFiles } from "./files";
 import { generateId } from "./api";
 import { lockAccount, write, type AppDatabase } from "./db";
 
@@ -46,7 +47,12 @@ export interface TuneFields {
   status: TuneStatus;
 }
 
-export function updateTune(db: AppDatabase, owner: string, input: UpdateTuneInput) {
+export function updateTune(
+  db: AppDatabase,
+  files: MediaFiles,
+  owner: string,
+  input: UpdateTuneInput,
+) {
   return write(
     db,
     async (tx) => {
@@ -77,6 +83,7 @@ export function updateTune(db: AppDatabase, owner: string, input: UpdateTuneInpu
         tx,
         await tuneQuery(tx).where("tunes.id", "=", row.id).execute(),
         owner,
+        files,
       );
       return updated;
     },
