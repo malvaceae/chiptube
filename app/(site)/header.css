@@ -8,6 +8,8 @@
 /* /で検索を開いたときも一覧を動かさずに入力欄を見せる。 */
 .top:focus-within {
   top: 0;
+  /* 低い画面の末尾で再生欄と重なっても、入力中の検索欄を隠さない。 */
+  z-index: 7;
 }
 /* ヘッダー内の移動では、本文用の上余白を確保するためにページを送らない。 */
 html:has(.top:focus-within) {
@@ -34,10 +36,11 @@ html {
   scroll-padding-top: calc(var(--sticky-height) + var(--scroll-gap));
   scroll-padding-bottom: min(var(--dock-clearance), var(--space) - var(--scroll-gap));
 }
-/* 操作1つと輪郭が収まらないときだけ、ヘッダー全体を上端の外までスクロールさせる。 */
+/* 操作と輪郭が収まらないときはヘッダーを外に送り、エラー表示中は題名2行の高さも考慮する。 */
 html:has(.dock) {
   --remaining: calc(
-    100dvh - var(--dock-height) - var(--header-height) - var(--control-height) - 2 * var(--ring)
+    100dvh - var(--dock-height) - var(--header-height) -
+      max(var(--control-height), 2 * var(--dock-line, 0px)) - 2 * var(--ring)
   );
   /* 100dvhの計算誤差で残りがわずかに負になっても、ちょうど収まる場合は動かさない。 */
   --header-shift: calc(

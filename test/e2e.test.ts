@@ -1008,6 +1008,63 @@ async function closeEditDialogIfOpen(page: CdpPage) {
   await page.waitFor(`!document.querySelector("dialog[open]")`, "edit dialog closed");
 }
 
+test("a tall dock leaves a readable and scrollable error below the controls", async () => {
+  await ensureBrowserSession();
+  const browser = await CdpBrowser.launch({ minimumFontSize: 24 });
+  try {
+    const page = await browser.openPage(320, 300);
+    await page.setViewport(320, 300, true);
+    await page.goto(baseUrl);
+    await page.send("Network.setBlockedURLs", { urls: ["*file-bucket*"] });
+    await page.eval('document.querySelector(".coverPlay").click()');
+    await page.waitFor('Boolean(document.querySelector(".dock [role=alert]"))', "preview error");
+    for (const open of [false, true]) {
+      if (open) {
+        await page.eval('document.querySelector(".smSearch").click()');
+        await page.waitFor('Boolean(document.querySelector(".search input:focus"))', "search open");
+      }
+      for (const height of [300, 220]) {
+        await page.setViewport(320, height, true);
+        await page.eval(
+          `scrollTo(0, ${height === 220 ? "document.documentElement.scrollHeight" : "0"})`,
+        );
+        await page.raf(3);
+        if (open) {
+          await page.assertActiveElement(".search input", "search stays focused");
+          assert.ok(
+            await page.eval(`(() => {
+              const box = document.activeElement.getBoundingClientRect();
+              return document.elementFromPoint(box.left + box.width / 2, box.bottom - 1) === document.activeElement;
+            })()`),
+          );
+        }
+        const result = await page.eval<boolean[]>(`(() => {
+          const alert = document.querySelector(".dock [role=alert]");
+          const row = document.querySelector(".dock > .line").getBoundingClientRect();
+          const box = alert.getBoundingClientRect();
+          const style = getComputedStyle(alert);
+          const probe = document.createElement("span");
+          probe.style.cssText = "position:fixed;height:1lh";
+          alert.append(probe);
+          const line = probe.getBoundingClientRect().height;
+          probe.remove();
+          const visible = Math.min(innerHeight, box.bottom) - Math.max(row.bottom, box.top);
+          alert.scrollTop = alert.scrollHeight;
+          const reached = alert.scrollTop > 0 && alert.scrollHeight - alert.scrollTop <= alert.clientHeight + 1;
+          alert.scrollTop = 0;
+          return [row.top >= 0, row.bottom <= box.top, line >= 24,
+            visible + 0.5 >= line + parseFloat(style.paddingBlockStart), reached,
+            document.elementFromPoint(box.left + 10, box.bottom - 2) === alert];
+        })()`);
+        assert.ok(result.every(Boolean), JSON.stringify({ open, height, result }));
+      }
+      await page.eval("scrollTo(0, 0)");
+    }
+  } finally {
+    await browser.close();
+  }
+});
+
 test("dock clearance includes the resized controls and wrapped playback error before paint", async () => {
   await withBrowserPage(async (page) => {
     await page.setViewport(760, 237);

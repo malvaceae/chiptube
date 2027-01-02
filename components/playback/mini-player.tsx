@@ -187,6 +187,26 @@ function Dock({ tune }: { tune: TuneListItem }) {
     };
   }, []);
 
+  useLayoutEffect(() => {
+    const element = dock.current;
+    const row = element?.querySelector(".line");
+    if (!element || !row || !status.error) return;
+    const root = document.documentElement.style;
+    // 最小文字サイズで伸びた操作行とエラー1行を、初回の描画から確保する。
+    const measure = () => {
+      const line = getComputedStyle(element).lineHeight;
+      element.style.setProperty("--dock-controls", `${row.getBoundingClientRect().height}px`);
+      root.setProperty("--dock-line", line);
+    };
+    measure();
+    window.addEventListener("resize", measure);
+    return () => {
+      window.removeEventListener("resize", measure);
+      element.style.removeProperty("--dock-controls");
+      root.removeProperty("--dock-line");
+    };
+  }, [status.error]);
+
   const url = watchHref(tune.id);
   return (
     <aside className="dock" aria-label={t(locale, "miniPlayer")} ref={dock}>
