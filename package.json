@@ -29,6 +29,7 @@
     "config": "cdk-blocks config",
     "test": "tsx --test \"lib/**/*.test.ts\" test/backend.test.ts",
     "test:e2e": "tsx -C browser --test-force-exit test/e2e.test.ts",
+    "test:visual": "tsx -C browser --test-force-exit test/visual-capture.test.ts",
     "test:fonts": "tsx -C browser --test-force-exit test/fonts.test.ts",
     "docs": "cdk-blocks docs",
     "docs:search": "cdk-blocks docs --search",
