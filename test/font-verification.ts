@@ -239,6 +239,8 @@ export async function sampleFontProbes(page: CdpPage, probes: FontProbe[], inVie
                     top = Math.max(top, box.top);
                     bottom = Math.min(bottom, box.bottom);
                   }
+                  // トップレイヤーのモーダルには外側の祖先のクリッピングが適用されない。
+                  if (el.matches(":modal")) break;
                 }
                 if (right <= left || bottom <= top) return false;
                 return [0.25, 0.5, 0.75].some(fraction => {
