@@ -1959,6 +1959,30 @@ test("regression: header controls fit before hydration with a browser minimum fo
   }
 });
 
+test("regression: all interface fonts display fallback text while loading", async () => {
+  const browser = await CdpBrowser.launch();
+  try {
+    const page = await browser.openPage(320, 568);
+    await page.goto(new URL("/", baseUrl).href);
+    const displays = await page.eval<Record<string, string[]>>(`(() => {
+      const families = ["Inter", "IBM Plex Sans JP", "JetBrains Mono"];
+      return Object.fromEntries(families.map(family => [
+        family,
+        [...new Set([...document.fonts]
+          .filter(face => face.family.replaceAll('"', "") === family)
+          .map(face => face.display))],
+      ]));
+    })()`);
+    assert.deepEqual(displays, {
+      Inter: ["swap"],
+      "IBM Plex Sans JP": ["swap"],
+      "JetBrains Mono": ["swap"],
+    });
+  } finally {
+    await browser.close();
+  }
+});
+
 test("regression: search keeps first-paint edits and submits them after hydration", async () => {
   const browser = await CdpBrowser.launch();
   try {

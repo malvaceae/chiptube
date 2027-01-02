@@ -10,7 +10,7 @@ import "./globals.css";
 const inter = Inter({
   subsets: ["latin"],
   variable: "--font-inter",
-  display: "fallback",
+  display: "swap",
 });
 
 // 日本語フォントは分割チャンク数が多いため、本文・見出しの2ウェイトに絞る
@@ -18,7 +18,7 @@ const ibmPlexSansJp = IBM_Plex_Sans_JP({
   subsets: ["latin"],
   weight: ["400", "600"],
   variable: "--font-ibm-plex-sans-jp",
-  display: "fallback",
+  display: "swap",
 });
 
 const jetBrainsMono = JetBrains_Mono({
@@ -26,7 +26,7 @@ const jetBrainsMono = JetBrains_Mono({
   variable: "--font-jetbrains-mono",
   // 自動補正されたArialでは時刻の幅が等幅フォントの想定を超える。
   adjustFontFallback: false,
-  display: "fallback",
+  display: "swap",
 });
 
 export async function generateMetadata(): Promise<Metadata> {
