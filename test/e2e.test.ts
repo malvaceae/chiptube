@@ -1840,7 +1840,13 @@ test("regression: site header fits before hydration with safe insets and enlarge
     const page = await browser.openPage(320, 568);
     await page.send("Network.setBlockedURLs", { urls: ["*/_next/static/*.js*"] });
     await page.goto(new URL("/", baseUrl).href);
-    for (const [width, rootSize, logoSize, left = 0, right = 0] of [
+    // 一覧の件数やOSの設定でスクロールバーの占有幅が変わると、同じ画面幅でもロゴの段階が変わる。
+    await page.eval(`(() => {
+      const style = document.createElement("style");
+      style.textContent = "html { overflow-y: scroll } html::-webkit-scrollbar { width: var(--test-gutter) }";
+      document.head.append(style);
+    })()`);
+    for (const [width, rootSize, logoSize, left = 0, right = 0, gutter = 0] of [
       [320, 16, 0],
       [332, 16, 0],
       [333, 16, 16],
@@ -1848,15 +1854,25 @@ test("regression: site header fits before hydration with safe insets and enlarge
       [368, 16, 18],
       [375, 16, 18],
       [375, 16, 0, 40, 40],
+      [333, 16, 0, 0, 0, 15],
+      [354, 16, 0, 0, 0, 15],
+      [355, 16, 16, 0, 0, 15],
+      [382, 16, 16, 0, 0, 15],
+      [383, 16, 18, 0, 0, 15],
       [759, 32, 36],
       [760, 32, 42],
       [761, 32, 42],
       [760, 32, 32, 56, 48],
       [760, 32, 0, 80, 80],
+      [760, 32, 32, 0, 0, 15],
+      [762, 32, 42, 0, 0, 15],
+      [760, 32, 32, 56, 48, 15],
+      [760, 32, 0, 80, 80, 15],
     ]) {
       await page.setViewport(width, 568);
       const layout = await page.eval<{
         name: string;
+        gutter: number;
         wordmark: number;
         wordmarkFits: boolean;
         studioSize: number;
@@ -1868,6 +1884,7 @@ test("regression: site header fits before hydration with safe insets and enlarge
         const frame = document.querySelector(".top > .frame");
         frame.style.setProperty("--site-left", "${left}px");
         frame.style.setProperty("--site-right", "${right}px");
+        document.documentElement.style.setProperty("--test-gutter", "${gutter}px");
         document.documentElement.style.fontSize = "${rootSize}px";
         const logo = frame.querySelector(".logo");
         const studio = frame.querySelector(".gotoStudio");
@@ -1882,6 +1899,7 @@ test("regression: site header fits before hydration with safe insets and enlarge
         const box = frame.getBoundingClientRect();
         return {
           name: logo.getAttribute("aria-label"),
+          gutter: innerWidth - document.documentElement.clientWidth,
           wordmark: wordmarkBox.height / 1.1,
           wordmarkFits: wordmark.querySelectorAll("path").length === 8 &&
             !wordmark.querySelector("text") &&
@@ -1894,12 +1912,16 @@ test("regression: site header fits before hydration with safe insets and enlarge
             .map(control => control.getBoundingClientRect().toJSON()),
         };
       })()`);
-      const context = `${width}px, root ${rootSize}px, insets ${left}/${right}px`;
+      const context = `${width}px, root ${rootSize}px, insets ${left}/${right}px, gutter ${gutter}px`;
+      assert.equal(layout.gutter, gutter, context);
       assert.equal(layout.name, "ChipTube", context);
       assert.ok(Math.abs(layout.wordmark - logoSize) < 0.02, context);
       assert.ok(layout.wordmarkFits, context);
       assert.equal(layout.studioSize, rootSize * 0.875, context);
-      assert.ok(layout.contentLeft >= left && layout.contentRight <= width - right, context);
+      assert.ok(
+        layout.contentLeft >= left && layout.contentRight <= width - gutter - right,
+        context,
+      );
       let previousRight = layout.contentLeft;
       for (const control of layout.controls) {
         assert.ok(control.width >= 44 && control.height >= 44, context);
