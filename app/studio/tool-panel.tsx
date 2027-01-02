@@ -64,6 +64,7 @@ export function ToolPanel({
   useLayoutEffect(() => {
     const el = panel.current!;
     const viewport = el.closest<HTMLElement>(".studioViewport")!;
+    let visibleHeight = 0;
     function place() {
       if (!el.matches(":popover-open")) return;
       if (!anchor.getClientRects().length) {
@@ -92,6 +93,15 @@ export function ToolPanel({
       const y = beside ? rect.top - h / 2 : down ? rect.bottom + 5 : rect.top - h - 5;
       el.style.setProperty("--panel-left", Math.max(8, Math.min(width - w - 8, x)) + "px");
       el.style.top = Math.max(8, Math.min(height - h - 8, y)) + "px";
+      const previousHeight = visibleHeight;
+      visibleHeight = el.clientHeight;
+      const active = document.activeElement;
+      if (visibleHeight >= previousHeight || !active || !el.contains(active)) return;
+      const focus = active.getBoundingClientRect();
+      const top = el.getBoundingClientRect().top + el.clientTop;
+      const bottom = focus.bottom - top;
+      if (focus.top >= top && bottom <= previousHeight && bottom > visibleHeight)
+        el.scrollTop += bottom - visibleHeight;
     }
     function leave(event: FocusEvent) {
       if (event.target instanceof Node && !el.contains(event.target) && event.target !== anchor)

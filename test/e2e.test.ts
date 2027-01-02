@@ -619,6 +619,81 @@ test("Studio tool panels open next to their triggers and return keyboard focus",
   }
 });
 
+test("Studio Edit keeps a visible focused row in view when its panel shrinks", async () => {
+  const browser = await CdpBrowser.launch();
+  try {
+    const page = await browser.openPage(1280, 800);
+    const url = new URL("/studio", baseUrl).href;
+    await page.send("Network.setCookie", {
+      name: "chiptube-display",
+      value: "ja.light.light",
+      url,
+    });
+    await page.goto(url);
+    await page.waitFor('!!document.querySelector("#stamp")', "Studio editor");
+    await page.eval(
+      'document.fonts.ready.then(() => document.querySelector(".editTrigger").focus())',
+    );
+    await page.pressKey("Enter");
+    await page.waitFor('!!document.querySelector("#toolPanel:popover-open")', "Edit");
+    await page.eval(
+      '[...document.querySelectorAll("#toolPanel .menu button")].find(row => row.textContent.trim() === "先頭に戻る").focus()',
+    );
+    const state = () =>
+      page.eval<{
+        hit: boolean;
+        top: number;
+        x: number;
+        y: number;
+        row: string;
+        pageTop: number;
+      }>(`(() => {
+        const panel = document.querySelector("#toolPanel:popover-open");
+        const active = document.activeElement;
+        const box = panel.getBoundingClientRect();
+        const rect = active.getBoundingClientRect();
+        return {
+          hit: active.contains(document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2)),
+          top: panel.scrollTop, x: box.x + 25, y: box.y + 70,
+          row: active.textContent.trim(), pageTop: scrollY
+        };
+      })()`);
+    const wide = await state();
+    assert.ok(wide.hit);
+    assert.equal(wide.top, 0);
+    await page.setViewport(1280, 240);
+    await page.raf(3);
+    const short = await state();
+    assert.ok(short.hit && short.top > 0);
+    assert.equal(short.row, wide.row);
+    assert.equal(short.pageTop, wide.pageTop);
+
+    await page.send("Input.dispatchMouseEvent", {
+      type: "mouseWheel",
+      x: short.x,
+      y: short.y,
+      deltaX: 0,
+      deltaY: -140,
+    });
+    await page.waitFor(
+      `document.querySelector("#toolPanel").scrollTop < ${short.top}`,
+      "panel scrolled",
+    );
+    const manual = await state();
+    assert.equal(manual.hit, false);
+    await page.setViewport(1280, 220);
+    await page.raf(3);
+    const resized = await state();
+    assert.equal(resized.top, manual.top);
+    assert.equal(resized.row, wide.row);
+    assert.equal(resized.pageTop, wide.pageTop);
+    await page.pressKey("Escape");
+    await page.assertActiveElement(".editTrigger", "Edit opener after Escape");
+  } finally {
+    await browser.close();
+  }
+});
+
 test("Studio project replacement preserves keyboard focus on the menu opener", async () => {
   const browser = await CdpBrowser.launch();
   try {
