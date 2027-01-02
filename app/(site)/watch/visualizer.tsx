@@ -34,9 +34,18 @@ interface RollProps {
   frameRate: number;
   playing: boolean;
   showHud: boolean;
+  full: boolean;
 }
 
-export function Visualizer({ display, player, muted, frameRate, playing, showHud }: RollProps) {
+export function Visualizer({
+  display,
+  player,
+  muted,
+  frameRate,
+  playing,
+  showHud,
+  full,
+}: RollProps) {
   const song = display?.song;
   const locale = useLocale();
   const canvas = useRef<HTMLCanvasElement>(null);
@@ -130,15 +139,25 @@ export function Visualizer({ display, player, muted, frameRate, playing, showHud
           : key.black
             ? "#131722"
             : "#dfe5f1";
+        const top = strike + 1;
+        const keyHeight = key.black ? 78 * 0.62 : 78;
+        const radius = key.black ? 0.7 : 1;
+        const right = key.x + key.width;
         ctx.beginPath();
-        ctx.roundRect(
-          key.x,
-          strike + 1,
-          key.width,
-          key.black ? 78 * 0.62 : 78,
-          key.black ? 0.7 : 1,
-        );
+        ctx.roundRect(key.x, top, key.width, keyHeight, radius);
         ctx.fill();
+        if (!full && (key.x === 0 || right === width)) {
+          // 通常表示では鍵盤の外側だけを開き、角の丸みと上下の線を残す。
+          const outer = key.x === 0 ? key.x : right;
+          const inner = key.x === 0 ? right : key.x;
+          const bottom = top + keyHeight;
+          ctx.beginPath();
+          ctx.moveTo(outer, top + radius);
+          ctx.arcTo(outer, top, inner, top, radius);
+          ctx.arcTo(inner, top, inner, bottom, radius);
+          ctx.arcTo(inner, bottom, outer, bottom, radius);
+          ctx.arcTo(outer, bottom, outer, top, radius);
+        }
         ctx.stroke();
       }
     }
@@ -184,7 +203,7 @@ export function Visualizer({ display, player, muted, frameRate, playing, showHud
       observer.disconnect();
       window.removeEventListener("resize", resize);
     };
-  }, [player, playing, frameRate, notes, beats, muted, showHud, song, display]);
+  }, [player, playing, frameRate, notes, beats, muted, showHud, full, song, display]);
 
   return (
     <>

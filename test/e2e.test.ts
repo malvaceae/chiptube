@@ -2506,6 +2506,46 @@ test("regression: held Enter repeats neither oscillate dialogs nor close visibil
   });
 });
 
+test("regression: Watch keyboard omits only the outer strokes in normal view", async () => {
+  await withBrowserPage(async (page, tuneId) => {
+    await openTunePage(page, tuneId);
+    await page.waitFor(`Boolean(document.querySelector(".centerplay:enabled"))`, "player ready");
+
+    async function readKeyboard() {
+      await page.raf(2);
+      return page.eval<{ left: number; right: number; divider: number; fill: number }>(`(() => {
+        const canvas = document.querySelector(".stageArt");
+        const ctx = canvas.getContext("2d");
+        // 黒鍵より下の行を読むと、白鍵の境界だけを比較できる。
+        const y = Math.floor(canvas.height * 0.96);
+        const red = (x) => ctx.getImageData(x, y, 1, 1).data[0];
+        const center = Math.floor(canvas.width / 2);
+        return {
+          left: red(0),
+          right: red(canvas.width - 1),
+          divider: Math.min(red(center - 1), red(center)),
+          fill: red(center + 3),
+        };
+      })()`);
+    }
+
+    for (const width of [640, 641, 1280]) {
+      await page.setViewport(width, 900);
+      const { left, right, divider, fill } = await readKeyboard();
+      assert.equal(fill, 0xdf, `${width}px white-key fill`);
+      assert.equal(left, fill, `${width}px left edge`);
+      assert.equal(right, fill, `${width}px right edge`);
+      assert.ok(divider < fill, `${width}px internal divider`);
+    }
+
+    await page.eval(`document.querySelector(".expBtn").click()`);
+    await page.waitFor(`Boolean(document.querySelector(".view.full"))`, "fullscreen entered");
+    const { left, right, fill } = await readKeyboard();
+    assert.ok(left < fill, "fullscreen left edge");
+    assert.ok(right < fill, "fullscreen right edge");
+  });
+});
+
 test("regression: viewer keeps focus ring pseudo-element mounted and preserves deck controls in fullscreen and narrow width", async () => {
   await withBrowserPage(async (page, tuneId) => {
     await openTunePage(page, tuneId);
