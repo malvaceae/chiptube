@@ -17,6 +17,20 @@ export function Header({ home }: { home: boolean }) {
   const locale = useLocale();
 
   useLayoutEffect(() => {
+    const header = input.current?.closest("header");
+    if (!searching || !header) return;
+    const root = document.documentElement.style;
+    const observer = new ResizeObserver(([entry]) => {
+      root.setProperty("--header-height", `${entry.borderBoxSize[0].blockSize}px`);
+    });
+    observer.observe(header, { box: "border-box" });
+    return () => {
+      observer.disconnect();
+      root.removeProperty("--header-height");
+    };
+  }, [searching]);
+
+  useLayoutEffect(() => {
     if (searching && document.activeElement !== input.current) {
       input.current?.focus({ preventScroll: true });
       input.current?.select();

@@ -4,15 +4,14 @@ html:has(.dock) {
 }
 html:has(.dock) {
   --dock-row: 75px;
-  --dock-base: calc(1px + var(--dock-row) + env(safe-area-inset-bottom));
-  --dock-min: var(--dock-base);
+  --dock-min: calc(1px + var(--dock-row) + env(safe-area-inset-bottom));
 }
 /* 操作行と最低1行のエラーを残し、収まらない分だけエラー内でスクロールする。 */
 html:has(.dock [role="alert"]) {
-  --dock-limit: calc(100dvh - var(--h) - var(--control-height) - 2 * var(--toast-padding) + 1px);
+  --dock-limit: calc(
+    100dvh - var(--header-height) - var(--control-height) - 2 * var(--toast-padding) + 2px
+  );
   --alert-line: calc(14px * var(--body-line-height));
-  --alert-pad: clamp(0px, (var(--dock-limit) - var(--dock-base) - var(--alert-line)) / 2, 4px);
-  --dock-min: calc(var(--dock-base) + var(--alert-line) + 2 * var(--alert-pad));
 }
 #app:has(> .dockSlot) {
   display: flex;
@@ -34,6 +33,10 @@ html:has(.dock [role="alert"]) {
   display: grid;
   align-items: end;
   pointer-events: none;
+}
+/* 本文の操作に譲った下端は、エラーにキーボードで移ったときにも画面内に戻す。 */
+.dockSlot:has([role="alert"]:not(:focus-visible, [data-reading])) {
+  bottom: min(0px, 100dvh - var(--dock-height) - max(var(--header-height), 2lh + 2 * var(--ring)));
 }
 /* アンカーの高さが使えない環境では、通知の基準と再生欄を同じ行に重ねる。 */
 @supports not (bottom: anchor-size(height)) {
@@ -77,10 +80,17 @@ html:has(.dock [role="alert"]) {
   display: flex;
   flex-direction: column;
   min-height: var(--dock-min);
-  max-height: var(--dock-limit, none);
   background: var(--s);
   border-top: 1px solid var(--line);
   padding-bottom: env(safe-area-inset-bottom);
+}
+/* 最小文字サイズで行が高くなった分だけ、本文の題名2行に余白を譲る。 */
+.dock:has([role="alert"]) {
+  --dock-base: calc(1px + var(--dock-controls, var(--dock-row)) + env(safe-area-inset-bottom));
+  --limit: calc(var(--dock-limit) - 2 * max(0px, 1lh - var(--alert-line)));
+  --alert-pad: clamp(0px, (var(--limit) - var(--dock-base) - 1lh) / 2, 4px);
+  min-height: calc(var(--dock-base) + 1lh + 2 * var(--alert-pad));
+  max-height: var(--limit);
 }
 .dock > .frame {
   width: 100%;

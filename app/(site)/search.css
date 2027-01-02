@@ -71,13 +71,6 @@
   display: none;
 }
 @media (max-width: 759px) {
-  html:has(.top.searching) {
-    /* ブラウザーの最小文字サイズは指定値やemに反映されないため、実際の行高も使う。 */
-    line-height: var(--body-line-height);
-    --search-line: max(1lh, var(--search-font-size) * var(--body-line-height));
-    --search-gap: clamp(0px, (var(--search-line) / var(--body-line-height) - 16px) * 4, 8px);
-    --search-growth: calc(max(0px, var(--search-line) - var(--target)) + 2 * var(--search-gap));
-  }
   .top.searching .frame {
     --frame-pad: 6px;
     height: auto;
@@ -89,6 +82,9 @@
     display: none;
   }
   .top.searching .search {
+    /* 既定文字サイズと最小文字サイズを区別するため、入力欄と同じ指定で行高を求める。 */
+    font-size: var(--search-font-size);
+    --search-gap: clamp(0px, (1lh / var(--body-line-height) - 16px) * 4, 8px);
     display: flex;
     max-width: none;
     width: 100%;

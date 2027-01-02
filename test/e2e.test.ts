@@ -1008,6 +1008,127 @@ async function closeEditDialogIfOpen(page: CdpPage) {
   await page.waitFor(`!document.querySelector("dialog[open]")`, "edit dialog closed");
 }
 
+test("dock error follows enlarged controls without a window resize", async () => {
+  await withBrowserPage(async (page) => {
+    await page.setViewport(320, 300, true);
+    await page.goto(baseUrl);
+    await page.send("Network.setBlockedURLs", { urls: ["*file-bucket*"] });
+    await page.eval('document.querySelector(".coverPlay").click()');
+    await page.waitFor('Boolean(document.querySelector(".dock [role=alert]"))', "preview error");
+    await page.raf(3);
+    await page.eval(`(() => {
+      const dock = document.querySelector(".dock");
+      dock.style.fontSize = "24px";
+      for (const text of dock.querySelectorAll(".miniId > *")) text.style.fontSize = "24px";
+    })()`);
+    await page.raf(4);
+    assert.ok(
+      await page.eval(`(() => {
+      const error = document.querySelector(".dock [role=alert]");
+      const box = error.getBoundingClientRect();
+      const line = parseFloat(getComputedStyle(error).lineHeight);
+      return line > 30 && Math.min(innerHeight, box.bottom) - box.top >= line - 0.5;
+    })()`),
+    );
+  });
+});
+
+test("Tab reveals a partially visible dock error without moving the page", async () => {
+  await withBrowserPage(async (page) => {
+    await page.setViewport(316, 176, true);
+    await page.goto(baseUrl);
+    await page.send("Network.setBlockedURLs", { urls: ["*file-bucket*"] });
+    await page.eval('document.querySelector(".coverPlay").click()');
+    await page.waitFor('Boolean(document.querySelector(".dock [role=alert]"))', "preview error");
+    await page.eval(`(() => {
+      document.querySelector(".dock [role=alert]").textContent = "Playback error. ".repeat(20);
+      document.querySelector(".dock > .line > button:last-child").focus({ preventScroll: true });
+    })()`);
+    await page.raf(3);
+    const position = await page.eval("scrollY");
+    await page.pressKey("Tab");
+    await page.raf(3);
+    await page.assertActiveElement(".dock [role=alert]:focus-visible", "focused error");
+    assert.ok(
+      await page.eval("document.activeElement.getBoundingClientRect().bottom <= innerHeight + 0.5"),
+    );
+    assert.equal(await page.eval("scrollY"), position);
+    await page.pressKey("Tab", { shift: true });
+    await page.raf(3);
+    await page.assertActiveElement(".dock > .line > button:last-child", "close player");
+    assert.equal(await page.eval("scrollY"), position);
+    await page.pressKey("Tab");
+    await page.raf(3);
+    const close = 'document.querySelector(".dock > .line > button:last-child")';
+    const box = await page.eval<DOMRect>(`${close}.getBoundingClientRect().toJSON()`);
+    const point = { x: box.left + box.width / 2, y: box.top + 2, button: "left", clickCount: 1 };
+    await page.send("Input.dispatchMouseEvent", { type: "mousePressed", ...point });
+    await page.raf(2);
+    assert.ok(
+      await page.eval(`${close}.contains(document.elementFromPoint(${point.x}, ${point.y}))`),
+    );
+    await page.send("Input.dispatchMouseEvent", { type: "mouseReleased", ...point });
+    await page.waitFor('!document.querySelector(".dock")', "player closed");
+  });
+});
+
+test("a tall dock leaves a readable and scrollable error below the controls", async () => {
+  await ensureBrowserSession();
+  const browser = await CdpBrowser.launch({ minimumFontSize: 24 });
+  try {
+    const page = await browser.openPage(320, 300);
+    await page.setViewport(320, 300, true);
+    await page.goto(baseUrl);
+    await page.send("Network.setBlockedURLs", { urls: ["*file-bucket*"] });
+    await page.eval('document.querySelector(".coverPlay").click()');
+    await page.waitFor('Boolean(document.querySelector(".dock [role=alert]"))', "preview error");
+    for (const open of [false, true]) {
+      if (open) {
+        await page.eval('document.querySelector(".smSearch").click()');
+        await page.waitFor('Boolean(document.querySelector(".search input:focus"))', "search open");
+      }
+      for (const height of [300, 220]) {
+        await page.setViewport(320, height, true);
+        await page.eval(
+          `scrollTo(0, ${height === 220 ? "document.documentElement.scrollHeight" : "0"})`,
+        );
+        await page.raf(3);
+        if (open) {
+          await page.assertActiveElement(".search input", "search stays focused");
+          assert.ok(
+            await page.eval(`(() => {
+              const box = document.activeElement.getBoundingClientRect();
+              return document.elementFromPoint(box.left + box.width / 2, box.bottom - 1) === document.activeElement;
+            })()`),
+          );
+        }
+        const result = await page.eval<boolean[]>(`(() => {
+          const alert = document.querySelector(".dock [role=alert]");
+          const row = document.querySelector(".dock > .line").getBoundingClientRect();
+          const box = alert.getBoundingClientRect();
+          const style = getComputedStyle(alert);
+          const probe = document.createElement("span");
+          probe.style.cssText = "position:fixed;height:1lh";
+          alert.append(probe);
+          const line = probe.getBoundingClientRect().height;
+          probe.remove();
+          const visible = Math.min(innerHeight, box.bottom) - Math.max(row.bottom, box.top);
+          alert.scrollTop = alert.scrollHeight;
+          const reached = alert.scrollTop > 0 && alert.scrollHeight - alert.scrollTop <= alert.clientHeight + 1;
+          alert.scrollTop = 0;
+          return [row.top >= 0, row.bottom <= box.top, line >= 24,
+            visible + 0.5 >= line + parseFloat(style.paddingBlockStart), reached,
+            document.elementFromPoint(box.left + 10, box.bottom - 2) === alert];
+        })()`);
+        assert.ok(result.every(Boolean), JSON.stringify({ open, height, result }));
+      }
+      await page.eval("scrollTo(0, 0)");
+    }
+  } finally {
+    await browser.close();
+  }
+});
+
 test("dock clearance includes the resized controls and wrapped playback error before paint", async () => {
   await withBrowserPage(async (page) => {
     await page.setViewport(760, 237);
@@ -1980,6 +2101,80 @@ test("regression: compact search edges work with the browser minimum font size",
     await browser.close();
   }
 });
+
+test("compact search reserves its own height with a larger default font", async () => {
+  await withBrowserPage(async (page) => {
+    await page.setViewport(320, 238, true);
+    await page.send("Page.setFontSizes", { fontSizes: { standard: 32 } });
+    await page.goto(baseUrl);
+    await page.eval('document.querySelector(".coverPlay").click()');
+    await page.waitFor(
+      'Boolean(document.querySelector(".dock .seek input:enabled"))',
+      "dock ready",
+    );
+    await page.raf(3);
+    assert.equal(await page.eval("getComputedStyle(document.documentElement).fontSize"), "32px");
+    const metrics = `(() => {
+      const header = document.querySelector(".top");
+      return [header.offsetHeight, getComputedStyle(header).top,
+        getComputedStyle(document.documentElement).scrollPaddingTop];
+    })()`;
+    const closed = await page.eval(metrics);
+    await page.eval('document.querySelector(".smSearch").click()');
+    await page.waitFor('Boolean(document.querySelector(".search input:focus"))', "search open");
+    await page.eval("document.activeElement.blur()");
+    await page.raf(3);
+    assert.deepEqual(await page.eval(metrics), closed);
+  });
+});
+
+for (const minimumFontSize of [24, 40]) {
+  test(`search and dock leave a full focus outline at a ${minimumFontSize}px minimum`, async () => {
+    await ensureBrowserSession();
+    const browser = await CdpBrowser.launch({ minimumFontSize });
+    try {
+      const page = await browser.openPage(320, 600);
+      await page.setViewport(320, minimumFontSize === 24 ? 220 : 600, true);
+      await page.goto(baseUrl);
+      if (minimumFontSize === 40)
+        await page.send("Network.setBlockedURLs", { urls: ["*file-bucket*"] });
+      await page.eval('document.querySelector(".coverPlay").click()');
+      const ready = minimumFontSize === 40 ? ".dock [role=alert]" : ".dock .seek input:enabled";
+      await page.waitFor(`Boolean(document.querySelector("${ready}"))`, "player mounted");
+      await page.eval(`(() => {
+        document.querySelector(".smSearch").click();
+        document.querySelector(".song .name").textContent = "Synthetic tune 合成の作品";
+        document.querySelector("main").style.paddingBottom = "200vh";
+        const error = document.querySelector(".dock [role=alert]");
+        if (error) error.textContent = "再生できません。".repeat(40);
+      })()`);
+      await page.waitFor('Boolean(document.querySelector(".search input:focus"))', "search open");
+      await page.raf(3);
+      await page.eval(
+        `document.querySelector(".song .artist").focus({preventScroll:true}); scrollTo(0,600)`,
+      );
+      await page.raf(3);
+      assert.equal(await page.eval("scrollY"), 600);
+      await page.pressKey("Tab", { shift: true });
+      await page.raf(3);
+      await page.assertActiveElement(".song .name:focus-visible", "focused title");
+      const gaps = await page.eval<number[]>(`(() => {
+        const link = document.activeElement;
+        const style = getComputedStyle(link);
+        const ring = parseFloat(style.outlineWidth) + parseFloat(style.outlineOffset);
+        const box = link.getBoundingClientRect();
+        return [ring, box.top - ring - document.querySelector(".top").getBoundingClientRect().bottom,
+          document.querySelector(".dock").getBoundingClientRect().top - box.bottom - ring];
+      })()`);
+      assert.ok(
+        gaps[0] > 0 && gaps.every((gap) => gap >= 0),
+        JSON.stringify({ minimumFontSize, gaps }),
+      );
+    } finally {
+      await browser.close();
+    }
+  });
+}
 
 test("regression: compact search leaves room for a scrolled focus outline", async () => {
   await withBrowserPage(async (page) => {
