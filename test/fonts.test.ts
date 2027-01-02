@@ -1,7 +1,12 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { CdpBrowser } from "./cdp";
-import { isTransparentColor, sampleStableFonts, verifyBrowserFonts } from "./font-verification";
+import {
+  isTransparentColor,
+  matchingFontWeight,
+  sampleStableFonts,
+  verifyBrowserFonts,
+} from "./font-verification";
 
 test("hidden color detection checks alpha instead of color channels", () => {
   assert.equal(isTransparentColor("rgb(0, 0, 0)"), false);
@@ -54,6 +59,17 @@ test("font settlement discards a snapshot when a new loading cycle starts", asyn
     ),
     /all three settled samples/,
   );
+});
+
+test("font weight matching uses declared ranges and CSS search order", () => {
+  assert.equal(matchingFontWeight(700, ["400", "600"]), 600);
+  assert.equal(matchingFontWeight(700, ["400", "600", "900"]), 900);
+  assert.equal(matchingFontWeight(650, ["600", "100 900"]), 650);
+  assert.equal(matchingFontWeight(900, ["100 800"]), 800);
+  assert.equal(matchingFontWeight(450, ["400", "500", "600"]), 500);
+  assert.equal(matchingFontWeight(500, ["400", "600"]), 400);
+  assert.equal(matchingFontWeight(350, ["200", "400"]), 200);
+  assert.equal(matchingFontWeight(700, []), undefined);
 });
 
 test("browser renders the expected ChipTube fonts", async () => {

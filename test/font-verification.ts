@@ -32,11 +32,14 @@ interface FontRequest {
   mimeType: string;
 }
 
-interface LoadedFace {
+interface FontDeclaration {
   fontFamily: string;
   fontWeight: string;
   fontStyle: string;
   unicodeRange: string;
+}
+
+interface LoadedFace extends FontDeclaration {
   platformFontFamily: string;
   src: string;
 }
@@ -143,6 +146,7 @@ export function trustedFonts(directory: string | undefined, cssPath: string | un
   }
   assert.ok(fonts.size, "FONT_TRUSTED_MEDIA contains no WOFF2 files");
   const faces = new Map<string, string>();
+  const declarations: FontDeclaration[] = [];
   const sheets = statSync(cssPath).isDirectory()
     ? readdirSync(cssPath)
         .filter((file) => file.endsWith(".css"))
@@ -161,7 +165,14 @@ export function trustedFonts(directory: string | undefined, cssPath: string | un
     assert.ok(src && weight, `Trusted CSS is missing a WOFF2 source or weight for ${family}`);
     const hash = hashes.get(basename(src));
     assert.ok(hash, `Trusted CSS source is missing from FONT_TRUSTED_MEDIA: ${basename(src)}`);
-    const key = faceKey(family, weight, value("font-style") ?? "normal", range);
+    const style = value("font-style") ?? "normal";
+    const key = faceKey(family, weight, style, range);
+    declarations.push({
+      fontFamily: family,
+      fontWeight: weight,
+      fontStyle: style,
+      unicodeRange: range,
+    });
     assert.ok(!faces.has(key) || faces.get(key) === hash, `Conflicting trusted faces: ${key}`);
     faces.set(key, hash);
     families.add(family);
@@ -170,7 +181,7 @@ export function trustedFonts(directory: string | undefined, cssPath: string | un
     appFamilies.every((family) => families.has(family)),
     "FONT_TRUSTED_CSS must contain WOFF2 faces for Inter, IBM Plex Sans JP and JetBrains Mono",
   );
-  return { fonts, faces };
+  return { fonts, faces, declarations };
 }
 
 const fontState =
@@ -289,6 +300,38 @@ export async function sampleStableFonts<T extends Pick<FontState, "status" | "ge
 function covers(range: string, character: string) {
   const codePoint = character.codePointAt(0)!;
   return unicodeIntervals(range).some(([first, last]) => codePoint >= first && codePoint <= last);
+}
+
+function weightRange(weight: string) {
+  const [min, max = min] = weight.trim().split(/\s+/).map(Number);
+  return { min, max };
+}
+
+export function matchingFontWeight(requested: number, weights: string[]) {
+  let best: number | undefined;
+  let rank = Infinity;
+  for (const weight of weights) {
+    const { min, max } = weightRange(weight);
+    const candidate = Math.max(min, Math.min(max, requested));
+    const distance = Math.abs(candidate - requested);
+    // 400 ~ 500では500までの上側、下側、500を超える上側の順に探す。
+    const order =
+      requested < 400
+        ? Number(candidate > requested)
+        : requested > 500
+          ? Number(candidate < requested)
+          : candidate < requested
+            ? 1
+            : candidate > 500
+              ? 2
+              : 0;
+    const score = order * 1000 + distance;
+    if (score < rank) {
+      best = candidate;
+      rank = score;
+    }
+  }
+  return best;
 }
 
 async function inspectFont(
@@ -415,9 +458,13 @@ export async function watchBrowserFonts(
     close: unsubscribe,
     state: () => ({ generation, pending: pending.size }),
     async verify(probes: FontProbe[], snapshot: Awaited<ReturnType<typeof sampleFontProbes>>) {
-      const faces = await page.eval<Array<{ family: string; status: string }>>(
-        "[...document.fonts].map(({family, status}) => ({family, status}))",
+      const declarations = await page.eval<Array<FontDeclaration & { status: string }>>(
+        `[...document.fonts].map(({family, weight, style, unicodeRange, status}) => ({
+          fontFamily: family.replace(/^['"]|['"]$/g, ""), fontWeight: weight, fontStyle: style,
+          unicodeRange, status
+        }))`,
       );
+      const faces = declarations.map(({ fontFamily, status }) => ({ family: fontFamily, status }));
       const events = await page.eval<unknown[]>("globalThis.fontVerificationEvents");
       const loaded = usedFaces.slice();
       const assets = await Promise.all(
@@ -474,31 +521,50 @@ export async function watchBrowserFonts(
                 font.postScriptName === expected.postScript,
             );
             for (const font of rendered) seen.add(font);
-            const sources = boundFaces.filter((face) => {
-              const [min, max = min] = face.fontWeight.split(/\s+/).map(Number);
-              const weight = expected.family === mono ? Math.min(probe.weight, 800) : probe.weight;
-              return (
-                face.fontFamily === expected.family &&
-                face.fontStyle === "normal" &&
-                weight >= min &&
-                weight <= max &&
-                rendered.some((font) => font.familyName === face.platformFontFamily)
-              );
-            });
+            const isExpectedFamily = (face: FontDeclaration) =>
+              face.fontFamily === expected.family && face.fontStyle === "normal";
+            const declared = (trusted?.declarations ?? declarations).filter(isExpectedFamily);
+            const sources = boundFaces.filter(
+              (face) =>
+                isExpectedFamily(face) &&
+                rendered.some((font) => font.familyName === face.platformFontFamily),
+            );
             const characters = [...(row.text ?? "")].filter(
               (character) =>
                 !/\s/u.test(character) &&
                 (!expected.characters || expected.characters.test(character)),
             );
+            const missing = [...new Set(characters)].flatMap((character) => {
+              const weight = matchingFontWeight(
+                probe.weight,
+                declared
+                  .filter((face) => covers(face.unicodeRange, character))
+                  .map((face) => face.fontWeight),
+              );
+              const hasBoundSource =
+                weight !== undefined &&
+                sources.some((face) => {
+                  const { min, max } = weightRange(face.fontWeight);
+                  return weight >= min && weight <= max && covers(face.unicodeRange, character);
+                });
+              return hasBoundSource
+                ? []
+                : [
+                    `U+${character.codePointAt(0)!.toString(16).toUpperCase()}@${weight ?? "undeclared"}`,
+                  ];
+            });
+            if (rendered.length && missing.length) {
+              errors.push(
+                `${row.selector}: ${expected.postScript} has no matching verified face source for ${missing.join(", ")}`,
+              );
+            }
             return (
               rendered.length > 0 &&
               (expected.glyphCount === undefined ||
                 rendered.reduce((count, font) => count + font.glyphCount, 0) ===
                   expected.glyphCount) &&
               characters.length > 0 &&
-              characters.every((character) =>
-                sources.some((face) => covers(face.unicodeRange, character)),
-              )
+              missing.length === 0
             );
           })
           .every(Boolean);

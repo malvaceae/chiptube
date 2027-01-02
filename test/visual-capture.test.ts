@@ -52,9 +52,14 @@ test("visual settlement requires the late Japanese label, the exact route and ge
       }
       return;
     }
+    const weighted = path.includes("weight");
+    const cssRules = path.includes("missing-weight")
+      ? rules.replace(/@font-face\s*\{[^}]*font-weight:\s*600\s*;[^}]*\}/g, "")
+      : rules;
     response.writeHead(200, { "content-type": "text/html; charset=utf-8" }).end(`
       <!doctype html><html lang="ja"><meta charset="utf-8">
-      <style>${rules} summary { display: block; font-family: "IBM Plex Sans JP", sans-serif; }
+      <style>${cssRules} summary { display: block; font-family: "IBM Plex Sans JP", sans-serif;
+        font-weight: ${weighted ? 700 : 400}; }
       .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
       .fallback { font-family: sans-serif; }</style>
       <main>Fixture</main></html>`);
@@ -66,6 +71,8 @@ test("visual settlement requires the late Japanese label, the exact route and ge
     const origin = `http://127.0.0.1:${address.port}`;
     for (const mode of [
       "late",
+      "late-weight",
+      "missing-weight",
       "wrong-route",
       "navigation",
       "failed",
@@ -77,9 +84,21 @@ test("visual settlement requires the late Japanese label, the exact route and ge
       try {
         const page = await browser.openPage(375, 800);
         const url = `${origin}/settings?tab=profile&case=${mode}`;
+        const probe = mode.includes("weight")
+          ? {
+              ...deleteProbe,
+              weight: 700,
+              faces: [
+                {
+                  ...deleteProbe.faces[0],
+                  postScript: mode === "late-weight" ? "IBMPlexSansJP-SemiBold" : jaFace.postScript,
+                },
+              ],
+            }
+          : deleteProbe;
         const capture = await watchVisualCapture(
           page,
-          { url, locale: "ja", probes: [deleteProbe] },
+          { url, locale: "ja", probes: [probe] },
           trusted,
         );
         try {
@@ -95,19 +114,20 @@ test("visual settlement requires the late Japanese label, the exact route and ge
             continue;
           }
           const settled = capture.settled(mode === "clipped" ? 1_500 : 8_000);
-          const checked =
-            mode === "late"
-              ? settled
-              : assert.rejects(
-                  settled,
-                  {
-                    navigation: /Navigation during visual settlement/,
-                    failed: /HTTP status|loadingFailed|ERR_/,
-                    literal: /invalid WOFF2 signature/,
-                    clipped: /Expected target text is not visible/,
-                    fallback: /expected rendered IBMPlexSansJP-Regular/,
-                  }[mode]!,
-                );
+          const accepts = mode === "late" || mode === "late-weight";
+          const checked = accepts
+            ? settled
+            : assert.rejects(
+                settled,
+                {
+                  navigation: /Navigation during visual settlement/,
+                  "missing-weight": /no matching verified face source for .*@600/,
+                  failed: /HTTP status|loadingFailed|ERR_/,
+                  literal: /invalid WOFF2 signature/,
+                  clipped: /Expected target text is not visible/,
+                  fallback: /expected rendered IBMPlexSansJP-Regular/,
+                }[mode]!,
+              );
           await page.waitFor("globalThis.visualCapture.trace.length > 0", "cold render sample");
           await page.raf(4);
           if (mode === "navigation") {
@@ -118,9 +138,14 @@ test("visual settlement requires the late Japanese label, the exact route and ge
               '<form><details><summary class="${className}">アカウントを削除</summary></details></form>'`);
           }
           const result = await checked;
-          if (mode === "late") {
+          if (accepts) {
             assert.ok(result && result.proof.assets.length > 0);
             assert.match(result.frame.targets[0]?.text ?? "", deleteProbe.text);
+            assert.ok(
+              result.glyphs.rows[0].fonts.some(
+                ({ postScriptName }) => postScriptName === probe.faces[0].postScript,
+              ),
+            );
             assert.ok(
               capture.attempts.some(({ reason }) => reason === "Expected target text missing"),
             );
