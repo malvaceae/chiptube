@@ -36,6 +36,7 @@ export function Profile({ user }: { user: UserProfile }) {
     null,
   );
   const hasChanges = Object.keys(changes).length > 0;
+  const usernameChanged = changes.username !== undefined && changes.username !== user.username;
   const displayNameError = fieldError?.field === "displayName" ? fieldError.message : null;
   const bioError = fieldError?.field === "bio" ? fieldError.message : null;
   const usernameError = fieldError?.field === "username" ? fieldError.message : null;
@@ -168,86 +169,97 @@ export function Profile({ user }: { user: UserProfile }) {
     );
 
   return (
-    <form className="narrow stack" noValidate onSubmit={save}>
-      <label>
-        {t(locale, "fieldDisplayName")}
-        <span className="fieldFrame">
-          <input
-            id="displayName"
-            ref={displayNameField}
-            required
-            maxLength={MAX_DISPLAY_NAME_LENGTH}
+    <div className="narrow profileSettings">
+      <form className="stack" noValidate onSubmit={save}>
+        <label>
+          {t(locale, "fieldDisplayName")}
+          <span className="fieldFrame">
+            <input
+              id="displayName"
+              ref={displayNameField}
+              required
+              maxLength={MAX_DISPLAY_NAME_LENGTH}
+              readOnly={busy}
+              aria-disabled={busy || undefined}
+              aria-invalid={displayNameError ? true : undefined}
+              aria-describedby={displayNameError ? "displayNameError" : undefined}
+              value={changes.displayName ?? user.displayName}
+              onKeyDown={preventRepeatEnter}
+              onChange={(event) => change("displayName", event.target.value)}
+            />
+          </span>
+          {displayNameError && (
+            <span id="displayNameError" role="alert">
+              {t(locale, displayNameError)}
+            </span>
+          )}
+        </label>
+        <label>
+          {t(locale, "fieldBio")}
+          <textarea
+            id="bio"
+            ref={bioField}
+            rows={3}
+            maxLength={MAX_BIO_LENGTH}
             readOnly={busy}
             aria-disabled={busy || undefined}
-            aria-invalid={displayNameError ? true : undefined}
-            aria-describedby={displayNameError ? "displayNameError" : undefined}
-            value={changes.displayName ?? user.displayName}
-            onKeyDown={preventRepeatEnter}
-            onChange={(event) => change("displayName", event.target.value)}
+            aria-invalid={bioError ? true : undefined}
+            aria-describedby={bioError ? "bioError" : undefined}
+            value={changes.bio ?? user.bio}
+            onChange={(event) => change("bio", event.target.value)}
           />
-        </span>
-        {displayNameError && (
-          <span id="displayNameError" role="alert">
-            {t(locale, displayNameError)}
+          {bioError && (
+            <span id="bioError" role="alert">
+              {t(locale, bioError)}
+            </span>
+          )}
+        </label>
+        <label>
+          {t(locale, "fieldUsername")}
+          <span className="fieldFrame">
+            <input
+              id="username"
+              ref={usernameField}
+              required
+              autoCapitalize="none"
+              spellCheck={false}
+              readOnly={busy}
+              aria-disabled={busy || undefined}
+              aria-invalid={usernameError ? true : undefined}
+              aria-describedby={
+                (usernameError ? "usernameError " : "") +
+                "usernameHelp" +
+                (usernameChanged ? " usernameRenameNotice" : "")
+              }
+              maxLength={MAX_USERNAME_LENGTH}
+              value={changes.username ?? user.username}
+              onKeyDown={preventRepeatEnter}
+              onChange={(event) => change("username", event.target.value)}
+            />
           </span>
-        )}
-      </label>
-      <label>
-        {t(locale, "fieldBio")}
-        <textarea
-          id="bio"
-          ref={bioField}
-          rows={3}
-          maxLength={MAX_BIO_LENGTH}
-          readOnly={busy}
-          aria-disabled={busy || undefined}
-          aria-invalid={bioError ? true : undefined}
-          aria-describedby={bioError ? "bioError" : undefined}
-          value={changes.bio ?? user.bio}
-          onChange={(event) => change("bio", event.target.value)}
-        />
-        {bioError && (
-          <span id="bioError" role="alert">
-            {t(locale, bioError)}
+          {usernameError && (
+            <span id="usernameError" role="alert">
+              {t(locale, usernameError)}
+            </span>
+          )}
+          <span>
+            <small id="usernameHelp">{t(locale, "usernameHelp")}</small>
+            <span id="usernameRenameNotice" aria-live="polite">
+              <small>{usernameChanged ? t(locale, "usernameRenameNotice") : null}</small>
+            </span>
           </span>
-        )}
-      </label>
-      <label>
-        {t(locale, "fieldUsername")}
-        <span className="fieldFrame">
-          <input
-            id="username"
-            ref={usernameField}
-            required
-            autoCapitalize="none"
-            spellCheck={false}
-            readOnly={busy}
-            aria-disabled={busy || undefined}
-            aria-invalid={usernameError ? true : undefined}
-            aria-describedby={usernameError ? "usernameError usernameHelp" : "usernameHelp"}
-            maxLength={MAX_USERNAME_LENGTH}
-            value={changes.username ?? user.username}
-            onKeyDown={preventRepeatEnter}
-            onChange={(event) => change("username", event.target.value)}
-          />
-        </span>
-        {usernameError && (
-          <span id="usernameError" role="alert">
-            {t(locale, usernameError)}
-          </span>
-        )}
-        <small id="usernameHelp">{t(locale, "usernameHelp")}</small>
-      </label>
-      <button
-        type="submit"
-        className="primary"
-        aria-disabled={busy || !hasChanges || undefined}
-        aria-busy={busy || undefined}
-        onKeyDown={preventRepeatEnter}
-      >
-        {t(locale, busy ? "saving" : "saveChanges")}
-      </button>
-      {error && <p role="alert">{t(locale, error)}</p>}
+        </label>
+        <button
+          type="submit"
+          className="primary"
+          aria-disabled={busy || !hasChanges || undefined}
+          aria-busy={busy || undefined}
+          onKeyDown={preventRepeatEnter}
+        >
+          {t(locale, busy ? "saving" : "saveChanges")}
+        </button>
+        {error && <p role="alert">{t(locale, error)}</p>}
+      </form>
       <details>
         <summary>{t(locale, "deleteAccount")}</summary>
         <div className="stack">
@@ -265,6 +277,6 @@ export function Profile({ user }: { user: UserProfile }) {
           />
         </div>
       </details>
-    </form>
+    </div>
   );
 }

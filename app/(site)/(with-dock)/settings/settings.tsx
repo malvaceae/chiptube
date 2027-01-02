@@ -27,7 +27,12 @@ export function SettingsPanel({ tab }: { tab: (typeof tabs)[number][0] }) {
   }
   useLayoutEffect(focusBody, [tab]);
   return (
-    <main id="body" className="frame subpage" tabIndex={-1} ref={body}>
+    <main
+      id="body"
+      className={tab === "profile" ? "frame subpage settingsProfile" : "frame subpage"}
+      tabIndex={-1}
+      ref={body}
+    >
       <h1>{t(locale, "navSettings")}</h1>
       {problem ? (
         <AccountProblem retryTarget={body} />
