@@ -34,8 +34,8 @@ html:has(.dock [role="alert"]) {
   align-items: end;
   pointer-events: none;
 }
-/* 固定したままでは本文を操作できないときは、再生欄の下端をページ末尾で表示する。 */
-.dockSlot:has([role="alert"]) {
+/* 本文の操作に譲った下端は、エラーにキーボードで移ったときにも画面内に戻す。 */
+.dockSlot:has([role="alert"]:not(:focus-visible, [data-reading])) {
   bottom: min(0px, 100dvh - var(--dock-height) - max(var(--header-height), 2lh + 2 * var(--ring)));
 }
 /* アンカーの高さが使えない環境では、通知の基準と再生欄を同じ行に重ねる。 */

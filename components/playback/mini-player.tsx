@@ -190,17 +190,44 @@ function Dock({ tune }: { tune: TuneListItem }) {
   useLayoutEffect(() => {
     const element = dock.current;
     const row = element?.querySelector(".line");
-    if (!element || !row || !status.error) return;
+    const alert = element?.querySelector('[role="alert"]');
+    if (!element || !row || !alert) return;
     const root = document.documentElement.style;
     // 最小文字サイズで伸びた操作行とエラー1行を、初回の描画から確保する。
     const measure = () => {
       const line = getComputedStyle(element).lineHeight;
-      element.style.setProperty("--dock-controls", `${row.getBoundingClientRect().height}px`);
-      root.setProperty("--dock-line", line);
+      const height = `${row.getBoundingClientRect().height}px`;
+      if (element.style.getPropertyValue("--dock-controls") !== height)
+        element.style.setProperty("--dock-controls", height);
+      if (root.getPropertyValue("--dock-line") !== line) root.setProperty("--dock-line", line);
     };
     measure();
+    // 最小文字サイズの変更ではresizeが発生せず、固定高の操作行でも曲名の高さは変わる。
+    // 親の再生欄も監視しているため、高さの反映は次の描画にまとめる。
+    let frame = 0;
+    const observer = new ResizeObserver(() => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(measure);
+    });
+    observer.observe(row, { box: "border-box" });
+    const title = row.querySelector(".miniId");
+    if (title) observer.observe(title);
+    // エラーからボタンに移るときは、押している途中で再生欄を動かさない。
+    const showError = () => {
+      if (alert.matches(":focus-visible")) alert.setAttribute("data-reading", "");
+    };
+    const leaveDock = (event: FocusEvent) => {
+      if (!(event.relatedTarget instanceof Node && element.contains(event.relatedTarget)))
+        alert.removeAttribute("data-reading");
+    };
+    alert.addEventListener("focus", showError);
+    element.addEventListener("focusout", leaveDock);
     window.addEventListener("resize", measure);
     return () => {
+      observer.disconnect();
+      cancelAnimationFrame(frame);
+      alert.removeEventListener("focus", showError);
+      element.removeEventListener("focusout", leaveDock);
       window.removeEventListener("resize", measure);
       element.style.removeProperty("--dock-controls");
       root.removeProperty("--dock-line");

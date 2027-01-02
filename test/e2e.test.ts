@@ -1008,6 +1008,70 @@ async function closeEditDialogIfOpen(page: CdpPage) {
   await page.waitFor(`!document.querySelector("dialog[open]")`, "edit dialog closed");
 }
 
+test("dock error follows enlarged controls without a window resize", async () => {
+  await withBrowserPage(async (page) => {
+    await page.setViewport(320, 300, true);
+    await page.goto(baseUrl);
+    await page.send("Network.setBlockedURLs", { urls: ["*file-bucket*"] });
+    await page.eval('document.querySelector(".coverPlay").click()');
+    await page.waitFor('Boolean(document.querySelector(".dock [role=alert]"))', "preview error");
+    await page.raf(3);
+    await page.eval(`(() => {
+      const dock = document.querySelector(".dock");
+      dock.style.fontSize = "24px";
+      for (const text of dock.querySelectorAll(".miniId > *")) text.style.fontSize = "24px";
+    })()`);
+    await page.raf(4);
+    assert.ok(
+      await page.eval(`(() => {
+      const error = document.querySelector(".dock [role=alert]");
+      const box = error.getBoundingClientRect();
+      const line = parseFloat(getComputedStyle(error).lineHeight);
+      return line > 30 && Math.min(innerHeight, box.bottom) - box.top >= line - 0.5;
+    })()`),
+    );
+  });
+});
+
+test("Tab reveals a partially visible dock error without moving the page", async () => {
+  await withBrowserPage(async (page) => {
+    await page.setViewport(316, 176, true);
+    await page.goto(baseUrl);
+    await page.send("Network.setBlockedURLs", { urls: ["*file-bucket*"] });
+    await page.eval('document.querySelector(".coverPlay").click()');
+    await page.waitFor('Boolean(document.querySelector(".dock [role=alert]"))', "preview error");
+    await page.eval(`(() => {
+      document.querySelector(".dock [role=alert]").textContent = "Playback error. ".repeat(20);
+      document.querySelector(".dock > .line > button:last-child").focus({ preventScroll: true });
+    })()`);
+    await page.raf(3);
+    const position = await page.eval("scrollY");
+    await page.pressKey("Tab");
+    await page.raf(3);
+    await page.assertActiveElement(".dock [role=alert]:focus-visible", "focused error");
+    assert.ok(
+      await page.eval("document.activeElement.getBoundingClientRect().bottom <= innerHeight + 0.5"),
+    );
+    assert.equal(await page.eval("scrollY"), position);
+    await page.pressKey("Tab", { shift: true });
+    await page.raf(3);
+    await page.assertActiveElement(".dock > .line > button:last-child", "close player");
+    assert.equal(await page.eval("scrollY"), position);
+    await page.pressKey("Tab");
+    await page.raf(3);
+    const close = 'document.querySelector(".dock > .line > button:last-child")';
+    const box = await page.eval<DOMRect>(`${close}.getBoundingClientRect().toJSON()`);
+    const point = { x: box.left + box.width / 2, y: box.top + 2, button: "left", clickCount: 1 };
+    await page.send("Input.dispatchMouseEvent", { type: "mousePressed", ...point });
+    await page.raf(2);
+    assert.ok(
+      await page.eval(`${close}.contains(document.elementFromPoint(${point.x}, ${point.y}))`),
+    );
+    await page.send("Input.dispatchMouseEvent", { type: "mouseReleased", ...point });
+    await page.waitFor('!document.querySelector(".dock")', "player closed");
+  });
+});
+
 test("a tall dock leaves a readable and scrollable error below the controls", async () => {
   await ensureBrowserSession();
   const browser = await CdpBrowser.launch({ minimumFontSize: 24 });
