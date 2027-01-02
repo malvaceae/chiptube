@@ -165,6 +165,11 @@ export const cursorSchema = z.union([
   timeCursorSchema.extend({ likes: z.number().int().nonnegative() }),
 ]);
 export type PageCursor = z.infer<typeof cursorSchema>;
+export const relatedCursorSchema = timeCursorSchema.extend({
+  tier: z.number().int().min(0).max(2),
+  rank: z.number().int().nonnegative(),
+});
+export type RelatedCursor = z.infer<typeof relatedCursorSchema>;
 export const pageSchema = z.strictObject({
   cursor: cursorSchema.optional(),
   limit: z.number().int().min(1).max(MAX_PAGE_LIMIT).default(MAX_PAGE_LIMIT),

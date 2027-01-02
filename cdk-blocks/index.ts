@@ -18,10 +18,12 @@ import {
   pageSchema,
   commentPageSchema,
   type PageRequest,
+  type PageCursor,
   type ListTunesRequest,
   idSchema,
   profileLookupSchema,
   relatedLimitSchema,
+  relatedCursorSchema,
   popularLimitSchema,
   addCommentInputSchema,
   likeInputSchema,
@@ -42,6 +44,7 @@ import {
   type PopularTagItem,
 } from "./api";
 import { listTunes, relatedTunes, listComments } from "./lists";
+import type { Page } from "./lists";
 export type { Page } from "./lists";
 import { describeTune, likedByMe, openTune, downloadTune, readableTune } from "./catalog";
 export type {
@@ -305,11 +308,16 @@ export const tunes = new ApiNamespace(scope, "tunes", (context) => ({
     return downloadTune(kysely, midiFiles, parseOrThrow(idSchema, id), viewer?.id);
   },
 
-  async listRelated(id: string, limit = 6): Promise<TuneListItem[]> {
+  async listRelated(
+    id: string,
+    cursor?: PageCursor | null,
+    limit = 6,
+  ): Promise<Page<TuneListItem>> {
     const cleanId = parseOrThrow(idSchema, id);
-    const cappedLimit = parseOrThrow(relatedLimitSchema, limit);
-
-    return relatedTunes(kysely, cleanId, cappedLimit);
+    return relatedTunes(kysely, cleanId, {
+      cursor: parseOrThrow(relatedCursorSchema.nullish(), cursor) ?? undefined,
+      limit: parseOrThrow(relatedLimitSchema, limit),
+    });
   },
 
   async requestUpload(accountId: string, input: { fileSize: number }) {

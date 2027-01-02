@@ -5,7 +5,7 @@ import { handleTuneAccessError, loadTuneSections } from "./tune-access";
 test("a failed tune section preserves the other result, including an empty list", async () => {
   const empty = { items: [], total: 0, next: null };
   const failure = new Error("private details");
-  assert.deepEqual(await loadTuneSections(Promise.reject(failure), Promise.resolve([])), {
+  assert.deepEqual(await loadTuneSections(Promise.reject(failure), Promise.resolve(empty)), {
     comments: { failed: true },
     related: empty,
   });

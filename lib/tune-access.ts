@@ -1,9 +1,8 @@
 import type { Page, TuneCommentItem, TuneListItem } from "cdk-blocks";
-import { singlePage } from "./pages";
 
 export async function loadTuneSections(
   comments: Promise<Page<TuneCommentItem>>,
-  related: Promise<TuneListItem[]>,
+  related: Promise<Page<TuneListItem>>,
 ) {
   const [thread, suggestions] = await Promise.allSettled([comments, related]);
   // API側で記録される処理例外と分け、fetchの通信失敗だけを詳細なしで記録する。
@@ -17,7 +16,7 @@ export async function loadTuneSections(
   const failure = { failed: true } as const;
   return {
     comments: thread.status === "fulfilled" ? thread.value : failure,
-    related: suggestions.status === "fulfilled" ? singlePage(suggestions.value) : failure,
+    related: suggestions.status === "fulfilled" ? suggestions.value : failure,
   };
 }
 

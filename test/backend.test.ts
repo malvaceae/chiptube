@@ -36,6 +36,7 @@ import {
   MIDI_CONTENT_TYPE,
   cursorSchema,
   idSchema,
+  relatedCursorSchema,
   updateProfileInputSchema,
   profileChangesSchema,
   AVATAR_SIZE,
@@ -1013,8 +1014,8 @@ test("browsing reaches all pages, including time ties, with literal search and p
     .execute();
   const tags = ["Page-Ｃ++", "page-c++"];
   assert.equal((await listTunes(db, { ...query, tags })).items.length, 2);
-  assert.equal((await relatedTunes(db, rows[100].id, 2))[0].id, rows[101].id);
-  assert.deepEqual(await relatedTunes(db, rows[102].id, 2), []);
+  assert.equal((await relatedTunes(db, rows[100].id, { limit: 2 })).items[0].id, rows[101].id);
+  assert.deepEqual((await relatedTunes(db, rows[102].id, { limit: 2 })).items, []);
 
   await db.insertInto("tags").values({ id: "chip", slug: "8bit" }).execute();
   await db
@@ -1074,7 +1075,7 @@ test("comment cursors survive deletion of the boundary and keep private discussi
   );
   await updateTune(db, "author", { ...fields, id, status: "draft" });
   assert.equal((await listComments(db, id, undefined, { limit: 50 })).total, 0);
-  assert.deepEqual(await relatedTunes(db, id, 6), []);
+  assert.deepEqual((await relatedTunes(db, id, { limit: 6 })).items, []);
   assert.equal((await listComments(db, id, "listener", { limit: 50 })).total, 0);
   assert.equal((await listComments(db, id, "author", { limit: 50 })).total, 50);
 });
@@ -1127,4 +1128,91 @@ test("page metadata and signed MIDI access reflect visibility on each request", 
   assert.ok(await downloadTune(db, files, id, "author"));
   await removeTune(db, files, "author", id);
   assert.equal(await downloadTune(db, files, id, "author"), null);
+});
+
+test("related works rank tags, then shared words, then newest, and page without gaps", async () => {
+  const userId = "relator";
+  await seedUser(userId);
+  const row = (id: string, title: string, extra: object = {}) => ({
+    id: "rel_" + id,
+    user_id: userId,
+    title,
+    midi_file_key: "tunes/rel_" + id,
+    status: "published",
+    published_at: "2019-01-01T00:00:00.000001Z",
+    ...extra,
+  });
+  const rows = [
+    row("current", "Zebra quartz 迷宮", { description: "ゲーム" }),
+    row("tag_low", "plain", { like_count: 1 }),
+    row("tag_high", "plain", { like_count: 5 }),
+    row("word_two", "quartz", { description: "two zebras" }),
+    row("word_ja", "plain", { description: "秘密の迷宮だ" }),
+    row("substring", "zebrawood quartzite", { published_at: "2018-01-01T00:00:00Z" }),
+    row("draft", "Zebra quartz 迷宮", { status: "draft" }),
+    ...Array.from({ length: 25 }, (_, i) =>
+      row("word_" + String(i).padStart(2, "0"), "ZEBRA", { like_count: 100 }),
+    ),
+  ];
+  // 他のテストが直接追加した公開行にも、実際の公開処理と同じく公開日時を持たせる。
+  await db
+    .updateTable("tunes")
+    .set({ published_at: "2000-01-01T00:00:00Z" })
+    .where("status", "=", "published")
+    .where("published_at", "is", null)
+    .execute();
+  await db.insertInto("tunes").values(rows).execute();
+  await db.insertInto("tags").values({ id: "rel", slug: "related-test" }).execute();
+  await db
+    .insertInto("tune_tags")
+    .values(
+      ["current", "tag_low", "tag_high", "draft"].map((id) => ({
+        tune_id: "rel_" + id,
+        tag_id: "rel",
+        display_name: "related-test",
+        position: 0,
+      })),
+    )
+    .execute();
+
+  const walk = async (limit: number) => {
+    const ids: string[] = [];
+    let cursor;
+    do {
+      const page = await relatedTunes(db, "rel_current", { cursor, limit });
+      assert.ok(page.items.length <= limit);
+      assert.ok(page.items.every((item) => item.status === "published" && !("createdAt" in item)));
+      ids.push(...page.items.map((item) => item.id));
+      cursor = page.next ? relatedCursorSchema.parse(page.next) : undefined;
+    } while (cursor);
+    return ids;
+  };
+  const all = await walk(10_000);
+  const published = await db
+    .selectFrom("tunes")
+    .innerJoin("users", "users.id", "tunes.user_id")
+    .select("tunes.id")
+    .where("tunes.status", "=", "published")
+    .where("users.deleting_at", "is", null)
+    .where("tunes.id", "!=", "rel_current")
+    .execute();
+  assert.deepEqual([...all].sort(), published.map((tune) => tune.id).sort());
+  assert.deepEqual(all.slice(0, 5), [
+    "rel_tag_high",
+    "rel_tag_low",
+    "rel_word_two",
+    "rel_word_ja",
+    "rel_word_24",
+  ]);
+  assert.equal(all[28], "rel_word_00");
+  assert.ok(all.indexOf("rel_substring") > 28);
+  for (const limit of [1, 6, 12]) assert.deepEqual(await walk(limit), all);
+
+  const first = await relatedTunes(db, "rel_current", { limit: 6 });
+  await db.updateTable("tunes").set({ status: "draft" }).where("id", "=", "rel_current").execute();
+  const hidden = await relatedTunes(db, "rel_current", {
+    cursor: relatedCursorSchema.parse(first.next),
+    limit: 12,
+  });
+  assert.deepEqual(hidden, { items: [], next: null, total: null });
 });

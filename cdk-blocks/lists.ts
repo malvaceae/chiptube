@@ -5,7 +5,9 @@ import {
   type ListTunesInput,
   type PageInput,
   type PageCursor,
+  type RelatedCursor,
 } from "../lib/validation/schemas";
+import { relatedWords } from "../lib/related-words";
 import { toIsoString, type TuneCommentItem, type TuneListItem } from "./api";
 import { tuneQuery, hydrateTunes, readableTune } from "./catalog";
 import type { AppDatabase } from "./db";
@@ -116,41 +118,62 @@ export async function listTunes(
   };
 }
 
-export async function relatedTunes(db: AppDatabase, id: string, limit: number) {
-  const current = tuneQuery(db)
-    .clearSelect()
-    .select("tunes.id")
-    .where("tunes.id", "=", id)
-    .where("tunes.status", "=", "published");
-  const tags = db.selectFrom("tune_tags").select("tag_id").where("tune_id", "in", current);
+export async function relatedTunes(
+  db: AppDatabase,
+  id: string,
+  { cursor, limit }: { cursor?: RelatedCursor; limit: number },
+): Promise<Page<TuneListItem>> {
+  const published = tuneQuery(db).where("tunes.status", "=", "published");
+  const current = await published.where("tunes.id", "=", id).executeTakeFirst();
+  if (!current) return { items: [], next: null, total: null };
+  const tags = db.selectFrom("tune_tags").select("tag_id").where("tune_id", "=", id);
   const matches = db.selectFrom("tune_tags").select("tune_id").where("tag_id", "in", tags);
-  const candidates = tuneQuery(db)
-    .where("tunes.status", "=", "published")
+  const words = relatedWords(current.title, current.description).map(({ word, latin }) => {
+    // 日本語は分かち書きしないため部分一致にする。語は文字と数字だけでできている。
+    const operator = latin ? sql`~*` : sql`ilike`;
+    const pattern = latin ? `(^|[^a-z0-9])${word}(s|es)?($|[^a-z0-9])` : `%${word}%`;
+    return sql<number>`case when tunes.title ${operator} ${pattern} or tunes.description ${operator} ${pattern} then 1 else 0 end`;
+  });
+  const score = words.length ? sql<number>`(${sql.join(words, sql` + `)})` : sql<number>`0`;
+  const tagged = sql<boolean>`tunes.id in ${matches}`;
+  const ranked = published
     .where("tunes.id", "!=", id)
-    .where((eb) => eb.exists(current));
-  const rows = await candidates
-    .where("tunes.id", "in", matches)
-    .orderBy("tunes.like_count", "desc")
-    .orderBy("tunes.id", "desc")
-    .limit(limit)
-    .execute();
-  if (rows.length < limit) {
-    let more = candidates;
-    if (rows.length)
-      more = more.where(
-        "tunes.id",
-        "not in",
-        rows.map((r) => r.id),
-      );
-    rows.push(
-      ...(await more
-        .orderBy("tunes.published_at", "desc")
-        .orderBy("tunes.id", "desc")
-        .limit(limit - rows.length)
-        .execute()),
-    );
+    .select([
+      // 0は共通タグ、1は共通の語、2はそれ以外の新着。
+      sql<number>`case when ${tagged} then 0 when ${score} > 0 then 1 else 2 end`.as("tier"),
+      sql<string>`case when ${tagged} then tunes.like_count else ${score} end`.as("rank"),
+      sql<string>`cast(tunes.published_at as text)`.as("ordered_at"),
+    ])
+    .as("related");
+  let query = db.selectFrom(ranked).selectAll();
+  if (cursor) {
+    const rank = String(cursor.rank);
+    const value = sql<Date>`cast(${cursor.at} as timestamptz)`;
+    query = query.where((eb) => {
+      const older = eb.or([
+        eb("published_at", "<", value),
+        eb.and([eb("published_at", "=", value), eb("id", "<", cursor.id)]),
+      ]);
+      const lower = eb.or([eb("rank", "<", rank), eb.and([eb("rank", "=", rank), older])]);
+      return eb.or([eb("tier", ">", cursor.tier), eb.and([eb("tier", "=", cursor.tier), lower])]);
+    });
   }
-  return hydrateTunes(db, rows);
+  const rows = await query
+    .orderBy("tier")
+    .orderBy("rank", "desc")
+    .orderBy("published_at", "desc")
+    .orderBy("id", "desc")
+    .limit(limit + 1)
+    .execute();
+  const last = rows.length > limit ? rows[limit - 1] : undefined;
+  const next: RelatedCursor | null = last
+    ? { ...position(last.id, last.ordered_at), tier: Number(last.tier), rank: Number(last.rank) }
+    : null;
+  return {
+    items: await hydrateTunes(db, rows.slice(0, limit)),
+    next,
+    total: null,
+  };
 }
 
 export async function listComments(
