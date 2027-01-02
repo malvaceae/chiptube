@@ -59,6 +59,10 @@
   padding-top: 8px;
   border-top: 1px solid var(--bd);
 }
+#usernameHelp:lang(ja) {
+  display: block;
+  text-wrap: balance;
+}
 #usernameRenameNotice {
   display: block;
 }
