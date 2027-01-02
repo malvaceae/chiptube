@@ -201,12 +201,25 @@ export const updateProfileInputSchema = z.object({
   bio: textField(MAX_BIO_LENGTH),
 });
 
+export const AVATAR_SIZE = 80;
+export const avatarPixelsSchema = z.strictObject({
+  format: z.literal("rgba8"),
+  pixels: z
+    .string()
+    .length(4 * Math.ceil((AVATAR_SIZE ** 2 * 4) / 3))
+    .pipe(z.base64()),
+});
+
 export const profileChangesSchema = updateProfileInputSchema
+  .extend({ avatar: avatarPixelsSchema.nullable() })
   .partial()
   .strict()
   .refine(
     (input) =>
-      input.username !== undefined || input.displayName !== undefined || input.bio !== undefined,
+      input.avatar !== undefined ||
+      input.username !== undefined ||
+      input.displayName !== undefined ||
+      input.bio !== undefined,
     "No profile changes",
   );
 export type ProfileChanges = z.infer<typeof profileChangesSchema>;

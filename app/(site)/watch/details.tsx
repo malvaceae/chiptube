@@ -65,7 +65,7 @@ export function Details({
       <div className="detailActions line">
         <div className="author line">
           <Link className="byline" href={profileHref(author.username)}>
-            <Avatar username={author.username} />
+            <Avatar username={author.username} image={author.avatar} />
             {author.displayName}
           </Link>
           {!published && <small>{t(locale, "visibilityDraftShort")}</small>}

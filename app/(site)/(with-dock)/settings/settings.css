@@ -54,6 +54,14 @@
   width: min(100%, 560px);
   margin-inline: auto;
 }
+.profileImage {
+  flex-wrap: wrap;
+}
+.profileImage .avatar {
+  width: 80px;
+  height: 80px;
+  flex: none;
+}
 .profileSettings > details {
   margin-top: 16px;
   padding-top: 8px;

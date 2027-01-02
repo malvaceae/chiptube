@@ -25,6 +25,7 @@ export function tuneQuery(db: AppDatabase) {
       "tunes.created_at",
       "users.id as author_id",
       "users.username as author_username",
+      "users.avatar as author_avatar",
       "users.display_name as author_display_name",
     ]);
 }
@@ -101,6 +102,7 @@ export async function hydrateTunes(
     author: {
       id: row.author_id,
       username: row.author_username,
+      ...(row.author_avatar ? { avatar: row.author_avatar } : {}),
       displayName: row.author_display_name,
     },
     publishedAt: toIsoString(row.published_at),

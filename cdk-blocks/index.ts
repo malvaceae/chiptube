@@ -2,6 +2,7 @@ import {
   ApiError,
   ApiNamespace,
   Auth,
+  type AuthOptions,
   Database,
   FileBucket,
   Scope,
@@ -100,10 +101,21 @@ async function withViewKey<T>(
   }
 }
 
-const auth = new Auth(scope, "auth", {
+// 標準の認証RPCと /auth/session は利用者の属性をブラウザーにも返す。
+class AccountAuth<const O extends AuthOptions> extends Auth<O> {
+  override async getCurrentUser(context: BlocksContext) {
+    const user = await super.getCurrentUser(context);
+    if (user) Reflect.deleteProperty(user.attributes, "picture");
+    return user;
+  }
+}
+
+const auth = new AccountAuth(scope, "auth", {
   store: "builtin",
   async onSignIn(user, context) {
     const key = await signInAccount(kysely, user);
+    // /auth/exchange はこの利用者をそのまま返す。
+    delete user.attributes.picture;
     setAccountCookie(context.response.headers, deployment, key);
   },
   async onSignOut(_user, context) {
@@ -124,7 +136,7 @@ const auth = new Auth(scope, "auth", {
               sub: "demo-composer",
               email: "composer@example.com",
               name: "Demo Composer",
-              extra: { email_verified: true },
+              extra: { email_verified: true, picture: "https://private.example.test/composer.png" },
             },
             {
               sub: "demo-listener",

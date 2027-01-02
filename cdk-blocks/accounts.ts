@@ -9,13 +9,16 @@ import {
 } from "aws-cdk-blocks";
 import type { ProfileChanges } from "../lib/validation/schemas";
 import type { Selectable } from "kysely";
+import { avatarPng } from "./avatar";
 import { generateId, toIsoString, type UserProfile } from "./api";
 import { write, type AppDatabase, type DatabaseTables } from "./db";
 
 export const googleIssuer = "https://accounts.google.com";
 
-type Identity = Pick<AuthenticatedUser, "userSub" | "claims">;
-const profileColumns = ["id", "username", "display_name", "bio", "created_at"] as const;
+type Identity = Pick<AuthenticatedUser, "userSub" | "claims"> & {
+  attributes?: { picture?: string };
+};
+const profileColumns = ["id", "username", "display_name", "bio", "avatar", "created_at"] as const;
 
 function profile(
   row: Pick<Selectable<DatabaseTables["users"]>, (typeof profileColumns)[number]>,
@@ -25,6 +28,7 @@ function profile(
     username: row.username,
     displayName: row.display_name,
     bio: row.bio,
+    avatar: row.avatar,
     createdAt: toIsoString(row.created_at)!,
   };
 }
@@ -32,7 +36,7 @@ function profile(
 export function publicProfile(db: AppDatabase, username: string) {
   return db
     .selectFrom("users")
-    .select(["id", "username", "display_name as displayName", "bio"])
+    .select(["id", "username", "display_name as displayName", "bio", "avatar"])
     .where("deleting_at", "is", null)
     .where("username", "=", username)
     .executeTakeFirst()
@@ -45,8 +49,22 @@ function verifiedAddress(claims: Identity["claims"]) {
   return value.length <= 320 && /^[^\s@\0]+@[^\s@\0]+$/u.test(value) ? value : null;
 }
 
+function googlePicture(identity: Identity) {
+  if (
+    identity.claims?.iss !== googleIssuer ||
+    typeof identity.claims.sub !== "string" ||
+    identity.userSub !== googleIssuer + ":" + identity.claims.sub
+  )
+    return undefined;
+  const raw = identity.attributes?.picture;
+  if (typeof raw !== "string" || raw.length > 2048 || !URL.canParse(raw)) return null;
+  const url = new URL(raw);
+  return url.protocol === "https:" && !url.username && !url.password ? url.href : null;
+}
+
 export async function signInAccount(db: AppDatabase, identity: Identity) {
   const { userSub, claims } = identity;
+  const picture = googlePicture(identity);
   return write(
     db,
     async (tx) => {
@@ -56,7 +74,15 @@ export async function signInAccount(db: AppDatabase, identity: Identity) {
         .where("oidc_user_id", "=", userSub)
         .forUpdate()
         .executeTakeFirst();
-      if (current) return current.account_key;
+      if (current) {
+        if (picture !== undefined)
+          await tx
+            .updateTable("users")
+            .set({ google_picture_url: picture })
+            .where("oidc_user_id", "=", userSub)
+            .execute();
+        return current.account_key;
+      }
       const email = verifiedAddress(claims);
       if (!email) throw new ApiError("A verified email address is required", 403);
       const existing = await tx
@@ -76,6 +102,7 @@ export async function signInAccount(db: AppDatabase, identity: Identity) {
           email,
           display_name: "Composer",
           oidc_user_id: userSub,
+          google_picture_url: picture ?? null,
           account_key: key,
         })
         .execute();
@@ -132,12 +159,14 @@ export async function lookupAccount(
 }
 
 export async function updateProfile(db: AppDatabase, id: string, input: ProfileChanges) {
+  const avatar = input.avatar ? avatarPng(input.avatar) : input.avatar;
   try {
     return await write(db, async (tx) => {
       const row = await tx
         .updateTable("users")
         .set({
           username: input.username,
+          avatar,
           display_name: input.displayName,
           bio: input.bio,
           updated_at: new Date(),

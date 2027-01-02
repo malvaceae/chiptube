@@ -1,6 +1,7 @@
 import { useRouter } from "next/navigation";
 import { useContext, useLayoutEffect, useRef, useState, type FormEvent } from "react";
 import { users, type UserProfile } from "cdk-blocks";
+import { Avatar } from "@/components/ui/avatar";
 import { DeleteButton } from "@/components/ui/delete-button";
 import { Notify } from "@/components/ui/notifications";
 import { preventRepeatEnter } from "@/components/ui/panel-activation";
@@ -9,6 +10,7 @@ import { useLocale } from "@/hooks/use-preferences";
 import { t, type MessageKey } from "@/lib/i18n";
 import { finishRemoval } from "@/lib/removal";
 import {
+  AVATAR_SIZE,
   MAX_BIO_LENGTH,
   MAX_DISPLAY_NAME_LENGTH,
   MAX_USERNAME_LENGTH,
@@ -18,11 +20,43 @@ import {
 
 type ProfileField = "displayName" | "bio" | "username";
 
+const imageTypes = ["image/jpeg", "image/png", "image/webp"];
+
+async function readImage(file: File) {
+  if (!imageTypes.includes(file.type) || file.size > 5 * 1024 ** 2)
+    throw new Error("Invalid image");
+  const bitmap = await createImageBitmap(file);
+  try {
+    const canvas = document.createElement("canvas");
+    canvas.width = canvas.height = AVATAR_SIZE;
+    const context = canvas.getContext("2d");
+    if (!context) throw new Error("Canvas unavailable");
+    const side = Math.min(bitmap.width, bitmap.height);
+    context.drawImage(
+      bitmap,
+      (bitmap.width - side) / 2,
+      (bitmap.height - side) / 2,
+      side,
+      side,
+      0,
+      0,
+      AVATAR_SIZE,
+      AVATAR_SIZE,
+    );
+    const { data } = context.getImageData(0, 0, AVATAR_SIZE, AVATAR_SIZE);
+    return { preview: canvas.toDataURL(), pixels: btoa(String.fromCharCode(...data)) };
+  } finally {
+    bitmap.close();
+  }
+}
+
 export function Profile({ user }: { user: UserProfile }) {
   const { profileSaved, signOut, refresh, recheckAccount, isCurrentAccount } = useCurrentUser();
   const router = useRouter();
   const locale = useLocale();
   const notify = useContext(Notify);
+  const picker = useRef<HTMLInputElement>(null);
+  const [preview, setPreview] = useState<string | null>(null);
   const displayNameField = useRef<HTMLInputElement>(null);
   const bioField = useRef<HTMLTextAreaElement>(null);
   const usernameField = useRef<HTMLInputElement>(null);
@@ -35,6 +69,7 @@ export function Profile({ user }: { user: UserProfile }) {
   const [fieldError, setFieldError] = useState<{ field: ProfileField; message: MessageKey } | null>(
     null,
   );
+  const image = changes.avatar === undefined ? user.avatar : preview;
   const hasChanges = Object.keys(changes).length > 0;
   const usernameChanged = changes.username !== undefined && changes.username !== user.username;
   const displayNameError = fieldError?.field === "displayName" ? fieldError.message : null;
@@ -56,7 +91,28 @@ export function Profile({ user }: { user: UserProfile }) {
     input?.scrollIntoView({ block: "center" });
   }
 
-  function change(name: keyof ProfileChanges, value: string) {
+  async function selectImage(file: File) {
+    if (busyRef.current) return;
+    busyRef.current = true;
+    setBusy(true);
+    setError(null);
+    try {
+      const image = await readImage(file);
+      if (!isCurrentAccount()) return;
+      setPreview(image.preview);
+      setChanges((previous) => ({
+        ...previous,
+        avatar: { format: "rgba8", pixels: image.pixels },
+      }));
+    } catch {
+      setError("invalidImage");
+    } finally {
+      busyRef.current = false;
+      setBusy(false);
+    }
+  }
+
+  function change(name: ProfileField, value: string) {
     if (busyRef.current) return;
     setError(null);
     if (fieldError?.field === name) setFieldError(null);
@@ -101,6 +157,7 @@ export function Profile({ user }: { user: UserProfile }) {
       if (!isCurrentAccount()) return;
       profileSaved(next);
       setChanges({});
+      setPreview(null);
       notify("profileSaved");
       router.refresh();
     } catch (failure) {
@@ -171,6 +228,50 @@ export function Profile({ user }: { user: UserProfile }) {
   return (
     <div className="narrow profileSettings">
       <form className="stack" noValidate onSubmit={save}>
+        <fieldset>
+          <legend>{t(locale, "profileImage")}</legend>
+          <div className="line profileImage">
+            <Avatar username={changes.username ?? user.username} image={image} />
+            <input
+              type="file"
+              hidden
+              ref={picker}
+              accept={imageTypes.join(",")}
+              onChange={(event) => {
+                const file = event.currentTarget.files?.[0];
+                event.currentTarget.value = "";
+                if (file) void selectImage(file);
+              }}
+            />
+            <button
+              className="minor"
+              type="button"
+              disabled={busy}
+              onClick={() => picker.current?.click()}
+            >
+              {t(locale, "changeImage")}
+            </button>
+            {image && (
+              <button
+                type="button"
+                className="minor danger"
+                disabled={busy}
+                onClick={() => {
+                  setPreview(null);
+                  setError(null);
+                  setChanges((previous) => {
+                    const next = { ...previous };
+                    if (user.avatar) next.avatar = null;
+                    else delete next.avatar;
+                    return next;
+                  });
+                }}
+              >
+                {t(locale, "delete")}
+              </button>
+            )}
+          </div>
+        </fieldset>
         <label>
           {t(locale, "fieldDisplayName")}
           <span className="fieldFrame">

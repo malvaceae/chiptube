@@ -1,6 +1,24 @@
+"use client";
+
+import Image from "next/image";
+import { AVATAR_SIZE } from "@/lib/validation/schemas";
+import { useState } from "react";
 import { getTrackColor } from "./track-color";
 
-export function Avatar({ username }: { username: string }) {
+export function Avatar({ username, image }: { username: string; image?: string | null }) {
+  const [failed, setFailed] = useState<string | null>(null);
+  if (image?.startsWith("data:image/png;base64,") && image !== failed)
+    return (
+      <Image
+        width={AVATAR_SIZE}
+        height={AVATAR_SIZE}
+        unoptimized
+        className="avatar"
+        src={image}
+        alt=""
+        onError={() => setFailed(image)}
+      />
+    );
   let seed = 0;
   for (const character of username) seed = (Math.imul(31, seed) + character.codePointAt(0)!) >>> 0;
   const color = getTrackColor(seed);

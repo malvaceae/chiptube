@@ -27,6 +27,7 @@ export function toIsoString(value: Date | string | null): string | null {
 
 export interface UserProfile {
   deleting?: boolean;
+  avatar?: string | null;
   id: string;
   username: string;
   displayName: string;
@@ -35,6 +36,7 @@ export interface UserProfile {
 }
 
 export interface TuneAuthor {
+  avatar?: string | null;
   id: string;
   username: string;
   displayName: string;

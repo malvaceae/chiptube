@@ -28,7 +28,7 @@ export function UserProfileView({
   return (
     <>
       <div className="byline line">
-        <Avatar username={profile.username} />
+        <Avatar username={profile.username} image={profile.avatar} />
         <div className="profileHeading line grow">
           <h1>{profile.displayName}</h1>
           {owner && (

@@ -17,6 +17,8 @@ export interface DatabaseTables {
     oidc_user_id: string;
     account_key: string;
     email: string;
+    google_picture_url: string | null;
+    avatar: string | null;
     username: string;
     display_name: string;
     bio: Generated<string>;

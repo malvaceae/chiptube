@@ -52,15 +52,15 @@ const sections = {
     ja: [
       [
         "Googleでのログイン",
-        "ChipTubeはGoogleからアカウントID、メールアドレスとその確認状況、名前やプロフィール画像などを受け取ります。本人確認とアカウント管理のためにIDと登録時の確認済みメールアドレスを保存します。ログイン状態を保つために、プロフィール情報とログイン情報も保存します。",
+        "ChipTubeはGoogleからアカウントID、メールアドレスとその確認状況、名前やプロフィール画像のURLなどを受け取ります。ログイン時にこのURLを非公開で保存・更新します。Googleの画像は取得も表示もしません。本人確認とアカウント管理のためにIDと登録時の確認済みメールアドレスを保存します。ログイン状態を保つために、プロフィール情報とログイン情報も保存します。",
       ],
       [
         "データの処理と共有",
-        "本人確認にはGoogleを、サイトの配信やデータの処理・保存にはAmazon Web Services (AWS) を利用します。Googleから受け取った情報を他の利用者に公開することはありません。サイトにアクセスすると、IPアドレス、ブラウザの種類、アクセスしたページのURLが記録されます。URLには検索語が含まれることがあります。",
+        "本人確認にはGoogleを、サイトの配信やデータの処理・保存にはAmazon Web Services (AWS) を利用します。ログイン用のID、メールアドレス、Googleのプロフィール画像のURLは公開しません。サイトにアクセスすると、IPアドレス、ブラウザの種類、アクセスしたページのURLが記録されます。URLには検索語が含まれることがあります。",
       ],
       [
         "投稿と公開範囲",
-        "ChipTubeのユーザー名、表示名、自己紹介、公開作品へのコメントは誰でも見られます。投稿時には下書きも含め、MIDIファイル、タイトル、説明、タグをサーバーに保存します。下書きは他の利用者には表示されません。公開作品は誰でもタイトル、説明、タグを閲覧でき、MIDIファイルを再生・保存できます。公開を取り消しても、保存済みのコピーは回収できません。",
+        "ChipTubeのユーザー名、表示名、自己紹介、自分でアップロードして保存したプロフィール画像、公開作品へのコメントは誰でも見られます。旧版で公開していたニックネームは表示名として引き継ぎます。初期設定のままだとGoogleの名前の場合があります。表示名は検索結果や共有画像にも表示されることがあり、プロフィール設定で変更できます。投稿時には下書きも含め、MIDIファイル、タイトル、説明、タグをサーバーに保存します。下書きは他の利用者には表示されません。公開作品は誰でもタイトル、説明、タグを閲覧でき、MIDIファイルを再生・保存できます。公開を取り消しても、保存済みのコピーは回収できません。",
       ],
       [
         "いいねと再生回数",
@@ -72,21 +72,21 @@ const sections = {
       ],
       [
         "アカウントの削除",
-        "「プロフィール設定」から「アカウントを削除」を選べます。アカウントを削除すると、プロフィール、作品、下書き、MIDIファイル、いいね、コメントも削除されます。削除が中断した場合は「削除を再開」を選んでください。他の端末でもログインしていた場合、そのログイン情報は削除後も一時的に残ることがあります。端末のStudioプロジェクトは残ります。",
+        "「プロフィール設定」から「アカウントを削除」を選べます。アカウントを削除すると、プロフィールと画像、作品、下書き、MIDIファイル、いいね、コメントも削除されます。削除が中断した場合は「削除を再開」を選んでください。他の端末でもログインしていた場合、そのログイン情報は削除後も一時的に残ることがあります。端末のStudioプロジェクトは残ります。",
       ],
     ],
     en: [
       [
         "Signing in with Google",
-        "ChipTube receives your account ID, email address, and profile details such as your name and picture from Google. Google also tells us whether it has verified your email address. We save your ID and the verified email address you registered with to identify you and manage your account. We also save profile and sign-in information to keep you signed in.",
+        "ChipTube receives your account ID, email address, and profile details such as your name and profile picture URL from Google. We privately store and update this URL when you sign in. We do not fetch or display the Google picture. Google also tells us whether it has verified your email address. We save your ID and the verified email address you registered with to identify you and manage your account. We also save profile and sign-in information to keep you signed in.",
       ],
       [
         "Processing and sharing data",
-        "We use Google to verify your identity and Amazon Web Services (AWS) to deliver the site and process and store data. We do not show other users the information we receive from Google. When you visit, we log your IP address, browser type, and the URLs of the pages you request. These URLs may include your search terms.",
+        "We use Google to verify your identity and Amazon Web Services (AWS) to deliver the site and process and store data. We keep your sign-in ID, email address and Google profile picture URL private. When you visit, we log your IP address, browser type, and the URLs of the pages you request. These URLs may include your search terms.",
       ],
       [
         "Posts and visibility",
-        "Anyone can see your ChipTube username, display name, bio, and comments on public tunes. We store the MIDI file, title, description, and tags on the server for every upload, including drafts. Other users cannot see your drafts. Anyone can see a public tune’s title, description, and tags and play or download its MIDI file. Making a tune private cannot recall copies already saved.",
+        "Anyone can see your ChipTube username, display name, bio, profile picture you upload and save, and comments on public tunes. We keep your public nickname from the previous version as your display name. This may be your Google name if you kept the default. Your display name may appear in search results and sharing previews. You can change it in your profile settings. We store the MIDI file, title, description, and tags on the server for every upload, including drafts. Other users cannot see your drafts. Anyone can see a public tune’s title, description, and tags and play or download its MIDI file. Making a tune private cannot recall copies already saved.",
       ],
       [
         "Likes and views",
@@ -98,7 +98,7 @@ const sections = {
       ],
       [
         "Deleting your account",
-        "Choose “Delete Account” under “Edit profile”. Deleting your account also removes your profile, tunes, drafts, MIDI files, likes, and comments. If the process stops, choose “Resume deletion”. If you were signed in on other devices, sign-in information from those devices may remain temporarily after deletion. Studio projects stay on your device.",
+        "Choose “Delete Account” under “Edit profile”. Deleting your account also removes your profile and picture, tunes, drafts, MIDI files, likes, and comments. If the process stops, choose “Resume deletion”. If you were signed in on other devices, sign-in information from those devices may remain temporarily after deletion. Studio projects stay on your device.",
       ],
     ],
   },

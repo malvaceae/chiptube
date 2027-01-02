@@ -4,6 +4,8 @@ CREATE TABLE users (
   account_key TEXT NOT NULL,
   deleting_at TIMESTAMPTZ,
   email TEXT NOT NULL,
+  google_picture_url TEXT,
+  avatar TEXT,
   username TEXT NOT NULL,
   display_name TEXT NOT NULL,
   bio TEXT NOT NULL DEFAULT '',

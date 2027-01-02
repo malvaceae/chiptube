@@ -999,6 +999,89 @@ async function withBrowserPage<T>(fn: (page: CdpPage, tuneId: string) => Promise
   }
 }
 
+test("profile picture preview, save, public display, fallback and deletion", async () => {
+  const { accountId, cookieHeader } = await ensureBrowserSession();
+  const me = await withAuth(() => api.users.me(), cookieHeader);
+  assert.ok(me && !me.avatar);
+  const privateHost = "private.example.test";
+  const session = await fetch(new URL("/cdk-blocks/auth/session", api.url), {
+    headers: { cookie: cookieHeader },
+  });
+  assert.equal(session.status, 200);
+  assert.ok(!(await session.text()).includes(privateHost));
+  const state = await withAuth(
+    () =>
+      ApiNamespaceClient<Pick<typeof import("../cdk-blocks/index").authApi, "getAuthState">>(
+        "authApi",
+        {
+          url: api.url,
+        },
+      ).getAuthState(),
+    cookieHeader,
+  );
+  assert.equal(state.state, "signedIn");
+  assert.ok(!JSON.stringify(state).includes(privateHost));
+  const publicUser = async () => (await api.users.getByUsername(me.username))!.profile;
+  try {
+    await withBrowserPage(async (page) => {
+      const settings = new URL("/settings?tab=profile", baseUrl).href;
+      await page.goto(settings);
+      const image = 'document.querySelector(".profileImage img")';
+      const save = 'document.querySelector(".profileSettings button[type=submit]")';
+      await page.waitFor(
+        'document.querySelector(".profileImage svg")?.getBoundingClientRect().width === 80',
+        "80px fallback",
+      );
+      await page.eval(`(async()=>{
+        const picker=document.querySelector(".profileImage input");
+        let opened = false;
+        picker.addEventListener("click", event => {event.preventDefault(); opened = true;}, {once:true});
+        document.querySelector(".profileImage button").click();
+        if(!opened) throw new Error("Picker not opened");
+        const canvas=document.createElement("canvas");
+        const ctx=canvas.getContext("2d");
+        ctx.fillStyle="red";
+        ctx.fillRect(0,0,300,150);
+        const blob=await new Promise(resolve=>canvas.toBlob(resolve));
+        const files=new DataTransfer();
+        files.items.add(new File([blob],"sample.png",{type:"image/png"}));
+        picker.files=files.files;
+        picker.dispatchEvent(new Event("change",{bubbles:true}));
+      })()`);
+      await page.waitFor(image + "?.naturalWidth === 80", "preview");
+      assert.equal((await publicUser()).avatar, null);
+      await page.eval(save + ".click()");
+      await page.waitFor(
+        'document.querySelector(".user img")?.naturalWidth === 80',
+        "saved header",
+      );
+      const profile = await publicUser();
+      assert.ok(profile.avatar?.startsWith("data:image/png;base64,"));
+      assert.ok(!JSON.stringify(profile).includes(privateHost));
+      await page.goto(new URL("/@" + me.username, baseUrl).href);
+      await page.waitFor(
+        'document.querySelector(".byline img")?.naturalWidth === 80',
+        "public picture",
+      );
+      await page.eval('document.querySelector(".byline img").dispatchEvent(new Event("error"))');
+      await page.waitFor(
+        '!!document.querySelector(".byline svg.avatar")',
+        "failed picture fallback",
+      );
+      await page.goto(settings);
+      await page.waitFor(image + "?.naturalWidth === 80", "stored picture");
+      await page.eval('document.querySelector(".profileImage .danger").click()');
+      assert.equal((await publicUser()).avatar, profile.avatar);
+      await page.eval(save + ".click()");
+      await page.waitFor('!!document.querySelector(".user svg.avatar")', "deleted picture");
+      assert.equal((await publicUser()).avatar, null);
+    });
+  } finally {
+    if ((await publicUser()).avatar)
+      await withAuth(() => api.users.updateProfile(accountId, { avatar: null }), cookieHeader);
+  }
+});
+
 test("profile settings show the URL notice only while the username differs", async () => {
   const { accountId, cookieHeader } = await ensureBrowserSession();
   const previous = await withAuth(() => api.users.me(), cookieHeader);

@@ -37,6 +37,8 @@ import {
   cursorSchema,
   idSchema,
   updateProfileInputSchema,
+  profileChangesSchema,
+  AVATAR_SIZE,
 } from "../lib/validation/schemas";
 import { encodeSmf, tempoEvent } from "../lib/midi";
 
@@ -67,8 +69,9 @@ function publicFields({
   username,
   displayName,
   bio,
+  avatar,
 }: Awaited<ReturnType<typeof updateProfile>>) {
-  return { id, username, displayName, bio };
+  return { id, username, displayName, bio, avatar };
 }
 
 async function seedUser(id: string) {
@@ -389,6 +392,68 @@ function identity(name: string, verified: unknown = true, hd?: string) {
   };
 }
 
+test("Google picture stays private and independent of atomic avatar edits", async () => {
+  const login = identity("photographer");
+  const first = "https://private.example.test/first";
+  const key = await signInAccount(db, { ...login, attributes: { picture: first } });
+  const user = (await lookupAccount(db, login.userSub, key))!;
+  const stored = () =>
+    db
+      .selectFrom("users")
+      .select(["google_picture_url", "avatar"])
+      .where("id", "=", user.id)
+      .executeTakeFirst();
+  assert.deepEqual(await stored(), { google_picture_url: first, avatar: null });
+  assert.ok(!JSON.stringify(user).includes(first));
+  const avatar = {
+    format: "rgba8" as const,
+    pixels: Buffer.alloc(AVATAR_SIZE ** 2 * 4, 255).toString("base64"),
+  };
+  for (const invalid of [
+    { ...avatar, format: "svg" },
+    { ...avatar, pixels: "abc" },
+    { ...avatar, pixels: avatar.pixels + "AAAA" },
+    { ...avatar, key: "uploads/other" },
+    first,
+  ])
+    assert.equal(profileChangesSchema.safeParse({ avatar: invalid }).success, false);
+  assert.equal(
+    profileChangesSchema.safeParse({ google_picture_url: first, bio: "new" }).success,
+    false,
+  );
+  await assert.rejects(
+    updateProfile(db, user.id, {
+      avatar: { ...avatar, pixels: avatar.pixels.replace(/==$/, "AA") },
+    }),
+    { status: 400 },
+  );
+  const saved = await updateProfile(db, user.id, profileChangesSchema.parse({ avatar }));
+  assert.match(saved.avatar!, /^data:image\/png;base64,iVBOR/);
+  assert.deepEqual(await publicProfile(db, user.username), publicFields(saved));
+  const { id } = await finishUpload(db, files, user.id, await upload(user.id));
+  const [tune] = await hydrateTunes(db, [await read(id)]);
+  assert.equal(tune.author.avatar, saved.avatar);
+  assert.ok(!JSON.stringify(tune).includes(first));
+  const second = "https://private.example.test/second";
+  await signInAccount(db, { ...login, attributes: { picture: second } });
+  assert.deepEqual(await stored(), { google_picture_url: second, avatar: saved.avatar });
+  await assert.rejects(updateProfile(db, user.id, { username: "author", avatar: null }), {
+    status: 409,
+  });
+  assert.equal((await stored())?.avatar, saved.avatar);
+  const replacement = await updateProfile(db, user.id, {
+    avatar: { ...avatar, pixels: Buffer.alloc(AVATAR_SIZE ** 2 * 4).toString("base64") },
+  });
+  assert.notEqual(replacement.avatar, saved.avatar);
+  assert.equal((await updateProfile(db, user.id, { avatar: null })).avatar, null);
+  assert.deepEqual(await stored(), { google_picture_url: second, avatar: null });
+  await updateProfile(db, user.id, { avatar });
+  await signInAccount(db, { ...login, attributes: { picture: "data:image/png;base64,AAAA" } });
+  assert.deepEqual(await stored(), { google_picture_url: null, avatar: saved.avatar });
+  assert.ok((await resumeRemoval(() => removeAccount(db, files, user.id))).complete);
+  assert.equal(await stored(), undefined);
+});
+
 test("reading a session cannot create an account or restore a deleted one", async () => {
   const id = identity("registration");
   assert.equal(await lookupAccount(db, id.userSub, null), null);
@@ -510,7 +575,16 @@ test("an imported account keeps its owner and key across email changes", async (
   other.claims.email = owner.claims.email;
   await assert.rejects(signInAccount(db, other), { status: 409 });
   assert.equal(await lookupAccount(db, other.userSub, "imported-key"), null);
-  assert.equal(await signInAccount(db, owner), "imported-key");
+  const picture = "https://private.example.test/imported";
+  assert.equal(await signInAccount(db, { ...owner, attributes: { picture } }), "imported-key");
+  assert.deepEqual(
+    await db
+      .selectFrom("users")
+      .select(["google_picture_url", "display_name"])
+      .where("id", "=", "imported")
+      .executeTakeFirst(),
+    { google_picture_url: picture, display_name: "Test" },
+  );
   owner.claims.email = "listener@example.test";
   const key = await signInAccount(db, owner);
   assert.equal(key, "imported-key");
