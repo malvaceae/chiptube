@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState, type MouseEventHandler } from "react";
 import { PlayButton, SeekBar, VolumeControl } from "@/components/playback/controls";
 import { Icon } from "@/components/ui/icon";
 import { panelActivation } from "@/components/ui/panel-activation";
@@ -19,7 +19,7 @@ interface DeckProps {
   setSettings: (settings: DeckSettings) => void;
   full: boolean;
   toggleFull: () => void;
-  onToggle: () => void;
+  onToggle: MouseEventHandler<HTMLButtonElement>;
   wake: () => void;
 }
 
@@ -96,6 +96,7 @@ export function Deck({
         current={status.currentTime}
         duration={total}
         disabled={!status.ready || !total}
+        scrollOnTouch
         onSeek={(seconds) => player.seek(seconds)}
       />
       <div className="line">

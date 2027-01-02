@@ -2530,7 +2530,7 @@ test("regression: short Watch keeps the deck and mixer in normal flow", async ()
     })()`);
     await page.raf(2);
     const layout = await page.eval<{
-      stageHeight: number;
+      stageRatio: number;
       deckFits: boolean;
       mixerHit: boolean;
       soloHit: boolean;
@@ -2542,23 +2542,24 @@ test("regression: short Watch keeps the deck and mixer in normal flow", async ()
           return Boolean(document.elementFromPoint(left + width / 2, top + height / 2)?.closest(selector));
         };
         const deck = rect(".deck");
+        const stage = rect(".stage");
         const viewer = rect(".viewer");
         const mixer = rect(".mixbar");
         return {
-          stageHeight: rect(".stage").height,
+          stageRatio: stage.width / stage.height,
           deckFits: deck.bottom <= viewer.bottom + 1 && deck.bottom <= mixer.top + 1,
           mixerHit: hits(".mixOpen"),
           soloHit: hits(".channels .s"),
         };
       })()`,
     );
-    const { stageHeight, ...controls } = layout;
-    assert.ok(Math.abs(stageHeight - 96) < 0.1, "stage shrinks to its landscape minimum");
+    const { stageRatio, ...controls } = layout;
+    assert.ok(Math.abs(stageRatio - 16 / 9) < 0.001, "stage retains its aspect ratio");
     assert.deepEqual(controls, { deckFits: true, mixerHit: true, soloHit: true });
   });
 });
 
-test("regression: short Watch sizes the stage against the intrinsic deck height", async () => {
+test("regression: Watch fills the player column through height changes and rotation", async () => {
   await withBrowserPage(async (page, tuneId) => {
     await openTunePage(page, tuneId);
     await page.setViewport(481, 440, true);
@@ -2575,13 +2576,21 @@ test("regression: short Watch sizes the stage against the intrinsic deck height"
       for (const [node, size] of sizes) node.style.fontSize = size * 2 + "px";
     })()`);
 
-    for (const height of [440, 420, 350, 191]) {
-      await page.setViewport(481, height, true);
+    for (const [width, height] of [
+      [481, 440],
+      [481, 191],
+      [700, 559],
+      [700, 560],
+      [700, 561],
+      [440, 481],
+      [1280, 800],
+    ]) {
+      await page.setViewport(width, height, true);
       await page.raf(2);
-      const { cap, expected, stage, deckGap, mixerGap } = await page.eval<{
-        cap: number;
-        expected: number;
-        stage: number;
+      const layout = await page.eval<{
+        available: number;
+        stageWidth: number;
+        stageHeight: number;
         deckGap: number;
         mixerGap: number;
       }>(`(() => {
@@ -2590,31 +2599,98 @@ test("regression: short Watch sizes the stage against the intrinsic deck height"
         const viewerRect = rect(".viewer");
         const deck = rect(".deck");
         const viewer = getComputedStyle(document.querySelector(".viewer"));
-        const cap = (viewerRect.width - parseFloat(viewer.borderLeftWidth) - parseFloat(viewer.borderRightWidth)) * 9 / 16;
-        const bottomInset = parseFloat(viewer.getPropertyValue("--safe-bottom"));
-        const available = innerHeight - rect(".viewer").top - parseFloat(viewer.borderTopWidth) - bottomInset - deck.height;
         return {
-          cap,
-          expected: Math.max(Math.min(96, cap), Math.min(cap, available)),
-          stage: stage.height,
+          available: viewerRect.width - parseFloat(viewer.borderLeftWidth) - parseFloat(viewer.borderRightWidth),
+          stageWidth: stage.width,
+          stageHeight: stage.height,
           deckGap: deck.top - stage.bottom,
           mixerGap: rect(".mixbar").top - deck.bottom,
         };
       })()`);
-      if (height === 440) assert.ok(Math.abs(expected - cap) < 1, "width cap fits");
       assert.ok(
-        Math.abs(stage - expected) <= 3,
-        `${height}px viewport: ${stage}px stage, expected ${expected}px`,
+        Math.abs(layout.stageWidth - layout.available) < 0.1 &&
+          Math.abs(layout.stageHeight - (layout.available * 9) / 16) < 0.1,
+        `${width}×${height}: ${JSON.stringify(layout)}`,
       );
       assert.ok(
-        Math.abs(deckGap) < 1 && Math.abs(mixerGap - 1) < 1,
+        Math.abs(layout.deckGap) < 0.1 && Math.abs(layout.mixerGap - 1) < 0.1,
         "deck and mixer follow the stage",
       );
     }
   });
 });
 
-test("regression: short Watch keeps the stage floor and safe area clear", async () => {
+async function swipeWatch(
+  page: CdpPage,
+  selector: string,
+  x: number,
+  y: number,
+  path: readonly (readonly [number, number])[] = [
+    [0, -15],
+    [0, -30],
+    [0, -45],
+    [0, -60],
+    [0, -75],
+  ],
+) {
+  const before = await page.eval<{ time: string; elapsed: string; scroll: number }>(`(() => {
+    const target = document.elementFromPoint(${x}, ${y});
+    if (!target?.closest(${JSON.stringify(selector)})) throw Error("Swipe target missed");
+    const seek = document.querySelector(".deck .seek input");
+    const elapsed = document.querySelector(".deck .clock > span");
+    const play = document.querySelector(".centerplay");
+    const transport = document.querySelector(".deck .transport");
+    const events = [];
+    const observer = new MutationObserver(rows => {
+      for (const {attributeName, oldValue, target} of rows) {
+        if (target === seek || attributeName === "aria-busy" ||
+          oldValue?.split(" ").includes("on") || target.classList.contains("on")) {
+          events.push({attributeName, oldValue, value: target.getAttribute(attributeName)});
+        }
+      }
+    });
+    observer.observe(seek, {attributes:true, attributeOldValue:true, attributeFilter:["aria-valuetext", "style", "value"]});
+    for (const button of [play, transport]) {
+      observer.observe(button, {attributes:true, attributeOldValue:true, attributeFilter:["aria-busy", "class"]});
+    }
+    for (const type of ["click", "input", "change"]) {
+      document.addEventListener(type, event => {
+        if (event.target.closest(".viewer")) events.push({type, value: event.target.value});
+      }, true);
+    }
+    window.watchSwipe = () => ({
+      time: seek.getAttribute("aria-valuetext"), elapsed: elapsed.textContent, scroll: scrollY,
+      playing: play.classList.contains("on"),
+      pending: [play,transport].some(button => button.getAttribute("aria-busy") === "true"),
+      events,
+    });
+    return window.watchSwipe();
+  })()`);
+  await page.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x, y }] });
+  for (const [dx, dy] of path) {
+    await page.send("Input.dispatchTouchEvent", {
+      type: "touchMove",
+      touchPoints: [{ x: x + dx, y: y + dy }],
+    });
+    await page.raf();
+  }
+  await page.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+  await page.waitFor(`scrollY > ${before.scroll + 8}`, "swipe scrolls the page");
+  await page.raf();
+  const after = await page.eval<{
+    time: string;
+    elapsed: string;
+    playing: boolean;
+    pending: boolean;
+    events: unknown[];
+  }>("window.watchSwipe()");
+  assert.equal(after.time, before.time, "swipe preserves the actual seek position");
+  assert.equal(after.elapsed, before.elapsed);
+  assert.equal(after.playing || after.pending, false);
+  assert.deepEqual(after.events, [], "no click, transient seek or pending playback");
+}
+
+test("regression: short Watch fills the safe width and scrolls from the stage", async () => {
   await withBrowserPage(async (page, tuneId) => {
     await openTunePage(page, tuneId);
     await page.setViewport(568, 240, true);
@@ -2624,10 +2700,11 @@ test("regression: short Watch keeps the stage floor and safe area clear", async 
     });
     await page.waitFor('Boolean(document.querySelector(".mixOpen"))', "mixer ready");
     await page.raf(2);
-    const { stage, deckGap, mixerGap, deckLeft, deckRight } = await page.eval<{
+    const { stageWidth, stageHeight, deckGap, mixerGap, deckLeft, deckRight } = await page.eval<{
       deckLeft: number;
       deckRight: number;
-      stage: number;
+      stageWidth: number;
+      stageHeight: number;
       deckGap: number;
       mixerGap: number;
     }>(`(() => {
@@ -2635,16 +2712,221 @@ test("regression: short Watch keeps the stage floor and safe area clear", async 
       const stage = rect(".stage");
       const deck = rect(".deck");
       return {
-        stage: stage.height,
+        stageWidth: stage.width,
+        stageHeight: stage.height,
         deckLeft: deck.left,
         deckRight: innerWidth - deck.right,
         deckGap: deck.top - stage.bottom,
         mixerGap: rect(".mixbar").top - deck.bottom,
       };
     })()`);
-    assert.ok(Math.abs(stage - 96) < 0.1, `stage is ${stage}px, expected 96px`);
+    assert.equal(stageWidth, 520);
+    assert.ok(Math.abs(stageHeight - 292.5) < 0.1);
     assert.ok(deckLeft >= 24 && deckRight >= 24, "deck clears the side insets");
     assert.ok(Math.abs(deckGap) < 0.1 && Math.abs(mixerGap - 1) < 0.1);
+    await page.waitFor('Boolean(document.querySelector(".centerplay:enabled"))', "player ready");
+    await swipeWatch(page, ".stage", 284, 190);
+  });
+});
+
+for (const [width, height, drift] of [
+  [
+    568,
+    240,
+    [
+      [9, -2],
+      [10, -20],
+      [10, -45],
+      [10, -80],
+    ],
+  ],
+  [
+    390,
+    844,
+    [
+      [8, -6],
+      [9, -14],
+      [9, -30],
+      [9, -55],
+      [9, -80],
+    ],
+  ],
+] as const) {
+  test(`regression: Watch seek pans without activation at ${width}×${height}`, async () => {
+    await withBrowserPage(async (page, tuneId) => {
+      await openTunePage(page, tuneId);
+      await page.setViewport(width, height, true);
+      await page.setTouchEmulation(true);
+      await page.waitFor(
+        'Boolean(document.querySelector(".deck .seek input:enabled"))',
+        "seek ready",
+      );
+      await page.eval(`(() => {
+        const box = document.querySelector(".deck .seek").getBoundingClientRect();
+        scrollTo(0, Math.max(0, scrollY + box.top - innerHeight / 2));
+      })()`);
+      await page.raf();
+      const { x, y } = await page.eval<{ x: number; y: number }>(`(() => {
+        const box = document.querySelector(".deck .seek").getBoundingClientRect();
+        return { x: box.left + box.width / 2, y: box.top + box.height / 2 };
+      })()`);
+      await swipeWatch(page, ".deck .seek", x, y, drift);
+    });
+  });
+}
+
+test("regression: short Watch reveals center Play on Shift+Tab", async () => {
+  await withBrowserPage(async (page, tuneId) => {
+    await openTunePage(page, tuneId);
+    await page.setViewport(568, 240, true);
+    await page.setTouchEmulation(true);
+    await page.send("Emulation.setSafeAreaInsetsOverride", {
+      insets: { top: 0, left: 24, right: 24, bottom: 16 },
+    });
+    await page.waitFor('Boolean(document.querySelector(".centerplay:enabled"))', "player ready");
+    await page.eval(`(() => {
+      const transport = document.querySelector(".deck .transport");
+      transport.scrollIntoView({block:"center"});
+      transport.focus({preventScroll:true});
+    })()`);
+    await page.pressKey("Tab", { shift: true });
+    await page.assertActiveElement(".deck .seek input", "seek focus");
+    await page.pressKey("Tab", { shift: true });
+    await page.assertActiveElement(".centerplay:focus-visible", "center Play focus");
+    await page.raf();
+    assert.ok(
+      await page.eval(`(() => {
+        const icon = document.querySelector(".centerplay svg").getBoundingClientRect();
+        return icon.top >= document.querySelector("header.top").getBoundingClientRect().bottom &&
+          icon.bottom <= innerHeight;
+      })()`),
+      "center Play icon is visible below the header",
+    );
+    const y = await page.eval<number>("scrollBy(0, 80), scrollY");
+    await page.raf();
+    assert.equal(await page.eval("scrollY"), y);
+    await page.assertActiveElement(".centerplay", "manual scrolling preserves focus");
+  });
+});
+
+for (const touch of [true, false]) {
+  test(`regression: Watch Seek supports deliberate ${touch ? "touch" : "mouse"} without a keyboard ring`, async () => {
+    await withBrowserPage(async (page, tuneId) => {
+      await openTunePage(page, tuneId);
+      await page.setViewport(touch ? 568 : 1280, touch ? 240 : 800, touch);
+      await page.setTouchEmulation(touch);
+      const seek = ".deck .seek input";
+      await page.waitFor(`Boolean(document.querySelector("${seek}:enabled"))`, "seek ready");
+      const { left, width, y } = await page.eval<{
+        left: number;
+        width: number;
+        y: number;
+      }>(`(() => {
+        const seek = document.querySelector("${seek}");
+        seek.scrollIntoView({block:"center"});
+        const r = seek.getBoundingClientRect();
+        return {left:r.left, width:r.width, y:r.top+r.height/2};
+      })()`);
+      const point = (fraction: number) => ({ x: left + width * fraction, y });
+      const value = () => page.eval<number>(`+document.querySelector("${seek}").value`);
+      if (touch) {
+        await page.send("Input.dispatchTouchEvent", {
+          type: "touchStart",
+          touchPoints: [point(0.25)],
+        });
+        assert.equal(await value(), 0, "touch starts without seeking");
+        await page.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+      } else {
+        const { x, y } = point(0.25);
+        await page.clickAt(x, y);
+      }
+      await page.raf();
+      assert.equal(await value(), 25);
+      await page.assertActiveElement(seek, "pointer seek focuses the range");
+      const outline = () =>
+        page.eval<string>("getComputedStyle(document.activeElement).outlineStyle");
+      assert.equal(await outline(), "none", "pointer focus has no keyboard ring");
+      if (touch) {
+        await page.send("Input.dispatchTouchEvent", {
+          type: "touchStart",
+          touchPoints: [point(0.75)],
+        });
+        await page.send("Input.dispatchTouchEvent", { type: "touchCancel", touchPoints: [] });
+        assert.equal(await value(), 25, "cancel before intent preserves position");
+        await page.send("Input.dispatchTouchEvent", {
+          type: "touchStart",
+          touchPoints: [point(0.25)],
+        });
+        await page.send("Input.dispatchTouchEvent", {
+          type: "touchMove",
+          touchPoints: [point(0.6)],
+        });
+        await page.waitFor(`+document.querySelector("${seek}").value === 60`, "live touch drag");
+        await page.send("Input.dispatchTouchEvent", { type: "touchCancel", touchPoints: [] });
+      } else {
+        await page.send("Input.dispatchMouseEvent", {
+          type: "mousePressed",
+          button: "left",
+          buttons: 1,
+          clickCount: 1,
+          ...point(0.25),
+        });
+        await page.send("Input.dispatchMouseEvent", {
+          type: "mouseMoved",
+          buttons: 1,
+          ...point(0.6),
+        });
+        await page.waitFor(`+document.querySelector("${seek}").value === 60`, "live mouse drag");
+        await page.send("Input.dispatchMouseEvent", {
+          type: "mouseReleased",
+          button: "left",
+          buttons: 0,
+          clickCount: 1,
+          ...point(0.6),
+        });
+      }
+      assert.equal(await value(), 60);
+      await page.pressKey("ArrowRight");
+      await page.assertActiveElement(seek, "keyboard seek keeps range focus");
+      assert.equal(await value(), 61);
+      assert.notEqual(await outline(), "none", "keyboard operation shows the focus ring");
+    });
+  });
+}
+
+test("regression: short Watch reveals center Play on keyboard pause", async () => {
+  await withBrowserPage(async (page, tuneId) => {
+    await openTunePage(page, tuneId);
+    await page.setViewport(568, 240);
+    await page.waitFor(
+      'Boolean(document.querySelector(".deck .transport:enabled"))',
+      "transport ready",
+    );
+    const focusTransport = () =>
+      page.eval(`(() => {
+      const transport = document.querySelector(".deck .transport");
+      transport.scrollIntoView({block:"center"});
+      transport.focus({preventScroll:true});
+    })()`);
+    await focusTransport();
+    await page.pressKey("Enter");
+    await page.waitFor('Boolean(document.querySelector(".centerplay.on"))', "playing");
+    await focusTransport();
+    await page.pressKey("Enter");
+    await page.waitFor('Boolean(document.querySelector(".centerplay:not(.on) svg"))', "paused");
+    await page.assertActiveElement(
+      ".centerplay:focus-visible",
+      "keyboard pause focuses center Play",
+    );
+    await page.raf();
+    assert.ok(
+      await page.eval(`(() => {
+        const icon = document.querySelector(".centerplay svg").getBoundingClientRect();
+        return icon.top >= document.querySelector("header.top").getBoundingClientRect().bottom &&
+          icon.bottom <= innerHeight;
+      })()`),
+      "keyboard pause reveals the center icon",
+    );
   });
 });
 

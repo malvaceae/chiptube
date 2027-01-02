@@ -143,6 +143,17 @@ body:has(.view.full) {
   right: 14px;
   top: calc(var(--slider-height) / -2);
 }
+.deck > .scrollSeek {
+  cursor: pointer;
+  touch-action: pan-y pinch-zoom;
+}
+/* rangeはタッチ開始時点で値を変えるため、ポインターの判定は外側で行う。 */
+.scrollSeek input {
+  pointer-events: none;
+}
+.scrollSeek input[data-pointer-seek]:focus-visible {
+  outline: none;
+}
 .deck > .line {
   flex-wrap: wrap;
   padding-inline: 14px;
