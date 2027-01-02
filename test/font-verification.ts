@@ -334,6 +334,70 @@ export function matchingFontWeight(requested: number, weights: string[]) {
   return best;
 }
 
+const decodeFamilyPrefix = "FontVerification-";
+
+function decodeFamilyName(requestId: string) {
+  return decodeFamilyPrefix + Buffer.from(requestId).toString("hex");
+}
+
+interface StylesheetFace extends FontDeclaration {
+  src: string | null;
+}
+
+const fontDeclarations = `[...document.fonts].map(({family, weight, style, unicodeRange, status, stretch}) => ({
+  fontFamily: family.replace(/^['"]|['"]$/g, ""), fontWeight: weight, fontStyle: style,
+  unicodeRange, status, stretch
+}))`;
+type BrowserFace = FontDeclaration & { status: string; stretch: string };
+
+async function stylesheetFaces(page: CdpPage) {
+  return page.eval<{ rules: StylesheetFace[]; declarations: BrowserFace[] }>(String.raw`(() => {
+    const faces = [], seen = new Set();
+    function scan(rules, base) {
+      for (const rule of rules) {
+        if (rule instanceof CSSFontFaceRule) {
+          const value = (name, fallback) => rule.style.getPropertyValue(name).trim() || fallback;
+          if (value("font-stretch", "normal") !== "normal") continue;
+          const src = value("src", "");
+          const match = src.match(/^url\((?:"([^"]+)"|'([^']+)'|([^"'()\s]+))\)(?:\s+format\((?:"woff2"|'woff2'|woff2)\))?$/i);
+          faces.push({
+            fontFamily: value("font-family", "").replace(/^['"]|['"]$/g, ""),
+            fontWeight: value("font-weight", "normal"),
+            fontStyle: value("font-style", "normal"),
+            unicodeRange: value("unicode-range", "U+0-10FFFF"),
+            src: match ? new URL(match[1] ?? match[2] ?? match[3], base).href : null,
+          });
+        } else if (rule instanceof CSSImportRule) {
+          if (rule.supportsText && !CSS.supports(rule.supportsText)) continue;
+          scanSheet(rule.styleSheet);
+        } else if (rule instanceof CSSMediaRule) {
+          if (matchMedia(rule.conditionText).matches) scan(rule.cssRules, base);
+        } else if (rule instanceof CSSSupportsRule) {
+          if (CSS.supports(rule.conditionText)) scan(rule.cssRules, base);
+        } else if (rule instanceof CSSLayerBlockRule) {
+          scan(rule.cssRules, base);
+        } else if (rule instanceof CSSGroupingRule) {
+          if ([...rule.cssRules].some(child => child instanceof CSSFontFaceRule || child instanceof CSSGroupingRule)) {
+            throw new Error("Unsupported conditional font declaration");
+          }
+        }
+      }
+    }
+    function scanSheet(sheet) {
+      if (!sheet || seen.has(sheet) || sheet.disabled) return;
+      if (sheet.media.mediaText && !matchMedia(sheet.media.mediaText).matches) return;
+      seen.add(sheet);
+      scan(sheet.cssRules, sheet.href ?? document.baseURI);
+    }
+    try {
+      for (const sheet of [...document.styleSheets, ...document.adoptedStyleSheets]) scanSheet(sheet);
+      return { rules: faces, declarations: ${fontDeclarations} };
+    } catch {
+      return { rules: [], declarations: [] };
+    }
+  })()`);
+}
+
 async function inspectFont(
   page: CdpPage,
   request: FontRequest,
@@ -356,7 +420,7 @@ async function inspectFont(
     const decoded = await page.eval<string>(`(async () => {
       try {
         const bytes = Uint8Array.from(atob(${JSON.stringify(bytes.toString("base64"))}), c => c.charCodeAt(0));
-        return (await new FontFace("FontVerification", bytes).load()).status;
+        return (await new FontFace(${JSON.stringify(decodeFamilyName(requestId))}, bytes).load()).status;
       } catch {
         return "error";
       }
@@ -386,11 +450,23 @@ export async function watchBrowserFonts(
   const failures: string[] = [];
   const canceled: string[] = [];
   const usedFaces: LoadedFace[] = [];
+  const decodedFamilies = new Map<string, string>();
   const unsubscribe = page.onEvent((method, params) => {
     if (method === "CSS.fontsUpdated") {
+      const face = params.font as LoadedFace | undefined;
+      if (face?.fontFamily.startsWith(decodeFamilyPrefix)) {
+        decodedFamilies.set(face.fontFamily, face.platformFontFamily);
+        return;
+      }
       generation++;
-      if (params.font) usedFaces.push(params.font as LoadedFace);
+      if (face) usedFaces.push(face);
     }
+    if (
+      method === "CSS.styleSheetAdded" ||
+      method === "CSS.styleSheetChanged" ||
+      method === "CSS.styleSheetRemoved"
+    )
+      generation++;
     if (method === "Fetch.requestPaused") {
       const requested = (params.request as { url: string }).url;
       const local = new URL(requested).origin === origin;
@@ -458,12 +534,7 @@ export async function watchBrowserFonts(
     close: unsubscribe,
     state: () => ({ generation, pending: pending.size }),
     async verify(probes: FontProbe[], snapshot: Awaited<ReturnType<typeof sampleFontProbes>>) {
-      const declarations = await page.eval<Array<FontDeclaration & { status: string }>>(
-        `[...document.fonts].map(({family, weight, style, unicodeRange, status}) => ({
-          fontFamily: family.replace(/^['"]|['"]$/g, ""), fontWeight: weight, fontStyle: style,
-          unicodeRange, status
-        }))`,
-      );
+      const declarations = await page.eval<BrowserFace[]>(fontDeclarations);
       const faces = declarations.map(({ fontFamily, status }) => ({ family: fontFamily, status }));
       const events = await page.eval<unknown[]>("globalThis.fontVerificationEvents");
       const loaded = usedFaces.slice();
@@ -503,6 +574,46 @@ export async function watchBrowserFonts(
         errors.push(`trusted face source mismatch: ${key} at ${face.src}`);
         return false;
       });
+      // CDPの通知に含まれない書体も、一意のCSS宣言と検証済みの配信元で照合する。
+      const cssBindings: LoadedFace[] = [];
+      let cssDeclarations: BrowserFace[] = [];
+      if (trusted) {
+        const keyOf = (face: FontDeclaration) =>
+          faceKey(face.fontFamily, face.fontWeight, face.fontStyle, face.unicodeRange);
+        const observed = new Set(appFaces.map(keyOf));
+        const isUnobserved = (face: BrowserFace) =>
+          face.status === "loaded" &&
+          face.stretch === "normal" &&
+          appFamilies.includes(face.fontFamily) &&
+          !observed.has(keyOf(face));
+        if (declarations.some(isUnobserved)) {
+          const css = await stylesheetFaces(page);
+          cssDeclarations = css.declarations;
+          for (const face of cssDeclarations.filter(isUnobserved)) {
+            const key = keyOf(face);
+            if (cssDeclarations.filter((candidate) => keyOf(candidate) === key).length !== 1)
+              continue;
+            const rules = css.rules.filter((candidate) => keyOf(candidate) === key);
+            const src = rules.length === 1 ? rules[0].src : null;
+            const hash = src && verified.get(src);
+            if (!src || !hash || trusted.faces.get(key) !== hash) continue;
+            const request = requests.find(({ url }) => url === src);
+            const platformFontFamily =
+              request && decodedFamilies.get(decodeFamilyName(request.requestId));
+            if (!platformFontFamily) continue;
+            const { fontFamily, fontWeight, fontStyle, unicodeRange } = face;
+            cssBindings.push({
+              fontFamily,
+              fontWeight,
+              fontStyle,
+              unicodeRange,
+              src,
+              platformFontFamily,
+            });
+          }
+        }
+      }
+      boundFaces.push(...cssBindings);
       for (const face of faces) {
         if (face.status === "error") errors.push(`document font failed: ${face.family}`);
       }
@@ -545,7 +656,23 @@ export async function watchBrowserFonts(
                 weight !== undefined &&
                 sources.some((face) => {
                   const { min, max } = weightRange(face.fontWeight);
-                  return weight >= min && weight <= max && covers(face.unicodeRange, character);
+                  if (weight < min || weight > max || !covers(face.unicodeRange, character)) {
+                    return false;
+                  }
+                  if (!cssBindings.includes(face)) return true;
+                  return (
+                    cssDeclarations.filter((candidate) => {
+                      const range = weightRange(candidate.fontWeight);
+                      return (
+                        candidate.status === "loaded" &&
+                        candidate.stretch === "normal" &&
+                        isExpectedFamily(candidate) &&
+                        weight >= range.min &&
+                        weight <= range.max &&
+                        covers(candidate.unicodeRange, character)
+                      );
+                    }).length === 1
+                  );
                 });
               return hasBoundSource
                 ? []
@@ -590,7 +717,7 @@ export async function watchBrowserFonts(
           );
         }
       }
-      return { faces, usedFaces: loaded, events, assets, canceled, errors };
+      return { faces, usedFaces: loaded, cssBindings, events, assets, canceled, errors };
     },
   };
 }

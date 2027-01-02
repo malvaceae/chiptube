@@ -52,10 +52,17 @@ test("visual settlement requires the late Japanese label, the exact route and ge
       }
       return;
     }
-    const weighted = path.includes("weight");
+    const weighted = /weight|source-event/.test(path);
     const cssRules = path.includes("missing-weight")
       ? rules.replace(/@font-face\s*\{[^}]*font-weight:\s*600\s*;[^}]*\}/g, "")
-      : rules;
+      : path.includes("source-event-ambiguous")
+        ? rules.replace(/src:([^;]+);/g, 'src:$1,url(/ambiguous.woff2) format("woff2");')
+        : path.includes("source-event-wrong-range")
+          ? rules.replace(
+              /unicode-range:([^;}]*U\+4F5C[^;}]*U\+54C1[^;}]*)([;}])/gi,
+              "unicode-range:$1,U+1F6FF$2",
+            )
+          : rules;
     response.writeHead(200, { "content-type": "text/html; charset=utf-8" }).end(`
       <!doctype html><html lang="ja"><meta charset="utf-8">
       <style>${cssRules} summary { display: block; font-family: "IBM Plex Sans JP", sans-serif;
@@ -73,6 +80,9 @@ test("visual settlement requires the late Japanese label, the exact route and ge
       "late",
       "late-weight",
       "missing-weight",
+      "source-event-missing",
+      "source-event-ambiguous",
+      "source-event-wrong-range",
       "wrong-route",
       "navigation",
       "failed",
@@ -84,18 +94,43 @@ test("visual settlement requires the late Japanese label, the exact route and ge
       try {
         const page = await browser.openPage(375, 800);
         const url = `${origin}/settings?tab=profile&case=${mode}`;
-        const probe = mode.includes("weight")
-          ? {
-              ...deleteProbe,
-              weight: 700,
-              faces: [
-                {
-                  ...deleteProbe.faces[0],
-                  postScript: mode === "late-weight" ? "IBMPlexSansJP-SemiBold" : jaFace.postScript,
-                },
-              ],
-            }
-          : deleteProbe;
+        const omitSourceEvent = mode.startsWith("source-event");
+        if (omitSourceEvent) {
+          const onEvent = page.onEvent.bind(page);
+          page.onEvent = (listener) =>
+            onEvent((method, params) => {
+              const face = params.font as
+                | { fontFamily?: string; fontWeight?: string; unicodeRange?: string }
+                | undefined;
+              if (
+                method === "CSS.fontsUpdated" &&
+                face?.fontFamily === jaFace.family &&
+                face.fontWeight === "600" &&
+                face.unicodeRange?.includes("U+4F5C") &&
+                face.unicodeRange.includes("U+54C1")
+              )
+                return;
+              listener(method, params);
+            });
+        }
+        const probe =
+          mode.includes("weight") || omitSourceEvent
+            ? {
+                ...deleteProbe,
+                weight: 700,
+                text: omitSourceEvent ? /^作品$/ : deleteProbe.text,
+                faces: [
+                  {
+                    ...deleteProbe.faces[0],
+                    glyphCount: omitSourceEvent ? 2 : 8,
+                    postScript:
+                      mode === "late-weight" || omitSourceEvent
+                        ? "IBMPlexSansJP-SemiBold"
+                        : jaFace.postScript,
+                  },
+                ],
+              }
+            : deleteProbe;
         const capture = await watchVisualCapture(
           page,
           { url, locale: "ja", probes: [probe] },
@@ -114,7 +149,8 @@ test("visual settlement requires the late Japanese label, the exact route and ge
             continue;
           }
           const settled = capture.settled(mode === "clipped" ? 1_500 : 8_000);
-          const accepts = mode === "late" || mode === "late-weight";
+          const accepts =
+            mode === "late" || mode === "late-weight" || mode === "source-event-missing";
           const checked = accepts
             ? settled
             : assert.rejects(
@@ -122,6 +158,8 @@ test("visual settlement requires the late Japanese label, the exact route and ge
                 {
                   navigation: /Navigation during visual settlement/,
                   "missing-weight": /no matching verified face source for .*@600/,
+                  "source-event-ambiguous": /U\+4F5C@600, U\+54C1@600/,
+                  "source-event-wrong-range": /U\+4F5C@600, U\+54C1@600/,
                   failed: /HTTP status|loadingFailed|ERR_/,
                   literal: /invalid WOFF2 signature/,
                   clipped: /Expected target text is not visible/,
@@ -135,12 +173,13 @@ test("visual settlement requires the late Japanese label, the exact route and ge
           } else {
             const className = mode === "clipped" ? "sr" : mode === "fallback" ? "fallback" : "";
             await page.eval(`document.querySelector("main").innerHTML =
-              '<form><details><summary class="${className}">アカウントを削除</summary></details></form>'`);
+              '<form><details><summary class="${className}">${omitSourceEvent ? "作品" : "アカウントを削除"}</summary></details></form>'`);
           }
           const result = await checked;
           if (accepts) {
             assert.ok(result && result.proof.assets.length > 0);
-            assert.match(result.frame.targets[0]?.text ?? "", deleteProbe.text);
+            assert.match(result.frame.targets[0]?.text ?? "", probe.text);
+            if (omitSourceEvent) assert.equal(result.proof.cssBindings.length, 1);
             assert.ok(
               result.glyphs.rows[0].fonts.some(
                 ({ postScriptName }) => postScriptName === probe.faces[0].postScript,
