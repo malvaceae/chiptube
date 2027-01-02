@@ -106,7 +106,11 @@ export async function listTunes(
       ? { ...position(last.id, last.ordered_at), likes: Number(last.like_count) }
       : position(last.id, last.ordered_at);
   return {
-    items: await hydrateTunes(db, rows.slice(0, limit)),
+    items: await hydrateTunes(
+      db,
+      rows.slice(0, limit),
+      library?.kind === "owned" ? library.userId : undefined,
+    ),
     next,
     total: count ? Number(count.count) : null,
   };

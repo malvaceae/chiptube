@@ -62,6 +62,15 @@ const midi = Buffer.from(
 );
 const fields = { title: "Test", description: "", status: "published" as const, tags: ["A", "Ｂ"] };
 
+function publicFields({
+  id,
+  username,
+  displayName,
+  bio,
+}: Awaited<ReturnType<typeof updateProfile>>) {
+  return { id, username, displayName, bio };
+}
+
 async function seedUser(id: string) {
   await db
     .insertInto("users")
@@ -154,7 +163,7 @@ test("publication is atomic with tags, protects the original and survives a lost
     }),
     /Tag failure/,
   );
-  const [tune] = await hydrateTunes(db, [await read(first.id)]);
+  const [tune] = await hydrateTunes(db, [await read(first.id)], "author");
   assert.equal(tune.createdAt, new Date(existing.created_at).toISOString());
   assert.equal(tune.title, fields.title);
   assert.equal(tune.status, "published");
@@ -403,15 +412,16 @@ test("reading a session cannot create an account or restore a deleted one", asyn
     displayName: "Composer",
     bio: "new",
   });
+  assert.ok(renamed.createdAt);
   assert.equal(await publicProfile(db, user.username), null);
-  assert.deepEqual(await publicProfile(db, "renamed"), renamed);
+  assert.deepEqual(await publicProfile(db, "renamed"), publicFields(renamed));
   const changed = await updateProfile(db, user.id, { bio: "second tab" });
   assert.deepEqual(changed, { ...renamed, bio: "second tab" });
   assert.equal((await lookupAccount(db, id.userSub, key))?.username, "renamed");
   await seedUser("claimant");
   const claimed = await updateProfile(db, "claimant", { username: user.username });
-  assert.deepEqual(await publicProfile(db, user.username), claimed);
-  assert.deepEqual(await publicProfile(db, "renamed"), changed);
+  assert.deepEqual(await publicProfile(db, user.username), publicFields(claimed));
+  assert.deepEqual(await publicProfile(db, "renamed"), publicFields(changed));
 });
 
 test("reusing a username leaves tunes, comments and edit rights with the original account", async () => {
@@ -446,7 +456,7 @@ test("only one concurrent claim succeeds and the other profile stays intact", as
       assert.deepEqual(await publicProfile(db, ids[i]), before[i]);
     } else {
       assert.equal(await publicProfile(db, ids[i]), null);
-      assert.deepEqual(await publicProfile(db, "shared"), result.value);
+      assert.deepEqual(await publicProfile(db, "shared"), publicFields(result.value));
       assert.deepEqual(await updateProfile(db, ids[i], { username: "shared", bio: "edited" }), {
         ...result.value,
         bio: "edited",
@@ -810,7 +820,7 @@ test("account cleanup blocks new writes, removes all works and reconciles other 
   }
   assert.equal(await lookupAccount(db, subject.userSub, old, true), null);
   const claimed = await updateProfile(db, "after-removal", { username: me.username });
-  assert.deepEqual(await publicProfile(db, me.username), claimed);
+  assert.deepEqual(await publicProfile(db, me.username), publicFields(claimed));
   const fresh = await signInAccount(db, subject);
   assert.notEqual(fresh, old);
   assert.equal(await lookupAccount(db, subject.userSub, old), null);
@@ -993,6 +1003,37 @@ test("comment cursors survive deletion of the boundary and keep private discussi
   assert.deepEqual(await relatedTunes(db, id, 6), []);
   assert.equal((await listComments(db, id, "listener", { limit: 50 })).total, 0);
   assert.equal((await listComments(db, id, "author", { limit: 50 })).total, 50);
+});
+
+test("publishing a draft keeps its creation time private across public projections", async () => {
+  const title = "Private creation time";
+  const { id } = await finishUpload(db, files, "author", {
+    ...(await upload()),
+    title,
+    status: "draft",
+  });
+  const created = new Date("2020-01-01T00:00:00Z");
+  await db.updateTable("tunes").set({ created_at: created }).where("id", "=", id).execute();
+  const query = { sort: "latest", limit: 1, query: title } as const;
+  const owner = { kind: "owned", userId: "author" } as const;
+  assert.equal((await openTune(db, files, id, "author"))?.tune.createdAt, created.toISOString());
+  const updated = await updateTune(db, "author", { id, status: "published" });
+  assert.equal(updated.createdAt, created.toISOString());
+  assert.ok(updated.publishedAt);
+  assert.notEqual(updated.publishedAt, updated.createdAt);
+  assert.equal((await listTunes(db, query, owner)).items[0].createdAt, updated.createdAt);
+  for (const tune of [
+    (await listTunes(db, query)).items[0],
+    (await listTunes(db, query, { kind: "author", userId: "author" })).items[0],
+    (await describeTune(db, id, "author"))?.tune,
+    (await openTune(db, files, id))?.tune,
+    (await openTune(db, files, id, "listener"))?.tune,
+  ]) {
+    assert.equal(tune?.id, id);
+    assert.equal(tune?.publishedAt, updated.publishedAt);
+    assert.ok(!("createdAt" in tune!));
+    assert.ok(!JSON.stringify(tune).includes(created.toISOString()));
+  }
 });
 
 test("page metadata and signed MIDI access reflect visibility on each request", async () => {

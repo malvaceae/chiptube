@@ -76,6 +76,7 @@ export function updateTune(db: AppDatabase, owner: string, input: UpdateTuneInpu
       const [updated] = await hydrateTunes(
         tx,
         await tuneQuery(tx).where("tunes.id", "=", row.id).execute(),
+        owner,
       );
       return updated;
     },

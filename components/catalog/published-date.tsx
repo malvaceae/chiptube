@@ -13,8 +13,9 @@ function subscribe(callback: () => void) {
   return () => document.removeEventListener("visibilitychange", callback);
 }
 
-export function PublishedDate({ date, locale }: { date: string; locale: Locale }) {
+export function PublishedDate({ date, locale }: { date: string | undefined; locale: Locale }) {
   const now = useSyncExternalStore(subscribe, today, () => null);
+  if (!date) return null;
   const absolute = formatDate(date, locale);
   if (!absolute) return null;
   const elapsed = now === null ? -1 : now - localDay(new Date(date));

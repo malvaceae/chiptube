@@ -78,6 +78,7 @@ async function loadTagsByTuneIds(
 export async function hydrateTunes(
   db: AppDatabase,
   rows: InferResult<ReturnType<typeof tuneQuery>>,
+  viewer?: string,
 ): Promise<TuneListItem[]> {
   const tagMap = await loadTagsByTuneIds(
     db,
@@ -103,7 +104,7 @@ export async function hydrateTunes(
       displayName: row.author_display_name,
     },
     publishedAt: toIsoString(row.published_at),
-    createdAt: toIsoString(row.created_at)!,
+    ...(viewer === row.author_id ? { createdAt: toIsoString(row.created_at)! } : {}),
   }));
 }
 
@@ -145,7 +146,7 @@ export async function openTune(db: AppDatabase, files: MidiFiles, id: string, vi
   const row = await query.select("tunes.midi_file_key").executeTakeFirst();
   if (!row) return null;
   const [[tune], midiFileHandle] = await Promise.all([
-    hydrateTunes(db, [row]),
+    hydrateTunes(db, [row], viewer),
     files.getFileHandle(row.midi_file_key, { expiresIn: 60 }),
   ]);
   return {

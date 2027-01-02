@@ -32,11 +32,11 @@ function profile(
 export function publicProfile(db: AppDatabase, username: string) {
   return db
     .selectFrom("users")
-    .select(profileColumns)
+    .select(["id", "username", "display_name as displayName", "bio"])
     .where("deleting_at", "is", null)
     .where("username", "=", username)
     .executeTakeFirst()
-    .then((row) => (row ? profile(row) : null));
+    .then((row) => row ?? null);
 }
 
 function verifiedAddress(claims: Identity["claims"]) {

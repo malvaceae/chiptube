@@ -31,7 +31,7 @@ export interface UserProfile {
   username: string;
   displayName: string;
   bio: string;
-  createdAt: string;
+  createdAt?: string;
 }
 
 export interface TuneAuthor {
@@ -63,7 +63,7 @@ export interface TuneListItem {
   tags: TuneTagItem[];
   author: TuneAuthor;
   publishedAt: string | null;
-  createdAt: string;
+  createdAt?: string;
 }
 
 export interface TuneCommentItem {
