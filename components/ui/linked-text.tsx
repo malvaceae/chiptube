@@ -12,13 +12,13 @@ export function LinkedText({ text, start = 0, end = text.length }: LinkedTextPro
   const links = useMemo(() => findLinks(text), [text]);
   const nodes: ReactNode[] = [];
   let shown = start;
-  for (const { start: from, url } of links) {
+  for (const { start: from, url, href } of links) {
     const to = from + url.length;
     if (to <= start || from >= end) continue;
     const head = Math.max(from, start);
     nodes.push(
       text.slice(shown, head),
-      <a key={from} className="textLink" href={url} rel="ugc nofollow noopener" target="_blank">
+      <a key={from} className="textLink" href={href} rel="ugc nofollow noopener" target="_blank">
         {text.slice(head, Math.min(to, end))}
       </a>,
     );
