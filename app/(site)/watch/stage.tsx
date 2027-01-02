@@ -4,6 +4,7 @@ import {
   useRef,
   useSyncExternalStore,
   type KeyboardEvent,
+  type PointerEvent,
   type ReactNode,
   type RefObject,
 } from "react";
@@ -78,7 +79,7 @@ export function Stage({
     timer.current = window.setTimeout(() => {
       if (!el.isConnected || document.querySelector(":popover-open,dialog[open]")) return;
       if (
-        deck.matches(":has(:focus-visible)") ||
+        deck.matches(":has([data-seek-gesture], :focus-visible:not([data-pointer-seek]))") ||
         (deck.matches(":hover") && matchMedia("(hover:hover)").matches)
       )
         return;
@@ -86,6 +87,10 @@ export function Stage({
       deck.inert = true;
     }, 2400);
   }, [playing, viewer]);
+
+  function wakeAfterSeek(event: PointerEvent<HTMLFieldSetElement>) {
+    if ((event.target as Element).closest(".scrollSeek")) wake();
+  }
 
   useLayoutEffect(() => {
     if (!full) return;
@@ -170,6 +175,20 @@ export function Stage({
     };
   }, [full, setFull, display, viewer]);
 
+  function revealCenterPlay(el: HTMLFieldSetElement) {
+    // 標準のスクロールとボタンの描画が済んでから、見えていない分だけ位置を補正する。
+    requestAnimationFrame(() => {
+      const button = el.querySelector(".centerplay:focus-visible");
+      if (!button || document.activeElement !== button || el.closest(".view.full")) return;
+      const icon = button.querySelector("svg")?.getBoundingClientRect();
+      if (!icon) return;
+      const top = document.querySelector("header.top")?.getBoundingClientRect().bottom ?? 0;
+      const bottom = document.documentElement.clientHeight;
+      if (icon.top < top) window.scrollBy(0, -Math.ceil(top - icon.top));
+      else if (icon.bottom > bottom) window.scrollBy(0, Math.ceil(icon.bottom - bottom));
+    });
+  }
+
   function keydown(event: KeyboardEvent<HTMLFieldSetElement>) {
     wake();
     if (
@@ -181,18 +200,7 @@ export function Stage({
       !event.metaKey &&
       !(event.target as Element).closest(".centerplay")
     ) {
-      const el = event.currentTarget;
-      // Tabの標準スクロール後に補正し、再試行などのフォーカス復元ではスクロールしない。
-      requestAnimationFrame(() => {
-        const button = el.querySelector(".centerplay:focus-visible");
-        if (!button || document.activeElement !== button || el.closest(".view.full")) return;
-        const icon = button.querySelector("svg")?.getBoundingClientRect();
-        if (!icon) return;
-        const top = document.querySelector("header.top")?.getBoundingClientRect().bottom ?? 0;
-        const bottom = document.documentElement.clientHeight;
-        if (icon.top < top) window.scrollBy(0, -Math.ceil(top - icon.top));
-        else if (icon.bottom > bottom) window.scrollBy(0, Math.ceil(icon.bottom - bottom));
-      });
+      revealCenterPlay(event.currentTarget);
     }
     if (
       event.key === "Enter" &&
@@ -248,6 +256,8 @@ export function Stage({
         reveal.current = event.currentTarget.classList.contains("asleep");
         if (!reveal.current) wake();
       }}
+      onPointerUp={wakeAfterSeek}
+      onPointerCancel={wakeAfterSeek}
       onClickCapture={(event) => {
         // 非表示中の最初のタップでは再生を切り替えず、操作欄だけを戻す。
         if (event.detail > 0 && reveal.current && (event.target as Element).closest(".stage")) {
@@ -287,11 +297,14 @@ export function Stage({
         setSettings={setSettings}
         full={full}
         toggleFull={toggleFull}
-        onToggle={() => {
+        onToggle={(event) => {
+          const keyboardPause =
+            playing && event.detail === 0 && event.currentTarget.matches(":focus-visible");
           onToggle();
-          viewer.current
-            ?.querySelector<HTMLButtonElement>(".centerplay")
-            ?.focus({ preventScroll: true });
+          const el = viewer.current;
+          if (!el) return;
+          el.querySelector<HTMLButtonElement>(".centerplay")?.focus({ preventScroll: true });
+          if (!full && keyboardPause) revealCenterPlay(el);
         }}
         wake={wake}
       />

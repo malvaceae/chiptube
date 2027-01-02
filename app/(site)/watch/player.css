@@ -151,6 +151,9 @@ body:has(.view.full) {
 .scrollSeek input {
   pointer-events: none;
 }
+.scrollSeek input[data-pointer-seek]:focus-visible {
+  outline: none;
+}
 .deck > .line {
   flex-wrap: wrap;
   padding-inline: 14px;

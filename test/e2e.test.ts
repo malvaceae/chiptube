@@ -2375,7 +2375,19 @@ test("regression: Watch fills the player column through height changes and rotat
   });
 });
 
-async function swipeWatch(page: CdpPage, selector: string, x: number, y: number) {
+async function swipeWatch(
+  page: CdpPage,
+  selector: string,
+  x: number,
+  y: number,
+  path: readonly (readonly [number, number])[] = [
+    [0, -15],
+    [0, -30],
+    [0, -45],
+    [0, -60],
+    [0, -75],
+  ],
+) {
   const before = await page.eval<{ time: string; elapsed: string; scroll: number }>(`(() => {
     const target = document.elementFromPoint(${x}, ${y});
     if (!target?.closest(${JSON.stringify(selector)})) throw Error("Swipe target missed");
@@ -2410,10 +2422,10 @@ async function swipeWatch(page: CdpPage, selector: string, x: number, y: number)
     return window.watchSwipe();
   })()`);
   await page.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x, y }] });
-  for (const dy of [15, 30, 45, 60, 75]) {
+  for (const [dx, dy] of path) {
     await page.send("Input.dispatchTouchEvent", {
       type: "touchMove",
-      touchPoints: [{ x, y: y - dy }],
+      touchPoints: [{ x: x + dx, y: y + dy }],
     });
     await page.raf();
   }
@@ -2472,10 +2484,29 @@ test("regression: short Watch fills the safe width and scrolls from the stage", 
   });
 });
 
-for (const [width, height] of [
-  [568, 240],
-  [390, 844],
-]) {
+for (const [width, height, drift] of [
+  [
+    568,
+    240,
+    [
+      [9, -2],
+      [10, -20],
+      [10, -45],
+      [10, -80],
+    ],
+  ],
+  [
+    390,
+    844,
+    [
+      [8, -6],
+      [9, -14],
+      [9, -30],
+      [9, -55],
+      [9, -80],
+    ],
+  ],
+] as const) {
   test(`regression: Watch seek pans without activation at ${width}×${height}`, async () => {
     await withBrowserPage(async (page, tuneId) => {
       await openTunePage(page, tuneId);
@@ -2494,7 +2525,7 @@ for (const [width, height] of [
         const box = document.querySelector(".deck .seek").getBoundingClientRect();
         return { x: box.left + box.width / 2, y: box.top + box.height / 2 };
       })()`);
-      await swipeWatch(page, ".deck .seek", x, y);
+      await swipeWatch(page, ".deck .seek", x, y, drift);
     });
   });
 }
@@ -2530,6 +2561,127 @@ test("regression: short Watch reveals center Play on Shift+Tab", async () => {
     await page.raf();
     assert.equal(await page.eval("scrollY"), y);
     await page.assertActiveElement(".centerplay", "manual scrolling preserves focus");
+  });
+});
+
+for (const touch of [true, false]) {
+  test(`regression: Watch Seek supports deliberate ${touch ? "touch" : "mouse"} without a keyboard ring`, async () => {
+    await withBrowserPage(async (page, tuneId) => {
+      await openTunePage(page, tuneId);
+      await page.setViewport(touch ? 568 : 1280, touch ? 240 : 800, touch);
+      await page.setTouchEmulation(touch);
+      const seek = ".deck .seek input";
+      await page.waitFor(`Boolean(document.querySelector("${seek}:enabled"))`, "seek ready");
+      const { left, width, y } = await page.eval<{
+        left: number;
+        width: number;
+        y: number;
+      }>(`(() => {
+        const seek = document.querySelector("${seek}");
+        seek.scrollIntoView({block:"center"});
+        const r = seek.getBoundingClientRect();
+        return {left:r.left, width:r.width, y:r.top+r.height/2};
+      })()`);
+      const point = (fraction: number) => ({ x: left + width * fraction, y });
+      const value = () => page.eval<number>(`+document.querySelector("${seek}").value`);
+      if (touch) {
+        await page.send("Input.dispatchTouchEvent", {
+          type: "touchStart",
+          touchPoints: [point(0.25)],
+        });
+        assert.equal(await value(), 0, "touch starts without seeking");
+        await page.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+      } else {
+        const { x, y } = point(0.25);
+        await page.clickAt(x, y);
+      }
+      await page.raf();
+      assert.equal(await value(), 25);
+      await page.assertActiveElement(seek, "pointer seek focuses the range");
+      const outline = () =>
+        page.eval<string>("getComputedStyle(document.activeElement).outlineStyle");
+      assert.equal(await outline(), "none", "pointer focus has no keyboard ring");
+      if (touch) {
+        await page.send("Input.dispatchTouchEvent", {
+          type: "touchStart",
+          touchPoints: [point(0.75)],
+        });
+        await page.send("Input.dispatchTouchEvent", { type: "touchCancel", touchPoints: [] });
+        assert.equal(await value(), 25, "cancel before intent preserves position");
+        await page.send("Input.dispatchTouchEvent", {
+          type: "touchStart",
+          touchPoints: [point(0.25)],
+        });
+        await page.send("Input.dispatchTouchEvent", {
+          type: "touchMove",
+          touchPoints: [point(0.6)],
+        });
+        await page.waitFor(`+document.querySelector("${seek}").value === 60`, "live touch drag");
+        await page.send("Input.dispatchTouchEvent", { type: "touchCancel", touchPoints: [] });
+      } else {
+        await page.send("Input.dispatchMouseEvent", {
+          type: "mousePressed",
+          button: "left",
+          buttons: 1,
+          clickCount: 1,
+          ...point(0.25),
+        });
+        await page.send("Input.dispatchMouseEvent", {
+          type: "mouseMoved",
+          buttons: 1,
+          ...point(0.6),
+        });
+        await page.waitFor(`+document.querySelector("${seek}").value === 60`, "live mouse drag");
+        await page.send("Input.dispatchMouseEvent", {
+          type: "mouseReleased",
+          button: "left",
+          buttons: 0,
+          clickCount: 1,
+          ...point(0.6),
+        });
+      }
+      assert.equal(await value(), 60);
+      await page.pressKey("ArrowRight");
+      await page.assertActiveElement(seek, "keyboard seek keeps range focus");
+      assert.equal(await value(), 61);
+      assert.notEqual(await outline(), "none", "keyboard operation shows the focus ring");
+    });
+  });
+}
+
+test("regression: short Watch reveals center Play on keyboard pause", async () => {
+  await withBrowserPage(async (page, tuneId) => {
+    await openTunePage(page, tuneId);
+    await page.setViewport(568, 240);
+    await page.waitFor(
+      'Boolean(document.querySelector(".deck .transport:enabled"))',
+      "transport ready",
+    );
+    const focusTransport = () =>
+      page.eval(`(() => {
+      const transport = document.querySelector(".deck .transport");
+      transport.scrollIntoView({block:"center"});
+      transport.focus({preventScroll:true});
+    })()`);
+    await focusTransport();
+    await page.pressKey("Enter");
+    await page.waitFor('Boolean(document.querySelector(".centerplay.on"))', "playing");
+    await focusTransport();
+    await page.pressKey("Enter");
+    await page.waitFor('Boolean(document.querySelector(".centerplay:not(.on) svg"))', "paused");
+    await page.assertActiveElement(
+      ".centerplay:focus-visible",
+      "keyboard pause focuses center Play",
+    );
+    await page.raf();
+    assert.ok(
+      await page.eval(`(() => {
+        const icon = document.querySelector(".centerplay svg").getBoundingClientRect();
+        return icon.top >= document.querySelector("header.top").getBoundingClientRect().bottom &&
+          icon.bottom <= innerHeight;
+      })()`),
+      "keyboard pause reveals the center icon",
+    );
   });
 });
 
