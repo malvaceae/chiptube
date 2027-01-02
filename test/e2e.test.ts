@@ -535,7 +535,7 @@ test("Studio grid panel moves beside the trigger and back on resize", async () =
         hit: boolean;
       }>(`(() => {
         const trigger = document.querySelector(".snapValue").getBoundingClientRect();
-        const panel = document.querySelector("#toolPanel .toolContent").getBoundingClientRect();
+        const panel = document.querySelector("#toolPanel").getBoundingClientRect();
         const active = document.activeElement;
         const rect = active.getBoundingClientRect();
         return {
@@ -563,14 +563,15 @@ test("Studio grid panel moves beside the trigger and back on resize", async () =
   }
 });
 
-test("Studio tool panels open above the footer or center without anchor support", async () => {
+test("Studio tool panels open next to their triggers and return keyboard focus", async () => {
   const browser = await CdpBrowser.launch();
   try {
-    for (const { trigger, tool, fallback } of [
-      { trigger: ".guideBtn", tool: "help", fallback: false },
-      { trigger: ".snapValue", tool: "grid", fallback: true },
+    for (const { trigger, tool, height, above } of [
+      { trigger: ".guideBtn", tool: "help", height: 720, above: true },
+      { trigger: ".snapValue", tool: "grid", height: 800, above: false },
+      { trigger: ".editTrigger", tool: "edit", height: 800, above: false },
     ]) {
-      const page = await browser.openPage(1280, fallback ? 420 : 720);
+      const page = await browser.openPage(1280, height);
       const url = new URL("/studio", baseUrl).href;
       await page.send("Network.setCookie", {
         name: "chiptube-display",
@@ -581,36 +582,15 @@ test("Studio tool panels open above the footer or center without anchor support"
       await page.waitFor('!!document.querySelector("#stamp")', "Studio editor");
       await page.eval("document.fonts.ready.then(() => undefined)");
 
-      if (fallback) {
-        // このページのStudio配置条件だけを無効にしてフォールバックを使う。
-        const disabled = await page.eval<boolean>(`(() => {
-          for (const sheet of document.styleSheets) {
-            const index = [...sheet.cssRules].findIndex(rule =>
-              rule instanceof CSSSupportsRule &&
-              rule.conditionText.includes("anchor-size(width)") &&
-              [...rule.cssRules].some(child => child.selectorText === ".toolAnchorSize")
-            );
-            if (index >= 0) {
-              sheet.deleteRule(index);
-              return true;
-            }
-          }
-          return false;
-        })()`);
-        assert.ok(disabled, "Studio anchor capability override");
-      }
-
       const selector = JSON.stringify(trigger);
       await page.eval(`document.querySelector(${selector}).focus()`);
       await page.assertActiveElement(trigger, `${tool} opener`);
       await page.pressKey("Enter");
-      const panel = `#toolPanel:popover-open [data-tool="${tool}"]`;
+      const panel = `#toolPanel:popover-open[data-tool="${tool}"]`;
       await page.waitFor(`!!document.querySelector(${JSON.stringify(panel)})`, tool);
       await page.raf(3);
       const state = await page.eval<{
         gap: number;
-        x: number;
-        y: number;
         inside: boolean;
         hit: boolean;
       }>(`(() => {
@@ -620,9 +600,7 @@ test("Studio tool panels open above the footer or center without anchor support"
         const active = document.activeElement;
         const button = active.getBoundingClientRect();
         return {
-          gap: opener.top - rect.bottom,
-          x: (rect.left + rect.right - innerWidth) / 2,
-          y: (rect.top + rect.bottom - innerHeight) / 2,
+          gap: ${above} ? opener.top - rect.bottom : rect.top - opener.bottom,
           inside: rect.left >= 0 && rect.top >= 0 &&
             rect.right <= innerWidth && rect.bottom <= innerHeight,
           hit: active.matches("button") && content.contains(active) && active.contains(
@@ -630,19 +608,87 @@ test("Studio tool panels open above the footer or center without anchor support"
           ),
         };
       })()`);
-      if (fallback) {
-        assert.ok(
-          Math.abs(state.x) < 1 && Math.abs(state.y) < 1,
-          `fallback offset: ${state.x}, ${state.y}`,
-        );
-      } else {
-        assert.ok(Math.abs(state.gap - 5) < 1, `help panel gap above opener: ${state.gap}px`);
-      }
+      assert.ok(Math.abs(state.gap - 5) < 1, tool + " panel gap: " + state.gap + "px");
       assert.ok(state.inside && state.hit, `${tool} panel bounds and focused button hit`);
       await page.pressKey("Escape");
       await page.waitFor('!document.querySelector("#toolPanel:popover-open")', `closed ${tool}`);
       await page.assertActiveElement(trigger, `${tool} opener after Escape`);
     }
+  } finally {
+    await browser.close();
+  }
+});
+
+test("Studio Edit keeps a visible focused row in view when its panel shrinks", async () => {
+  const browser = await CdpBrowser.launch();
+  try {
+    const page = await browser.openPage(1280, 800);
+    const url = new URL("/studio", baseUrl).href;
+    await page.send("Network.setCookie", {
+      name: "chiptube-display",
+      value: "ja.light.light",
+      url,
+    });
+    await page.goto(url);
+    await page.waitFor('!!document.querySelector("#stamp")', "Studio editor");
+    await page.eval(
+      'document.fonts.ready.then(() => document.querySelector(".editTrigger").focus())',
+    );
+    await page.pressKey("Enter");
+    await page.waitFor('!!document.querySelector("#toolPanel:popover-open")', "Edit");
+    await page.eval(
+      '[...document.querySelectorAll("#toolPanel .menu button")].find(row => row.textContent.trim() === "先頭に戻る").focus()',
+    );
+    const state = () =>
+      page.eval<{
+        hit: boolean;
+        top: number;
+        x: number;
+        y: number;
+        row: string;
+        pageTop: number;
+      }>(`(() => {
+        const panel = document.querySelector("#toolPanel:popover-open");
+        const active = document.activeElement;
+        const box = panel.getBoundingClientRect();
+        const rect = active.getBoundingClientRect();
+        return {
+          hit: active.contains(document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2)),
+          top: panel.scrollTop, x: box.x + 25, y: box.y + 70,
+          row: active.textContent.trim(), pageTop: scrollY
+        };
+      })()`);
+    const wide = await state();
+    assert.ok(wide.hit);
+    assert.equal(wide.top, 0);
+    await page.setViewport(1280, 240);
+    await page.raf(3);
+    const short = await state();
+    assert.ok(short.hit && short.top > 0);
+    assert.equal(short.row, wide.row);
+    assert.equal(short.pageTop, wide.pageTop);
+
+    await page.send("Input.dispatchMouseEvent", {
+      type: "mouseWheel",
+      x: short.x,
+      y: short.y,
+      deltaX: 0,
+      deltaY: -140,
+    });
+    await page.waitFor(
+      `document.querySelector("#toolPanel").scrollTop < ${short.top}`,
+      "panel scrolled",
+    );
+    const manual = await state();
+    assert.equal(manual.hit, false);
+    await page.setViewport(1280, 220);
+    await page.raf(3);
+    const resized = await state();
+    assert.equal(resized.top, manual.top);
+    assert.equal(resized.row, wide.row);
+    assert.equal(resized.pageTop, wide.pageTop);
+    await page.pressKey("Escape");
+    await page.assertActiveElement(".editTrigger", "Edit opener after Escape");
   } finally {
     await browser.close();
   }
