@@ -55,6 +55,7 @@ html:has(.dock) {
   gap: clamp(22px, 5vw - 26px, 30px);
 }
 .logo {
+  --wordmark-em: 21px;
   display: inline-flex;
   flex: none;
   align-items: center;
@@ -62,11 +63,7 @@ html:has(.dock) {
   color: var(--fg);
   text-decoration: none;
   border-radius: 4px;
-  line-height: 1.3;
   gap: 8px;
-  font-size: 20px;
-  letter-spacing: -0.04em;
-  font-weight: 850;
 }
 .logo:hover {
   color: var(--a);
@@ -83,15 +80,16 @@ nav :is(button, a) {
 .top nav .gotoStudio:hover {
   color: var(--a);
 }
-.logo span {
-  font-family: var(--mono);
-  font-size: 21px;
-  letter-spacing: -1.1px;
-  font-weight: 850;
+.logoWordmark {
+  --wordmark-tracking-adjustment: 0px;
+  /* 行ボックス内での従来のベースラインを保つ。 */
+  --wordmark-baseline-offset: 0px;
+  inline-size: calc(4.380952 * var(--wordmark-em));
+  block-size: calc(1.1 * var(--wordmark-em));
+  translate: 0 calc(-0.01 * var(--wordmark-em) + var(--wordmark-baseline-offset));
 }
-.top .logo span {
-  font-size: 1.3125rem;
-  letter-spacing: -0.06875rem;
+.top .logo {
+  --wordmark-em: 1.3125rem;
 }
 nav {
   display: flex;
@@ -162,38 +160,57 @@ kbd {
     gap: 4px;
   }
   .top .logo {
-    gap: 5px;
+    --wordmark-em: 1.125rem;
+    --logo-mark-size: 28px;
+    --logo-gap: 5px;
+    container: site-logo / inline-size;
+    flex-shrink: 1;
+    justify-content: start;
+    inline-size: calc(var(--logo-mark-size) + var(--logo-gap) + 4.42 * var(--wordmark-em));
+    gap: var(--logo-gap);
   }
-  .top .logo span {
-    inline-size: 4.42em;
-    font-size: 1.125rem;
-    letter-spacing: -0.055em;
+  .top .logoWordmark {
+    --wordmark-tracking-adjustment: -2.619px;
+    margin-inline-end: calc(0.039048 * var(--wordmark-em));
   }
-  .top .logo svg {
-    width: 28px;
-    height: 28px;
+  .top .logoMark {
+    width: var(--logo-mark-size);
+    height: var(--logo-mark-size);
   }
   .top > .frame > .end {
-    gap: 2px;
+    /* 間隔を段階的に広げ、境界を越えたときにロゴが縮むのを防ぐ。 */
+    gap: clamp(0px, (100cqi - 188px - 9.25rem) / 4, 2px);
   }
   /* 右側の操作域と間隔をpx、Studioとロゴに必要な文字幅をremで見込む。 */
   @container site-header (inline-size < calc(188px + 9.25rem)) {
     .top .logo {
-      gap: 4px;
-    }
-    .top .logo span {
-      font-size: 1rem;
-    }
-    .top .logo svg {
-      width: 24px;
-      height: 24px;
-    }
-    .top > .frame > .end {
-      gap: 0;
+      --wordmark-em: 1rem;
+      --logo-mark-size: 24px;
+      --logo-gap: 4px;
     }
   }
   @container site-header (inline-size < calc(173px + 8.69rem)) {
-    .top .logo span {
+    .top .logo {
+      inline-size: var(--target);
+    }
+  }
+  /* 最小フォントサイズでStudioが広がったときも、残ったロゴ幅に収まる段階を選ぶ。 */
+  @container site-logo (inline-size < calc(33px + 4.9725rem - 0.02px)) {
+    .top .logoMark {
+      width: 24px;
+      height: 24px;
+      margin-inline-end: calc(4px - var(--logo-gap));
+    }
+    .top .logoWordmark {
+      --wordmark-em: 1rem;
+      --wordmark-baseline-offset: -1px;
+    }
+  }
+  @container site-logo (inline-size < calc(28px + 4.42rem - 0.02px)) {
+    .top .logoMark {
+      margin-inline: calc((var(--target) - 24px) / 2) auto;
+    }
+    .top .logoWordmark {
       display: none;
     }
   }
@@ -202,19 +219,21 @@ kbd {
   /* 常設の検索欄の最小幅130pxも操作域に含める。 */
   @container site-header (inline-size < calc(412px + 8.69rem)) {
     .top .logo {
+      --wordmark-em: 1rem;
       gap: 4px;
     }
-    .top .logo span {
-      font-size: 1rem;
-      letter-spacing: -0.055em;
+    .top .logoWordmark {
+      --wordmark-tracking-adjustment: -2.619px;
+      --wordmark-baseline-offset: -1px;
+      margin-inline-end: calc(0.039048 * var(--wordmark-em));
     }
-    .top .logo svg {
+    .top .logoMark {
       width: 24px;
       height: 24px;
     }
   }
   @container site-header (inline-size < calc(401px + 7.25rem)) {
-    .top .logo span {
+    .top .logoWordmark {
       display: none;
     }
   }

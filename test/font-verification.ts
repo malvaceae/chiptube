@@ -63,12 +63,6 @@ export const fontScenarios: FontScenario[] = [
         weight: 600,
         faces: [{ family: "Inter", postScript: "Inter-SemiBold" }],
       },
-      {
-        selector: ".logo span",
-        text: /^ChipTube$/,
-        weight: 850,
-        faces: [{ family: mono, postScript: "JetBrains-Mono-ExtraBold" }],
-      },
     ],
   },
   {

@@ -24,7 +24,7 @@ const ibmPlexSansJp = IBM_Plex_Sans_JP({
 const jetBrainsMono = JetBrains_Mono({
   subsets: ["latin"],
   variable: "--font-jetbrains-mono",
-  // 自動補正されたArialでは時刻とロゴの幅が等幅フォントの想定を超える。
+  // 自動補正されたArialでは時刻の幅が等幅フォントの想定を超える。
   adjustFontFallback: false,
   display: "fallback",
 });

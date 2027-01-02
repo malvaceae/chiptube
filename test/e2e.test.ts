@@ -1621,6 +1621,7 @@ test("regression: site header fits before hydration with safe insets and enlarge
       const layout = await page.eval<{
         name: string;
         wordmark: number;
+        wordmarkFits: boolean;
         studioSize: number;
         contentLeft: number;
         contentRight: number;
@@ -1634,12 +1635,20 @@ test("regression: site header fits before hydration with safe insets and enlarge
         const logo = frame.querySelector(".logo");
         const studio = frame.querySelector(".gotoStudio");
         const search = frame.querySelector("${width < 760 ? ".smSearch" : ".search"}");
-        const wordmark = getComputedStyle(logo.querySelector("span"));
+        const wordmark = logo.querySelector(".logoWordmark");
+        const wordmarkBox = wordmark.getBoundingClientRect();
+        const ink = wordmark.getBBox();
+        const inkRight = wordmarkBox.width
+          ? new DOMPoint(ink.x + ink.width, 0).matrixTransform(wordmark.getScreenCTM()).x
+          : 0;
         const style = getComputedStyle(frame);
         const box = frame.getBoundingClientRect();
         return {
           name: logo.getAttribute("aria-label"),
-          wordmark: wordmark.display === "none" ? 0 : parseFloat(wordmark.fontSize),
+          wordmark: wordmarkBox.height / 1.1,
+          wordmarkFits: wordmark.querySelectorAll("path").length === 8 &&
+            !wordmark.querySelector("text") &&
+            (!wordmarkBox.width || inkRight <= wordmarkBox.right),
           studioSize: parseFloat(getComputedStyle(studio).fontSize),
           contentLeft: box.left + parseFloat(style.paddingLeft),
           contentRight: box.right - parseFloat(style.paddingRight),
@@ -1650,7 +1659,8 @@ test("regression: site header fits before hydration with safe insets and enlarge
       })()`);
       const context = `${width}px, root ${rootSize}px, insets ${left}/${right}px`;
       assert.equal(layout.name, "ChipTube", context);
-      assert.equal(layout.wordmark, logoSize, context);
+      assert.ok(Math.abs(layout.wordmark - logoSize) < 0.02, context);
+      assert.ok(layout.wordmarkFits, context);
       assert.equal(layout.studioSize, rootSize * 0.875, context);
       assert.ok(layout.contentLeft >= left && layout.contentRight <= width - right, context);
       let previousRight = layout.contentLeft;
@@ -1669,6 +1679,46 @@ test("regression: site header fits before hydration with safe insets and enlarge
     }
   } finally {
     await browser.close();
+  }
+});
+
+test("regression: header controls fit before hydration with a browser minimum font size", async () => {
+  for (const minimumFontSize of [20, 24]) {
+    const browser = await CdpBrowser.launch({ minimumFontSize });
+    try {
+      const page = await browser.openPage(375, 740);
+      await page.setTouchEmulation(true);
+      await page.send("Network.setBlockedURLs", { urls: ["*/_next/static/*.js*"] });
+      await page.goto(baseUrl);
+      await page.eval("document.fonts.ready.then(() => true)");
+      let wordmarkVisible = false;
+      for (const width of [340, 367, 368, 375, 480]) {
+        await page.setViewport(width, 740, true);
+        const layout = await page.eval<{
+          fits: boolean;
+          hits: boolean;
+          wordmark: boolean;
+        }>(`(() => {
+          const selectors = [".logo", ".gotoStudio", ".smSearch", ".end > .minor", ".user"];
+          const controls = selectors.map(s => document.querySelector(".top " + s));
+          const boxes = controls.map(control => control.getBoundingClientRect());
+          return {
+            fits: boxes.every((box, i) =>
+              box.left >= (i ? boxes[i - 1].right : 0) - 0.05 && box.right <= ${width}),
+            hits: boxes.every((box, i) => box.width >= 44 && box.height >= 44 &&
+              controls[i].contains(document.elementFromPoint(
+                box.left + box.width / 2, box.top + box.height / 2))),
+            wordmark: !!controls[0].querySelector(".logoWordmark").getClientRects().length,
+          };
+        })()`);
+        const context = `${width}px, minimum ${minimumFontSize}px`;
+        assert.ok(layout.fits && layout.hits, context);
+        if (wordmarkVisible || width === 480) assert.ok(layout.wordmark, context);
+        wordmarkVisible = layout.wordmark;
+      }
+    } finally {
+      await browser.close();
+    }
   }
 });
 
