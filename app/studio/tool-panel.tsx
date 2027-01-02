@@ -55,7 +55,6 @@ export function ToolPanel({
   children: ReactNode;
 }) {
   const panel = useRef<HTMLElement>(null);
-  const scroller = useRef<HTMLDivElement>(null);
   const locale = useLocale();
   function close() {
     onClose();
@@ -64,11 +63,35 @@ export function ToolPanel({
 
   useLayoutEffect(() => {
     const el = panel.current!;
-    function checkTrigger() {
-      if (!el.matches(":popover-open") || anchor.getClientRects().length) return;
-      const moveFocus = el.contains(document.activeElement);
-      el.hidePopover();
-      if (moveFocus) focusOtherEditTrigger(anchor);
+    const viewport = el.closest<HTMLElement>(".studioViewport")!;
+    function place() {
+      if (!el.matches(":popover-open")) return;
+      if (!anchor.getClientRects().length) {
+        const moveFocus = el.contains(document.activeElement);
+        el.hidePopover();
+        if (moveFocus) focusOtherEditTrigger(anchor);
+        return;
+      }
+      const rect = anchor.getBoundingClientRect();
+      const { left: edge, width, height } = viewport.getBoundingClientRect();
+      const start = rect.left - edge;
+      const end = rect.right - edge;
+      const below = height - rect.bottom - 14;
+      const above = rect.top - 14;
+      const down = below >= above || el.scrollHeight + 2 <= below;
+      const w = el.offsetWidth;
+      const beside =
+        (name === "grid" || name === "zoom" || name === "edit") &&
+        el.scrollHeight + 2 > Math.max(above, below) &&
+        Math.max(start, width - end) >= w + 13;
+      if (beside) el.style.removeProperty("--panel-room");
+      else el.style.setProperty("--panel-room", (down ? below : above) + "px");
+      const h = el.offsetHeight;
+      const left = start > width / 2;
+      const x = beside ? (left ? start - w - 5 : end + 5) : left ? end - w : start;
+      const y = beside ? rect.top - h / 2 : down ? rect.bottom + 5 : rect.top - h - 5;
+      el.style.setProperty("--panel-left", Math.max(8, Math.min(width - w - 8, x)) + "px");
+      el.style.top = Math.max(8, Math.min(height - h - 8, y)) + "px";
     }
     function leave(event: FocusEvent) {
       if (event.target instanceof Node && !el.contains(event.target) && event.target !== anchor)
@@ -78,19 +101,23 @@ export function ToolPanel({
     // メニューの差し替えで起点を失うとEscで元のボタンに戻れない。
     anchor.focus({ preventScroll: true });
     el.showPopover({ source: anchor });
-    checkTrigger();
-    scroller.current!.scrollTop = 0;
+    place();
+    el.scrollTop = 0;
     const first =
       el.querySelector<HTMLButtonElement>(".gridOptions [aria-pressed=true]") ??
       el.querySelector<HTMLButtonElement>('.dialogIn button:enabled:not([aria-disabled="true"])') ??
       el.querySelector<HTMLButtonElement>(".dialogHead button");
     first?.focus({ preventScroll: true });
-    const observer = new ResizeObserver(checkTrigger);
+    const observer = new ResizeObserver(place);
+    observer.observe(el);
     observer.observe(anchor);
+    observer.observe(viewport);
+    window.addEventListener("resize", place);
     document.addEventListener("focusin", leave);
     return () => {
       observer.disconnect();
       document.removeEventListener("focusin", leave);
+      window.removeEventListener("resize", place);
       anchor.setAttribute("aria-expanded", "false");
       el.hidePopover();
     };
@@ -100,30 +127,27 @@ export function ToolPanel({
     <section
       id="toolPanel"
       ref={panel}
+      data-tool={name}
       popover="auto"
       aria-labelledby="toolTitle"
       onToggle={(event) => {
         if (!event.currentTarget.matches(":popover-open")) onClose();
       }}
     >
-      <div className="toolAnchorSize">
-        <div className="toolContent" ref={scroller} data-tool={name}>
-          <div className="dialogHead line">
-            <h2 id="toolTitle">{t(locale, titles[name])}</h2>
-            {name === "tracks" && clearSolos && <ClearSolos onClear={clearSolos} />}
-            <button
-              type="button"
-              className="ib"
-              aria-label={t(locale, "close")}
-              title={t(locale, "close")}
-              onClick={close}
-            >
-              <Icon name="close" />
-            </button>
-          </div>
-          <div className="dialogIn">{children}</div>
-        </div>
+      <div className="dialogHead line">
+        <h2 id="toolTitle">{t(locale, titles[name])}</h2>
+        {name === "tracks" && clearSolos && <ClearSolos onClear={clearSolos} />}
+        <button
+          type="button"
+          className="ib"
+          aria-label={t(locale, "close")}
+          title={t(locale, "close")}
+          onClick={close}
+        >
+          <Icon name="close" />
+        </button>
       </div>
+      <div className="dialogIn">{children}</div>
     </section>
   );
 }

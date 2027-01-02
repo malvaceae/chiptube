@@ -1,117 +1,18 @@
 #toolPanel {
   position: fixed;
-  inset: 0 var(--studio-right) var(--studio-bottom) var(--studio-left);
-  width: fit-content;
-  height: fit-content;
-  max-width: none;
-  max-height: none;
-  margin: auto;
+  inset: auto;
+  margin: 0;
   padding: 0;
-  border: 0;
-  overflow: visible;
-  pointer-events: none;
-  background: transparent;
-  color: var(--fg);
-}
-.toolContent {
-  --panel-width: min(360px, var(--studio-width) - 16px);
-  pointer-events: auto;
-  width: var(--panel-width);
-  max-height: calc(var(--studio-height) - 20px);
+  left: calc(var(--studio-left) + var(--panel-left, 0px));
+  inline-size: min(360px, calc(var(--studio-width) - 16px));
+  max-height: min(var(--studio-height) - 20px, max(160px, var(--panel-room, var(--studio-height))));
   overflow: auto;
   overscroll-behavior: contain;
   border: 1px solid var(--line);
   border-radius: 6px;
   background: var(--s);
+  color: var(--fg);
   box-shadow: 0 8px 26px #0104114d;
-}
-
-/* 内側のコンテナーに切り替わる前に、外側の寸法を長さとして確定する。 */
-@property --tool-x {
-  syntax: "<length>";
-  inherits: true;
-  initial-value: 0px;
-}
-@property --tool-y {
-  syntax: "<length>";
-  inherits: true;
-  initial-value: 0px;
-}
-@supports (inset: anchor(top)) and (width: anchor-size(width)) and (container-type: size) and
-  (position-visibility: always) and (translate: round(sign(100% - 1cqh) * 1cqw, 1px)) {
-  [popovertarget="toolPanel"][aria-expanded="true"] {
-    anchor-name: --studio-tool;
-  }
-  /* 画面を縮めて起点が見切れても、開いたパネルは操作できるようにする。 */
-  #toolPanel,
-  .toolAnchorSize {
-    position-anchor: --studio-tool;
-    position-visibility: always;
-    container-type: size;
-  }
-  /* 外側は編集領域の左上から起点まで、内側は起点と同じ大きさ。 */
-  #toolPanel {
-    inset: 0 anchor(left) anchor(top) var(--studio-left);
-    width: auto;
-    height: auto;
-    margin: 0;
-  }
-  .toolAnchorSize {
-    --tool-x: 100cqw;
-    --tool-y: 100cqh;
-    position: fixed;
-    top: 0;
-    left: var(--studio-left);
-    width: anchor-size(width);
-    height: anchor-size(height);
-  }
-  .toolContent {
-    /* 起点との間隔5pxと端の余白9pxを引く。高さの%はパネル自身を基準にする。 */
-    --above: calc(var(--tool-y) - 14px);
-    --below: calc(var(--studio-height) - var(--tool-y) - 100cqh - 14px);
-    --room: max(var(--above), var(--below));
-    --up: calc(max(0, sign(var(--above) - var(--below))) * max(0, sign(100% - var(--below))));
-    --vertical-y: calc(var(--tool-y) + 100cqh + 5px - var(--up) * (100% + 100cqh + 10px));
-    --leftward: max(0, sign(var(--tool-x) - var(--studio-width) / 2));
-    --limit-x: calc(var(--studio-width) - var(--panel-width) - 8px);
-    --vertical-x: clamp(
-      8px,
-      var(--tool-x) + var(--leftward) * (100cqw - var(--panel-width)),
-      var(--limit-x)
-    );
-    --side: 0;
-    max-height: min(var(--studio-height) - 20px, max(160px, var(--room)));
-    /* 端数を含む移動でパネル内の文字がぼやけるのを防ぐ。 */
-    translate: round(var(--vertical-x), 1px)
-      round(
-        clamp(
-          8px,
-          var(--vertical-y) + var(--side) * (var(--tool-y) - 50% - var(--vertical-y)),
-          var(--studio-height) - 100% - 8px
-        ),
-        1px
-      );
-  }
-  .toolContent:is([data-tool="edit"], [data-tool="grid"], [data-tool="zoom"]) {
-    --right-room: calc(var(--studio-width) - var(--tool-x) - 100cqw);
-    --can-fit: calc(
-      1 - max(0, sign(var(--panel-width) + 13px - max(var(--tool-x), var(--right-room))))
-    );
-    --side: calc(var(--can-fit) * max(0, sign(100% - var(--room))));
-    --side-x: clamp(
-      8px,
-      var(--tool-x) + 100cqw + 5px - var(--leftward) * (100cqw + 10px + var(--panel-width)),
-      var(--limit-x)
-    );
-    max-height: min(
-      var(--studio-height) - 20px,
-      max(160px, var(--room), var(--can-fit) * var(--studio-height))
-    );
-    /* 横移動も高さで判定するため、translateYの軸だけを横に向けて元に戻す。 */
-    transform: rotate(-90deg)
-      translateY(calc(var(--side) * (round(var(--side-x), 1px) - round(var(--vertical-x), 1px))))
-      rotate(90deg);
-  }
 }
 #toolPanel .dialogHead {
   padding: 6px 10px 6px 16px;
