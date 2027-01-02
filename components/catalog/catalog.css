@@ -159,6 +159,12 @@
 .miniId .name {
   width: fit-content;
 }
+.feed .songInfo .name {
+  display: block;
+  max-width: 100%;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
 .credit,
 .facts {
   display: flex;

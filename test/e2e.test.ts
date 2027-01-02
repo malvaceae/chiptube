@@ -1499,6 +1499,47 @@ test("reverse tab keeps the edited title below the sticky dialog heading", async
   });
 });
 
+test("home card titles keep one line and their full link names", async () => {
+  const { accountId, cookieHeader } = await ensureBrowserSession();
+  const query = "CardFit";
+  const titles = [query, query + " A long synthetic title for a narrow card 長い曲名の表示確認"];
+  const ids: string[] = [];
+  try {
+    for (const title of titles) {
+      const tune = await createTestTune(accountId, cookieHeader, title, "published");
+      ids.push(tune.id);
+    }
+    await withBrowserPage(async (page) => {
+      await page.goto(new URL("/?q=" + query, baseUrl).href);
+      await page.eval("document.fonts.ready.then(() => true)");
+      for (const width of [320, 324, 1280]) {
+        await page.setViewport(width, 800);
+        const links = await page.eval<
+          { text: string; label: string; height: number; overflow: boolean; ellipsis: string }[]
+        >(`Array.from(document.querySelectorAll(".feed .song a.name"), link => ({
+          text: link.textContent,
+          label: link.getAttribute("aria-label"),
+          height: link.getBoundingClientRect().height,
+          overflow: link.scrollWidth > link.clientWidth,
+          ellipsis: getComputedStyle(link).textOverflow,
+        }))`);
+        for (const title of titles) {
+          const link = links.find((item) => item.text === title);
+          assert.ok(link, `missing full title at ${width}px`);
+          assert.equal(link.label, title);
+          assert.equal(link.height, 24);
+          assert.equal(link.overflow, title !== query);
+          assert.equal(link.ellipsis, "ellipsis");
+        }
+      }
+    });
+  } finally {
+    await Promise.all(
+      ids.map((id) => withAuth(() => api.tunes.remove(accountId, id), cookieHeader)),
+    );
+  }
+});
+
 test("card play preserves the list position and a growing dock reveals the pager", async () => {
   const { accountId, cookieHeader } = await ensureBrowserSession();
   const title = "Dock Pager Regression";
