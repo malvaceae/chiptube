@@ -999,6 +999,76 @@ async function withBrowserPage<T>(fn: (page: CdpPage, tuneId: string) => Promise
   }
 }
 
+test("profile settings show the URL notice only while the username differs", async () => {
+  const { accountId, cookieHeader } = await ensureBrowserSession();
+  const previous = await withAuth(() => api.users.me(), cookieHeader);
+  assert.ok(previous);
+  const alternate = "profile-" + crypto.randomUUID().slice(0, 8);
+  try {
+    await withBrowserPage(async (page) => {
+      await page.goto(new URL("/settings?tab=profile", baseUrl).href);
+      await page.waitFor('Boolean(document.querySelector("#username"))', "profile form");
+      const notice = 'document.querySelector("#usernameRenameNotice").textContent';
+      const save = 'document.querySelector("main button[type=submit]")';
+      async function fill(selector: string, value: string) {
+        await page.eval(`(() => {
+          const input = document.querySelector(${JSON.stringify(selector)});
+          input.focus();
+          input.select();
+        })()`);
+        await page.send("Input.insertText", { text: value });
+      }
+      assert.equal(await page.eval(notice), "");
+      await fill("#displayName", "Profile fixture");
+      assert.equal(await page.eval(notice), "");
+      await fill("#username", "-invalid");
+      await page.waitFor(`${notice}.length > 0`, "URL notice");
+      await page.pressKey("Enter");
+      await page.waitFor('Boolean(document.querySelector("#usernameError"))', "username error");
+      await page.assertActiveElement("#username", "invalid username");
+      assert.match(
+        await page.eval<string>('document.querySelector("#usernameError").textContent'),
+        /start and end/i,
+      );
+      await fill("#username", previous.username);
+      await page.waitFor(`${notice} === ""`, "reverted username");
+      await fill("#displayName", previous.displayName);
+      await page.waitFor(`${save}.getAttribute("aria-disabled") === "true"`, "reverted form");
+      await fill("#username", alternate);
+      await page.waitFor(`${notice} === "Your profile URL will also change."`, "rename notice");
+      await page.pressKey("Enter");
+      await page.waitFor(
+        `${notice} === "" && ${save}.getAttribute("aria-disabled") === "true"`,
+        "successful rename clears notice and draft",
+      );
+      assert.equal(await page.eval('document.querySelector("#username").value'), alternate);
+
+      for (const [tab, button] of [
+        ["likes", 2],
+        ["tunes", 1],
+        ["profile", 3],
+      ] as const) {
+        await page.eval(`document.querySelector(".stabs button:nth-child(${button})").focus()`);
+        await page.pressKey("Enter");
+        await page.waitFor(
+          `location.search === "?tab=${tab}" && document.querySelector(".stabs button:nth-child(${button})").getAttribute("aria-pressed") === "true"`,
+          `selected ${tab} tab`,
+        );
+        await page.assertActiveElement("main#body", `focus after switching to ${tab}`);
+      }
+      assert.equal(await page.eval('document.querySelector("#username").value'), alternate);
+    });
+  } finally {
+    const current = await withAuth(() => api.users.me(), cookieHeader);
+    if (current?.username === alternate) {
+      await withAuth(
+        () => api.users.updateProfile(accountId, { username: previous.username }),
+        cookieHeader,
+      );
+    }
+  }
+});
+
 async function openTunePage(page: CdpPage, tuneId: string) {
   await page.setTouchEmulation(false);
   await page.setViewport(1280, 800);

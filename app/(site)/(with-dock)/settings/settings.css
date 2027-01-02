@@ -50,6 +50,30 @@
 .narrow {
   width: min(100%, 560px);
 }
+.settingsProfile > * {
+  width: min(100%, 560px);
+  margin-inline: auto;
+}
+.profileSettings > details {
+  margin-top: 16px;
+  padding-top: 8px;
+  border-top: 1px solid var(--bd);
+}
+#usernameHelp:lang(ja) {
+  display: block;
+  text-wrap: balance;
+}
+#usernameRenameNotice {
+  display: block;
+}
+#usernameRenameNotice:has(> :not(:empty)) {
+  margin-top: 6px;
+}
+@container (width > 560px) {
+  .profileSettings form > .primary {
+    justify-self: start;
+  }
+}
 .subpage > .narrow > a.primary:focus-visible {
   outline-color: var(--aText);
   outline-offset: -9px;
