@@ -276,6 +276,7 @@ export function Stage({
           frameRate={settings.frameRate}
           playing={playing}
           showHud={!failure}
+          full={full}
         />
         <button
           type="button"
