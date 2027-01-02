@@ -28,7 +28,7 @@ export function usePlaybackStatus(session: PlaybackSession, active = true) {
 }
 
 export function useVolume() {
-  const [volume, setVolume] = useState(68);
+  const [volume, setVolume] = useState(100);
   const [muted, setMuted] = useState(false);
   const change = (next: number) => {
     if (next > 0) setVolume(next);
