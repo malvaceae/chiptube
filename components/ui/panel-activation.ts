@@ -1,5 +1,9 @@
 const enterTriggers = new WeakSet<HTMLButtonElement>();
 
+export function retainPanelEnter(trigger: HTMLButtonElement) {
+  enterTriggers.add(trigger);
+}
+
 type PanelKeyEvent = Pick<KeyboardEvent, "key"> & {
   currentTarget: HTMLButtonElement;
   nativeEvent: Pick<KeyboardEvent, "isComposing" | "keyCode">;
@@ -18,7 +22,7 @@ export const panelActivation = {
     event.preventDefault();
     if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229)
       enterTriggers.delete(event.currentTarget);
-    else if (!event.repeat) enterTriggers.add(event.currentTarget);
+    else if (!event.repeat) retainPanelEnter(event.currentTarget);
   },
   onBlur(event: { currentTarget: HTMLButtonElement }) {
     enterTriggers.delete(event.currentTarget);

@@ -1962,11 +1962,48 @@ test("regression: header controls fit before hydration with a browser minimum fo
 test("regression: search keeps first-paint edits and submits them after hydration", async () => {
   const browser = await CdpBrowser.launch();
   try {
-    for (const { path, initial, edit, query } of [
+    const cases: {
+      path: string;
+      initial: string;
+      edit: string;
+      query: string;
+      activation?: string;
+      earlyHref?: string;
+      invalid?: boolean;
+    }[] = [
       { path: "/", initial: "", edit: "Early #fresh", query: "Early #fresh" },
       { path: "/?q=Existing+%23selected", initial: "Existing", edit: "", query: "#selected" },
-    ]) {
-      const page = await browser.openPage();
+      ...["mouse", "touch", "keyboard", "held-enter", "outside"].map((activation) => ({
+        path: "/?q=Existing",
+        initial: "Existing",
+        edit: "Early #fresh",
+        query: "Early #fresh",
+        activation,
+      })),
+      ...["/", "/privacy"].flatMap((path) =>
+        [false, true].map((compact) => ({
+          path: path === "/" ? "/?q=Existing+%23selected&sort=popular" : path,
+          initial: path === "/" ? "Existing" : "",
+          edit: "Early ＃FRESH",
+          query: "",
+          activation: compact ? "mouse" : undefined,
+          earlyHref:
+            path === "/" ? "/?sort=popular&q=Early+%23selected+%23fresh" : "/?q=Early+%23fresh",
+        })),
+      ),
+      ...["/?q=Existing+%23selected&sort=popular", "/privacy"].flatMap((path) =>
+        ["a".repeat(101), "#" + "a".repeat(33), "a".repeat(20_000)].map((edit) => ({
+          path,
+          initial: path === "/privacy" ? "" : "Existing",
+          edit,
+          query: "",
+          activation: "mouse",
+          invalid: true,
+        })),
+      ),
+    ];
+    for (const { path, initial, edit, query, activation, earlyHref, invalid } of cases) {
+      const page = await browser.openPage(activation ? 375 : 1280, 800);
       const scripts = Promise.withResolvers<void>();
       const continued: Promise<unknown>[] = [];
       const stopListening = page.onEvent((method, { requestId }) => {
@@ -1978,41 +2015,139 @@ test("regression: search keeps first-paint edits and submits them after hydratio
         continued.push(request);
       });
       try {
+        if (activation === "touch") await page.setTouchEmulation(true);
         await page.send("Fetch.enable", {
           patterns: [{ urlPattern: "*/_next/*", resourceType: "Script" }],
         });
         const url = assertLocalBrowserUrl(new URL(path, baseUrl).href);
         await page.send("Page.navigate", { url: url.href });
         const field = 'document.querySelector(".search input")';
+        const trigger = 'document.querySelector(".smSearch")';
+        const target = activation ? trigger : field;
         const center = await page.waitFor<{ x: number; y: number }>(
           `(() => {
-            const rect = ${field}?.getBoundingClientRect();
+            const rect = ${target}?.getBoundingClientRect();
             return rect?.width && { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 };
           })()`,
-          "visible server-rendered search field",
+          "visible server-rendered search control",
         );
         assert.equal(await page.eval(`${field}.value`), initial);
-        await page.clickAt(center.x, center.y);
-        await page.eval(`${field}.select()`);
+        if (activation === "held-enter") {
+          await page.eval(`${trigger}.focus()`);
+          await page.keyDown("Enter");
+          scripts.resolve();
+          await page.waitFor('document.readyState === "complete"', "search scripts loaded");
+          await Promise.all(continued);
+          await page.send("Fetch.disable");
+          await page.keyDown("Enter", { repeat: true });
+          await page.assertActiveElement(".smSearch", "held Enter keeps focus on trigger");
+          await page.keyUp("Enter");
+          await page.waitFor('!!document.querySelector(".top.searching")', "first Enter released");
+          await page.assertActiveElement(".search input", "held Enter activates across hydration");
+          assert.equal(await page.eval("location.search"), "?q=Existing");
+          continue;
+        }
+        if (activation) {
+          await page.eval(`document.addEventListener("click", event => {
+            if (${trigger}.contains(event.target)) {
+              performance.mark(event.isTrusted ? "trusted-search-click" : "synthetic-search-click");
+            }
+          }, true)`);
+        }
+        if (activation === "touch") await page.tapAt(center.x, center.y);
+        else if (activation === "keyboard") {
+          await page.eval(`${trigger}.focus()`);
+          await page.pressKey(" ");
+        } else await page.clickAt(center.x, center.y);
+        if (activation) {
+          await page.assertActiveElement(
+            ".search input",
+            `${activation} opens search before scripts`,
+          );
+          assert.equal(
+            await page.eval('performance.getEntriesByName("trusted-search-click").length'),
+            1,
+          );
+        } else await page.eval(`${field}.select()`);
         if (edit) await page.insertText(edit);
         else await page.pressKey("Backspace");
         assert.equal(await page.eval(`${field}.value`), edit);
         assert.ok(continued.length, "application scripts intercepted during the edit");
-        assert.equal(await page.eval('!!document.querySelector(".top.searching")'), false);
+        assert.equal(await page.eval('!!document.querySelector(".top.searching")'), !!activation);
+
+        if (earlyHref || invalid) {
+          await page.eval(`document.querySelector(".search").addEventListener("submit", event => {
+            if (event.isTrusted) performance.mark("trusted-early-submit");
+          }, { once: true })`);
+          await page.pressKey("Enter");
+          assert.equal(
+            await page.eval('performance.getEntriesByName("trusted-early-submit").length'),
+            1,
+          );
+          assert.equal(await page.eval("location.href"), url.href);
+          assert.equal(await page.eval(`${field}.value`), edit);
+        }
+
+        if (activation === "touch") {
+          await page.pressKey("Escape");
+          await page.assertActiveElement(".smSearch", "early Escape restores focus");
+          assert.equal(await page.eval(`${field}.value`), initial);
+          await page.tapAt(center.x, center.y);
+          const back = await page.eval<{ x: number; y: number }>(`(() => {
+            const { x, y, width, height } = document.querySelector(".searchBack").getBoundingClientRect();
+            return { x: x + width / 2, y: y + height / 2 };
+          })()`);
+          await page.tapAt(back.x, back.y);
+          await page.assertActiveElement(".smSearch", "early Back restores focus");
+          assert.equal(await page.eval(`${field}.value`), initial);
+          await page.tapAt(center.x, center.y);
+          await page.insertText(edit);
+        }
+        if (activation === "outside") await page.eval('document.getElementById("body").focus()');
 
         scripts.resolve();
         await page.waitFor('document.readyState === "complete"', "search scripts loaded");
         await Promise.all(continued);
         await page.send("Fetch.disable");
-        await page.assertActiveElement(".search input", "focus preserved through hydration");
+        if (earlyHref) {
+          await page.waitFor(
+            `location.href === ${JSON.stringify(new URL(earlyHref, baseUrl).href)}`,
+            "early search preserves filters and opens Home",
+          );
+          continue;
+        }
+        if (invalid) {
+          await page.waitFor(
+            `${field}.getAttribute("aria-invalid") === "true" &&
+              Boolean(document.querySelector("#searchProblem").textContent)`,
+            "early invalid search shows inline validation",
+          );
+          assert.equal(await page.eval("location.href"), url.href);
+          assert.equal(await page.eval(`${field}.value`), edit);
+          await page.assertActiveElement(".search input", "invalid search retains focus");
+          continue;
+        }
         await page.waitFor(
-          `(() => {
-            ${field}.dispatchEvent(new FocusEvent("focusin", { bubbles: true }));
-            return !!document.querySelector(".top.searching");
-          })()`,
-          "hydrated search focus handler",
+          'Boolean(document.documentElement.style.getPropertyValue("--header-height"))',
+          "hydrated search has adopted the open state",
         );
+        if (activation === "outside") {
+          await page.assertActiveElement("#body", "hydration respects outside focus");
+          assert.equal(await page.eval(`${field}.value`), edit);
+          continue;
+        }
+        await page.assertActiveElement(".search input", "focus preserved through hydration");
         assert.equal(await page.eval(`${field}.value`), edit);
+        if (activation && activation !== "touch") {
+          assert.equal(
+            await page.eval('performance.getEntriesByName("trusted-search-click").length'),
+            1,
+          );
+          assert.equal(
+            await page.eval('performance.getEntriesByName("synthetic-search-click").length'),
+            0,
+          );
+        }
         await page.pressKey("Enter");
         await page.waitFor(
           `new URLSearchParams(location.search).get("q") === ${JSON.stringify(query)}`,

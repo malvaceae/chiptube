@@ -19,12 +19,13 @@ import { Icon } from "@/components/ui/icon";
 interface SearchProps {
   home: boolean;
   searching: boolean;
+  composingRef: RefObject<boolean>;
   input: RefObject<HTMLInputElement | null>;
   onOpen: () => void;
   onClose: (cancel: boolean) => void;
 }
 
-export function Search({ home, searching, input, onOpen, onClose }: SearchProps) {
+export function Search({ home, searching, composingRef, input, onOpen, onClose }: SearchProps) {
   const params = useSearchParams();
   const uploading = usePathname() === "/upload";
   const { pending, navigate } = useContext(FeedNavigation)!;
@@ -32,10 +33,12 @@ export function Search({ home, searching, input, onOpen, onClose }: SearchProps)
   const search = useMemo(() => readFeedSearch(q), [q]);
   const selected = home && pending ? pending : search.filters;
   const query = selected.query;
+  const requestedSort = home ? (pending?.sort ?? params.get("sort")) : null;
+  const sort =
+    requestedSort === "latest" || requestedSort === "popular" ? requestedSort : undefined;
   const back = useRef<HTMLButtonElement>(null);
   const fieldRef = useRef<HTMLInputElement>(null);
   useImperativeHandle(input, () => fieldRef.current!, []);
-  const composing = useRef(false);
   const [initialQuery] = useState(query);
   const previous = useRef({ query, pending });
   const [error, setError] = useState<"term" | "tag" | null>(null);
@@ -50,10 +53,10 @@ export function Search({ home, searching, input, onOpen, onClose }: SearchProps)
     }
     last.pending = pending;
   }, [pending, query, uploading]);
-  function cancel() {
+  function cancel(restoreFocus: boolean) {
     fieldRef.current!.value = query;
     setError(null);
-    onClose(true);
+    onClose(restoreFocus);
   }
   const escape = useEffectEvent(cancel);
   useEffect(() => {
@@ -63,17 +66,17 @@ export function Search({ home, searching, input, onOpen, onClose }: SearchProps)
         event.key !== "Escape" ||
         event.defaultPrevented ||
         event.isComposing ||
-        composing.current ||
+        composingRef.current ||
         !back.current?.offsetWidth ||
         document.querySelector("dialog[open], :popover-open")
       )
         return;
       event.preventDefault();
-      escape();
+      escape(fieldRef.current!.form!.contains(document.activeElement));
     }
     document.addEventListener("keydown", close);
     return () => document.removeEventListener("keydown", close);
-  }, [searching]);
+  }, [searching, composingRef]);
   return (
     <form
       // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- フォーム自体を検索ランドマークにし、狭幅ではヘッダー全体を占める。
@@ -91,8 +94,9 @@ export function Search({ home, searching, input, onOpen, onClose }: SearchProps)
           onClose(false);
       }}
       onSubmit={(event) => {
+        if (event.defaultPrevented) return;
         event.preventDefault();
-        if (composing.current) return;
+        if (composingRef.current) return;
         const field = fieldRef.current!;
         const filters = parseTuneSearch(field.value, selected.tags);
         if (typeof filters === "string") {
@@ -100,7 +104,6 @@ export function Search({ home, searching, input, onOpen, onClose }: SearchProps)
           field.focus();
           return;
         }
-        const sort = home ? (pending?.sort ?? params.get("sort")) : null;
         if (field.value !== filters.query) field.value = filters.query;
         setError(null);
         onClose(false);
@@ -108,10 +111,7 @@ export function Search({ home, searching, input, onOpen, onClose }: SearchProps)
           window.scrollTo(0, 0);
           document.getElementById("body")?.focus({ preventScroll: true });
         }
-        navigate({
-          ...filters,
-          sort: sort === "latest" || sort === "popular" ? sort : undefined,
-        });
+        navigate({ ...filters, sort });
       }}
     >
       <button
@@ -120,7 +120,9 @@ export function Search({ home, searching, input, onOpen, onClose }: SearchProps)
         className="ib searchBack"
         aria-label={t(locale, "closeSearch")}
         title={t(locale, "closeSearch")}
-        onClick={cancel}
+        onClick={(event) => {
+          if (!event.defaultPrevented) cancel(true);
+        }}
       >
         <Icon name="back" size={21} />
       </button>
@@ -146,10 +148,10 @@ export function Search({ home, searching, input, onOpen, onClose }: SearchProps)
           enterKeyHint="search"
           autoComplete="off"
           onCompositionStart={() => {
-            composing.current = true;
+            composingRef.current = true;
           }}
           onCompositionEnd={() => {
-            composing.current = false;
+            composingRef.current = false;
           }}
           onInput={() => setError(null)}
           onFocus={onOpen}
@@ -160,7 +162,8 @@ export function Search({ home, searching, input, onOpen, onClose }: SearchProps)
         className="ib erase"
         aria-label={t(locale, "clearSearch")}
         title={t(locale, "clearSearch")}
-        onClick={() => {
+        onClick={(event) => {
+          if (event.defaultPrevented) return;
           const field = fieldRef.current!;
           field.value = "";
           setError(null);
